@@ -14,9 +14,9 @@ import { summit } from './summit.js'
 import { scenery, raceKit } from './forest.js'
 import { createJumper } from './jumper.js'
 import { collision, beginFall } from './fall.js'
-import { jumpField, EDGE, HILL, profile } from './jump.js'
+import { jumpField, EDGE, HILL } from './jump.js'
 import { stadium } from './stadium.js'
-import { raceTerrain, skateTime, slideAt } from './finish.js'
+import { raceTerrain, skateTime, slideAt, runoutTime } from './finish.js'
 import { clamp, LENGTH as raceLength } from './physics.js'
 const { min, max, sin, cos } = Math
 const ease = (x) => ((x = clamp(x)), x * x * (3 - 2 * x))
@@ -26,7 +26,8 @@ export function makeScene(canvas, jump = false, mountain) {
     { height, slope } = terrain
   let tumble = null
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const mobile = Math.min(innerWidth, innerHeight) < 570 || innerWidth < 760
+  const mobile =
+    matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 570 || innerWidth < 760
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
@@ -85,14 +86,18 @@ export function makeScene(canvas, jump = false, mountain) {
     }
     measured += seconds
     samples++
-    if (measured < 2.4) return
+    if (measured < (mobile ? 1.3 : 2.4)) return
     const hz = samples / measured
     const next =
-      hz < 49 ? Math.max([0.66, 0.7, 0.77][tier], scale - 0.1) : hz > 58 ? Math.min(1, scale + 0.05) : scale
+      hz < 49
+        ? Math.max([0.66, 0.7, 0.77][tier], scale - (mobile && hz < 35 ? 0.18 : 0.1))
+        : hz > 58
+          ? Math.min(1, scale + 0.05)
+          : scale
     if (Math.abs(next - scale) > 0.01) {
       scale = next
       resize()
-      cooldown = 3
+      cooldown = mobile && hz < 35 ? 1 : 3
     }
     measured = samples = 0
   }
@@ -162,7 +167,7 @@ export function makeScene(canvas, jump = false, mountain) {
   function resize() {
     camera.aspect = innerWidth / innerHeight
     const limit = [1, mobile ? 1.55 : 1.65, 2][tier] || 1
-    const ceiling = [1600000, 3100000, 5600000][tier] || 3100000
+    const ceiling = (mobile ? [740000, 1200000, 1800000] : [1600000, 3100000, 5600000])[tier] || 3100000
     renderer.setPixelRatio(
       min(devicePixelRatio, limit, Math.sqrt(ceiling / (innerWidth * innerHeight))) * scale,
     )
@@ -185,23 +190,8 @@ export function makeScene(canvas, jump = false, mountain) {
     if (!crash) landing(r, false)
     const contact = collision(r, terrain),
       hard = contact?.dynamic
-    const sliding = won && !jump
-    const extra = hard ? post / 3 : sliding ? skateTime(post) : won ? post * 0.25 : post
-    if (sliding) r = slideAt(frames.at(-1), extra, terrain)
-    else if (won && post) {
-      // Continue across the line while keeping the timing sample immutable.
-      const t = 0.25 * post,
-        x = r.x + r.vx * t,
-        s = r.s + r.v * t
-      r = {
-        ...r,
-        x,
-        s,
-        shock: r.shock * Math.exp(-9 * t),
-        y: height(x, s),
-        pitch: Math.atan(slope(x, s)[1]),
-      }
-    }
+    const extra = hard ? post / 3 : won ? (jump ? runoutTime(post) : skateTime(post)) : post
+    if (won) r = slideAt(frames.at(-1), extra, terrain)
     const ready = mode === 'ready'
     imprint(r, frames, extra)
     spray.update(frames, r, extra, canvas.height, contact?.hit, ready ? time : null, orbit)
@@ -477,11 +467,11 @@ export function makeScene(canvas, jump = false, mountain) {
       camera.updateProjectionMatrix()
     }
     if (result) {
-      const stacked = innerWidth < 820
+      const stacked = innerWidth < 820 && innerHeight > innerWidth
       // The athlete and race clock stay at rest. Only the camera and
       // airborne snow advance while the results remain on screen.
       const arc = ((2 * Math.PI) / 44) * (orbit - 0.65 * (1 - Math.exp(-orbit / 0.65)))
-      const angle = yaw + (crash ? -1.12 : yaw > 0 ? 1.04 : -1.04) + arc
+      const angle = jump && won ? 1.25 + arc : yaw + (crash ? -1.12 : yaw > 0 ? 1.04 : -1.04) + arc
       const d = stacked ? max(9.1, 4.1 / camera.aspect) : max(5.1, 8.1 / camera.aspect)
       const centre = focus.clone()
       if (!tumble) {

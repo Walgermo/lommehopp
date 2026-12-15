@@ -393,24 +393,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
     if (r.status === 'finished' && !terrain.endless) {
       const f = frames[r.tick - 1]
       for (let k = postStep + 1; k <= Math.floor(extra * HZ); k++) {
-        if (!terrain.jump) {
-          contact(slideAt(f, k / HZ, terrain), r.tick + k, (r.tick + k) / HZ)
-          continue
-        }
-        const s = f.s + (f.v * k) / HZ,
-          x = f.x + (f.vx * k) / HZ
-        contact(
-          {
-            ...f,
-            s,
-            x,
-            y: terrain.height(x, s),
-            sink: max(0.008, f.sink * Math.exp(-k / 28)),
-            hard: f.jump ? 0 : f.hard,
-          },
-          r.tick + k,
-          (r.tick + k) / HZ,
-        )
+        contact(slideAt(f, k / HZ, terrain), r.tick + k, (r.tick + k) / HZ)
       }
     }
     crumbs.draw(clock.value)

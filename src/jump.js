@@ -39,6 +39,26 @@ export function hill(x, s) {
     clamp((a - 4.4) / 2) * (0.066 * cos(3.8 * x + s * 1.3) + 0.074 * sin(x * 0.54 + 2 * s))
   )
 }
+// Repeatable course wind, in m/s. Positive values blow towards the runout
+// or the skier's right. The same field drives the flags, HUD and server replay.
+export function jumpWind(s) {
+  const d = Math.max(0, s - EDGE) * METRE
+  return { along: -0.48 * Math.cos(1.07 * d) - 0.09, cross: -0.24 * Math.cos(1.64 * d) + 0.05 }
+}
+
+// Toy competition: 5 points at the table, 5 for flight and 10 for landing.
+// Round parts individually, so displayed half-points always add up.
+export function styleMarks(r) {
+  if (r.status !== 'finished') return null
+  const half = (n) => Math.round(2 * n) / 2
+  const takeoff = half(5 * clamp(r.quality))
+  const flight = half(5 * clamp(1 - r.trimLoss / Math.max(1, r.airSteps)))
+  const alignment = clamp((abs(r.error) - 0.04) / 0.205)
+  const impact = clamp((r.impact - 4 * V) / (11.25 * V))
+  const landing = half(10 - 6 * alignment - 4 * impact)
+  return { takeoff, flight, landing, total: takeoff + flight + landing }
+}
+
 export function createJump(start = 0) {
   const s = HILL * (10 - Math.round(clamp(start, -9, 9)))
   return {
@@ -55,6 +75,8 @@ export function createJump(start = 0) {
     rise: 0,
     quality: 0,
     angle: 0,
+    trimLoss: 0,
+    airSteps: 0,
     impact: 0,
     error: 0,
   }
@@ -117,9 +139,15 @@ export function stepJump(r, input = 0) {
   // The player's trim changes angle of attack. Lift acts normal to the
   // relative wind, drag along it. Excess trim stalls the wing.
   r.angle = clamp(r.angle + ((input === 2 ? 0 : input) * t * 1.13) / V, -1, 1)
-  const speed = hypot(r.v, r.vy),
-    course = atan2(r.vy, r.v)
+  const wind = jumpWind(r.s)
+  const along = r.v - (wind.along * SECOND) / METRE
+  const cross = r.vx - (wind.cross * SECOND) / METRE
+  const speed = hypot(along, r.vy, cross),
+    course = atan2(r.vy, along)
   const alpha = 0.14 - 0.32 * r.angle
+  r.airSteps++
+  const deviation = abs(alpha - Math.PI / 12)
+  r.trimLoss += clamp((deviation - 0.025) / 0.23 + (input ? 0.14 : 0))
   const lift =
     (square(speed) / HILL) *
     0.006 *
@@ -128,6 +156,8 @@ export function stepJump(r, input = 0) {
   const drag = (square(speed) / HILL) * (0.0025 + 0.021 * square(alpha))
   r.v -= t * (drag * cos(course) + lift * sin(course))
   r.vy += t * (lift * cos(course) - drag * sin(course) - 9.81)
+  r.vx -= t * ((drag * cross) / speed + 0.35 * cross)
+  r.x += t * r.vx
   r.pitch += ((course + alpha - r.pitch) * 0.071) / V
   const before = r.air
   r.s += r.v * t
@@ -135,7 +165,7 @@ export function stepJump(r, input = 0) {
   r.air = max(0, r.y - profile(r.s))
   r.flight = r.s - EDGE
   r.longest = r.flight
-  r.top = max(r.top, speed)
+  r.top = max(r.top, hypot(r.v, r.vy, r.vx))
   if (!r.air) {
     // Interpolate first contact between successive integration samples.
     r.s -= r.v * t * (1 - before / (before + profile(r.s) - r.y || 1))

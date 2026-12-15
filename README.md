@@ -20,6 +20,8 @@ A Norwegian browser game about a rubber ski jumper on a single 21 cm metal ski. 
 
 The game is in Norwegian. Use a WebGL 2 browser with a keyboard or touch controls. On a touchscreen, drag to choose your start, tap **Slipp hopperen** to drop and press either side of the slope to steer.
 
+Use a second thumb to hop while steering. In **Hoppbakke**, the arrow shows where the wind blows. All players face the same wind at the same point on the hill. Takeoff, flight and landing earn up to 20 style points. Jump distance determines the leaderboard.
+
 ### Keyboard controls
 
 | Key | Action |
@@ -59,12 +61,14 @@ npm start
 
 Open [127.0.0.1:4173](http://127.0.0.1:4173/). Leaderboards and challenge previews need the server routes as well as the files in `dist/`. See [SERVER.md](SERVER.md) for deployment and storage options.
 
+Run `node tools/touch-check.mjs` after building to test touch controls and automatic scoring in Chrome with an isolated in-memory database.
+
 ## Inside the game
 
 - **Physics.** [The simulation](src/physics.js) samples the snow under both ski edges. The [loose snow model](src/sluff.js) transfers momentum between moving snow and the toy. The physics are tuned for play at miniature scale.
 - **Terrain.** [Freeride](src/wild.js) generates the slope in sections from the mountain code. The same code reproduces the snow, cliffs and obstacles for a challenge.
 - **Graphics and audio.** [Three.js and GLSL](src/scene.js) render the mountain, tracks and changing light. [Web Audio](src/sluff-sound.js) positions the moving snow relative to the jumper's head.
-- **Competition.** The [server](server.mjs) replays the starting position and timed inputs to calculate each result. Nicknames appear on public leaderboards. You can share a challenge without adding a name to the leaderboard.
+- **Competition.** The [server](server.mjs) replays the starting position and timed inputs to calculate each result. The game remembers your public nickname and automatically saves your best result each Oslo day. Select the trophy to change names or see daily, weekly and all-time rankings. Challenge links omit your name.
 
 ## Contributing
 

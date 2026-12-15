@@ -31,7 +31,7 @@ Du trenger en nettleser med WebGL 2. Bruk en av lenkene til spillet eller [kjør
 | Reprise og krasjkamera | P for runden, F for et fall | Reprise eller Se fallet |
 | Hjelp og hurtigtaster | H ved start | Spørsmålstegnet |
 | Vær og grafikk | G ved start eller i pause | Skyvebryterne |
-| Toppliste | T ved start eller etter runden | Toppliste |
+| Toppliste | T ved start eller etter runden | Pokalen |
 | Deling | D for et gyldig resultat | Del tid, Del hopp eller Del tur |
 
 **Målgang i Granskaret.** Tidtakeren blir større i saktefilm de siste 88 cm og låses i målporten. Etter streken dreier skien på tvers i en automatisk bremsesladd. Sporet, den løse snøen, lyden og farten følger samme bevegelse i reprise. Utløpet flater ut utenfor konkurranseområdet. Fjellside og Frikjøring kjører fast i halv fart. Resultatene vises ved siden av hopperen, eller under på smale skjermer. Velg Nytt forsøk, flytt hopperen og trykk mellomrom for å slippe igjen.
@@ -52,7 +52,7 @@ Fjellsiden bygges fortløpende i alle retninger. Det er ingen målport. Fjellkod
 
 - Skjær vekselvis mot venstre og høyre. En sving med tilstrekkelig belastning og sideveis forflytning gir 50 grunnpoeng.
 - Kjør tett på trær eller steiner for opptil 95 grunnpoeng. Jo lenger du hopper og jo bedre skien treffer helningen, desto mer får du for landingen.
-- Du har omtrent 1,53 sekunder på skjermen til å følge opp med et nytt trekk. Bonusen stiger med 25 prosentpoeng per trekk til du får dobbelt. Du kan registrere en tur med poeng etter fall, frivillig stopp eller ved tidsgrensen. Tidligere utfordringer under `/fri/` beholder den gamle løypa, målbonusen og en egen toppliste.
+- Du har omtrent 1,53 sekunder på skjermen til å følge opp med et nytt trekk. Bonusen stiger med 25 prosentpoeng per trekk til du får dobbelt. Turer med poeng registreres automatisk etter fall, frivillig stopp eller ved tidsgrensen. Tidligere utfordringer under `/fri/` beholder den gamle løypa, målbonusen og en egen toppliste.
 - Hver fjellkode har egen toppliste. Dagens fjell skifter ved midnatt i Oslo. Gamle fjell er tilgjengelige gjennom lenkene.
 
 **Løssnø.** Med hodetelefoner kan du høre skredet komme bakfra eller fra siden. Når snøen nærmer seg, blir rumlingen kraftigere og kornene tydeligere. Slipp styretasten når «Løssnø · Rett opp» vises. På Ravnhøa (123456) kan du starte midt på, vente omtrent ett sekund og holde høyre for å kjenne hvordan en lang sving belaster skikanten.
@@ -93,6 +93,10 @@ Velg [Hoppbakke](https://lommehopp.com/?hopp) øverst. Velg en av 19 startbommer
 
 Bruk ↓ eller ← for å løfte tuppen og ↑ eller → for å senke den. Måleren viser vinkel mot fartsretningen. Slipp tasten når måleren viser omtrent 15°. Skien følger da svevbanen med samme angrepsvinkel. Du kan fortsatt finjustere. Unngå et stort utslag rett før landing. Sikt på 10 cm før kanten. Da strekker hopperen seg gradvis mens bakskien fortsatt har støtte. En veldig sen sats gir mindre tid til frasparket. Start gjerne på bom 10 for å øve. Alle har tilgang til alle bommer. Det gis ingen kompensasjon for lavere bom. Bare stående hopp teller. Lengden er den vannrette avstanden fra kanten til første snøkontakt. Rød strek markerer 3 m.
 
+Vindpilen viser hvor det blåser, med styrke i m/s. Opp er medvind og ned er motvind. Før sats ser du vinden ved hoppkanten. I svevet ser du vinden der du er. Den påvirker løft, luftmotstand og sideveis avdrift. Vinden på hvert punkt er lik for alle.
+
+Du kan få 5 stilpoeng for sats, 5 for et stødig svev nær 15° og 10 for en myk landing med skien parallelt med bakken. Lengden avgjør plasseringen på topplisten. Ved landing låses resultatet mens hopperen fortsetter ned unnarennet og bremser.
+
 ### Samlingen
 
 Trykk på figuren ved fargevalgene. Spillet husker typen og draktfargen per modell. Modellene konkurrerer på like vilkår. Målestokken tar utgangspunkt i ca. 21 cm lange ski slik som i Epla-annonsen. Årstallene i menyen beskriver stil og er ikke autentisering eller datering av samleobjektene.
@@ -104,7 +108,7 @@ Trykk på figuren ved fargevalgene. Spillet husker typen og draktfargen per mode
 
 ### Konkurranse og deling
 
-Velg «Lagre tid», «Lagre hopp» eller «Lagre poeng» for å sende inn et offentlig kallenavn. Topplisten har dag, uke og alle tider for hver gren. Deling virker uavhengig av topplisten. «Del tid», «Del hopp» og «Del tur» gir en lenke til samme bakke med en målverdi og et nedlastbart bilde. Kortet bruker den moderne hopperen som felles motiv. Lokale lenker virker på maskinen som kjører serveren. Publisering og lagring beskrives i [SERVER.md](../SERVER.md).
+Velg et offentlig kallenavn før første start. Spillet husker navnet i nettleseren. Trykk på pokalen for å endre det. Dagens første gyldige resultat lagres automatisk. Bare bedre resultater erstatter det. Ved nettfeil kan du prøve på nytt fra resultatvinduet. Topplisten har dag, uke og alle tider for hver gren. Deling virker uavhengig av topplisten. «Del tid», «Del hopp» og «Del tur» gir en lenke til samme bakke med en målverdi og et nedlastbart bilde. Kortet bruker den moderne hopperen som felles motiv. Lokale lenker virker på maskinen som kjører serveren. Publisering og lagring beskrives i [SERVER.md](../SERVER.md).
 
 ## Teknisk
 

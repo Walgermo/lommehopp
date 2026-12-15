@@ -10,6 +10,12 @@ try {
       hasTouch: mobile,
       isMobile: mobile,
     })
+    await p.addInitScript(() => {
+      localStorage.nick = 'Grafikktest'
+    })
+    await p.route('**/api/scores*', (route) =>
+      route.request().method() === 'POST' ? route.fulfill({ json: { rank: 1 } }) : route.continue(),
+    )
     const errors = []
     p.on('pageerror', (e) => errors.push(e.stack))
     p.on('console', (e) => {
@@ -21,6 +27,16 @@ try {
     const click = (selector) => p.locator(selector).click()
     const frames = () =>
       p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))
+    const brand = await p.locator('.brand').boundingBox()
+    const modes = await p.locator('#sports').boundingBox()
+    const icons = await p.locator('nav').boundingBox()
+    assert.equal((await p.innerText('nav')).trim(), '')
+    if (mobile) {
+      assert.ok(brand.x + brand.width <= icons.x && modes.y >= icons.y + icons.height)
+    } else {
+      assert.ok(brand.x + brand.width <= modes.x && modes.x + modes.width <= icons.x)
+      assert.ok(Math.abs(modes.y - icons.y) <= 1)
+    }
     await click('#visual')
     for (const q of tiers) {
       await click('[data-tier=' + q + ']')

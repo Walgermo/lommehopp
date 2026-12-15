@@ -1,3 +1,4 @@
+import { nickname } from './src/nickname.js'
 import { createDescent, LIMIT } from './src/wild.js'
 import { createMountain, startFree, stepFree, validSeed, dailySeed } from './src/freeride.js'
 import { metadata, poster } from './cards/poster.mjs'
@@ -69,8 +70,8 @@ function leaderboard(path) {
       list: (from, to) => best.all(from, to),
       save(day, name, ms) {
         const player = name.toLowerCase()
-        store.run(day, player, name, ms)
-        return { name, ms, rank: rank.get(player).rank }
+        const improved = store.run(day, player, name, ms).changes > 0
+        return { name, ms, improved, rank: rank.get(player).rank }
       },
     }
   }
@@ -96,8 +97,8 @@ function leaderboard(path) {
     list: (from, to) => list.all(seed, from, to),
     save(day, name, ms) {
       const player = name.toLowerCase()
-      store.run(seed, day, player, name, ms)
-      return { name, ms, rank: rank.get(seed, seed, player).rank }
+      const improved = store.run(seed, day, player, name, ms).changes > 0
+      return { name, ms, improved, rank: rank.get(seed, seed, player).rank }
     },
   })
   return { free, race: competition(false), jump: competition(true), close: () => db.close() }
@@ -111,8 +112,8 @@ class Rejection extends Error {
 }
 
 function validate(data, jump, seed, endless) {
-  const name = typeof data?.name === 'string' ? data.name.normalize('NFC').trim().replace(/ +/g, ' ') : ''
-  if (!/^[\p{L}\p{N} ._-]{1,16}$/u.test(name) || !/[\p{L}\p{N}]/u.test(name)) {
+  const name = nickname(data?.name)
+  if (!name) {
     throw new Rejection(
       400,
       'Bruk 1–16 tegn og minst én bokstav eller ett tall. Mellomrom, punktum, bindestrek og understrek er tillatt.',

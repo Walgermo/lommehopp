@@ -1,12 +1,13 @@
+import { nickname } from './nickname.js'
 import { highlights } from './cuts.js'
 import { playFilm } from './film.js'
 import { createDescent, LIMIT, remaining } from './wild.js'
 import { dailySeed, validSeed, createMountain, startFree, stepFree } from './freeride.js'
 import { winterMenus } from './menu-snow.js'
-import { finishZoom, skateTime, slideAt } from './finish.js'
+import { finishZoom, skateTime, slideAt, runoutTime } from './finish.js'
 import { graphics } from './graphics.js'
 import { makeScene } from './scene.js'
-import { createJump, stepJump, EDGE, HILL } from './jump.js'
+import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField, styleMarks } from './jump.js'
 import { models } from './models.js'
 import { collision } from './fall.js'
 import {
@@ -22,6 +23,7 @@ import {
 } from './physics.js'
 import * as sound from './audio.js'
 const menuSnow = winterMenus()
+const touch = matchMedia('(pointer: coarse)')
 const $ = (id) => document.getElementById(id)
 const all = (q) => [...document.querySelectorAll(q)]
 const params = new URLSearchParams(location.search)
@@ -66,11 +68,9 @@ if (free) {
   $('best').textContent = '– p'
   document.querySelector('.record use').setAttribute('href', '#trophy')
   document.querySelector('.record .cap').textContent = 'Best på fjellet'
-  $('submit').textContent = 'Lagre poeng'
   $('share').lastChild.textContent = 'Del tur'
   $('card').alt = 'Delingskort med poengene dine'
-  document.querySelector('#board small').textContent =
-    mountain.name + ' · ' + seed + ' · Beste poeng per kallenavn'
+  document.querySelector('#board small').textContent = 'Beste poengsum per kallenavn · Norsk tid'
   document.querySelector('#info p').textContent =
     'Kjør fra toppen til dalen. Samle poeng underveis og kom hel ned for å beholde dem.'
   document.querySelector('#info ol').innerHTML =
@@ -98,8 +98,9 @@ if (jump) {
   $('turnR').textContent = '↑ Senk'
   $('turnL').ariaLabel = 'Løft skituppen'
   $('turnR').ariaLabel = 'Senk skituppen'
+  $('wind').hidden = false
+  showWind(EDGE)
   $('best').textContent = '– m'
-  $('submit').textContent = 'Lagre hopp'
   $('share').lastChild.textContent = 'Del hopp'
   $('resultTitle').style.textTransform = 'none'
   $('card').alt = 'Delingskort med hopplengden din'
@@ -156,7 +157,7 @@ let mode = 'ready',
   inputs = [],
   replay = false,
   personal = false,
-  saved = false,
+  runName,
   attempt = 0
 let best = Number(localStorage.getItem(bestKey)) || 0
 const bestUI = () => {
@@ -223,6 +224,7 @@ $('choose').onclick = () => {
 const stored = localStorage.getItem('jumperType')
 select(Object.hasOwn(models, stored) ? stored : 'modern')
 function place(v) {
+  if (mode !== 'ready') return
   start = Math.round(clamp(v, -9, 9) * 100) / 100
   if (jump) start = Math.round(start)
   $('slider').value = start
@@ -269,7 +271,53 @@ $('motion').onclick = () => {
   updateOptions()
 }
 updateOptions()
+if (touch.matches) {
+  const steps = document.querySelectorAll('#info li')
+  steps[0].innerHTML = jump
+    ? '<b>Velg startbom.</b> Dra i snøen eller bruk pilene. Høyere bom gir mer fart. Trykk på Slipp hopperen.'
+    : '<b>Velg linje.</b> Dra sidelengs i snøen eller bruk pilene. Trykk på Slipp hopperen.'
+  if (jump) {
+    steps[1].innerHTML = '<b>Ta sats.</b> Trykk på Sats eller i bakken når markøren når det grønne feltet.'
+    steps[2].innerHTML =
+      '<b>Fly i balanse.</b> Hold venstre side for å løfte tuppen og høyre for å senke den. Sikt mot 15° og slipp.'
+  } else {
+    const steerHelp =
+      '<b>Styr med tomlene.</b> Hold på venstre eller høyre side. Dra over midten for å bytte retning. Slipp for å rette opp.'
+    const popHelp =
+      '<b>Hopp.</b> Trykk på Sprett med en annen finger mens du styrer. I lufta kan du senke eller løfte skituppen.'
+    if (free) steps[0].insertAdjacentHTML('afterend', '<li>' + steerHelp + '</li><li>' + popHelp + '</li>')
+    else {
+      steps[1].innerHTML = steerHelp
+      steps[2].innerHTML = popHelp
+      steps[3].remove()
+    }
+    if (!free || endless)
+      steps[steps.length - 1].innerHTML =
+        '<b>Løssnøskred.</b> Slipp svingen for å rette opp eller sprett ut av snøen.'
+  }
+  if (!free)
+    document.querySelector('#info ol+p').textContent =
+      'Trykk på pause for flere valg. Den runde pilen tar deg tilbake til start.'
+}
+if (jump) {
+  document
+    .querySelector('#info ol')
+    .insertAdjacentHTML(
+      'beforeend',
+      '<li><b>Vind.</b> Pilen viser hvor vinden blåser. Opp er medvind, ned er motvind. Vinden ved kanten og videre i bakken er lik for alle.</li><li><b>Stil.</b> Få inntil 5 poeng for sats, 5 for stabilt svev nær 15° og 10 for myk landing parallelt med bakken. Lengden avgjør topplisten.</li>',
+    )
+}
+function showWind(s) {
+  const { along, cross } = jumpWind(s)
+  const direction = Math.abs(along) < 0.1 ? 'Sidevind' : along < 0 ? 'Motvind' : 'Medvind'
+  const label = direction + ' · ' + Math.hypot(along, cross).toFixed(1).replace('.', ',') + ' m/s'
+  const el = $('wind')
+  if (el.querySelector('span').textContent !== label) el.querySelector('span').textContent = label
+  el.querySelector('svg').style.transform = 'rotate(' + Math.atan2(cross, along).toFixed(2) + 'rad)'
+}
 function change(next) {
+  $('wind').hidden = !jump || !['ready', 'run'].includes(next)
+  if (jump && next === 'ready') showWind(EDGE)
   $('steer').classList.remove('learnt')
   mode = next
   if (next !== 'coast') {
@@ -355,6 +403,7 @@ $('sendMovie').onclick = async () => {
   }
 }
 function reset() {
+  runningOut = false
   clearMovie()
   cuts = []
   sound.hush()
@@ -366,11 +415,16 @@ function reset() {
   frames = []
   clear()
   document.activeElement?.blur()
-  place(start)
   change('ready')
+  place(start)
   sound.ambience()
 }
-function drop(again = false) {
+function drop(again = false, name = playerName) {
+  runningOut = false
+  if (!again) {
+    if (!name) return askName(true)
+    runName = name
+  }
   sound.hush()
   document.activeElement?.blur()
   sound.unlock()
@@ -381,9 +435,9 @@ function drop(again = false) {
     attempt++
     frames = []
     inputs = []
-    personal = saved = false
+    personal = false
     $('message').textContent = ''
-    $('submit').disabled = false
+    $('retryScore').hidden = true
   }
   r = createRun(start)
   trigger = false
@@ -406,7 +460,12 @@ $('fallReplay').onclick = () => {
 function pop() {
   if (!jump && mode === 'run' && !paused && !replay && !r.air) trigger = true
 }
-$('pop').onclick = pop
+// Fire on contact, including a second thumb while the first still steers.
+// Only the keyboard/accessibility click should trigger a second event path.
+$('pop').onpointerdown = pop
+$('pop').onclick = (e) => {
+  if (!e.detail) pop()
+}
 function takeoff() {
   if (jump && !replay && mode === 'run' && !r.took && r.trigger === null) trigger = true
 }
@@ -419,6 +478,7 @@ $('exitReplay').onclick = () => {
   finish()
 }
 all('.back').forEach((b) => (b.onclick = reset))
+const isBetter = (score, previous) => !previous || (free || jump ? score > previous : score < previous)
 function finish() {
   const result = frames.at(-1)
   if (!result) return
@@ -429,8 +489,8 @@ function finish() {
   const score = free ? r.points : jump ? r.cm : r.ms
   const violent = !!collision(r, mountain)?.dynamic
   $('fallReplay').hidden = !violent
-  $('ranking').hidden = violent
-  if (!replay && won && (!best || (free || jump ? score > best : score < best))) {
+  $('results').classList.toggle('with-fall', violent)
+  if (!replay && won && isBetter(score, best)) {
     best = score
     personal = true
     localStorage.setItem(bestKey, best)
@@ -458,6 +518,14 @@ function finish() {
   $('jump').textContent = metres(Math.round(r.longest * METRE * 100))
   if (jump) {
     $('distance').textContent = metres(r.cm)
+    const marks = styleMarks(r)
+    $('marks').hidden = !marks
+    if (marks) {
+      const fmt = (n) => String(n).replace('.', ',')
+      $('marks').querySelector('strong').textContent = 'Stil ' + fmt(marks.total) + ' / 20'
+      $('marks').querySelector('span').textContent =
+        'Sats ' + fmt(marks.takeoff) + ' · Svev ' + fmt(marks.flight) + ' · Landing ' + fmt(marks.landing)
+    }
     const gap = r.trigger === null ? null : Math.round((EDGE - r.trigger) * METRE * 100)
     const angle = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
     const cue =
@@ -515,10 +583,10 @@ function finish() {
             : 'Du var ' + seconds + ' s bak.'
     }
   }
-  $('save').hidden = !won || saved
-  if (!replay) $('nick').value = localStorage.getItem('nick') || ''
+  if (won && !replay && runName) sendScore(score)
   if (!replay) cuts = highlights(frames, mountain)
   orbitTime = 0
+  runningOut = jump && won
   change('result')
   resized = true
   $('results').showModal()
@@ -558,6 +626,57 @@ $('results').oncancel = (e) => {
   e.preventDefault()
   reset()
 }
+$('boardCourse').textContent = free
+  ? 'Frikjøring · ' + mountain.name + ' · ' + seed
+  : jump
+    ? 'Hoppbakke · Hagehoppet'
+    : 'Fjellside · Granskaret'
+let playerName = nickname(localStorage.getItem('nick'))
+let startAfterName = false
+function showPlayer() {
+  $('editPlayer').textContent = playerName ? playerName + ' · Endre kallenavn' : 'Velg kallenavn'
+}
+showPlayer()
+function askName(startNow) {
+  clear()
+  startAfterName = startNow
+  const field = $('nick')
+  field.value = playerName
+  field.setCustomValidity('')
+  $('submit').textContent = startNow ? 'Start runden' : 'Bruk kallenavn'
+  $('player').showModal()
+  field.focus()
+  field.select()
+}
+$('editPlayer').onclick = () => askName(false)
+$('nick').oninput = () => $('nick').setCustomValidity('')
+$('save').onsubmit = (e) => {
+  e.preventDefault()
+  const name = nickname($('nick').value)
+  if (!name) {
+    $('nick').setCustomValidity(
+      'Bruk 1–16 tegn med minst én bokstav eller ett tall. Mellomrom, punktum, bindestrek og understrek er tillatt.',
+    )
+    $('nick').reportValidity()
+    return
+  }
+  playerName = name
+  localStorage.setItem('nick', name)
+  showPlayer()
+  $('nick').blur()
+  $('player').close()
+  if (startAfterName) drop()
+  else if ($('board').open) loadBoard(document.querySelector('[data-tab][aria-pressed=true]').dataset.tab)
+}
+function fitKeyboard() {
+  const view = window.visualViewport
+  if (!view || !touch.matches) return
+  $('player').style.setProperty('--keys-top', view.offsetTop + 'px')
+  $('player').style.setProperty('--keys-height', view.height + 'px')
+}
+$('player').addEventListener('toggle', fitKeyboard)
+window.visualViewport?.addEventListener('resize', fitKeyboard)
+window.visualViewport?.addEventListener('scroll', fitKeyboard)
 let request = 0
 async function loadBoard(period) {
   const token = ++request,
@@ -571,6 +690,7 @@ async function loadBoard(period) {
     if (!res.ok) throw Error()
     const { scores } = await res.json()
     if (token !== request) return
+    box.scrollTop = 0
     box.textContent = scores.length
       ? ''
       : jump
@@ -578,6 +698,7 @@ async function loadBoard(period) {
         : free
           ? 'Sett den første poengrekorden!'
           : 'Ingen tider ennå. Bli den første i mål!'
+    const nick = playerName.toLowerCase()
     let rank = 0
     scores.forEach(({ name, ms }, i) => {
       if (ms !== scores[i - 1]?.ms) rank = i + 1
@@ -586,6 +707,10 @@ async function loadBoard(period) {
       row.innerHTML = '<b></b><span></span><strong></strong>'
       row.firstChild.textContent = rank + '.'
       row.children[1].textContent = name
+      if (nick === name.toLowerCase()) {
+        row.classList.add('mine')
+        row.children[1].title = 'Ditt kallenavn'
+      }
       row.lastChild.textContent = clock(ms)
       box.append(row)
     })
@@ -598,57 +723,71 @@ all('[data-tab]').forEach((b) => (b.onclick = () => loadBoard(b.dataset.tab)))
 $('leaders').onclick = $('ranking').onclick = () => {
   clear()
   $('board').showModal()
+  $('board').scrollTop = 0
   loadBoard('day')
 }
-$('save').onsubmit = async (e) => {
-  e.preventDefault()
+// One discipline and mountain per page. Skip repeated submissions only
+// after server confirmation, and let a new Oslo day start a fresh board.
+const confirmed = new Map()
+const osloDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' })
+async function sendScore(score) {
   const id = attempt
-  $('submit').disabled = true
-  $('message').textContent = jump ? 'Kontrollerer hoppet …' : 'Kontrollerer løpet …'
+  const key = osloDay.format() + '/' + runName.toLowerCase()
+  const unchanged = 'Dagens beste for ' + runName + ' står fortsatt.'
+  if (!isBetter(score, confirmed.get(key))) {
+    $('message').textContent = unchanged
+    return
+  }
+  $('retryScore').onclick = () => sendScore(score)
+  $('retryScore').hidden = true
+  $('message').textContent = 'Kontrollerer resultatet …'
+  // Capture the run before a retry or replay can change the active inputs.
+  const body = JSON.stringify({ name: runName, start, inputs, ticks: endless ? frames.length : undefined })
   try {
     const res = await fetch('/api/scores' + competition, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: $('nick').value,
-        start,
-        inputs,
-        ticks: endless ? frames.length : undefined,
-      }),
+      body,
+      keepalive: body.length < 60000,
+      signal: AbortSignal.timeout(15000),
     })
     const data = await res.json()
+    if (!res.ok) throw new Error(data.error || 'Kunne ikke lagre resultatet.')
+    if ($('board').open) loadBoard(document.querySelector('[data-tab][aria-pressed=true]').dataset.tab)
+    if (isBetter(data.ms, confirmed.get(key))) confirmed.set(key, data.ms)
+    if (id === attempt)
+      $('message').textContent =
+        data.improved === false
+          ? unchanged
+          : 'Lagret · ' + data.name + ' · Nr. ' + data.rank + ' gjennom tidene'
+  } catch (error) {
     if (id !== attempt) return
-    if (!res.ok) {
-      $('message').textContent = data.error
-      return
-    }
-    localStorage.setItem('nick', data.name)
-    saved = true
-    $('save').hidden = true
-    $('message').textContent = 'Lagret! ' + data.name + ' har plass ' + data.rank + ' gjennom tidene.'
-  } catch {
-    if (id === attempt) $('message').textContent = 'Kunne ikke lagre resultatet. Prøv igjen.'
-  } finally {
-    if (id === attempt) $('submit').disabled = false
+    $('message').textContent =
+      error.constructor === Error ? error.message : 'Resultatet ble ikke lagret. Sjekk nettet og prøv igjen.'
+    $('retryScore').hidden = false
   }
 }
 
 const pressed = new Map()
+// Preserve a short tap even if it starts and ends between animation frames.
+const taps = new Map()
 let drag = null
 function steer() {
-  const vals = [...pressed.values()]
+  const vals = [...pressed.values(), ...taps.values()]
   return Number(vals.includes(1)) - Number(vals.includes(-1))
 }
 function pitchInput() {
-  const vals = [...pressed.values()]
+  const vals = [...pressed.values(), ...taps.values()]
   return Number(vals.includes(4)) - Number(vals.includes(-4))
 }
 function clear() {
   pressed.clear()
   drag = null
+  taps.clear()
 }
 function press(key, d) {
   if (mode === 'ready') place(start + d * (jump ? 1 : 0.4))
+  if (mode === 'run' && typeof key === 'number' && !replay) taps.set(key, d)
   pressed.set(key, d)
 }
 addEventListener('keydown', (e) => {
@@ -747,6 +886,7 @@ addEventListener('blur', () => {
 })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    if (runningOut) sound.ambience()
     clear()
     pause()
   }
@@ -767,24 +907,30 @@ for (const [key, d] of [
   b.onclick = (e) => {
     if (!e.detail && mode === 'ready') place(start + d * (jump ? 1 : 0.5))
   }
-  b.onlostpointercapture = (e) => pressed.delete(e.pointerId)
+  b.onlostpointercapture = release
 }
 $('view').onpointerdown = (e) => {
-  if (mode === 'ready') drag = { id: e.pointerId, x: e.clientX, start }
+  if (paused || replay || (mode === 'ready' && drag)) return
+  if (mode === 'ready') drag = { id: e.pointerId, x: e.clientX, start, span: jump ? 22 : scene.openingSpan() }
   else if (mode === 'run' && jump && !r.took) takeoff()
   else if (mode === 'run') press(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1)
   e.target.setPointerCapture(e.pointerId)
 }
 $('view').onpointermove = (e) => {
-  if (drag?.id === e.pointerId)
-    place(drag.start + ((e.clientX - drag.x) * (jump ? 22 : scene.openingSpan())) / innerWidth)
+  if (drag?.id === e.pointerId) place(drag.start + ((e.clientX - drag.x) * drag.span) / innerWidth)
+  else if (mode === 'run' && pressed.has(e.pointerId) && Math.abs(e.clientX - innerWidth / 2) > 10)
+    press(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1)
 }
+$('view').onlostpointercapture = release
 function release(e) {
+  if (e.type === 'pointercancel' || (e.type === 'lostpointercapture' && pressed.has(e.pointerId)))
+    taps.delete(e.pointerId)
   if (drag?.id === e.pointerId) drag = null
   pressed.delete(e.pointerId)
 }
 addEventListener('pointerup', release)
 addEventListener('pointercancel', release)
+screen.orientation?.addEventListener('change', clear)
 
 function updateHud() {
   $('clock').textContent = clock(free ? r.points : r.ms)
@@ -813,6 +959,7 @@ function updateHud() {
   }
   let cue = r.air > 0.38 && r.s > 3 ? 'Hopp · ' + metres(Math.round(r.flight * METRE * 100)) : ''
   if (jump) {
+    showWind(r.s)
     $('lapLabel').textContent = (replay ? 'Reprise · ' : '') + (r.took ? 'Lengde' : 'Til kanten')
     $('clock').textContent = r.took
       ? metres(r.cm || Math.round(r.flight * METRE * 100))
@@ -887,6 +1034,7 @@ function advance() {
     inputs.push([r.tick, input])
     dir = input
   }
+  taps.clear()
   step(r, dir)
   if (dir >= 11) dir -= 16
   if (dir === 2) dir = 0
@@ -904,15 +1052,23 @@ function coast() {
     $('exitReplay').textContent = 'Hopp over'
   }
 }
-let repeatWait = 0
+let runningOut = false
+let repeatWait = 0,
+  lastIdle = -Infinity
 function loop(now) {
   requestAnimationFrame(loop)
   const dt = clamp((now - last) / 1000, 0, 0.12)
   last = now
   if (!document.hidden) menuSnow(now)
   if (paused || hold || document.hidden || cancelFilm) return
-  if (mode !== 'result') scene.adapt(dt)
   elapsed += dt
+  // Leave the physics loop at full cadence. Limit GPU work only while idle.
+  if (touch.matches && !resized && (mode === 'ready' || mode === 'result')) {
+    const menu = document.querySelector('dialog[open]:not(#results):not(#graphics)')
+    if ((menu && !runningOut) || (mode === 'ready' && !pressed.size && !drag && now - lastIdle < 32)) return
+    lastIdle = now
+  }
+  if (mode !== 'result' && (!touch.matches || mode === 'run')) scene.adapt(dt)
   if (mode === 'ready') {
     const d = steer()
     if (jump) {
@@ -941,7 +1097,10 @@ function loop(now) {
       for (const e of r.brushes) if (e.tick === r.tick) sound.branch(e)
       // Detect touchdown in the 120 Hz loop. Several steps can be batched
       // into one animation frame and the last jump step ends the run.
-      if (airborne && r.air === 0 && r.status !== 'crash') sound.land(r, slow)
+      if (airborne && r.air === 0) {
+        for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
+        if (r.status !== 'crash') sound.land(r, slow)
+      }
       acc -= DT
     }
     sound.ambience(r, slow, mountain)
@@ -960,7 +1119,11 @@ function loop(now) {
   } else if (mode === 'coast') {
     post += dt
     const stopped =
-      !jump && r.status === 'finished' ? slideAt(frames.at(-1), skateTime(post), mountain) : null
+      r.status === 'finished'
+        ? jump
+          ? slideAt(frames.at(-1), runoutTime(post), jumpField)
+          : slideAt(frames.at(-1), skateTime(post), mountain)
+        : null
     sound.coast(stopped || r, scene.fall, post)
     if (stopped) $('pace').textContent = Math.round(Math.hypot(stopped.v, stopped.vx, stopped.vy) * KPH)
     if (scene.fall) {
@@ -971,14 +1134,20 @@ function loop(now) {
       updateHud()
       if (scene.fall.settled) quiet += dt
       if (quiet > 0.55) finish()
-    } else if (
-      stopped ? stopped.stoppedFor > 0.49 || post > 4.25 : post > (r.status === 'finished' ? 1.46 : 0.88)
-    )
+    } else if (stopped ? (jump ? post > 0.72 : stopped.stoppedFor > 0.49 || post > 4.25) : post > 0.88)
       finish()
   }
   if (mode === 'result') {
-    if (!quietMotion.matches) orbitTime += dt
-    if (!resized && (quietMotion.matches || now - lastOrbit < 32)) return
+    const gliding = runningOut
+    if (gliding) {
+      post += dt
+      const glide = slideAt(frames.at(-1), runoutTime(post), jumpField)
+      if (glide.stoppedFor > 0.36) {
+        runningOut = false
+        sound.ambience()
+      } else sound.coast(glide, null, post)
+    } else if (!quietMotion.matches) orbitTime += dt
+    if (!resized && !gliding && (quietMotion.matches || now - lastOrbit < 32)) return
     lastOrbit = now
   }
   resized = false
@@ -1032,7 +1201,8 @@ if (import.meta.env.DEV) {
               crash: 420,
             }[name]
         if (!goal) throw Error(name)
-        drop()
+        drop(false, 'Test')
+        runName = ''
         while (r.s < goal && r.status === 'running') {
           if (jump && name === 'fall' && r.took) pressed.set('test', 1)
           advance()

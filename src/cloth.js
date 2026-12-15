@@ -4,7 +4,7 @@ const { sin, cos, sqrt } = Math
 // Numerically integrate the local fabric tangent along each warp yarn.
 // Pole edge pinned, equal arc length in every row. A travelling bend, gravity
 // and tip flutter vary orientation without stretching the printed cross.
-export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff } = {}) {
+export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff, wind } = {}) {
   const pennant = !map
   const cols = pennant ? 14 : 32,
     rows = pennant ? 5 : 16
@@ -37,6 +37,7 @@ export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff }
   }
   const mesh = new T.Mesh(cloth, mat)
   mesh.position.set(x, y, -s)
+  if (wind) mesh.rotation.y = Math.atan2(-wind.along, -wind.cross) - 0.24
   mesh.castShadow = mesh.receiveShadow = true
   scene.add(mesh)
   const phase = x * 0.036 + s * 0.013
@@ -44,7 +45,8 @@ export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff }
   const update = (time) => {
     const gust = (0.5 - 0.5 * cos(0.82 * time + phase)) ** 4
     const billow = 0.48 + 0.42 * gust + 0.13 * sin(1.12 * time + 0.28 * x)
-    const travel = time * (pennant ? 5.4 : 4.3) + phase
+    const travel =
+      time * (wind ? 0.52 + Math.hypot(wind.along, wind.cross) : 1) * (pennant ? 5.4 : 4.3) + phase
     for (let j = 0; j <= rows; j++) {
       const v = j / rows - 0.5
       let px = 0,

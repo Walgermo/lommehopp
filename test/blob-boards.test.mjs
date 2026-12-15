@@ -39,7 +39,10 @@ test('Samtidige opprettelser og oppdateringer beholder begge spillernes resultat
   const b = open().race
   await Promise.all([a.save(day, 'B', 7000), b.save(day, 'A', 8000)])
   await Promise.all([a.save(day, 'b', 6000), b.save(day, 'a', 6100)])
-  assert.equal((await a.save(day, 'A', 6900)).rank, 2)
+  assert.equal((await a.save(day, 'A', 6900)).improved, false)
+  assert.equal((await a.save(day, 'A', 6100)).improved, false)
+  assert.equal((await a.save('2026-12-16', 'A', 6900)).improved, true)
+  assert.equal((await a.save('2026-12-16', 'A', 6400)).improved, true)
   assert.deepEqual(await open().race.list('', day), [
     { name: 'b', ms: 6000 },
     { name: 'a', ms: 6100 },

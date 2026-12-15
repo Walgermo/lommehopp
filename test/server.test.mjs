@@ -71,8 +71,9 @@ test('Serveren beregner tiden fra styredata og beholder beste tid etter omstart'
     assert.equal(response.status, 200)
     return response.json()
   }
-  assert.deepEqual(await submit('Åse', fast), { name: 'Åse', ms: fast.ms, rank: 1 })
-  assert.equal((await submit(' åse ', slow)).rank, 1)
+  assert.deepEqual(await submit('Åse', fast), { name: 'Åse', ms: fast.ms, rank: 1, improved: true })
+  assert.equal((await submit(' åse ', slow)).improved, false)
+  assert.equal((await submit('Åse', fast)).improved, false)
   assert.equal((await submit('Bob', slow)).rank, 2)
   const expected = [
     { name: 'Åse', ms: fast.ms },
@@ -223,8 +224,8 @@ test('Lengste verifiserte hopp vinner hver periode, uavhengig av tidsjakten', as
     assert.equal(response.status, 200)
     return response.json()
   }
-  assert.deepEqual(await save('Åse', long), { name: 'Åse', ms: long.cm, rank: 1 })
-  assert.equal((await save('åSE', short)).rank, 1)
+  assert.deepEqual(await save('Åse', long), { name: 'Åse', ms: long.cm, rank: 1, improved: true })
+  assert.equal((await save('åSE', short)).improved, false)
   assert.equal((await save('Bob', short)).rank, 2)
   assert.deepEqual(await (await fetch(live.api + '?sport=jump')).json(), {
     scores: [
@@ -235,7 +236,7 @@ test('Lengste verifiserte hopp vinner hver periode, uavhengig av tidsjakten', as
   assert.deepEqual(await live.list('all'), [])
   assert.equal((await live.post({ name: 'Åse', start: 0, inputs: [] })).status, 200)
   now += 24 * 3600 * 1000
-  assert.equal((await save('Bob', long)).rank, 1)
+  assert.equal((await save('Bob', long)).improved, true)
   await live.close()
   const next = await launch(t, { dbPath, now: () => now })
   const jumps = async (period) =>

@@ -1,6 +1,6 @@
 import { flutter } from './cloth.js'
 import * as T from 'three'
-import { profile, grade, EDGE, hill } from './jump.js'
+import { profile, grade, EDGE, hill, jumpWind } from './jump.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { METRE } from './physics.js'
 
@@ -106,7 +106,12 @@ export function stadium(scene) {
     // The opposite marker is a small triangular cloth pennant.
     if (j % 2 === 1) {
       pin(8.35, y + 0.61, s, 0.042, 1.8, wood)
-      flags.push(flutter(scene, 8.35, y + 1.24, s, 0.96, 0.54, { color: n === 300 ? red : 0x275587 }))
+      flags.push(
+        flutter(scene, 8.35, y + 1.24, s, 0.96, 0.54, {
+          wind: jumpWind(s),
+          color: n === 300 ? red : 0x275587,
+        }),
+      )
     }
   }
   const tex = new T.CanvasTexture(canvas)

@@ -57,7 +57,8 @@ export function blobBoards({ sdk = () => import('@vercel/blob'), prefix = 'lomme
         for (let attempt = 0; ; attempt++) {
           const { rows, etag } = await load()
           const existing = rows.find(([date, nick]) => date === day && nick.toLowerCase() === player)
-          if (!existing || better(ms, existing[2])) {
+          const improved = !existing || better(ms, existing[2])
+          if (improved) {
             if (existing) existing.splice(1, 2, name, ms)
             else rows.push([day, name, ms])
             const recent = rows.filter(([date]) => date > cutoff)
@@ -81,7 +82,7 @@ export function blobBoards({ sdk = () => import('@vercel/blob'), prefix = 'lomme
           const personal = all.get(player)[2]
           let rank = 1
           for (const [, , score] of all.values()) if (better(score, personal)) rank++
-          return { name, ms, rank }
+          return { name, ms, rank, improved }
         }
       },
     }

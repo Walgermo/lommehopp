@@ -1,6 +1,7 @@
+import { slideAt, runoutTime } from '../src/finish.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createJump, stepJump, EDGE, HILL, profile } from '../src/jump.js'
+import { createJump, stepJump, EDGE, HILL, profile, styleMarks, jumpWind, jumpField } from '../src/jump.js'
 import { collision } from '../src/fall.js'
 function fly(start, sats = Infinity, trim = 0) {
   const r = createJump(start)
@@ -49,4 +50,35 @@ test('Alle 19 startbommer gir muligheter til å lande og falle', () => {
       bestCm: Math.max(...valid.map((r) => r.cm)),
     }),
   )
+})
+
+test('Vind og stil følger hoppet, uavhengig av klokke eller bildefrekvens', () => {
+  const launch = jumpWind(EDGE)
+  assert.ok(launch.along < 0 && jumpWind(EDGE + 32).along > 0)
+  assert.deepEqual(jumpWind(0), launch)
+  const glider = fly(0),
+    controlled = fly(0, 62.9, -0.37)
+  assert.ok(Math.abs(controlled.x) > 0.001)
+  assert.ok(styleMarks(controlled).total > styleMarks(glider).total)
+  assert.deepEqual(styleMarks(controlled), styleMarks(fly(0, 62.9, -0.37)))
+  assert.equal(styleMarks({ ...controlled, status: 'crash' }), null)
+  const { takeoff, flight, landing, total } = styleMarks(controlled)
+  assert.equal(takeoff + flight + landing, total)
+  assert.ok(Number.isInteger(total * 2) && total <= 20)
+})
+
+test('Unnarennet flater ut før sladden, stopper og endrer aldri lengde eller stil', () => {
+  for (let gate = -9; gate <= 9; gate++) {
+    const f = fly(gate),
+      saved = structuredClone(f)
+    const first = slideAt(f, runoutTime(0.72), jumpField)
+    assert.ok(first.s > f.s && first.v > 0)
+    const end = slideAt(f, runoutTime(7), jumpField)
+    assert.ok(end.s > EDGE + 142 * HILL && end.stoppedFor > 0.36)
+    assert.equal(end.v, 0)
+    assert.equal(end.y, profile(end.s))
+    assert.equal(end.cm, f.cm)
+    assert.deepEqual(styleMarks(end), styleMarks(f))
+    assert.deepEqual(f, saved)
+  }
 })

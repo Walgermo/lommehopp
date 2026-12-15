@@ -206,14 +206,7 @@ export function tracks(parts, nx, ny, terrain) {
       else if (r.status === 'finished' && !terrain.endless) {
         const f = frames[r.tick - 1],
           dt = (t - r.tick) / 120
-        if (!terrain.jump) move(slideAt(f, dt, terrain))
-        else
-          move({
-            ...f,
-            s: f.s + dt * f.v,
-            x: f.x + dt * f.vx,
-            sink: Math.max(0.009, f.sink * Math.exp(-dt * 3)),
-          })
+        move(slideAt(f, dt, terrain))
       }
       if (t % 4 === 0) evolve()
     }
