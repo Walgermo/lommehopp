@@ -1,0 +1,72 @@
+import * as T from 'three'
+
+export function makeRig(template) {
+  const root = template.clone()
+  const parts = Object.fromEntries(root.children.map((o) => [o.name, o]))
+  const { torso, head } = parts
+  const joints = {}
+  function joint(name, part, x, y, z) {
+    const node = new T.Object3D()
+    node.name = name + 'Anchor'
+    node.position.set(x, y, z)
+    part.add(node)
+    joints[name] = node
+  }
+  for (const side of ['L', 'R']) {
+    const s = side === 'L' ? -1 : 1
+    const shin = parts['shin' + side]
+    const boot = parts['boot' + side]
+    // The boot stays level in play and travels with the shin in a fall.
+    shin.add(boot)
+    delete parts['boot' + side]
+    joint('ankle' + side, boot, s * 0.085, 0.162, 0)
+    joint('knee' + side, shin, s * 0.085, 0.362, -0.035)
+    joint('hip' + side, torso, s * 0.082, 0.693, 0.011)
+    joint('shoulder' + side, torso, s * 0.206, 1.146, 0.002)
+    joint('elbow' + side, parts['arm' + side], s * 0.211, 0.904, 0.031)
+    joint('wrist' + side, parts['forearm' + side], s * 0.185, 0.666, 0.058)
+  }
+  joint('head', head, 0, 0, 0)
+  joint('neck', torso, 0, 1.3, -0.022)
+  const pivot = new T.Vector3(0, 0.162, 0)
+  const rotation = new T.Euler(0, 0, 0, 'ZXY')
+  const delta = new T.Quaternion()
+  const swivel = new T.Quaternion()
+  const flexible = Object.values(parts)
+    .filter((p) => p !== parts.ski)
+    .map((body) => ({
+      body,
+      offset: body.position.clone().sub(pivot),
+      q: body.quaternion.clone().normalize(),
+    }))
+  const boots = [root.getObjectByName('bootL'), root.getObjectByName('bootR')]
+  function pose(lean, air, time, impact) {
+    air = T.MathUtils.clamp(air, 0, 1)
+    impact = T.MathUtils.clamp(impact, 0, 1)
+    // Decomposing the ragdoll matrices can introduce minute scale drift.
+    // Reset the exact contact frame so repeated falls start identically.
+    parts.ski.position.set(0, 0, 0)
+    parts.ski.quaternion.identity()
+    parts.ski.scale.setScalar(1)
+    delta.setFromEuler(rotation.set(-air * 0.107 - impact * 0.125, 0, -lean * 0.38, 'ZXY'))
+    for (const { body, offset, q } of flexible) {
+      body.scale.setScalar(1)
+      body.position.copy(offset).applyQuaternion(delta).add(pivot)
+      body.quaternion.multiplyQuaternions(delta, q)
+    }
+    for (const boot of boots) {
+      boot.quaternion.copy(boot.parent.quaternion).invert()
+      boot.position.copy(boot.parent.position).negate().applyQuaternion(boot.quaternion)
+    }
+    swivel.setFromEuler(
+      rotation.set(
+        air * 0.085 + 0.018 * Math.sin(time * 3) - impact * 0.14,
+        -lean * 0.28,
+        lean * 0.13,
+        'XYZ',
+      ),
+    )
+    head.quaternion.multiply(swivel)
+  }
+  return { root, pose, parts, joints }
+}

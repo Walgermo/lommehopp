@@ -11,6 +11,10 @@ export function winterMenus() {
     h,
     previous = 0,
     elapsed = 0
+  // A single fan of snow crystals on arrival. Keep the centre clear
+  // and use the existing canvas so the burst cannot intercept input.
+  let crystals = [],
+    burstAt = 0
   const margin = 17
   const jitter = () => Math.random() - 0.5
   const start = (d) => {
@@ -82,6 +86,23 @@ export function winterMenus() {
       ctx.strokeStyle = top ? '#ffffffa8' : 'white'
       ctx.stroke()
     }
+    if (crystals.length && !reduce.matches) {
+      const sec = (performance.now() - burstAt) / 1000
+      if (sec > 1.15) crystals = []
+      ctx.save()
+      for (const flake of crystals) {
+        const age = sec - flake.delay
+        if (age < 0 || age > 0.94) continue
+        const x = (flake.side < 0 ? w : 0) + flake.side * (7 + age * flake.speed)
+        const y = 10 + age * (age * 320 - flake.lift)
+        ctx.globalAlpha = (1 - age / 0.94) ** 1.4
+        ctx.fillStyle = flake.color
+        ctx.beginPath()
+        ctx.ellipse(x, y, flake.size, flake.size * 0.6, age * 7 + flake.delay * 25, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.restore()
+    }
     for (const flake of flakes) {
       const f = flake
       const edge = Math.min(f.x, w - f.x)
@@ -114,6 +135,21 @@ export function winterMenus() {
     }
     // Nested dialogs can occur in either DOM order.
     const visible = document.activeElement?.closest('dialog[open]') || d
+    if (visible.hasAttribute('data-burst')) {
+      visible.removeAttribute('data-burst')
+      const record = visible.classList.contains('record-run')
+      burstAt = performance.now()
+      crystals = reduce.matches
+        ? []
+        : Array.from({ length: record ? 62 : 38 }, (_, i) => ({
+            side: i % 2 ? 1 : -1,
+            delay: Math.random() * 0.15,
+            speed: Math.random() * 105 + 12,
+            lift: Math.random() * 150 - 98,
+            size: Math.random() * 3 + 1.5,
+            color: i % 3 === 0 ? '#fff' : record ? '#ffb526' : '#61b2ef',
+          }))
+    } else if (visible.id !== 'results') crystals = []
     if (visible !== front || visible.clientWidth !== w || visible.scrollHeight !== h) {
       start(visible)
       drift(0)

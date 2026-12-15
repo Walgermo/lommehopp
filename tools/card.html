@@ -17,7 +17,8 @@
       import { createMountain } from '/src/freeride.js'
       const free = new URLSearchParams(location.search).has('fri')
       const mountain = free ? createMountain(123456) : undefined
-      const jump = new URLSearchParams(location.search).has('jump')
+      const points = new URLSearchParams(location.search).has('points')
+      const jump = points || new URLSearchParams(location.search).has('jump')
       const renderer = new T.WebGLRenderer({
         canvas: document.getElementById('stage'),
         antialias: true,
@@ -130,7 +131,13 @@
         c.font = '700 27px "Barlow Condensed"'
         c.fillStyle = '#bfd9ed'
         c.fillText(
-          free ? 'FRIKJØRING    /    POENG' : jump ? 'SKIHOPP    /    LENGDE' : 'GRANSKARET    /    33,6 M',
+          free
+            ? 'FRIKJØRING    /    POENG'
+            : points
+              ? 'SKIHOPP    /    TOTALPOENG'
+              : jump
+                ? 'SKIHOPP    /    LENGDE'
+                : 'GRANSKARET    /    33,6 M',
           69,
           163,
         )
@@ -138,8 +145,8 @@
         c.fillStyle = '#ffffff'
         if (general) {
           c.font = 'italic 800 88px "Barlow Condensed"'
-          c.fillText(free ? 'FINN DIN' : jump ? 'HVOR LANGT' : 'FINN RASKESTE', 58, 296)
-          c.fillText(free ? 'EGEN LINJE' : jump ? 'HOPPER DU?' : 'VEI NED!', 58, 386)
+          c.fillText(free ? 'FINN DIN' : points ? 'SLÅ MIN' : jump ? 'HVOR LANGT' : 'FINN RASKESTE', 58, 296)
+          c.fillText(free ? 'EGEN LINJE' : points ? 'POENGSUM!' : jump ? 'HOPPER DU?' : 'VEI NED!', 58, 386)
         }
         shape('#fa3825', [
           [73, 455],
@@ -157,7 +164,9 @@
             : jump
               ? general
                 ? 'PRØV BAKKEN'
-                : 'HOPP LENGER!'
+                : points
+                  ? 'SLÅ POENGENE!'
+                  : 'HOPP LENGER!'
               : general
                 ? 'SLIPP HOPPEREN'
                 : 'SLÅ TIDEN MIN!',

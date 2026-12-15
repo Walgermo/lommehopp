@@ -107,3 +107,15 @@ test('Node-funksjonen verifiserer forhåndstolket JSON og deler resultat på tve
   assert.equal(path, '/duell/' + ms)
   assert.equal((await fetch(base + path + '.png')).status, 200)
 })
+
+test('Delt lagring beholder detaljene fra beste hopp og beste fall separat', async () => {
+  const open = store()
+  const day = '2026-12-15'
+  await open().points.save(day, 'Ski', 900, { cm: 261 })
+  await open().points.save(day, 'Ski', 920, { cm: 258 })
+  await open().points.save(day, 'Ski', 850, { cm: 275 })
+  await open().fall.save(day, 'Ski', 213, { headFirst: true })
+  assert.deepEqual(await open().points.list('', day), [{ name: 'Ski', ms: 920, details: { cm: 258 } }])
+  assert.deepEqual(await open().fall.list('', day), [{ name: 'Ski', ms: 213, details: { headFirst: true } }])
+  assert.deepEqual(await open().jump.list('', day), [])
+})

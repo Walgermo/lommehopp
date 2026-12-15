@@ -2603,3 +2603,314 @@ body:not([data-mode='ready']) #credits {
     bottom: calc(env(safe-area-inset-bottom, 0px) + 48px);
   }
 }
+
+/* Switch between events without mixing scores and historical lengths. */
+#boardTypes {
+  display: flex;
+  gap: 14px;
+  border-bottom: 1px solid #12355232;
+  margin-bottom: 9px;
+}
+#boardTypes button {
+  font: 700 17px var(--sport);
+  color: #435e79;
+  height: 44px;
+  background: none;
+  padding: 0 2px;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+}
+#boardTypes [aria-pressed='true'] {
+  border-color: #ee371e;
+  color: var(--ink);
+}
+.breakdown {
+  grid-column: 2/-1;
+  font-size: 13px;
+  color: #425d78;
+  margin-top: -5px;
+}
+#marks,
+#crashScore {
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px;
+  background: linear-gradient(115deg, #102845, #1c436a);
+  color: white;
+  font-variant-numeric: tabular-nums;
+  border-radius: 14px;
+}
+#pointsSplit,
+#fallData {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: #cee4fa;
+  font-size: 14px;
+}
+#pointsSplit b,
+#fallData b {
+  font: 700 22px var(--sport);
+  color: white;
+  margin-left: 6px;
+}
+#judges {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  text-align: center;
+}
+#judges > * {
+  padding: 4px 0;
+  border-radius: 6px;
+  background: #f2f9ff;
+  color: var(--ink);
+  font: 700 18px var(--sport);
+}
+#judges s {
+  background: #ffffff14;
+  color: #cdddf0;
+  text-decoration-color: #ff947f;
+  text-decoration-thickness: 2px;
+}
+.fallLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+#fallTitle {
+  font: italic 800 24px var(--sport);
+}
+#headBonus {
+  padding: 4px 9px;
+  color: #28220e;
+  background: #ffca50;
+  border-radius: 7px;
+  transform: rotate(-3deg);
+  font: italic 800 18px var(--sport);
+  text-transform: uppercase;
+}
+#fallRank,
+#retryFall {
+  background: #ffffff14;
+  color: white;
+  font-size: 15px;
+  padding-inline: 5px;
+  min-height: 40px;
+  height: auto;
+  border-radius: 8px;
+}
+#results:has(#crashScore:not([hidden])) #resultTitle {
+  text-transform: none;
+}
+#results.has-points .stats,
+#results.with-fall .stats {
+  padding-block: 9px;
+  margin-bottom: 10px;
+}
+#results.record-run #resultLabel::before {
+  content: '★';
+  margin-right: 6px;
+  color: #d67e00;
+}
+#results.record-run #resultTitle {
+  width: fit-content;
+  padding-right: 6px;
+}
+@media (max-width: 940px), (max-height: 740px) {
+  #results #resultTitle {
+    margin-block: 5px 10px;
+  }
+  #pointsSplit,
+  #fallData {
+    font-size: 13px;
+  }
+  #pointsSplit b,
+  #fallData b {
+    font-size: 18px;
+    margin-left: 4px;
+  }
+  #marks,
+  #crashScore {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  #judges > * {
+    font-size: 16px;
+    padding: 2px 0;
+  }
+  #fallTitle {
+    font-size: 19px;
+  }
+  #headBonus {
+    font-size: 15px;
+  }
+}
+@media (max-width: 374px), (max-height: 610px) {
+  #pointsSplit,
+  #fallData {
+    font-size: 12px;
+  }
+  #pointsSplit b,
+  #fallData b {
+    font-size: 16px;
+  }
+  #fallData b {
+    display: block;
+    margin: 0;
+  }
+  #marks,
+  #crashScore {
+    padding: 6px 8px;
+  }
+  #results .pair button {
+    min-width: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #results[open] {
+    --enter: cubic-bezier(0.22, 0.78, 0.19, 1);
+    animation: result-in 0.24s var(--enter);
+  }
+  #results[open] #resultTitle {
+    transform-origin: left center;
+    animation: score-in 0.32s var(--enter) both;
+  }
+  #results[open] .stats > div,
+  #results[open] #pointsSplit,
+  #results[open] #fallData,
+  #results[open] #judges > * {
+    animation: stat-in 0.21s var(--enter) backwards;
+    animation-delay: calc(80ms + 45ms * var(--i, 0));
+  }
+  #results .stats > div:nth-child(2) {
+    --i: 1;
+  }
+  #results .stats > div:nth-child(3) {
+    --i: 2;
+  }
+  #results[open] #judges > * {
+    animation-delay: calc(155ms + 38ms * var(--i));
+  }
+  #results[open] #headBonus {
+    animation: bonus-in 0.32s 0.18s var(--enter) both;
+  }
+  #results[open].record-run #resultTitle {
+    background: linear-gradient(110deg, var(--ink) 40%, #5188ba 46%, #e1f6ff 50%, #5188ba 54%, var(--ink) 60%)
+      100% 0 / 300% 100%;
+    background-clip: text;
+    color: transparent;
+    animation:
+      score-in 0.32s var(--enter) both,
+      record-flash 0.8s 0.32s ease-out forwards;
+  }
+  @keyframes result-in {
+    from {
+      opacity: 0;
+      transform: translate(12px, 10px) scale(0.98);
+    }
+  }
+  @keyframes score-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.91);
+    }
+    72% {
+      opacity: 1;
+      transform: scale(1.025);
+    }
+    to {
+      transform: none;
+    }
+  }
+  @keyframes stat-in {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+  @keyframes bonus-in {
+    from {
+      opacity: 0;
+      transform: scale(1.35) rotate(-13deg);
+    }
+    70% {
+      opacity: 1;
+      transform: scale(0.96) rotate(-2deg);
+    }
+    to {
+      transform: rotate(-3deg);
+    }
+  }
+  @keyframes record-flash {
+    to {
+      background-position: 0% 0;
+    }
+  }
+}
+
+@media (max-height: 470px) and (orientation: landscape) {
+  #results[open] {
+    display: flex;
+    flex-direction: column;
+    padding: 15px 12px;
+  }
+  #results > * {
+    flex-shrink: 0;
+  }
+  #results #resultLabel {
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+  #results #resultTitle {
+    margin: 4px 0 7px;
+    font-size: 30px;
+  }
+  #results #technique,
+  #results.with-fall .stats {
+    order: 1;
+  }
+  #results #movie,
+  #results #movieLinks,
+  #results #movieNote {
+    order: 2;
+  }
+  #results #movie {
+    align-self: center;
+  }
+  #results.has-points .stats {
+    margin: 0 0 5px;
+    padding: 4px 0;
+  }
+  #results.with-fall #message {
+    order: 1;
+  }
+  #results #fallRank {
+    font-size: 13px;
+  }
+  #results #fallData b {
+    display: inline;
+    margin-left: 3px;
+  }
+  #results #crashScore {
+    gap: 5px;
+  }
+  #results .actions .primary {
+    margin-top: 0;
+  }
+  #results .pair button {
+    flex-shrink: 1;
+  }
+}
+@media (max-width: 610px) and (orientation: landscape) {
+  #results #fallData b {
+    display: block;
+    margin-left: 0;
+  }
+}
+@media (forced-colors: active) {
+  #results[open].record-run #resultTitle {
+    color: CanvasText;
+  }
+}

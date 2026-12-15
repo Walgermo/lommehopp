@@ -1,3 +1,4 @@
+import { formatPoints } from '../src/jump-score.js'
 import { mountainName } from '../src/freeride.js'
 import { readFileSync } from 'node:fs'
 import { crc32, deflate, inflateSync } from 'node:zlib'
@@ -33,13 +34,19 @@ function chunk(code, body) {
   packet.writeUInt32BE(crc32(packet.subarray(4, -4)), body.length + 8)
   return packet
 }
-async function render(ms, jump, free) {
-  const file = free ? './fri.deflate' : jump ? './jump.deflate' : './template.deflate'
+async function render(ms, jump, free, points) {
+  const file = points
+    ? './points.deflate'
+    : free
+      ? './fri.deflate'
+      : jump
+        ? './jump.deflate'
+        : './template.deflate'
   const template = (templates[file] ??= inflateSync(readFileSync(new URL(file, import.meta.url))))
   const raw = Buffer.alloc(height * scanline)
   for (let y = 0; y < height; y++)
     template.copy(raw, y * scanline + 1, y * (scanline - 1), (y + 1) * (scanline - 1))
-  const str = free ? String(ms) : jump ? displayDistance(ms) : displayTime(ms)
+  const str = points ? formatPoints(ms) : free ? String(ms) : jump ? displayDistance(ms) : displayTime(ms)
   let cursor = 50
   for (const glyph of str) {
     if (glyph === ' ') {
@@ -70,20 +77,20 @@ async function render(ms, jump, free) {
     chunk('IEND', Buffer.alloc(0)),
   ])
 }
-export function poster(ms, jump = false, free = false) {
-  const key = free ? 'fri:' + ms : jump ? 'jump:' + ms : 'race:' + ms
+export function poster(ms, jump = false, free = false, points = false) {
+  const key = points ? 'points:' + ms : free ? 'fri:' + ms : jump ? 'jump:' + ms : 'race:' + ms
   if (!Number.isSafeInteger(ms) || ms <= 0 || ms > (free ? 999999 : jump ? 30000 : 60000))
     throw Error('Ugyldig resultat')
   if (recent.has(key)) return recent.get(key)
   if (recent.size >= 16) recent.delete(recent.keys().next().value)
-  const png = render(ms, jump, free).catch((err) => {
+  const png = render(ms, jump, free, points).catch((err) => {
     recent.delete(key)
     throw err
   })
   recent.set(key, png)
   return png
 }
-export function metadata(html, origin, ms, jump = false, seed, endless) {
+export function metadata(html, origin, ms, jump = false, seed, endless, points = false) {
   const href =
     origin +
     (seed
@@ -92,7 +99,7 @@ export function metadata(html, origin, ms, jump = false, seed, endless) {
         : '/?fri=' + seed
       : jump
         ? ms
-          ? '/hopp/' + ms
+          ? (points ? '/hopp/p/' : '/hopp/') + ms
           : '/?hopp'
         : ms
           ? '/duell/' + ms
@@ -107,6 +114,10 @@ export function metadata(html, origin, ms, jump = false, seed, endless) {
       'Fjell ' +
       seed +
       ' i Lommehopp. Kjør din egen linje med tette passeringer, S-svinger og myke landinger.'
+  } else if (points) {
+    title = ms ? 'Slår du ' + formatPoints(ms) + ' poeng i Hagehoppet?' : 'Lommehopp – Hagehoppet'
+    description =
+      'Treff satsen, finn balansen i svevet og land mykt. Lengde, stil og vind avgjør poengsummen.'
   } else if (jump) {
     title = ms
       ? 'Hopper du lenger enn ' + displayDistance(ms) + ' i Lommehopp?'

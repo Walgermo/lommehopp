@@ -48,9 +48,9 @@ export function blobBoards({ sdk = () => import('@vercel/blob'), prefix = 'lomme
         return [...best(rows, from, to)]
           .sort(([a, x], [b, y]) => order * (x[2] - y[2]) || Buffer.compare(Buffer.from(a), Buffer.from(b)))
           .slice(0, 20)
-          .map(([, [, name, ms]]) => ({ name, ms }))
+          .map(([, [, name, ms, details]]) => (details ? { name, ms, details } : { name, ms }))
       },
-      async save(day, name, ms) {
+      async save(day, name, ms, details) {
         const { put, BlobPreconditionFailedError } = await sdk()
         const player = name.toLowerCase()
         const cutoff = new Date(Date.parse(day) - 7 * 86400000).toISOString().slice(0, 10)
@@ -59,8 +59,9 @@ export function blobBoards({ sdk = () => import('@vercel/blob'), prefix = 'lomme
           const existing = rows.find(([date, nick]) => date === day && nick.toLowerCase() === player)
           const improved = !existing || better(ms, existing[2])
           if (improved) {
-            if (existing) existing.splice(1, 2, name, ms)
-            else rows.push([day, name, ms])
+            const fields = details ? [name, ms, details] : [name, ms]
+            if (existing) existing.splice(1, existing.length - 1, ...fields)
+            else rows.push([day, ...fields])
             const recent = rows.filter(([date]) => date > cutoff)
             const snapshot = [...best(rows, '', cutoff).values(), ...recent]
             try {
@@ -91,6 +92,8 @@ export function blobBoards({ sdk = () => import('@vercel/blob'), prefix = 'lomme
     free: (seed) => board(seed < 0 ? 'tur/' + -seed : 'fri/' + seed, -1),
     race: board('granskaret-v2', 1),
     jump: board('mini', -1),
+    points: board('jump-points', -1),
+    fall: board('falls', -1),
     close() {},
   }
 }

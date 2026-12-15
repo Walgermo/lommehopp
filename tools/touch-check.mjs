@@ -90,9 +90,12 @@ try {
     await p.getByText(/Lagret · Mobiltest/).waitFor()
     if (q === '?hopp') {
       assert.ok(await p.isVisible('#marks'))
-      const length = await p.textContent('#resultTitle')
+      assert.equal(await p.locator('#judges b').count(), 3)
+      assert.equal(await p.locator('#judges s').count(), 2)
+      const points = await p.textContent('#resultTitle')
+      assert.match(points, /^\d+,\d p$/)
       await frame(50)
-      assert.equal(await p.textContent('#resultTitle'), length)
+      assert.equal(await p.textContent('#resultTitle'), points)
     }
     await tap('#ranking')
     for (const period of ['day', 'week', 'all']) {
@@ -116,8 +119,30 @@ try {
     await p.setViewportSize(q === '?hopp' ? { width: 844, height: 390 } : { width: 360, height: 740 })
   }
   assert.equal(posts.length, 3)
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await open('')
+  await p.locator('#slider').evaluate((el) => {
+    el.value = 4
+    el.dispatchEvent(new Event('input'))
+  })
+  await tap('#drop')
+  for (let i = 0; i < 60 && (await frame()) !== 'coast'; i++) {}
+  await tap('#exitReplay')
+  await p.locator('#headBonus').waitFor()
+  assert.equal(await p.textContent('#resultTitle'), '233 fallpoeng')
+  assert.equal(await p.locator('#results').evaluate((el) => el.getAnimations({ subtree: true }).length), 0)
+  await tap('#fallRank')
+  await p.locator('.row.mine').waitFor()
+  assert.match(await p.textContent('.row.mine'), /233 p.*Hodestups/)
+  await tap('#board .x')
+  await tap('#fallReplay')
+  await frame(3)
+  await tap('#exitReplay')
+  assert.equal(posts.length, 4)
   assert.deepEqual(errors, [])
-  console.log('Touch, multi-touch, cancellation, nickname, 3 automatic saves, 9 rankings and replays passed')
+  console.log(
+    'Touch, multi-touch, cancellation, nickname, jump points, rankings, head-first bonus, reduced motion and replays passed',
+  )
 } finally {
   await browser.close()
   app.close()

@@ -95,7 +95,18 @@ Bruk ↓ eller ← for å løfte tuppen og ↑ eller → for å senke den. Måle
 
 Vindpilen viser hvor det blåser, med styrke i m/s. Opp er medvind og ned er motvind. Før sats ser du vinden ved hoppkanten. I svevet ser du vinden der du er. Den påvirker løft, luftmotstand og sideveis avdrift. Vinden på hvert punkt er lik for alle.
 
-Du kan få 5 stilpoeng for sats, 5 for et stødig svev nær 15° og 10 for en myk landing med skien parallelt med bakken. Lengden avgjør plasseringen på topplisten. Ved landing låses resultatet mens hopperen fortsetter ned unnarennet og bremser.
+**Hoppoeng** er summen av lengde, stil og vind. Resultatet låses ved landing mens hopperen fortsetter ned unnarennet og bremser.
+
+- Ved K-punktet på 3,00 m får du 60 lengdepoeng. Hver centimeter over eller under gir 0,3 poeng i tillegg eller trekk.
+- Fem simulerte dommere gir opptil 20 poeng hver. De vektlegger sats, stødig svev nær 15° og myk landing litt ulikt. Høyeste og laveste karakter strykes. Tre tellende karakterer gir opptil 60 stilpoeng.
+- Vinden måles langs bakken for hvert tidssteg i svevet. Motvind gir 1,8 poeng i trekk per m/s og medvind gir 2,4 i tillegg, vektet etter tiden i hver vind. Sidevind påvirker flygingen.
+- Poengmodellen bygger på [FIS’ forklaring av hoppresultater](https://medias4.fis-ski.com/pdf/2026/JP/3190/2026JP3190SLRF.pdf). Lengde- og vindfaktorene er egne spillverdier for Hagehoppet. Eldre rekorder ligger i Lengdearkiv. Gamle lengdeutfordringer virker fortsatt.
+
+### Beste fall
+
+Trykk på pokalen og velg **Beste fall**. Alle grener konkurrerer på samme liste. Et fysisk fall kan gi poeng selv om hoppet eller løpet ble underkjent. I frikjøring beholder du også de vanlige turpoengene.
+
+Hver centimeter overkroppen beveger seg gir 0,5 poeng og en hel rotasjon gir 60. Støtet gir 0,3 ganger kvadratet av høyeste støthastighet i km/t. Vi måler farten inn mot underlaget som et mål på styrken på støtet. En løs ski gir ingen ekstra poeng. Når hodet leder det første tydelige kroppstreffet i snøen, ganges grunnpoengene med 1,5 én gang. De første ti simulerte sekundene teller, eller til kroppen ligger stille. «Hopp over» påvirker ikke poengsummen.
 
 ### Samlingen
 

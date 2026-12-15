@@ -246,6 +246,11 @@
       <h2 id="boardTitle">
         <svg><use href="#trophy" /></svg>Toppliste
       </h2>
+      <div id="boardTypes" role="group" aria-label="Konkurranse">
+        <button data-board="normal" aria-pressed="true">Fjellside</button>
+        <button data-board="fall" aria-pressed="false">Beste fall</button>
+        <button data-board="legacy" aria-pressed="false" hidden>Lengdearkiv</button>
+      </div>
       <div id="boardCourse"></div>
       <div id="tabs" role="group" aria-label="Periode">
         <button data-tab="day">I dag</button><button data-tab="week">Denne uka</button
@@ -322,7 +327,18 @@
         <div>Lengste hopp<b id="jump"></b></div>
         <div>Distanse<b id="distance"></b></div>
       </div>
-      <div id="marks" hidden><strong></strong><span></span></div>
+      <div id="marks" hidden>
+        <div id="pointsSplit"></div>
+        <div id="judges" aria-label="Stilkarakterer"></div>
+      </div>
+      <div id="crashScore" hidden>
+        <div class="fallLine">
+          <strong id="fallTitle"></strong><b id="headBonus" hidden>Hodestups ×1,5</b>
+        </div>
+        <div id="fallData"></div>
+        <button id="fallRank">Se beste fall →</button>
+        <button id="retryFall" hidden>Prøv igjen</button>
+      </div>
       <p id="technique" hidden></p>
       <p id="message" aria-live="polite"></p>
       <button id="retryScore" hidden>Prøv å lagre igjen</button>

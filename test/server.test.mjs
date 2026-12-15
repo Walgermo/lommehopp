@@ -392,3 +392,75 @@ test('Serveren verifiserer turen etter oppretting og avviser videre kjøring ett
   assert.equal((await (await post(300)).json()).ms, 88)
   assert.equal((await post(410)).status, 422)
 })
+
+async function ranked(base, query, body, endpoint = 'scores') {
+  return fetch(base + '/api/' + endpoint + '?' + query, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+test('Et kortere hopp med bedre stil kan vinne. Gamle lengder og nye poeng holdes adskilt', async (t) => {
+  const { base, api } = await launch(t)
+  const query = 'sport=jump&scoring=points'
+  const jump = (name, end) => ({
+    name,
+    start: 0,
+    inputs: [
+      [372, 2],
+      [383, -1],
+      [end, 0],
+    ],
+    total: 9999,
+    style: 600,
+  })
+  const longer = await (await ranked(base, query, jump('Lang', 408))).json()
+  const shorter = await (await ranked(base, query, jump('Stil', 414))).json()
+  assert.equal(shorter.rank, 1)
+  assert.ok(longer.details.cm > shorter.details.cm)
+  assert.equal(shorter.ms, 1022)
+  assert.equal(longer.ms, 1019)
+  assert.equal((await (await ranked(base, query, jump('Stil', 408))).json()).improved, false)
+  for (const period of ['day', 'week', 'all']) {
+    const { scores } = await (await fetch(api + '?' + query + '&period=' + period)).json()
+    assert.deepEqual(
+      scores.map((x) => x.name),
+      ['Stil', 'Lang'],
+    )
+    assert.deepEqual(scores[0].details, shorter.details)
+  }
+  assert.deepEqual(await (await fetch(api + '?sport=jump')).json(), { scores: [] })
+  const card = await (await ranked(base, query, jump('Stil', 414), 'challenge')).json()
+  assert.equal(card.path, '/hopp/p/1022')
+  const page = await (await fetch(base + card.path)).text()
+  assert.ok(page.includes('102,2 poeng') && page.includes('data-target="1022"'))
+  assert.equal((await fetch(base + card.path + '.png')).headers.get('content-type'), 'image/png')
+  assert.equal((await fetch(base + '/hopp/1022')).status, 404)
+})
+test('Alle grener deler en falliste. Serveren måler hodestups og avviser oppdiktede fall', async (t) => {
+  const { base, api } = await launch(t)
+  const query = 'sport=race&scoring=fall'
+  const crash = (start) => ({ name: 'Velt', start, inputs: [], headFirst: true, total: 999999 })
+  const noBonus = await (await ranked(base, query, crash(-3))).json()
+  assert.equal(noBonus.details.headFirst, false)
+  assert.equal(noBonus.ms, noBonus.details.base)
+  const first = await (await ranked(base, query, crash(4))).json()
+  assert.equal(first.details.headFirst, true)
+  assert.equal(first.ms, Math.round(first.details.base * 1.5))
+  assert.ok(first.details.degrees >= 360 && first.details.speed > 0 && first.details.cm > 0)
+  const replay = await (await ranked(base, query, crash(4))).json()
+  assert.deepEqual(replay.details, first.details)
+  assert.equal(replay.improved, false)
+  assert.equal((await ranked(base, query, crash(0))).status, 422)
+  const jump = { name: 'Hopp', start: 9, inputs: [[404, 2]] }
+  assert.equal((await ranked(base, 'sport=jump&scoring=points', jump)).status, 422)
+  assert.equal((await ranked(base, 'sport=jump&scoring=fall', jump)).status, 200)
+  const ski = { name: 'Fri', start: 0, inputs: [], ticks: 1790 }
+  assert.equal((await ranked(base, 'sport=tur&seed=123456&scoring=fall', ski)).status, 200)
+  for (const period of ['day', 'week', 'all']) {
+    const { scores } = await (await fetch(api + '?scoring=fall&period=' + period)).json()
+    assert.deepEqual(scores.map((r) => r.details.course).sort(), ['Fjellside', 'Frikjøring', 'Hoppbakke'])
+    assert.ok(scores.every((row, i) => !i || row.ms <= scores[i - 1].ms))
+  }
+  assert.deepEqual(await (await fetch(api)).json(), { scores: [] })
+})

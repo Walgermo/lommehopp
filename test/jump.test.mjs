@@ -82,3 +82,22 @@ test('Unnarennet flater ut før sladden, stopper og endrer aldri lengde eller st
     assert.deepEqual(f, saved)
   }
 })
+
+import { distancePoints, jumpScore, judgeStyle } from '../src/jump-score.js'
+test('K3, fem dommere og vind gir etterprøvbare tideler uten tilfeldigheter', () => {
+  assert.equal(distancePoints(300), 600)
+  assert.equal(distancePoints(290), 570)
+  assert.equal(distancePoints(310), 630)
+  assert.equal(judgeStyle({ takeoff: 5, flight: 5, landing: 10 }).style, 600)
+  const r = fly(0, 62.9, -0.37)
+  const summary = jumpScore(r)
+  assert.equal(summary.marks.length, 5)
+  const sorted = summary.marks.toSorted((a, b) => a - b)
+  assert.equal(summary.style, sorted[1] + sorted[2] + sorted[3])
+  assert.equal(new Set(summary.dropped).size, 2)
+  assert.equal(summary.total, summary.distance + summary.style + summary.wind)
+  assert.equal(jumpScore({ ...r, headwind: 0, tailwind: 0 }).wind, 0)
+  assert.equal(jumpScore({ ...r, headwind: -r.airSteps, tailwind: 0 }).wind, -18)
+  assert.equal(jumpScore({ ...r, headwind: 0, tailwind: r.airSteps }).wind, 24)
+  assert.equal(jumpScore({ ...r, status: 'crash' }), null)
+})

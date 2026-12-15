@@ -46,19 +46,6 @@ export function jumpWind(s) {
   return { along: -0.48 * Math.cos(1.07 * d) - 0.09, cross: -0.24 * Math.cos(1.64 * d) + 0.05 }
 }
 
-// Toy competition: 5 points at the table, 5 for flight and 10 for landing.
-// Round parts individually, so displayed half-points always add up.
-export function styleMarks(r) {
-  if (r.status !== 'finished') return null
-  const half = (n) => Math.round(2 * n) / 2
-  const takeoff = half(5 * clamp(r.quality))
-  const flight = half(5 * clamp(1 - r.trimLoss / Math.max(1, r.airSteps)))
-  const alignment = clamp((abs(r.error) - 0.04) / 0.205)
-  const impact = clamp((r.impact - 4 * V) / (11.25 * V))
-  const landing = half(10 - 6 * alignment - 4 * impact)
-  return { takeoff, flight, landing, total: takeoff + flight + landing }
-}
-
 export function createJump(start = 0) {
   const s = HILL * (10 - Math.round(clamp(start, -9, 9)))
   return {
@@ -77,6 +64,8 @@ export function createJump(start = 0) {
     angle: 0,
     trimLoss: 0,
     airSteps: 0,
+    headwind: 0,
+    tailwind: 0,
     impact: 0,
     error: 0,
   }
@@ -146,6 +135,8 @@ export function stepJump(r, input = 0) {
     course = atan2(r.vy, along)
   const alpha = 0.14 - 0.32 * r.angle
   r.airSteps++
+  r.headwind += min(0, wind.along)
+  r.tailwind += max(0, wind.along)
   const deviation = abs(alpha - Math.PI / 12)
   r.trimLoss += clamp((deviation - 0.025) / 0.23 + (input ? 0.14 : 0))
   const lift =
@@ -201,4 +192,16 @@ export const jumpField = {
     (hill(x + 0.05, s) - hill(x - 0.05, s)) * 10,
     (hill(x, s + 0.05) - hill(x, s - 0.05)) * 10,
   ],
+}
+// Toy competition: 5 points at the table, 5 for flight and 10 for landing.
+// Round parts individually, so displayed half-points always add up.
+export function styleMarks(r) {
+  if (r.status !== 'finished') return null
+  const half = (n) => Math.round(2 * n) / 2
+  const takeoff = half(5 * clamp(r.quality))
+  const flight = half(5 * clamp(1 - r.trimLoss / Math.max(1, r.airSteps)))
+  const alignment = clamp((abs(r.error) - 0.04) / 0.205)
+  const impact = clamp((r.impact - 4 * V) / (11.25 * V))
+  const landing = half(10 - 6 * alignment - 4 * impact)
+  return { takeoff, flight, landing, total: takeoff + flight + landing }
 }

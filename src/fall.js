@@ -243,6 +243,7 @@ export function simulateFall(rest, contact, r, terrain = meadow, bed) {
     const drag = V(hit.ux, hx * hit.ux + hs * hit.us, -hit.us)
     for (const p of particles) p.v.add(drag)
   }
+  const meter = fallMeter(by, contact, terrain)
   function step() {
     if (settled) return
     timer++
@@ -311,10 +312,12 @@ export function simulateFall(rest, contact, r, terrain = meadow, bed) {
     speedNow = Math.sqrt(speedNow)
     boardSpeed = Math.sqrt(boardSpeed)
     quiet = contactCount >= 3 && speedNow < 0.14 ? quiet + 1 : 0
+    meter.sample()
     settled = quiet >= 30
   }
   return {
     by,
+    score: meter.score,
     flow,
     get carried() {
       return carried
@@ -351,8 +354,7 @@ function frame(id, p) {
   return null
 }
 
-export function beginFall(jumper, contact, r, terrain, bed) {
-  const { root, parts, joints } = jumper
+export function fallPose({ root, joints }) {
   root.updateMatrixWorld(true)
   const rest = Object.fromEntries(Object.entries(joints).map(([id, j]) => [id, j.getWorldPosition(V())]))
   rest.belly = mid(mid(rest.shoulderL, rest.shoulderR), mid(rest.hipL, rest.hipR))
@@ -366,6 +368,11 @@ export function beginFall(jumper, contact, r, terrain, bed) {
       rest[name + side] = root.localToWorld(V(x, y, z))
     }
   }
+  return rest
+}
+export function beginFall(jumper, contact, r, terrain, bed) {
+  const { root, parts } = jumper
+  const rest = fallPose(jumper)
   const physics = simulateFall(rest, contact, r, terrain, bed)
   const current = Object.fromEntries(Object.entries(physics.by).map(([k, p]) => [k, p.pos]))
   const inverse = root.matrixWorld.clone().invert()
@@ -395,4 +402,49 @@ export function beginFall(jumper, contact, r, terrain, bed) {
       for (const { local, obj } of shapes) local.decompose(obj.position, obj.quaternion, obj.scale)
     },
   }
+}
+
+// Score the torso, not a detached ski. Integrate angular travel in 3D
+// so that complete revolutions count even when the end pose matches.
+export function fallMeter(by, contact, terrain) {
+  const points = Object.fromEntries(Object.entries(by).map(([key, p]) => [key, p.pos]))
+  const centre = points.belly.clone()
+  let last = frame('torso', points)
+  let distance = 0,
+    radians = 0,
+    first = false,
+    headFirst = false,
+    steps = 0
+  let peak = contact.swept ? 0 : Math.max(0, contact.impact)
+  function sample() {
+    if (++steps > 1200) return
+    const current = frame('torso', points)
+    if (by.belly.v.length() > 0.14) distance += centre.distanceTo(points.belly)
+    centre.copy(points.belly)
+    if (by.belly.v.length() > 0.14 || by.neck.v.length() > 0.2) radians += last.angleTo(current)
+    last = current
+    let hit = false
+    for (const p of Object.values(by)) {
+      if (p.metal) continue
+      peak = Math.max(peak, p.impact)
+      if (p.contact && p.impact > 0.65) hit = true
+    }
+    // Ignore the ski and light brushes. Only a head leading the first
+    // body impact into snow earns the bonus, once per fall.
+    if (!first && hit) {
+      const { head, belly } = by
+      const [dx, ds] = terrain.slope(head.pos.x, -head.pos.z)
+      const up = V(-dx, 1, ds).normalize()
+      headFirst = head.contact && head.impact > 0.65 && delta(belly.pos, head.pos).dot(up) > 0.1
+      first = true
+    }
+  }
+  function score() {
+    const cm = Math.round(distance * meadow.METRE * 100)
+    const degrees = Math.round((radians * 180) / Math.PI)
+    const speed = Math.round(peak * meadow.KPH * 10)
+    const base = Math.round(cm * 0.5 + degrees / 6 + 0.3 * (speed / 10) ** 2)
+    return { cm, degrees, speed, headFirst, base, total: Math.round(base * (headFirst ? 1.5 : 1)) }
+  }
+  return { sample, score }
 }

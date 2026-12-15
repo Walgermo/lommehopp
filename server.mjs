@@ -1,3 +1,5 @@
+import { jumpScore } from './src/jump-score.js'
+import { replayFall } from './fall-score.mjs'
 import { nickname } from './src/nickname.js'
 import { createDescent, LIMIT } from './src/wild.js'
 import { createMountain, startFree, stepFree, validSeed, dailySeed } from './src/freeride.js'
@@ -101,7 +103,43 @@ function leaderboard(path) {
       return { name, ms, improved, rank: rank.get(seed, seed, player).rank }
     },
   })
-  return { free, race: competition(false), jump: competition(true), close: () => db.close() }
+  // Keep historical centimetres and new decipoints in separate tables.
+  function points(table) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ${table} (
+        day TEXT NOT NULL, player TEXT NOT NULL, name TEXT NOT NULL,
+        score INTEGER NOT NULL, details TEXT NOT NULL, PRIMARY KEY(day,player)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS ${table}_cards (score INTEGER PRIMARY KEY) STRICT;
+    `)
+    const remember = db.prepare(`INSERT OR IGNORE INTO ${table}_cards VALUES (?)`)
+    const known = db.prepare(`SELECT 1 FROM ${table}_cards WHERE score=?`)
+    const record = db.prepare(`INSERT INTO ${table} VALUES (?,?,?,?,?)
+      ON CONFLICT(day, player) DO UPDATE SET name=excluded.name,score=excluded.score,details=excluded.details
+      WHERE excluded.score > ${table}.score`)
+    const list = db.prepare(`SELECT name, MAX(score) AS ms, details FROM ${table}
+      WHERE day BETWEEN ? AND ? GROUP BY player ORDER BY ms DESC, player LIMIT 20`)
+    const rank = db.prepare(`SELECT 1 + COUNT(DISTINCT player) AS rank FROM ${table}
+      WHERE score > (SELECT MAX(score) FROM ${table} WHERE player=?)`)
+    return {
+      remember: (ms) => remember.run(ms),
+      known: (ms) => known.get(ms),
+      list: (from, to) => list.all(from, to).map((row) => ({ ...row, details: JSON.parse(row.details) })),
+      save(day, name, ms, details) {
+        const player = name.toLowerCase()
+        const improved = record.run(day, player, name, ms, JSON.stringify(details)).changes > 0
+        return { name, ms, rank: rank.get(player).rank, improved }
+      },
+    }
+  }
+  return {
+    free,
+    race: competition(false),
+    jump: competition(true),
+    points: points('jump_points'),
+    fall: points('falls'),
+    close: () => db.close(),
+  }
 }
 
 class Rejection extends Error {
@@ -111,7 +149,7 @@ class Rejection extends Error {
   }
 }
 
-function validate(data, jump, seed, endless) {
+function validate(data, jump, seed, endless, scoring) {
   const name = nickname(data?.name)
   if (!name) {
     throw new Rejection(
@@ -164,7 +202,17 @@ function validate(data, jump, seed, endless) {
     if (!jump && direction >= 11) direction -= 16
     if (direction === 2) direction = 0
   }
-  const ms = seed ? run.points : jump ? run.cm : Math.round(run.ms)
+  if (scoring === 'fall') {
+    if (run.status !== 'crash' || cursor !== inputs.length || (endless && run.tick !== data.ticks))
+      throw new Rejection(422, 'Ingen fall å registrere.')
+    const details = replayFall(run, data.model, mountain)
+    if (!details || !Number.isSafeInteger(details.total) || details.total <= 0)
+      throw new Rejection(422, 'Fallet kunne ikke bekreftes.')
+    details.course = jump ? 'Hoppbakke' : seed ? 'Frikjøring' : 'Fjellside'
+    return { name, ms: details.total, details }
+  }
+  const details = scoring === 'points' ? jumpScore(run) : undefined
+  const ms = details ? details.total : seed ? run.points : jump ? run.cm : Math.round(run.ms)
   if (
     (endless ? run.tick !== data.ticks : run.status !== 'finished') ||
     !Number.isInteger(ms) ||
@@ -175,7 +223,7 @@ function validate(data, jump, seed, endless) {
     if (jump) throw new Rejection(422, 'Hoppet kunne ikke bekreftes. Prøv et nytt hopp.')
     throw new Rejection(422, 'Løpet kunne ikke bekreftes. Prøv et nytt løp.')
   }
-  return { name, ms }
+  return { name, ms, details }
 }
 
 async function readJSON(req, endless) {
@@ -336,23 +384,50 @@ export function createHandler({
       if (seed !== undefined && !validSeed(seed)) throw new Rejection(400, 'Ugyldig fjellkode.')
       if (!boards && route.startsWith('/api/'))
         throw new Rejection(503, 'Topplisten er midlertidig utilgjengelig.')
-      const board = seed ? boards?.free(endless ? -seed : seed) : jump ? boards?.jump : boards?.race
+      const scoring = route.startsWith('/api/') ? url.searchParams.get('scoring') : null
+      if (
+        scoring !== null &&
+        !(jump && scoring === 'points') &&
+        !(scoring === 'fall' && route === '/api/scores')
+      )
+        throw new Rejection(400, 'Ukjent poengberegning.')
+      const board = scoring
+        ? boards?.[scoring]
+        : seed
+          ? boards?.free(endless ? -seed : seed)
+          : jump
+            ? boards?.jump
+            : boards?.race
       if (route === '/api/challenge') {
         if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
         limit(req)
-        const { ms } = validate({ ...(await readJSON(req, endless)), name: 'Anonym' }, jump, seed, endless)
+        const { ms } = validate(
+          { ...(await readJSON(req, endless)), name: 'Anonym' },
+          jump,
+          seed,
+          endless,
+          scoring,
+        )
         await board.remember(ms)
         return send(200, {
           ms,
-          path: (seed ? (endless ? '/tur/' : '/fri/') + seed + '/' : jump ? '/hopp/' : '/duell/') + ms,
+          path:
+            (seed
+              ? (endless ? '/tur/' : '/fri/') + seed + '/'
+              : scoring === 'points'
+                ? '/hopp/p/'
+                : jump
+                  ? '/hopp/'
+                  : '/duell/') + ms,
         })
       }
       if (route === '/hopp.png') return await serveFile(req, res, join(here, 'cards'), '/hopp.png')
       const freeMatch = route.match(/^\/(?:fri|tur)\/([1-9]\d{5})\/([1-9]\d{0,5})(\.png)?$/)
-      const match = freeMatch || route.match(/^\/(duell|hopp)\/([1-9]\d{0,4})(\.png)?$/)
+      const match = freeMatch || route.match(/^\/(duell|hopp|hopp\/p)\/([1-9]\d{0,4})(\.png)?$/)
       if (route === '/' || route === '/index.html' || match) {
         if (!['GET', 'HEAD'].includes(req.method)) throw new Rejection(405, 'Bruk GET')
-        const jumpCard = match ? match[1] === 'hopp' : url.searchParams.has('hopp')
+        const pointsCard = match ? match[1] === 'hopp/p' : url.searchParams.has('hopp')
+        const jumpCard = pointsCard || match?.[1] === 'hopp'
         const routeSeed = freeMatch
           ? Number(freeMatch[1])
           : !match && !jumpCard && url.searchParams.has('fri')
@@ -365,14 +440,16 @@ export function createHandler({
           if (!boards) throw new Rejection(503, 'Utfordringer er midlertidig utilgjengelige.')
           const challenges = routeSeed
             ? boards.free(route.startsWith('/tur/') ? -routeSeed : routeSeed)
-            : jumpCard
-              ? boards.jump
-              : boards.race
+            : pointsCard
+              ? boards.points
+              : jumpCard
+                ? boards.jump
+                : boards.race
           if (!(await challenges.known(ms))) throw new Rejection(404, 'Utfordringen finnes ikke.')
         }
         if (match?.[3]) {
           limit(req)
-          const png = await poster(ms, jumpCard, routeSeed)
+          const png = await poster(ms, jumpCard, routeSeed, pointsCard)
           res.writeHead(200, {
             'Content-Type': 'image/png',
             'Content-Length': png.length,
@@ -387,6 +464,7 @@ export function createHandler({
           jumpCard,
           routeSeed,
           route.startsWith('/tur/'),
+          pointsCard,
         )
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' })
         return res.end(req.method === 'HEAD' ? undefined : html)
@@ -400,8 +478,9 @@ export function createHandler({
         if (!Object.hasOwn(from, period)) throw new Rejection(400, 'Ugyldig periode.')
         return send(200, { scores: await board.list(from[period], from.day) })
       }
-      const { name, ms } = validate(await readJSON(req, endless), jump, seed, endless)
-      send(200, await board.save(dates(now()).day, name, ms))
+      const { name, ms, details } = validate(await readJSON(req, endless), jump, seed, endless, scoring)
+      const saved = await board.save(dates(now()).day, name, ms, details)
+      send(200, { ...saved, details })
     } catch (err) {
       if (res.destroyed || res.headersSent) return
       if (err instanceof Rejection) return send(err.status, { error: err.message })
