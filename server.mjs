@@ -277,6 +277,7 @@ export function createHandler({
   storage,
   dbPath = process.env.DB_PATH,
   dist = join(here, 'dist'),
+  readIndex = () => readFile(join(dist, 'index.html'), 'utf8'),
   now = Date.now,
   trustProxy = process.env.TRUST_PROXY === '1',
 } = {}) {
@@ -379,7 +380,7 @@ export function createHandler({
           return res.end(req.method === 'HEAD' ? undefined : png)
         }
         const html = metadata(
-          await readFile(join(root, 'index.html'), 'utf8'),
+          await readIndex(),
           origin(req),
           ms,
           jumpCard,

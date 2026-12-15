@@ -2,7 +2,7 @@ import { createJump, stepJump, EDGE } from '../src/jump.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../server.mjs'
@@ -20,7 +20,11 @@ function play(start, inputs = []) {
 }
 
 async function launch(t, options = {}) {
-  const server = createApp({ dbPath: ':memory:', trustProxy: false, ...options })
+  // Exercise challenge metadata even on a clean checkout before the Vite build.
+  const dist = options.dist ?? temporary(t)
+  if (!options.dist)
+    writeFileSync(join(dist, 'index.html'), readFileSync(new URL('../index.html', import.meta.url)))
+  const server = createApp({ dbPath: ':memory:', trustProxy: false, ...options, dist })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const close = () => new Promise((resolve) => server.close(resolve))

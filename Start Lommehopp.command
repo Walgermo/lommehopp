@@ -12,6 +12,9 @@ if curl -fsS "$url/" 2>/dev/null | grep -q '<title>Lommehopp'; then
   open "$url/"
   exit 0
 fi
+if [[ ! -f dist/index.html ]]; then
+  npm ci && npm run build || exit 1
+fi
 ( for n in {1..50}; do
     if curl -fsS "$url/" 2>/dev/null | grep -q '<title>Lommehopp'; then
       open "$url/"

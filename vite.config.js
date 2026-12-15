@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { defineConfig } from 'vite'
 import { createApp } from './server.mjs'
 export default defineConfig({
@@ -5,7 +6,10 @@ export default defineConfig({
     {
       name: 'local-scores',
       configureServer(dev) {
-        const api = createApp({ dbPath: ':memory:' })
+        const api = createApp({
+          dbPath: ':memory:',
+          readIndex: () => readFile(new URL('./index.html', import.meta.url), 'utf8'),
+        })
         dev.middlewares.use((req, res, next) =>
           req.url.startsWith('/api/') ||
           req.url.startsWith('/duell/') ||
