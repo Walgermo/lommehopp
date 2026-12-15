@@ -10,7 +10,8 @@
   },
   "routes": [
     { "src": "/(index\\.html)?$", "dest": "/api/game" },
-    { "src": "/(api/(scores|challenge)|hopp\\.png|(duell|hopp|fri|tur)/.*)$", "dest": "/api/game" },
+    { "src": "/(api/(scores|challenge|ticket|admin)|hopp\\.png|(duell|hopp|fri|tur)/.*)$", "dest": "/api/game" },
+    { "src": "/admin\\.html$", "headers": { "X-Frame-Options": "DENY", "Cache-Control": "no-store" }, "continue": true },
     { "handle": "filesystem" }
   ]
 }

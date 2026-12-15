@@ -1,3 +1,4 @@
+import { gameClock, gameFetch } from './attempt.mjs'
 import { createJump, stepJump, EDGE } from '../src/jump.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,7 +25,13 @@ async function launch(t, options = {}) {
   const dist = options.dist ?? temporary(t)
   if (!options.dist)
     writeFileSync(join(dist, 'index.html'), readFileSync(new URL('../index.html', import.meta.url)))
-  const server = createApp({ dbPath: ':memory:', trustProxy: false, ...options, dist })
+  const server = createApp({
+    dbPath: ':memory:',
+    trustProxy: false,
+    attemptNow: gameClock(),
+    ...options,
+    dist,
+  })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const close = () => new Promise((resolve) => server.close(resolve))
@@ -34,7 +41,7 @@ async function launch(t, options = {}) {
   const base = 'http://127.0.0.1:' + server.address().port
   const api = base + '/api/scores'
   const post = (body) =>
-    fetch(api, {
+    gameFetch(api, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -71,7 +78,13 @@ test('Serveren beregner tiden fra styredata og beholder beste tid etter omstart'
     assert.equal(response.status, 200)
     return response.json()
   }
-  assert.deepEqual(await submit('Åse', fast), { name: 'Åse', ms: fast.ms, rank: 1, improved: true })
+  assert.deepEqual(await submit('Åse', fast), {
+    name: 'Åse',
+    ms: fast.ms,
+    rank: 1,
+    podium: 1,
+    improved: true,
+  })
   assert.equal((await submit(' åse ', slow)).improved, false)
   assert.equal((await submit('Åse', fast)).improved, false)
   assert.equal((await submit('Bob', slow)).rank, 2)
@@ -200,7 +213,7 @@ function jumpResult(start, takeOff = false) {
 }
 
 function submitJump(base, data, api = 'scores') {
-  return fetch(base + '/api/' + api + '?sport=jump', {
+  return gameFetch(base + '/api/' + api + '?sport=jump', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -224,7 +237,7 @@ test('Lengste verifiserte hopp vinner hver periode, uavhengig av tidsjakten', as
     assert.equal(response.status, 200)
     return response.json()
   }
-  assert.deepEqual(await save('Åse', long), { name: 'Åse', ms: long.cm, rank: 1, improved: true })
+  assert.deepEqual(await save('Åse', long), { name: 'Åse', ms: long.cm, rank: 1, podium: 1, improved: true })
   assert.equal((await save('åSE', short)).improved, false)
   assert.equal((await save('Bob', short)).rank, 2)
   assert.deepEqual(await (await fetch(live.api + '?sport=jump')).json(), {
@@ -319,7 +332,7 @@ test('Topplisten spiller av sideveis len og skivinkel samtidig', async (t) => {
 test('Frikjøring kontrolleres på serveren og topplister og delingskort er knyttet til fjellkoden', async (t) => {
   const { base } = await launch(t)
   function post(route, seed, start = 0) {
-    return fetch(base + '/api/' + route + '?sport=fri&seed=' + seed, {
+    return gameFetch(base + '/api/' + route + '?sport=fri&seed=' + seed, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ start, name: 'Snø', inputs: [], ms: 55555 }),
@@ -358,7 +371,7 @@ test('Åpen tur verifiserer sprett, deling og stopptid på egen toppliste', asyn
   while (r.tick < 1050 && r.status === 'running') stepFree(r, r.tick === 200 ? 16 : 0, m)
   assert.ok(r.points > 0 && r.hopTick === 201)
   const post = (route, ticks) =>
-    fetch(base + '/api/' + route + path, {
+    gameFetch(base + '/api/' + route + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ start: 0, name: 'Test', inputs, ticks, ms: 999999 }),
@@ -394,7 +407,7 @@ test('Serveren verifiserer turen etter oppretting og avviser videre kjøring ett
 })
 
 async function ranked(base, query, body, endpoint = 'scores') {
-  return fetch(base + '/api/' + endpoint + '?' + query, {
+  return gameFetch(base + '/api/' + endpoint + '?' + query, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

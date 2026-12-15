@@ -300,11 +300,19 @@
           aria-describedby="nameInfo"
         />
         <p id="nameInfo">
-          Dagens beste resultat lagres automatisk på den offentlige topplisten. Trykk på pokalen for å endre
-          kallenavn.
+          Dagens beste vises offentlig. Vi lagrer styringen for å kontrollere resultater. Navnet knyttes til denne nettleseren.
         </p>
         <button class="primary" id="submit">Start runden</button>
       </form>
+      <details id="transfer">
+        <summary>Flytt spiller til en annen enhet</summary>
+        <p>Etter første lagrede resultat kan du kopiere koden. Alle som har den kan bruke navnet ditt. Hold den hemmelig.</p>
+        <button id="copyCode" type="button">Kopier min spillerkode</button>
+        <label for="transferCode">Har du en kode fra før?</label>
+        <input id="transferCode" type="password" maxlength="64" placeholder="Lim inn spillerkode" autocomplete="off" />
+        <button id="restoreCode" type="button">Hent spiller</button>
+        <p id="transferInfo" role="status"></p>
+      </details>
     </dialog>
     <dialog id="graphics" aria-labelledby="visualTitle">
       <button class="x" aria-label="Lukk">

@@ -22,11 +22,13 @@ npm start
 3. Bruk separat lagring til forhåndsvisninger hvis du vil teste topplisten der. Uten lagring på Vercel returnerer resultattjenesten 503. Lokalt bruker `npm run dev` en midlertidig SQLite-database.
 4. Kontroller `/api/scores?period=day`, del en fullført runde og sjekk at lenken og PNG-bildet fungerer i et nytt nettleservindu.
 
-[Blob-lagringen](blob-boards.mjs) bruker ett JSON-dokument per konkurranse og fjellkode under `lommehopp/v1/`. For de siste sju dagene lagres beste resultat per navn per dag. Eldre data komprimeres til én rekord per navn. ETag beskytter samtidige oppdateringer. Delingslenker bruker egne resultatmarkører uten kallenavn. Forespørselsgrensene gjelder per funksjonsinstans. Hold øye med størrelsen på dokumentene og vurder en database ved høy trafikk.
+[Blob-lagringen](blob-boards.mjs) leser eldre data under `lommehopp/v1/`. Nye resultater og kontrollinformasjon ligger privat under `lommehopp/v1/integrity/`. Første endring på hver liste tar med gamle resultater uten å overskrive originalen. ETag beskytter samtidige oppdateringer. Ved høy trafikk bør en følge med på dokumentstørrelse og ventetid og vurdere en database. Bruk en egen privat butikk per miljø.
+
+I produksjon har Vercel Firewall en felles grense på 60 POST-forespørsler til `/api/` per IP per minutt. Opprett tilsvarende regel på egen vert. Følg med på delte nettverk ved arrangementer.
 
 ## Egen server
 
-1. Bygg som over. Kopier `dist/`, `cards/`, `server.mjs`, `blob-boards.mjs`, `package.json` og hele `src/` fra samme bygg til serveren, med mappestrukturen intakt. Hold databasen utenfor byggmappen og utenfor kataloger som erstattes ved ny utrulling.
+1. Bygg som over. Kopier `dist/`, `cards/`, `server.mjs`, `blob-boards.mjs`, `vault.mjs`, `integrity.mjs`, `fall-score.mjs`, `rig-data.json`, `package.json` og hele `src/` fra samme bygg til serveren, med mappestrukturen intakt. Hold databasen utenfor byggmappen og utenfor kataloger som erstattes ved ny utrulling.
 2. La en prosessbehandler starte `node server.mjs` med en egen bruker og automatisk omstart. Gi brukeren skrivetilgang til for eksempel `/var/lib/lommehopp` og sett `DB_PATH=/var/lib/lommehopp/scores.sqlite`. Kontroller at filen overlever omstart og ny utrulling.
 3. Sett opp HTTPS og videresend hele domenet, inkludert `/api/`, `/duell/`, `/hopp/`, `/tur/` og `/fri/`, til serveren på port 4173. La mellomtjeneren komprimere JavaScript og CSS og følge serverens cache-hoder. Unngå mellomlagring av API-svar.
 4. Kontroller at `/api/scores?period=day` og `/api/scores?sport=jump&scoring=points&period=day` returnerer JSON, og at lagrede resultater vises fra en annen nettleser. Ta sikkerhetskopi med SQLite-verktøyets `.backup` og prøv gjenoppretting på en separat kopi.
@@ -38,6 +40,16 @@ npm start
 | `DB_PATH` | `data/scores.sqlite` | Lokal SQLite-fil. WAL og tilhørende filer ligger i samme mappe. |
 | `TRUST_PROXY` | `0` | Sett til `1` bare dersom all trafikk går gjennom en betrodd mellomtjener som alltid erstatter `X-Real-IP` med riktig klientadresse. Ellers deler klientene bak mellomtjeneren samme grense. |
 
+## Resultatkontroll
+
+Ingen spiller trenger konto. Nettleseren lager en tilfeldig 256-bits spillerkode og lagrer den lokalt. Ved første gyldige innsending knytter serveren navnet til en HMAC av koden. Gamle resultater kan ikke bevise hvem som brukte et navn tidligere. Spillere kan overføre koden via pokalen og «Endre kallenavn». Den som har koden har tilgang til navnet. Ikke logg forespørselshoder, spillerkoder eller moderatornøkler.
+
+1. Ved start sender klienten `POST /api/ticket` med `sport`, eventuell `seed`, JSON-feltene `name`, `model` og `start`, samt spillerkoden i `Authorization: Bearer <kode>`.
+2. Bruk samme autorisasjon og `X-Run-Ticket` med den signerte billetten på `POST /api/scores`. Billetten varer i 30 minutter. Samme tur i frikjøring kan telle én gang på hver av tur- og fallistene med identisk styring og varighet. Et nytt forsøk krever ny billett.
+3. Serveren simulerer runden. Avvik i spilletid, styrefrekvens eller regelmessighet kan gi `pending: true`. Resultatet venter da på manuell godkjenning. Slike signaler kan slå feil og avslører ikke alle former for automatisering.
+4. For tilgang til `/admin.html` genererer du en privat, tilfeldig moderatornøkkel med `openssl rand -hex 32`. Oppbevar nøkkelen i en passordbehandler. Sett miljøvariabelen `LOMMEHOPP_ADMIN_HASH` til SHA-256 av nøkkelen som tekst uten linjeskift, kodet i små heksadesimale tegn. Uten variabelen er panelet stengt. Bruk HTTPS. Moderatorøkten utløper etter én time. Roter variabelen og rull ut på nytt for å oppheve eksisterende økter.
+5. Velg liste og «Til kontroll». Se reprisen i egen fane og godkjenn eller skjul resultatet. Skjulte resultater kan gjenopprettes. Serveren lagrer komprimerte styredata for nye dagsbeste, inkludert topp 20, og saker til kontroll. Etter sju dager komprimeres ordinære resultater til én rekord per navn per liste ved neste skriving. Modererte og uavklarte saker beholdes. Eldre resultater mangler repriser. Offentlige svar utelater styredata, koder og saksinformasjon.
+
 ## Konkurranseregler og data
 
 - `GET /api/scores?period=day`, `week` eller `all` viser opptil 20 navn med lavest tid i millisekunder. Nytt døgn begynner ved midnatt i Oslo. Ny uke begynner mandag.
@@ -46,8 +58,8 @@ npm start
 - `GET /api/scores?scoring=fall` henter beste fall på tvers av grener. Ved POST tar du med `sport`, eventuelt `seed` og `ticks`, samt `model` og styredata. Serveren beregner hele fallpoeng ved å simulere kroppen og deformasjonen av snøen. `details.speed` angis i tidels km/t. Nye fall har også `heightCm` (maksimal høyde), `airCm` (samlet vannrett svevlengde) og `airBonus` (hele poeng før multiplikasjon). Serveren beregner alle tre. Kjør `node tools/rig-data.mjs` dersom GLB-modellenes ledd endres.
 - Bruk `POST /api/scores?sport=jump&scoring=points` med samme JSON som over. `start` er nå et heltall fra −9 til 9. `inputs` styrer skivinkelen med −1, 0 eller 1. Verdien 2 betyr sats i ett steg, og kan gis høyst én gang. Deretter går styringen til 0 hvis ingen ny verdi er oppgitt. Serveren godkjenner bare hopp med gyldig landing og beregner selv lengden, stilen og vindkompensasjonen.
 - Frikjøring bruker `/?fri` eller `/?fri=123456`. Bruk `GET /api/scores?sport=tur&seed=123456&period=day` for dagens resultater, eller bytt til `week` eller `all`. Bruk `POST /api/scores?sport=tur&seed=123456` for å registrere en tur. Styredata er like som for Fjellside. Ta med heltallet `ticks` for antall simulerte steg til stopp, fall eller ti minutter. Maksverdien ligger i `src/wild.js`. Grensen for forespørsler er 2 MiB for lange turer og 128 KiB ellers. Serveren gjenskaper fjellet og kjører turen på nytt. Feltet `ms` inneholder her poeng. Tabellene `free_runs` og `free_cards` opprettes automatisk og skiller fjellkodene.
-- Serveren lagrer beste resultat per konkurranse, navn og Oslo-dato. Store og små bokstaver regnes som samme navn. Navn er offentlige og kan brukes av flere. Oppfordre spillere til å bruke kallenavn. Avklar moderering, sletting og kontaktpunkt før offentlig lansering.
-- Styringen og IP-adressen lagres ikke i databasen. Forespørselsgrensen per IP er 20 innsendinger og 120 oppslag per kalenderminutt. Den ligger i minnet til serverprosessen. Sjekk eventuelle logger hos verten separat.
+- Serveren lagrer beste resultat per konkurranse, navn og Oslo-dato. Store og små bokstaver regnes som samme navn. Kallenavn er offentlige.
+- Spillet lagrer ingen IP-adresser i databasen. I tillegg til brannmuren har hver serverprosess en grense på 20 innsendinger og 120 oppslag per IP per minutt. Billetter og moderatorhandlinger har separate tellere. Sjekk logger hos verten separat.
 - Serveren forkaster ugyldige løp, men kan ikke skille automatisert styring fra menneskelig styring. Ved endringer i løype eller fysikk som påvirker resultater, arkiver databasen og bruk en ny `DB_PATH` for en ny konkurranse.
 
 ### Nye resultater

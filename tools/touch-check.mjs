@@ -1,3 +1,4 @@
+import { gameClock } from '../test/attempt.mjs'
 // npm run build && node tools/touch-check.mjs
 // Isolated, in-memory leaderboards. Never post test results to a public server.
 import { chromium } from 'playwright'
@@ -5,7 +6,7 @@ import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { createApp } from '../server.mjs'
 const browser = await chromium.launch({ channel: 'chrome' })
-const app = createApp({ dbPath: ':memory:' })
+const app = createApp({ attemptNow: gameClock(), dbPath: ':memory:' })
 app.listen(0, '127.0.0.1')
 await once(app, 'listening')
 try {

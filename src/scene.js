@@ -477,6 +477,8 @@ export function makeScene(canvas, jump = false, mountain) {
       camera.fov = powder ? 51 : 46
       camera.updateProjectionMatrix()
     }
+    const snowcam = shot === 'snowcam'
+    const broadcast = shot === 'jumpcam' || snowcam
     if (result) {
       const stacked = innerWidth < 820 && innerHeight > innerWidth
       // The athlete and race clock stay at rest. Only the camera and
@@ -491,13 +493,27 @@ export function makeScene(canvas, jump = false, mountain) {
         centre.y += 0.13
       }
       camera.position.set(centre.x + d * sin(angle), centre.y + d * 0.25, centre.z - d * cos(angle))
+      if (broadcast) {
+        // Side tracking through takeoff, then a camera planted just downhill of
+        // the recorded landing. Pan the lens as the ski passes the snowbank.
+        const end = frames.at(-1)
+        const offset = stacked ? 1.55 : Math.max(1, 1.54 / camera.aspect)
+        if (snowcam) {
+          const distance = end.s + 2.4
+          const side = end.x + 4.15 * offset
+          camera.position.set(side, height(side, distance) + 0.38, -distance)
+        } else {
+          const side = x + 8.25 * offset
+          camera.position.set(side, Math.max(y + 0.72, height(side, s + 2) + 0.45), -s - 2)
+        }
+      }
       const eye = camera.position
       for (let i = 1; i <= 8; i++) {
         const u = i / 8
         const sample = centre.clone().lerp(eye, u)
         eye.y += max(0, (height(sample.x, -sample.z) + 0.24 - sample.y) / u)
       }
-      camera.fov = stacked ? 50 : 42
+      camera.fov = broadcast ? (snowcam ? 56 : 41) : stacked ? 50 : 42
       camera.lookAt(centre)
       const left = stacked ? 0 : Math.min(300, innerWidth * 0.268)
       camera.setViewOffset(
@@ -584,13 +600,15 @@ export function makeScene(canvas, jump = false, mountain) {
                       : 0.017
                     : 0.015 + 0.013 * cut,
         splash:
-          ready || result || macro
-            ? 0
-            : clamp(
-                0.58 * shock +
-                  (crash ? 0.82 * Math.exp(-0.58 * post) : 0) +
-                  skyUniforms.weather.value.z * 0.33,
-              ),
+          snowcam && won
+            ? Math.min(1, post * 12) * Math.exp(-1.85 * post)
+            : ready || result || macro
+              ? 0
+              : clamp(
+                  0.58 * shock +
+                    (crash ? 0.82 * Math.exp(-0.58 * post) : 0) +
+                    skyUniforms.weather.value.z * 0.33,
+                ),
       },
     )
     return snowMix

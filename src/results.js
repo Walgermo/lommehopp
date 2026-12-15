@@ -26,6 +26,7 @@ export function updateTally(now, reduced) {
     title.removeAttribute('data-count')
     title.removeAttribute('aria-label')
     tally = null
+    return true
   } else if (t >= 0) {
     const value = Math.floor(tally.total * (1 - (1 - t) ** 2))
     title.dataset.count = formatPoints(value) + ' p'

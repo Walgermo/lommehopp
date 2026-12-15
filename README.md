@@ -72,6 +72,14 @@ Run `node tools/touch-check.mjs` after building to test touch controls and autom
 - **Graphics and audio.** [Three.js and GLSL](src/scene.js) render the mountain, tracks and changing light. [Web Audio](src/sluff-sound.js) positions the moving snow relative to the jumper's head.
 - **Competition.** The [server](server.mjs) replays the starting position and timed inputs to calculate each result. The game remembers your public nickname and automatically saves your best result each Oslo day. Select the trophy to change names or see daily, weekly and all-time rankings. Challenge links omit your name.
 
+## Fair play and replays
+
+Play without an account. A private guest code protects your nickname after your first verified run. To move to another device, open the trophy, edit your nickname and choose **Flytt spiller**. Save the code before clearing browser storage. Anyone with the code can use your nickname.
+
+The server checks signed attempts and replays the steering inputs. Unusual results wait for review. See [moderation and data retention](SERVER.md#resultatkontroll). To exercise the private review flow, run `node tools/check-review.mjs` after building. The test uses an isolated local database.
+
+After a successful jump, the results stay open while a side camera and a low snow camera replay the flight and landing. The replay respects reduced motion and never submits another score.
+
 ## Contributing
 
 For a gameplay bug, include the mode, start position or gate, mountain code if relevant, and the inputs that triggered it. For a visual issue, include the browser, device and graphics preset. When changing physics, add a reproducible case in [test/](test/) and run `npm test` and `npm run build`.

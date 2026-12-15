@@ -1,3 +1,4 @@
+import { blobVault } from './vault.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 
 // Private, inspectable snapshots for a small community leaderboard. Each
@@ -33,6 +34,7 @@ export function blobBoards({ sdk = () => import('@vercel/blob'), prefix = 'lomme
       return players
     }
     return {
+      history: async () => (await load()).rows,
       async remember(ms) {
         const { put } = await sdk()
         await put(card(ms), JSON.stringify(ms), { ...write, allowOverwrite: true })
@@ -89,6 +91,7 @@ export function blobBoards({ sdk = () => import('@vercel/blob'), prefix = 'lomme
     }
   }
   return {
+    vault: blobVault(sdk, prefix),
     free: (seed) => board(seed < 0 ? 'tur/' + -seed : 'fri/' + seed, -1),
     race: board('granskaret-v2', 1),
     jump: board('mini', -1),

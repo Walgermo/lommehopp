@@ -1,3 +1,5 @@
+import { sqliteVault } from './vault.mjs'
+import { protection, Rejection } from './integrity.mjs'
 import { jumpScore } from './src/jump-score.js'
 import { replayFall } from './fall-score.mjs'
 import { nickname } from './src/nickname.js'
@@ -35,13 +37,11 @@ function leaderboard(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000;')
-  // Both disciplines use one connection. Keep the existing race schema intact.
+  // Read historical results without rewriting them. New rows live in the private vault.
   function competition(jump) {
     const table = jump ? 'mini_jumps' : 'granskaret_v2_scores'
     const challenges = jump ? 'mini_jump_challenges' : 'granskaret_v2_challenges'
     const value = jump ? 'cm' : 'ms'
-    const better = jump ? '>' : '<'
-    const bestOf = jump ? 'MAX' : 'MIN'
     db.exec(`
       CREATE TABLE IF NOT EXISTS ${challenges}(${value} INTEGER PRIMARY KEY) STRICT;
       CREATE TABLE IF NOT EXISTS ${table} (
@@ -50,31 +50,16 @@ function leaderboard(path) {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS ${jump ? 'mini_player_jumps' : 'granskaret_v2_times'} ON ${table}(player, ${value});
     `)
-    const store = db.prepare(`
-      INSERT INTO ${table}(day, player, name, ${value}) VALUES(?, ?, ?, ?)
-      ON CONFLICT(day, player) DO UPDATE SET name=excluded.name, ${value}=excluded.${value}
-      WHERE excluded.${value} ${better} ${table}.${value}
-    `)
-    // SQLite takes the spelling from a row with the best result.
-    const best = db.prepare(`
-      SELECT name, ${bestOf}(${value}) AS ms FROM ${table} WHERE day BETWEEN ? AND ?
-      GROUP BY player ORDER BY ms ${jump ? 'DESC' : 'ASC'}, player LIMIT 20
-    `)
-    const rank = db.prepare(`
-      SELECT 1 + COUNT(DISTINCT player) AS rank FROM ${table}
-      WHERE ${value} ${better} (SELECT ${bestOf}(${value}) FROM ${table} WHERE player = ?)
-    `)
     const remember = db.prepare(`INSERT OR IGNORE INTO ${challenges}(${value}) VALUES(?)`)
     const known = db.prepare(`SELECT 1 FROM ${challenges} WHERE ${value}=?`)
     return {
+      history: () =>
+        db
+          .prepare(`SELECT day,name,${value} AS ms FROM ${table}`)
+          .all()
+          .map((r) => [r.day, r.name, r.ms]),
       remember: (ms) => remember.run(ms),
       known: (ms) => known.get(ms),
-      list: (from, to) => best.all(from, to),
-      save(day, name, ms) {
-        const player = name.toLowerCase()
-        const improved = store.run(day, player, name, ms).changes > 0
-        return { name, ms, improved, rank: rank.get(player).rank }
-      },
     }
   }
   // The same nickname can have independent personal bests on each mountain.
@@ -83,25 +68,16 @@ function leaderboard(path) {
   CREATE TABLE IF NOT EXISTS free_cards(seed INTEGER NOT NULL, points INTEGER NOT NULL, PRIMARY KEY(seed,points)) STRICT;
   CREATE INDEX IF NOT EXISTS free_players ON free_runs(seed,player,points);
   `)
-  const store = db.prepare(`INSERT INTO free_runs VALUES(?,?,?,?,?) ON CONFLICT(seed,day,player)
-   DO UPDATE SET name=excluded.name,points=excluded.points WHERE excluded.points>free_runs.points`)
-  const list = db.prepare(
-    `SELECT name, MAX(points) AS ms FROM free_runs WHERE seed=? AND day BETWEEN ? AND ? GROUP BY player ORDER BY ms DESC, player LIMIT 20`,
-  )
-  const rank = db.prepare(
-    `SELECT 1+COUNT(DISTINCT player) AS rank FROM free_runs WHERE seed=? AND points>(SELECT MAX(points) FROM free_runs WHERE seed=? AND player=?)`,
-  )
   const card = db.prepare('INSERT OR IGNORE INTO free_cards VALUES(?,?)')
   const known = db.prepare('SELECT 1 FROM free_cards WHERE seed=? AND points=?')
   const free = (seed) => ({
+    history: () =>
+      db
+        .prepare('SELECT day,name,points FROM free_runs WHERE seed=?')
+        .all(seed)
+        .map((r) => [r.day, r.name, r.points]),
     remember: (ms) => card.run(seed, ms),
     known: (ms) => known.get(seed, ms),
-    list: (from, to) => list.all(seed, from, to),
-    save(day, name, ms) {
-      const player = name.toLowerCase()
-      const improved = store.run(seed, day, player, name, ms).changes > 0
-      return { name, ms, improved, rank: rank.get(seed, seed, player).rank }
-    },
   })
   // Keep historical centimetres and new decipoints in separate tables.
   function points(table) {
@@ -114,38 +90,24 @@ function leaderboard(path) {
     `)
     const remember = db.prepare(`INSERT OR IGNORE INTO ${table}_cards VALUES (?)`)
     const known = db.prepare(`SELECT 1 FROM ${table}_cards WHERE score=?`)
-    const record = db.prepare(`INSERT INTO ${table} VALUES (?,?,?,?,?)
-      ON CONFLICT(day, player) DO UPDATE SET name=excluded.name,score=excluded.score,details=excluded.details
-      WHERE excluded.score > ${table}.score`)
-    const list = db.prepare(`SELECT name, MAX(score) AS ms, details FROM ${table}
-      WHERE day BETWEEN ? AND ? GROUP BY player ORDER BY ms DESC, player LIMIT 20`)
-    const rank = db.prepare(`SELECT 1 + COUNT(DISTINCT player) AS rank FROM ${table}
-      WHERE score > (SELECT MAX(score) FROM ${table} WHERE player=?)`)
     return {
       remember: (ms) => remember.run(ms),
       known: (ms) => known.get(ms),
-      list: (from, to) => list.all(from, to).map((row) => ({ ...row, details: JSON.parse(row.details) })),
-      save(day, name, ms, details) {
-        const player = name.toLowerCase()
-        const improved = record.run(day, player, name, ms, JSON.stringify(details)).changes > 0
-        return { name, ms, rank: rank.get(player).rank, improved }
-      },
+      history: () =>
+        db
+          .prepare(`SELECT day,name,score,details FROM ${table}`)
+          .all()
+          .map((r) => [r.day, r.name, r.score, JSON.parse(r.details)]),
     }
   }
   return {
+    vault: sqliteVault(db),
     free,
     race: competition(false),
     jump: competition(true),
     points: points('jump_points'),
     fall: points('falls'),
     close: () => db.close(),
-  }
-}
-
-class Rejection extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
   }
 }
 
@@ -209,7 +171,7 @@ function validate(data, jump, seed, endless, scoring) {
     if (!details || !Number.isSafeInteger(details.total) || details.total <= 0)
       throw new Rejection(422, 'Fallet kunne ikke bekreftes.')
     details.course = jump ? 'Hoppbakke' : seed ? 'Frikjøring' : 'Fjellside'
-    return { name, ms: details.total, details }
+    return { name, ms: details.total, details, ticks: run.tick }
   }
   const details = scoring === 'points' ? jumpScore(run) : undefined
   const ms = details ? details.total : seed ? run.points : jump ? run.cm : Math.round(run.ms)
@@ -223,7 +185,7 @@ function validate(data, jump, seed, endless, scoring) {
     if (jump) throw new Rejection(422, 'Hoppet kunne ikke bekreftes. Prøv et nytt hopp.')
     throw new Rejection(422, 'Løpet kunne ikke bekreftes. Prøv et nytt løp.')
   }
-  return { name, ms, details }
+  return { name, ms, details, ticks: run.tick }
 }
 
 async function readJSON(req, endless) {
@@ -270,7 +232,10 @@ function rateLimit(trustProxy, now) {
     }
     const ip = req.headers['x-real-ip']
     const address = trustProxy && typeof ip === 'string' && isIP(ip) ? ip : req.socket.remoteAddress
-    const key = req.method + address
+    const key =
+      req.method +
+      address +
+      (req.url.startsWith('/api/ticket') ? ':issue' : req.url.startsWith('/api/admin') ? ':admin' : '')
     const count = counters.get(key) ?? 0
     if (count >= (req.method === 'POST' ? 20 : 120) || (!count && counters.size >= 20000)) {
       throw new Rejection(429, 'For mange forsøk. Vent et minutt og prøv igjen.')
@@ -324,10 +289,12 @@ export function createApp(options) {
 
 export function createHandler({
   storage,
+  adminHash = process.env.LOMMEHOPP_ADMIN_HASH,
   dbPath = process.env.DB_PATH,
   dist = join(here, 'dist'),
   readIndex = () => readFile(join(dist, 'index.html'), 'utf8'),
   now = Date.now,
+  attemptNow = now,
   trustProxy = process.env.TRUST_PROXY === '1',
 } = {}) {
   const root = resolve(dist)
@@ -343,6 +310,7 @@ export function createHandler({
   const onVercel = process.env.VERCEL === '1' && !dbPath
   const blob = !dbPath && (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID)
   const boards = storage ?? (blob ? blobBoards() : onVercel ? null : leaderboard(path))
+  const guard = boards && protection(boards, attemptNow, adminHash)
   const limit = rateLimit(trustProxy, now)
   const handler = async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -398,6 +366,13 @@ export function createHandler({
           : jump
             ? boards?.jump
             : boards?.race
+      if (route === '/api/ticket' || route === '/api/admin') {
+        if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
+        limit(req)
+        const data = await readJSON(req, false)
+        if (route === '/api/admin') return send(200, await guard.admin(req, res, data))
+        return send(200, await guard.issue(req, data, sport, seed))
+      }
       if (route === '/api/challenge') {
         if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
         limit(req)
@@ -472,15 +447,18 @@ export function createHandler({
       if (url.pathname !== '/api/scores') return await serveFile(req, res, root, url.pathname)
       if (!['GET', 'POST'].includes(req.method)) throw new Rejection(405, 'Metoden støttes ikke.')
       limit(req)
+      const kind = scoring || (seed ? sport + '-' + seed : sport)
       if (req.method === 'GET') {
         const period = url.searchParams.get('period') ?? 'day'
         const from = dates(now())
         if (!Object.hasOwn(from, period)) throw new Rejection(400, 'Ugyldig periode.')
-        return send(200, { scores: await board.list(from[period], from.day) })
+        return send(200, { scores: await guard.list(kind, board, from[period], from.day) })
       }
-      const { name, ms, details } = validate(await readJSON(req, endless), jump, seed, endless, scoring)
-      const saved = await board.save(dates(now()).day, name, ms, details)
-      send(200, { ...saved, details })
+      const data = await readJSON(req, endless)
+      const result = await guard.submit(req, data, { sport, seed, kind, board, day: dates(now()).day }, () =>
+        validate(data, jump, seed, endless, scoring),
+      )
+      send(200, result)
     } catch (err) {
       if (res.destroyed || res.headersSent) return
       if (err instanceof Rejection) return send(err.status, { error: err.message })

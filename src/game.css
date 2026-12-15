@@ -3170,3 +3170,29 @@ body:not([data-mode='ready']) #credits {
     }
   }
 }
+
+#transfer {
+  margin-top: 10px;
+  font-size: 15px;
+  color: #244962;
+}
+#transfer summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+#transfer input,
+#transfer button {
+  width: 100%;
+  border-radius: 10px;
+  min-height: 44px;
+  background: #dcebf9;
+  color: #132c4a;
+  margin: 4px 0;
+  padding: 8px;
+  font-size: 16px;
+}
+#transfer input {
+  background: white;
+  border: 1px solid #abc3dd;
+  user-select: text;
+}

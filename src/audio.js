@@ -93,7 +93,7 @@ function fieldHit(offset, duration, level, pitch, pan) {
   src.stop(t + duration)
 }
 
-let ctx, master, bus, snow, air, metal, rubber, wood, latch, bell
+let ctx, master, bus, snow, air, metal, rubber, wood, latch, bell, chime
 let lastLanding = -1,
   lastThump = -1,
   previous,
@@ -244,6 +244,13 @@ export function unlock() {
     [2134, 0.21, 0.106],
     [3426, 0.1, 0.054],
   ])
+  // Soft mallet on tuned metal. The longer fundamental outlives the attack.
+  chime = modes(1.4, [
+    [523.25, 0.53, 0.26],
+    [1047, 0.16, 0.14],
+    [1566, 0.06, 0.052],
+    [2248, 0.035, 0.022],
+  ])
   bed(air, -0.5, 'lowpass') // helmet turbulence
   bed(air, 0.96) // passing air
   bed(snow, 0.78) // compaction
@@ -254,6 +261,8 @@ export function unlock() {
   bed(air, 1.24) // near trees
   mixSlide = snowMixer(ctx, bus, air, snow, () => snowLoop)
   bed(snow, 1.62) // dragging body after separation
+  bed(air, 0.88) // wind over the ridge
+  bed(air, 1.06) // higher rustling through spruce
   if (field) attachRecording()
   scoreBus(ctx, bus)
 }
@@ -315,6 +324,26 @@ export function tone(hz, seconds = 0.17, delay = 0) {
     strike(bell, 0.17, 0.905, 0.53, delay + 0.23)
     strike(bell, 0.081, 0.91, 0.61, delay + 0.47)
   }
+}
+
+// Use different contours so the podium is identifiable without reading a rank.
+export function reward(event) {
+  if (!enabled || !ctx || document.hidden) return
+  const notes = {
+    line: [-5, 0],
+    score: [0, 4, 7],
+    3: [-5, 2, 7],
+    2: [0, 7, 9, 12],
+    1: [0, 4, 7, 12, 16],
+  }[event]
+  if (!notes) return
+  const gap = event === 'line' ? 0.105 : event === 'score' ? 0.069 : 0.117
+  const level = event === 'line' ? 0.095 : event === 'score' ? 0.13 : 0.16
+  for (const [i, n] of notes.entries()) {
+    const pan = (i / (notes.length - 1) - 0.5) * 0.38
+    strike(chime, level * (i === notes.length - 1 ? 1 : 0.77), 2 ** (n / 12), pan, i * gap)
+  }
+  if (event === 1) strike(chime, 0.078, 1, 0, 4 * gap)
 }
 
 export function land(r, slow = false) {
@@ -523,7 +552,30 @@ export function ambience(r, slow = false, mountain) {
         hz = 550 + 180 * Math.tanh(along * 0.56)
       }
     }
-  beds[7](level * clamp(speed / 18) * 0.86, hz * pitch, 1, pan, 0.028)
+  const ridge = !mountain && !r.jump
+  beds[7](level * clamp(speed / 18) * (ridge ? 1.32 : 0.86), hz * pitch, 1, pan, 0.028)
+  if (ridge) {
+    const time = ctx.currentTime
+    const open = exposure(r.s)
+    const gust = 0.75 + 0.19 * sin(time * 1.72 + r.s * 0.073) + 0.11 * sin(time * 0.61 - r.s * 0.14)
+    const across = 0.51 * sin(time * 0.85 + r.s * 0.029)
+    const rush = clamp(speed / 28)
+    const swell = gust * (0.45 + 0.55 * rush) * (airborne ? 1.26 : 1)
+    beds[9](
+      (0.19 + 0.37 * open) * swell,
+      (330 + 175 * rush + 95 * gust) * pitch,
+      0.82 + 0.21 * gust,
+      across,
+      0.16,
+    )
+    beds[10](
+      (0.048 + 0.101 * (1 - open) + 0.16 * level) * swell,
+      (1230 + 360 * gust) * pitch,
+      1.03 + 0.08 * gust,
+      pan * 0.5 - across,
+      0.1,
+    )
+  }
 }
 
 export function coast(r, fall, post) {

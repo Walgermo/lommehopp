@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { once } from 'node:events'
+import { createHash } from 'node:crypto'
+import { createApp } from '../server.mjs'
+const key = 'test-moderator'
+const adminHash = createHash('sha256').update(key).digest('hex')
+const skier = { name: 'Siri', start: 0, inputs: [] }
+const owner = 'a'.repeat(64)
+const other = 'b'.repeat(64)
+async function fixture(t) {
+  let now = Date.now()
+  const server = createApp({ dbPath: ':memory:', adminHash, now: () => now })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port + '/api/'
+  function post(path, data, headers = {}) {
+    return fetch(base + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(data),
+    })
+  }
+  const issue = async (data = skier, query = '') =>
+    (await (await post('ticket' + query, data, { Authorization: 'Bearer ' + owner })).json()).ticket
+  const submit = (ticket, data = skier, query = '', who = owner) =>
+    post('scores' + query, data, { Authorization: 'Bearer ' + who, 'x-run-ticket': ticket })
+  const list = async () => (await (await fetch(base + 'scores')).json()).scores
+  return { post, issue, submit, list, advance: (ms) => (now += ms) }
+}
+test('Signed attempts bind the browser, name, hill, model, start and expiry', async (t) => {
+  const { post, issue, submit, advance, list } = await fixture(t)
+  assert.equal((await post('scores', skier)).status, 401)
+  const id = await issue()
+  for (const change of [{ start: 1 }, { name: 'Rita' }, { model: 'gold' }])
+    assert.equal((await submit(id, { ...skier, ...change })).status, 403)
+  assert.equal((await submit(id, skier, '?sport=jump')).status, 403)
+  assert.equal((await submit(id, skier, '', other)).status, 403)
+  assert.equal((await submit(id + '.')).status, 403)
+  advance(31 * 60000)
+  assert.equal((await submit(id)).status, 403)
+  assert.deepEqual(await list(), [])
+})
+test('A guest keeps a name across sessions and the downhill and crash boards share only matching runs', async (t) => {
+  const { post, issue, submit, advance, list } = await fixture(t)
+  const id = await issue()
+  advance(25000)
+  assert.equal((await submit(id)).status, 200)
+  assert.equal((await submit(id)).status, 409)
+  const restore = { ...skier, restore: true, name: '  SIRI ' }
+  assert.equal((await post('ticket', restore, { Authorization: 'Bearer ' + other })).status, 403)
+  assert.equal(
+    (await post('ticket', { ...restore, restore: false }, { Authorization: 'Bearer ' + other })).status,
+    409,
+  )
+  assert.equal((await post('ticket', restore, { Authorization: 'Bearer ' + owner })).status, 200)
+  assert.deepEqual(Object.keys((await list())[0]).sort(), ['ms', 'name'])
+  const path = '?sport=tur&seed=123456'
+  const ski = { ...skier, ticks: 1790 }
+  const run = await issue(ski, path)
+  advance(22000)
+  assert.equal((await submit(run, ski, path + '&scoring=fall')).status, 200)
+  assert.equal((await submit(run, { ...ski, ticks: 300 }, path)).status, 409)
+  assert.equal((await submit(run, ski, path)).status, 200)
+})
+test('Unrealistically fast results stay private until a moderator approves. Access expires.', async (t) => {
+  const { post, issue, submit, list, advance } = await fixture(t)
+  const res = await (await submit(await issue())).json()
+  assert.ok(res.pending)
+  assert.deepEqual(await list(), [])
+  assert.equal((await post('admin', { action: 'list', kind: 'race' })).status, 401)
+  assert.equal((await post('admin', { action: 'login', key: 'wrong' })).status, 401)
+  const auth = await post('admin', { action: 'login', key })
+  const cookie = auth.headers.get('set-cookie')
+  assert.match(cookie, /HttpOnly; SameSite=Strict/)
+  const admin = (action, id) => post('admin', { action, id, kind: 'race' }, { cookie: cookie.split(';')[0] })
+  const {
+    rows: [row],
+  } = await (await admin('list')).json()
+  assert.equal(row.status, 'pending')
+  assert.ok(row.reasons.length)
+  assert.ok(row.replay)
+  assert.deepEqual((await (await admin('replay', row.id)).json()).inputs, [])
+  await admin('approve', row.id)
+  assert.deepEqual(await list(), [{ name: skier.name, ms: res.ms }])
+  await admin('hide', row.id)
+  assert.deepEqual(await list(), [])
+  advance(3601000)
+  assert.equal((await admin('approve', row.id)).status, 401)
+})

@@ -1,0 +1,266 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { deflateRawSync, inflateRawSync } from 'node:zlib'
+import { nickname } from './src/nickname.js'
+import { models } from './src/models.js'
+import { HZ, SECOND } from './src/physics.js'
+
+export class Rejection extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+const ttl = 30 * 60000
+const token = () => randomBytes(32).toString('hex')
+const hash = (text) => createHash('sha256').update(text).digest('hex')
+function equal(a, b) {
+  return typeof a === 'string' && /^[a-f0-9]{64}$/.test(a) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+}
+const player = (name) => name.normalize('NFKC').toLowerCase()
+const order = (kind) => (kind === 'race' ? 1 : -1)
+function best(rows, kind, from = '', to = '9999-12-31') {
+  const players = new Map()
+  for (const row of rows) {
+    if (row.status !== 'live' || row.day < from || row.day > to) continue
+    const key = player(row.name)
+    const old = players.get(key)
+    if (!old || order(kind) * (row.ms - old.ms) < 0) players.set(key, row)
+  }
+  return [...players.values()].sort(
+    (a, b) =>
+      order(kind) * (a.ms - b.ms) || Buffer.compare(Buffer.from(player(a.name)), Buffer.from(player(b.name))),
+  )
+}
+function compact(rows, kind, day) {
+  const cutoff = new Date(Date.parse(day) - 7 * 86400000).toISOString().slice(0, 10)
+  const keep = new Set(best(rows, kind, '', cutoff))
+  // Preserve reviewed decisions. Recent daily results still affect the Oslo week.
+  return rows.filter((r) => r.day > cutoff || keep.has(r) || r.status !== 'live' || r.reviewed)
+}
+function flags({ ticks }, inputs, sport, age) {
+  const shortest = (ticks * SECOND) / HZ / (sport === 'jump' ? 0.24 : 0.5)
+  const reasons = []
+  if (age + 1500 < shortest * 850)
+    reasons.push('Kort spilletid · ' + (age / 1000).toFixed(1) + ' s av minst ' + shortest.toFixed(1) + ' s')
+  if (inputs.length > 60 && inputs.length > shortest * 20) reasons.push('Svært mange styreendringer')
+  let same = 0
+  for (let i = 2; i < inputs.length; i++) {
+    same = inputs[i][0] - inputs[i - 1][0] === inputs[i - 1][0] - inputs[i - 2][0] ? same + 1 : 0
+    if (same >= 36) {
+      reasons.push('Gjentatt styring med identiske intervaller')
+      break
+    }
+  }
+  return reasons
+}
+
+export function protection(boards, now, adminHash) {
+  const { vault } = boards
+  let secret
+  async function sign(text) {
+    if (!secret)
+      secret =
+        (await vault.read('signing-key')) || (await vault.update('signing-key', (key) => key || token()))
+    return createHmac('sha256', secret).update(text).digest('hex')
+  }
+  async function bind(req, data, sport, seed) {
+    const raw = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
+    if (!raw) throw new Rejection(401, 'Mangler spillerkode. Last inn spillet på nytt.')
+    const owner = await sign('player:' + raw)
+    const name = nickname(data?.name),
+      start = data?.start,
+      model = data?.model ?? 'modern'
+    if (
+      !name ||
+      !Number.isFinite(start) ||
+      Math.abs(start) > 9 ||
+      (sport === 'jump' && !Number.isInteger(start)) ||
+      typeof model !== 'string' ||
+      !Object.hasOwn(models, model)
+    )
+      throw new Rejection(400, 'Kontroller kallenavn, hopper og startposisjon.')
+    const scope = JSON.stringify([owner, name, start, model, sport, seed])
+    return { scope, owner, name, start, model, nameKey: 'names/' + hash(player(name)) }
+  }
+  function checkOwner(old, owner) {
+    if (old && old !== owner)
+      throw new Rejection(409, 'Navnet er i bruk. Velg et annet via pokalen eller hent spillerkoden din.')
+    return owner
+  }
+  async function issue(req, data, sport, seed) {
+    const { scope, owner, nameKey } = await bind(req, data, sport, seed)
+    const existing = await vault.read(nameKey)
+    if (data.restore === true && existing !== owner) throw new Rejection(403, 'Ugyldig spillerkode.')
+    checkOwner(existing, owner)
+    const id = now() + '.' + token()
+    return { ticket: id + '.' + (await sign('run:' + id + scope)) }
+  }
+  // Older versions stored only results, with no identity or controller data.
+  // Import a board atomically the first time it changes, including legacy ranks.
+  async function snapshot(kind, board) {
+    const rows = await vault.read('boards/' + kind)
+    if (rows) return rows
+    return (await board.history()).map(([day, name, ms, details]) => ({
+      id: hash(JSON.stringify([kind, day, name, ms])),
+      day,
+      name,
+      ms,
+      details,
+      status: 'live',
+      reasons: [],
+    }))
+  }
+  async function list(kind, board, from, to) {
+    return best(await snapshot(kind, board), kind, from, to)
+      .slice(0, 20)
+      .map(({ name, ms, details }) => ({ name, ms, details }))
+  }
+  async function submit(req, data, { sport, seed, kind, board, day }, validate) {
+    const { scope, owner, nameKey, model, start } = await bind(req, data, sport, seed)
+    const invalid = () => new Rejection(403, 'Ugyldig eller utløpt forsøk. Start en ny runde.')
+    const ticket = req.headers['x-run-ticket']
+    if (!/^\d{1,16}\.[a-f0-9]{64}\.[a-f0-9]{64}$/.test(ticket)) throw invalid()
+    const [issued, nonce, mac] = ticket.split('.')
+    const at = now(),
+      age = at - Number(issued)
+    if (age < 0 || age > ttl || !equal(mac, await sign('run:' + issued + '.' + nonce + scope)))
+      throw invalid()
+    // The same descent can also earn a fall score. Bind both to identical controls
+    // and duration before physics work. Compare-and-swap applies across instances.
+    const digest = hash(JSON.stringify([data.inputs, data.ticks]))
+    const category = kind === 'fall' ? 'fall' : 'run'
+    const usedKey = 'used/' + owner
+    const taken = () => new Rejection(409, 'Forsøket er allerede brukt.')
+    const claim = token()
+    const receipts = await vault.update(usedKey, (old) => {
+      const recent = (old || []).filter((r) => r.until >= at)
+      const found = recent.find((r) => r.nonce === nonce)
+      if (found) {
+        if (found.digest !== digest || found[category] || sport !== 'tur') throw taken()
+        found[category] = claim
+      } else recent.push({ nonce, digest, until: Number(issued) + ttl, [category]: claim })
+      return recent
+    })
+    const receipt = receipts.find((r) => r.nonce === nonce)
+    if (receipt[category] !== claim) throw taken()
+    let verified
+    try {
+      verified = validate()
+      const { name, ms, details, ticks } = verified
+      await vault.update(nameKey, (old) => checkOwner(old, owner))
+      const reasons = flags(verified, data.inputs, sport, age)
+      const id = hash(nonce + category)
+      const initial = await snapshot(kind, board)
+      const record = {
+        id,
+        name,
+        day,
+        ms,
+        details,
+        at,
+        reasons,
+        status: reasons.length ? 'pending' : 'live',
+        sport,
+        seed,
+        start,
+        model,
+        ticks,
+        version: 1,
+        log: deflateRawSync(JSON.stringify(data.inputs)).toString('base64'),
+      }
+      if (seed && kind !== 'fall')
+        await vault.update('mountains', (old) => [...new Set([kind, ...(old || [])])])
+      const rows = await vault.update('boards/' + kind, (current) => {
+        const rows = current || initial
+        if (rows.some((r) => r.id === id)) return rows
+        const prev = best(rows, kind, day, day).find((r) => player(r.name) === player(name))
+        if (!reasons.length && prev && order(kind) * (ms - prev.ms) >= 0) return rows
+        if (prev && !reasons.length && !prev.reviewed) rows.splice(rows.indexOf(prev), 1)
+        rows.push(record)
+        return compact(rows, kind, day)
+      })
+      if (reasons.length) return { name, ms, details, pending: true, improved: false }
+      const all = best(rows, kind)
+      const personal = all.find((r) => player(r.name) === player(name))
+      const rank = 1 + all.filter((row) => order(kind) * (row.ms - personal.ms) < 0).length
+      return {
+        name,
+        ms,
+        details,
+        rank,
+        improved: rows.some((r) => r.id === id),
+        podium: personal.id === id && rank <= 3 ? rank : undefined,
+      }
+    } catch (error) {
+      // A transient storage failure should not burn a valid run. Row IDs are
+      // deterministic, so an ambiguous write cannot duplicate a score.
+      if (!(error instanceof Rejection))
+        await vault.update(usedKey, (old) =>
+          (old || []).flatMap((r) => {
+            if (r[category] !== claim) return [r]
+            delete r[category]
+            return r.run || r.fall ? [r] : []
+          }),
+        )
+      throw error
+    }
+  }
+  async function admin(req, res, data) {
+    const denied = () => new Rejection(401, 'Ugyldig moderatornøkkel eller utløpt økt.')
+    if (!/^[a-f0-9]{64}$/.test(adminHash)) throw denied()
+    if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') throw denied()
+    const action = data?.action
+    const cookie = (value, seconds) =>
+      res.setHeader(
+        'Set-Cookie',
+        'lhReview=' +
+          value +
+          '; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=' +
+          seconds +
+          (process.env.VERCEL ? '; Secure' : ''),
+      )
+    if (action === 'logout') {
+      cookie('', 0)
+      return {}
+    }
+    if (action === 'login') {
+      if (typeof data.key !== 'string' || !equal(adminHash, hash(data.key))) throw denied()
+      const until = now() + 3600000
+      cookie(until + '.' + (await sign('admin:' + adminHash + until)), 3600)
+      return {}
+    }
+    const [, until, sig] = req.headers.cookie?.match(/(?:^|; *)lhReview=(\d+)\.([a-f0-9]{64})(?:;|$)/) || []
+    if (!until || Number(until) <= now() || !equal(sig, await sign('admin:' + adminHash + until)))
+      throw denied()
+    if (action === 'boards')
+      return { boards: ['race', 'points', 'fall', 'jump', ...((await vault.read('mountains')) || [])] }
+    const { kind, id } = data
+    if (typeof kind !== 'string' || !/^(race|jump|points|fall|(tur|fri)-[1-9]\d{5})$/.test(kind))
+      throw new Rejection(400, 'Ukjent liste.')
+    const board = boards[kind] ?? boards.free((kind.startsWith('tur') ? -1 : 1) * Number(kind.slice(4)))
+    const initial = await snapshot(kind, board)
+    function find(rows) {
+      const row = rows.find((r) => r.id === id)
+      if (!row) throw new Rejection(404, 'Resultatet er ikke lenger på listen.')
+      return row
+    }
+    if (action === 'replay') {
+      const { log, ...row } = find(initial)
+      if (!log) throw new Rejection(404, 'Ingen reprise for eldre resultat.')
+      return { ...row, inputs: JSON.parse(inflateRawSync(Buffer.from(log, 'base64'))) }
+    }
+    if (action === 'approve' || action === 'hide') {
+      await vault.update('boards/' + kind, (current) => {
+        const rows = current || initial
+        const row = find(rows)
+        row.status = action === 'approve' ? 'live' : 'hidden'
+        row.reviewed = now()
+        return rows
+      })
+      return {}
+    }
+    if (action !== 'list') throw new Rejection(400, 'Ukjent handling.')
+    return { rows: initial.map(({ log, ...row }) => ({ ...row, replay: !!log })) }
+  }
+  return { issue, submit, list, admin }
+}

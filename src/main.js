@@ -1,3 +1,5 @@
+import { jumpReplay } from './jump-replay.js'
+import { openRun, saveRun, transfer } from './ranking.js'
 import { hopPad } from './hop-pad.js'
 import { jumpScore, formatPoints } from './jump-score.js'
 import { showJump, updateTally, showFall, boardLine } from './results.js'
@@ -35,7 +37,7 @@ const route = location.pathname.split('/')[1]
 const home = !route || route === 'index.html'
 const jump = route === 'hopp' || (home && params.has('hopp'))
 const free = route === 'tur' || route === 'fri' || (home && !jump && params.has('fri'))
-const endless = free && route !== 'fri'
+const endless = free && route !== 'fri' && !(params.has('review') && params.has('legacy'))
 const rawSeed = Number(
   route === 'tur' || route === 'fri' ? location.pathname.split('/')[2] : params.get('fri'),
 )
@@ -164,6 +166,7 @@ let mode = 'ready',
   inputs = [],
   replay = false,
   personal = false,
+  authorization,
   runName,
   attempt = 0
 let best = Number(localStorage.getItem(bestKey)) || 0
@@ -183,12 +186,12 @@ $('audio').onclick = () => {
   setSound()
 }
 let selectedModel
-function select(type) {
+function select(type, persist = true) {
   selectedModel = type
   const [name, , original] = models[type]
   const key = 'suit-' + type
   scene.setType(type)
-  localStorage.setItem('jumperType', type)
+  if (persist) localStorage.setItem('jumperType', type)
   $('modelIcon').src = '/models/' + type + '.png'
   $('choose').querySelector('span').textContent = name
   $('colors').replaceChildren()
@@ -421,6 +424,8 @@ $('sendMovie').onclick = async () => {
   }
 }
 function reset() {
+  endReplay = null
+  delete $('view').dataset.shot
   runningOut = false
   clearMovie()
   cuts = []
@@ -439,9 +444,23 @@ function reset() {
 }
 function drop(again = false, name = playerName) {
   runningOut = false
+  endReplay = null
+  delete $('view').dataset.shot
+  podium = 0
+  completeAt = 0
   if (!again) {
     if (!name) return askName(true)
     runName = name
+    authorization = openRun(competition, name, start, selectedModel)
+    const expected = attempt + 1
+    authorization.then(({ error }) => {
+      if (error?.status !== 409 || attempt !== expected || runName !== name || replay || mode !== 'run')
+        return
+      reset()
+      askName(true)
+      $('nick').setCustomValidity(error.message)
+      $('nick').reportValidity()
+    })
   }
   sound.hush()
   document.activeElement?.blur()
@@ -619,6 +638,8 @@ function finish() {
   if (won && !replay && runName) sendScore(score)
   if (!replay) cuts = highlights(frames, mountain)
   orbitTime = 0
+  completeAt = 0
+  if (!replay && (!points || quietMotion.matches)) completeScore()
   runningOut = jump && won
   change('result')
   resized = true
@@ -702,6 +723,7 @@ for (const el of all('[data-board]'))
         ? 'all'
         : document.querySelector('[data-tab][aria-pressed=true]').dataset.tab,
     )
+transfer(() => $('save').requestSubmit())
 let playerName = nickname(localStorage.getItem('nick'))
 let startAfterName = false
 function showPlayer() {
@@ -817,25 +839,21 @@ async function registerFall() {
     ticks: endless ? frames.length : undefined,
   })
   try {
-    const res = await fetch('/api/scores' + fallQuery, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-      keepalive: body.length < 60000,
-      signal: AbortSignal.timeout(18000),
-    })
+    const res = await saveRun(authorization, fallQuery, body)
     const data = await res.json()
     if (id !== attempt) return
-    if (!res.ok || !data.details) throw Error()
+    if (!res.ok || !data.details) throw Error(data.error || 'Kunne ikke lagre fallet.')
+    if (data.podium && !replay) podium = data.podium
     fallDetails = data.details
     if ($('results').open) showFall(fallDetails, endless)
-    $('fallRank').textContent =
-      (data.improved ? 'Lagret · ' : '') + 'Beste fall · Nr. ' + data.rank + ' gjennom tidene →'
+    $('fallRank').textContent = data.pending
+      ? 'Fallet venter på kontroll'
+      : (data.improved ? 'Lagret · ' : '') + 'Beste fall · Nr. ' + data.rank + ' gjennom tidene →'
     if ($('board').open && boardMode === 'fall')
       loadBoard(document.querySelector('[data-tab][aria-pressed=true]').dataset.tab)
-  } catch {
+  } catch (error) {
     if (id !== attempt) return
-    $('fallRank').textContent = 'Ikke lagret · Beste fall →'
+    $('fallRank').textContent = error.constructor === Error ? error.message : 'Ikke lagret · Beste fall →'
     $('retryFall').hidden = false
   }
 }
@@ -856,17 +874,23 @@ async function sendScore(score) {
   $('retryScore').hidden = true
   $('message').textContent = 'Kontrollerer resultatet …'
   // Capture the run before a retry or replay can change the active inputs.
-  const body = JSON.stringify({ name: runName, start, inputs, ticks: endless ? frames.length : undefined })
+  const body = JSON.stringify({
+    name: runName,
+    start,
+    inputs,
+    model: selectedModel,
+    ticks: endless ? frames.length : undefined,
+  })
   try {
-    const res = await fetch('/api/scores' + rankingQuery, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-      keepalive: body.length < 60000,
-      signal: AbortSignal.timeout(15000),
-    })
+    const res = await saveRun(authorization, rankingQuery, body)
     const data = await res.json()
     if (!res.ok) throw new Error(data.error || 'Kunne ikke lagre resultatet.')
+    if (id === attempt && data.podium && !replay)
+      podium = podium ? Math.min(podium, data.podium) : data.podium
+    if (data.pending) {
+      if (id === attempt) $('message').textContent = 'Resultatet venter på kontroll.'
+      return
+    }
     if ($('board').open) loadBoard(document.querySelector('[data-tab][aria-pressed=true]').dataset.tab)
     if (isBetter(data.ms, confirmed.get(key))) confirmed.set(key, data.ms)
     if (id === attempt)
@@ -1199,7 +1223,14 @@ function coast() {
     $('exitReplay').textContent = 'Hopp over'
   }
 }
-let runningOut = false
+let runningOut = false,
+  endReplay = null,
+  podium = 0,
+  completeAt = 0
+function completeScore() {
+  sound.reward('score')
+  completeAt = elapsed + 0.66
+}
 let repeatWait = 0,
   lastIdle = -Infinity
 function loop(now) {
@@ -1255,7 +1286,10 @@ function loop(now) {
     updateHud()
     if (r.status !== 'running') {
       if (r.status === 'finished' && !endless) {
-        for (const [i, hz] of [523, 659, 784, 1047].entries()) sound.tone(hz, 0.45, i * 0.1)
+        if (!replay && !jump) {
+          sound.tone(523, 0.45)
+          sound.reward('line')
+        }
       } else if (r.status === 'crash') sound.hit(r, collision(r, mountain))
       if (endless && r.status === 'finished') {
         finish()
@@ -1284,8 +1318,14 @@ function loop(now) {
     } else if (stopped ? (jump ? post > 0.72 : stopped.stoppedFor > 0.49 || post > 4.25) : post > 0.88)
       finish()
   }
+  let broadcast
   if (mode === 'result') {
-    if (jump) updateTally(now, quietMotion.matches)
+    if (jump && updateTally(now, quietMotion.matches) && !replay) completeScore()
+    if (!replay && podium && completeAt && elapsed >= completeAt) {
+      sound.reward(podium)
+      podium = 0
+      completeAt = 0
+    }
     const gliding = runningOut
     if (gliding) {
       post += dt
@@ -1293,22 +1333,29 @@ function loop(now) {
       if (glide.stoppedFor > 0.36) {
         runningOut = false
         sound.ambience()
+        if (!replay && !quietMotion.matches) endReplay = jumpReplay(frames)
       } else sound.coast(glide, null, post)
+    } else if (endReplay && !quietMotion.matches) {
+      broadcast = endReplay(dt)
+      if (!broadcast) {
+        endReplay = null
+        delete $('view').dataset.shot
+      } else if ($('view').dataset.shot !== broadcast.shot) $('view').dataset.shot = broadcast.shot
     } else if (!quietMotion.matches) orbitTime += dt
-    if (!resized && !gliding && (quietMotion.matches || now - lastOrbit < 32)) return
+    if (!resized && !gliding && !broadcast && (quietMotion.matches || now - lastOrbit < 32)) return
     lastOrbit = now
   }
   resized = false
   const macro = mode === 'run' && edgeReplay()
   const lift = mode === 'run' && acc < 0
   const snowMix = scene.draw(
-    lift ? { ...r, y: r.y - 0.48 * (acc / 0.21) ** 2 } : r,
+    broadcast ? broadcast.frame : lift ? { ...r, y: r.y - 0.48 * (acc / 0.21) ** 2 } : r,
     mode,
     elapsed,
-    post,
-    replay,
+    broadcast ? broadcast.post : post,
+    replay || !!broadcast,
     frames,
-    macro ? 'macro' : '',
+    broadcast ? broadcast.shot : macro ? 'macro' : '',
     mode === 'result' ? orbitTime : 0,
   )
   if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
@@ -1372,6 +1419,47 @@ if (import.meta.env.DEV) {
   }
 }
 requestAnimationFrame(loop)
+
+// Moderators view the same 120 Hz reconstruction with the normal replay camera.
+// Never submit, claim a name or overwrite a local best while reviewing a run.
+async function review() {
+  const kind = params.get('board')
+  const response = await fetch('/api/admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'replay', kind, id: params.get('review') }),
+  })
+  const record = await response.json()
+  if (!response.ok) throw Error(record.error)
+  if (
+    mode !== 'ready' ||
+    record.version !== 1 ||
+    record.sport !== (endless ? 'tur' : free ? 'fri' : jump ? 'jump' : 'race') ||
+    (free && record.seed !== seed)
+  )
+    throw Error('Reprisen passer ikke til denne bakken.')
+  place(record.start)
+  select(record.model, false)
+  inputs = record.inputs
+  const run = createRun(start)
+  let cursor = 0,
+    control = 0
+  frames = []
+  for (let tick = 0; tick < record.ticks; tick++) {
+    if (run.status !== 'running') throw Error('Spillversjonen er endret.')
+    if (inputs[cursor]?.[0] === tick) control = inputs[cursor++][1]
+    step(run, control)
+    if (control >= 11) control -= 16
+    if (control === 2) control = 0
+    frames.push({ ...run, support: null, windTime: tick * DT * SECOND * 2 })
+  }
+  if (endless && run.status === 'running') Object.assign(frames.at(-1), { status: 'finished', manual: true })
+  if (frames.at(-1).status === 'running') throw Error('Spillversjonen er endret.')
+  $('message').textContent = 'Kontroll av ' + record.name
+  if (kind === 'fall') fallDetails = record.details
+  drop(true)
+}
+if (params.has('review')) review().catch((error) => alert(error.message))
 
 const targetMs = Number(document.body.dataset.target)
 if (targetMs) {

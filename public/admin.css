@@ -1,0 +1,150 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #112a47;
+  background: #edf4fb;
+  font:
+    16px/1.45 system-ui,
+    sans-serif;
+}
+header {
+  background: #102843;
+  color: white;
+}
+header div,
+main {
+  width: min(100% - 32px, 950px);
+  margin: auto;
+}
+header div,
+header a,
+.filters,
+.actions,
+article {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header div,
+article {
+  justify-content: space-between;
+  padding: 20px 0;
+}
+header a {
+  color: white;
+  text-decoration: none;
+  font-weight: 1000;
+  font-style: italic;
+  font-size: 22px;
+}
+img {
+  width: 44px;
+}
+h1 {
+  font-size: clamp(25px, 4vw, 38px);
+  letter-spacing: -0.04em;
+}
+form,
+article {
+  background: white;
+  border: 1px solid #d6e3ef;
+  border-radius: 18px;
+  padding: 22px;
+  margin-bottom: 12px;
+  box-shadow: 0 4px 12px #10284306;
+}
+form {
+  margin: 12vh auto 0;
+  width: min(100%, 440px);
+  padding: 28px;
+}
+form h1 {
+  margin-top: 0;
+  font-size: 28px;
+}
+button,
+.actions a,
+select,
+input {
+  display: block;
+  border: 1px solid #b9cde1;
+  border-radius: 10px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  padding: 11px 14px;
+  min-height: 46px;
+  text-decoration: none;
+}
+button,
+.actions a,
+select {
+  cursor: pointer;
+}
+button,
+.actions a {
+  background: #142f51;
+  border-color: transparent;
+  color: white;
+}
+button:hover,
+.actions a:hover {
+  filter: brightness(1.15);
+}
+button:disabled {
+  opacity: 0.55;
+}
+#out {
+  border-color: #57728e;
+}
+select,
+input {
+  width: 100%;
+  margin-top: 6px;
+}
+form button {
+  margin-top: 16px;
+  width: 100%;
+}
+.filters {
+  align-items: end;
+}
+.filters label {
+  flex: 1 1 190px;
+}
+label,
+small,
+#msg {
+  font-size: 14px;
+  color: #43607b;
+  font-weight: 600;
+}
+strong,
+small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+strong {
+  font-size: 20px;
+}
+article p {
+  color: #924007;
+  margin: 6px 0 0;
+}
+.actions {
+  gap: 8px;
+}
+.hide {
+  color: #ad2f21;
+  background: #fff0e9;
+}
+.approve {
+  background: #006851;
+}
+[hidden] {
+  display: none;
+}

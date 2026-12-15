@@ -123,6 +123,10 @@ Trykk på figuren ved fargevalgene. Spillet husker typen og draktfargen per mode
 
 ### Konkurranse og deling
 
+Sikre kallenavnet ved å ta vare på spillerkoden etter første registrerte resultat. Åpne pokalen, velg «Endre kallenavn» og «Flytt spiller til en annen enhet». Bruk samme navn og kode på den nye enheten. Hold koden privat. Det finnes ingen kontopålogging eller tilbakestilling via e-post.
+
+Etter et stående hopp starter en automatisk reprise når hopperen stopper. Poengene blir stående mens kameraet følger svevet og viser landingen fra snøen. Med redusert bevegelse på enheten starter ingen automatisk reprise. Ved ny personlig rekord blant de tre beste gjennom tidene har hver plass sin egen lyd.
+
 Velg et offentlig kallenavn før første start. Spillet husker navnet i nettleseren. Trykk på pokalen for å endre det. Dagens første gyldige resultat lagres automatisk. Bare bedre resultater erstatter det. Ved nettfeil kan du prøve på nytt fra resultatvinduet. Topplisten har dag, uke og alle tider for hver gren. Deling virker uavhengig av topplisten. «Del tid», «Del hopp» og «Del tur» gir en lenke til samme bakke med en målverdi og et nedlastbart bilde. Kortet bruker den moderne hopperen som felles motiv. Lokale lenker virker på maskinen som kjører serveren. Publisering og lagring beskrives i [SERVER.md](../SERVER.md).
 
 ## Teknisk

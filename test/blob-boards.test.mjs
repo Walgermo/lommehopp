@@ -1,3 +1,4 @@
+import { gameClock, gameFetch } from './attempt.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -80,11 +81,12 @@ test('Private resultatdata skiller perioder, øvelser, fjell og delingskort', as
 
 test('Node-funksjonen verifiserer forhåndstolket JSON og deler resultat på tvers av instanser', async (t) => {
   const open = store()
+  const attemptNow = gameClock()
   const server = createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     if (chunks.length) req.body = JSON.parse(Buffer.concat(chunks))
-    const handler = createHandler({ storage: open() })
+    const handler = createHandler({ attemptNow, storage: open() })
     await handler(req, res)
     handler.close()
   })
@@ -93,7 +95,7 @@ test('Node-funksjonen verifiserer forhåndstolket JSON og deler resultat på tve
   t.after(() => server.close())
   const base = 'http://127.0.0.1:' + server.address().port
   const post = async (endpoint) =>
-    fetch(base + endpoint, {
+    gameFetch(base + endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Prøve', ms: 1, start: 0, inputs: [] }),
@@ -118,4 +120,32 @@ test('Delt lagring beholder detaljene fra beste hopp og beste fall separat', asy
   assert.deepEqual(await open().points.list('', day), [{ name: 'Ski', ms: 920, details: { cm: 258 } }])
   assert.deepEqual(await open().fall.list('', day), [{ name: 'Ski', ms: 213, details: { headFirst: true } }])
   assert.deepEqual(await open().jump.list('', day), [])
+})
+
+test('Two cold functions cannot redeem one ticket twice or lose historical rows', async (t) => {
+  const open = store()
+  let time = Date.now()
+  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' }).format(time)
+  await open().race.save(day, 'Før', 9000)
+  async function instance() {
+    const handler = createHandler({ storage: open(), now: () => time })
+    const server = createServer(handler)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => server.close())
+    return 'http://127.0.0.1:' + server.address().port + '/api/'
+  }
+  const a = await instance(),
+    b = await instance()
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + 'd'.repeat(64) }
+  const body = JSON.stringify({ name: 'Etter', inputs: [], start: 0 })
+  const send = (path) => fetch(path, { method: 'POST', headers, body })
+  headers['X-Run-Ticket'] = (await (await send(a + 'ticket')).json()).ticket
+  time += 20000
+  const responses = await Promise.all([send(a + 'scores'), send(b + 'scores')])
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409])
+  assert.deepEqual(
+    (await (await fetch(b + 'scores')).json()).scores.map((r) => r.name),
+    ['Etter', 'Før'],
+  )
 })

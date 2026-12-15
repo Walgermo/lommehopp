@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Resultatkontroll · Lommehopp</title>
+    <link rel="icon" href="/peak.svg" />
+    <link rel="stylesheet" href="/admin.css" />
+    <script type="module" src="/admin.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <a href="/"><img src="/peak.svg" alt="" />LOMMEHOPP</a><button hidden id="out">Logg ut</button>
+      </div>
+    </header>
+    <main>
+      <form id="gate" hidden>
+        <h1>Resultatkontroll</h1>
+        <label for="key">Moderatornøkkel</label>
+        <input type="password" required id="key" autocomplete="current-password" />
+        <button>Åpne panelet</button>
+      </form>
+      <section id="panel" hidden>
+        <h1>Resultatkontroll</h1>
+        <div class="filters">
+          <label>Toppliste<select id="kind"></select></label>
+          <label
+            >Vis<select id="filter">
+              <option value="">Alle resultater</option>
+              <option value="pending">Til kontroll</option>
+              <option value="live">Publisert</option>
+              <option value="hidden">Skjult</option>
+            </select></label
+          >
+          <button id="refresh">Oppdater</button>
+        </div>
+      </section>
+      <p role="status" id="msg"></p>
+      <div id="results"></div>
+    </main>
+  </body>
+</html>
