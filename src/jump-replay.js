@@ -13,7 +13,7 @@ export function jumpReplay(frames) {
       if (coast > 1.55) return null
     }
     const left = end - cursor
-    const rate = cursor < edge - 20 ? 0.24 : cursor < edge + 24 ? 0.105 : left > 45 ? 0.21 : 0.09
+    const rate = cursor < edge + 24 ? 0.24 : left > 45 ? 0.21 : 0.09
     cursor = Math.min(end, cursor + (dt * rate) / (SECOND * DT))
     return {
       frame: frames[Math.floor(cursor)],

@@ -1,4 +1,4 @@
-import { cmToEdge, timingPhase, marker, timingResult } from './timing.js'
+import { cmToEdge, timingPhase, timingResult } from './timing.js'
 import { storage } from './storage.js'
 import { jumpReplay } from './jump-replay.js'
 import { openRun, saveRun, transfer } from './ranking.js'
@@ -103,10 +103,6 @@ $('pop').hidden = jump
 if (jump) {
   document.querySelector('.meta').innerHTML = '<b>Hagehoppet</b> <i></i> 3 m'
   $('slider').step = 1
-  const bar = $('takeoff').style
-  bar.setProperty('--early', marker(16) * 100 + '%')
-  bar.setProperty('--late', (1 - marker(5)) * 100 + '%')
-  bar.setProperty('--ideal', marker(10) * 100 + '%')
   $('minus').ariaLabel = 'Lavere startbom'
   $('plus').ariaLabel = 'Høyere startbom'
   $('turnL').textContent = '↓ Løft'
@@ -123,7 +119,7 @@ if (jump) {
   document.querySelector('#info p').textContent =
     'Høyest poengsum vinner. Du får 60 poeng på den røde K-linjen ved 3 m og 0,3 poeng mer eller mindre per cm. Bare stående hopp teller.'
   document.querySelector('#info ol').innerHTML =
-    '<li><b>Velg startbom.</b> Høyere tall gir mer fart. Tilløpet vises i saktefilm. Slipp med mellomrom.</li><li><b>Sats i grønt.</b> Trykk én gang på mellomrom eller Sats når den hvite streken treffer grønt. Sikt på 10 cm før kanten. Det gir ingen ekstra kraft å holde inne.</li><li><b>Fly i balanse.</b> Bruk ↓ for å løfte tuppen og ↑ for å senke den. ← og → virker også. Sikt på 15° mot fartsretningen, og slipp tasten. For høy vinkel gir ekstra luftmotstand. Juster bare hvis du trenger det før landing.</li>'
+    '<li><b>Velg startbom.</b> Høyere tall gir mer fart. Slipp med mellomrom.</li><li><b>Ta sats.</b> Se på hoppkanten og trykk én gang på mellomrom eller Sats. Etterpå ser du hvor godt du traff.</li><li><b>Fly i balanse.</b> Bruk ↓ for å løfte tuppen og ↑ for å senke den. ← og → virker også. Sikt på 15° mot fartsretningen, og slipp tasten. For høy vinkel gir ekstra luftmotstand. Juster bare hvis du trenger det før landing.</li>'
   document.querySelector('#info ol+p').textContent = 'R starter på nytt. Esc setter hoppet på pause.'
   document.querySelector('.stats').innerHTML =
     '<div>Toppfart<b id="top"></b></div><div>Sats<b id="jump"></b></div><div>Lengde<b id="distance"></b></div>'
@@ -303,7 +299,7 @@ if (touch.matches) {
     ? '<b>Velg startbom.</b> Dra i snøen eller bruk pilene. Høyere bom gir mer fart. Trykk på Slipp hopperen.'
     : '<b>Velg linje.</b> Dra sidelengs i snøen eller bruk pilene. Trykk på Slipp hopperen.'
   if (jump) {
-    steps[1].innerHTML = '<b>Ta sats.</b> Trykk én gang på Sats eller i bakken når streken treffer grønt. Sikt på 10 cm før kanten. Du trenger ikke holde inne.'
+    steps[1].innerHTML = '<b>Ta sats.</b> Trykk én gang på Sats eller i bakken like før kanten. Etterpå ser du hvor godt du traff.'
     steps[2].innerHTML =
       '<b>Fly i balanse.</b> Hold venstre side for å løfte tuppen og høyre for å senke den. Sikt mot 15° og slipp.'
   } else {
@@ -372,7 +368,7 @@ let cuts = [],
   movieFile
 const quietMotion = matchMedia('(prefers-reduced-motion: reduce)')
 function edgeReplay() {
-  if (!replay || quietMotion.matches) return false
+  if (jump || !replay || quietMotion.matches) return false
   return cuts.some((c) => c.shot === 'macro' && r.tick > c.from && r.tick <= c.to + 1)
 }
 function clearMovie() {
@@ -503,7 +499,6 @@ function drop(again = false, name = playerName) {
   if (jump) {
     $('push').disabled = false
     $('pushLabel').textContent = 'Sats · ett trykk'
-    $('takeoff').querySelector('.bar i').style.transform = 'translateX(0)'
   }
   change('run')
   if (jump || free) sound.tone(425)
@@ -1166,12 +1161,10 @@ function updateHud() {
     const cm = cmToEdge(r.trigger ?? r.s)
     const locked = r.trigger !== null
     if (!r.took && !replay) {
-      const panel = $('takeoff')
       if ($('push').disabled !== locked) {
         $('push').disabled = locked
         $('pushLabel').textContent = locked ? 'Sats registrert' : 'Sats · ett trykk'
       }
-      panel.querySelector('.bar i').style.transform = 'translateX(' + marker(cm, r.gate) * 100 + '%)'
     }
     const trim = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
     document.querySelector('#steer .cap').textContent = 'Vinkel ' + trim + '° / 15°'
@@ -1285,9 +1278,9 @@ function loop(now) {
     const slow =
       macroCut ||
       (jump
-        ? (!r.took && EDGE - r.s < 18 * HILL) || (r.took && r.flight > 10 * HILL && r.air < 3 * HILL)
+        ? r.took && r.flight > 10 * HILL && r.air < 3 * HILL
         : r.s >= LENGTH - 11)
-    // Score in actual SI time. Slow the control window to allow human reactions.
+    // Score in actual SI time. Keep the inrun rate through takeoff. Only slow the landing.
     const rate = macroCut ? 0.075 : jump ? (slow ? 0.1 : 0.24) : slow ? 0.125 : 0.5
     acc += (dt * rate) / SECOND
     if (!jump && !replay) $('lapLabel').textContent = free ? 'Poeng' : 'Tid'

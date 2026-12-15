@@ -60,15 +60,19 @@ try {
     assert.ok((await volume()) < 0.0001)
     await page.click('#audio')
     await page.click('#drop')
-    let cm
+    assert.equal(await page.locator('#takeoff .timing').count(), 0)
+    let cm, approachFrames = 0
     for (let i = 0; i < 180; i++) {
       const [disabled, gap] = await frame(1, 34)
+      if (parseInt(gap) <= 55) approachFrames++
       if (!disabled && parseInt(gap) <= 11) {
         cm = gap
         break
       }
     }
     assert.ok(cm)
+    // The last 44 cm on this gate take about 16 frames at 34 ms.
+    assert.ok(approachFrames >= 14 && approachFrames <= 18, 'inrun frames: ' + approachFrames)
     assert.equal(await page.textContent('#pushLabel'), 'Sats · ett trykk')
     assert.ok(await page.isHidden('#cue'))
     if (process.env.SHOTS)

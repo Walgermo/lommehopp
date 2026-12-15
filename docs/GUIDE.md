@@ -6,7 +6,7 @@ Tre konkurranser for en liten skihopper. Jakt på tid i Granskaret, sett bakkere
 
 ## Spill
 
-En moderne ski måler 21,2 cm fra bakkant til tupp. En gul linjal på 30 cm og en kongle viser størrelsen ved start. I Granskaret er 33,6 m avstanden langs bakkens vannrette akse. Kjørt strekning varierer med linjen. Fjellside og Frikjøring vises i fast halv fart. Hoppbakken har sitt eget tidsvindu for sats og landing. Saktefilm før mål, ved sats, landing og fall styres automatisk. Tiden måler hvor lang tid hopperen bruker i simuleringen.
+En moderne ski måler 21,2 cm fra bakkant til tupp. En gul linjal på 30 cm og en kongle viser størrelsen ved start. I Granskaret er 33,6 m avstanden langs bakkens vannrette akse. Kjørt strekning varierer med linjen. Fjellside og Frikjøring vises i fast halv fart. I hoppbakken fortsetter tilløpet i samme tempo over kanten. Saktefilm før mål, ved landing og fall styres automatisk. Tiden måler hvor lang tid hopperen bruker i simuleringen.
 
 Hagehoppet har et 2,11 m langt vannrett tilløp fra øverste kant av konstruksjonen til hoppkanten, med rundt 1,16 m høydeforskjell. Startbommen bestemmer hvor mye av dette du bruker. Trelistene styrer leken i en håndformet renne. En spade, støvelavtrykk og målebånd langs nedslagsfeltet viser at banen er laget i menneskestørrelse for en liten leke.
 
@@ -89,7 +89,7 @@ Grafikken påvirker sikt og lesbarhet. Konkurransefysikken og serverens kontroll
 
 ### Hoppbakke
 
-Velg [Hoppbakke](https://lommehopp.com/?hopp) øverst. Velg en av 19 startbommer og slipp med mellomrom. Høyere nummer gir større fart. Trykk én gang til når den hvite streken er midt i det grønne feltet for å få best sats. På berøringsskjerm bruker du «Sats».
+Velg [Hoppbakke](https://lommehopp.com/?hopp) øverst. Velg en av 19 startbommer og slipp med mellomrom. Høyere nummer gir større fart. Følg med på hoppkanten. Trykk én gang til på mellomrom eller «Sats» like før kanten. Du ser hvor godt du traff etter trykket.
 
 Bruk ↓ eller ← for å løfte tuppen og ↑ eller → for å senke den. Måleren viser vinkel mot fartsretningen. Slipp tasten når måleren viser omtrent 15°. Skien følger da svevbanen med samme angrepsvinkel. Du kan fortsatt finjustere. Unngå et stort utslag rett før landing. Sikt på 10 cm før kanten. Da strekker hopperen seg gradvis mens bakskien fortsatt har støtte. En veldig sen sats gir mindre tid til frasparket. Start gjerne på bom 10 for å øve. Alle har tilgang til alle bommer. Det gis ingen kompensasjon for lavere bom. Bare stående hopp teller. Lengden er den vannrette avstanden fra kanten til første snøkontakt. Rød strek markerer 3 m.
 

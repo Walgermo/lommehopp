@@ -28,9 +28,17 @@ body {
   margin: 0;
   overflow: hidden;
 }
-button, #view, #setup, #hud {
+/* A long press belongs to the control, including its label or image.
+   Text fields, results and ordinary links keep native selection and menus. */
+:is(button, [role="button"], #sports a, a[download], #view, .launch, #hud),
+:is(button, [role="button"], #sports a, a[download], .launch, #hud) * {
+  -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
+}
+button img,
+#sports a svg {
+  -webkit-user-drag: none;
 }
 [hidden],
 body:not([data-mode='ready']) #setup,
@@ -1004,66 +1012,6 @@ body:not([data-mode='ready']) #sports {
   width: 100%;
   gap: 14px;
 }
-#takeoff .timing {
-  background: #102843ef;
-  border-radius: 14px;
-  padding: 10px 16px 8px;
-  margin-bottom: 9px;
-  box-shadow: inset 0 1px #ffffff38, 0 4px 14px #10284330;
-  color: white;
-  font: 700 17px/1.15 Barlow, sans-serif;
-  pointer-events: none;
-}
-#takeoff .bar {
-  position: relative;
-  height: 12px;
-  margin: 12px 0 7px;
-  border-radius: 8px;
-  background: #59718b;
-}
-.bar b {
-  position: absolute;
-  inset: 0 var(--late) 0 var(--early);
-  background: #28d994;
-  border-radius: 2px;
-}
-.bar::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--ideal);
-  width: 2px;
-  background: #102843;
-}
-.bar i {
-  position: absolute;
-  z-index: 1;
-  inset: -5px 0;
-}
-.bar i::before {
-  content: '';
-  display: block;
-  height: 100%;
-  width: 6px;
-  border-radius: 8px;
-  background: white;
-  box-shadow: 0 1px 5px #102843;
-  transform: translateX(-50%);
-}
-.timing .marks {
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  color: #d3e5fa;
-  font: 700 13px Barlow, sans-serif;
-}
-.timing .marks span:nth-child(2) {
-  position: absolute;
-  right: calc(100% - var(--ideal));
-  transform: translateX(35%);
-  color: #61f8b9;
-}
 #push {
   transition: filter 0.16s;
   white-space: nowrap;
@@ -1078,12 +1026,6 @@ body:not([data-mode='ready']) #sports {
 }
 #push:disabled kbd {
   display: none;
-}
-@media (max-height: 520px), (max-width: 370px) {
-  #takeoff .timing { padding: 7px 10px; font-size: 14px; }
-  .timing .marks { font-size: 12px; }
-  .timing .marks span:last-child { visibility: hidden; }
-  #takeoff .bar { margin: 8px 0 4px; }
 }
 #cue.ok {
   background: #087453;
@@ -1969,7 +1911,6 @@ body[data-mode='ready'] #view {
 #takeoff button,
 .key {
   touch-action: none;
-  -webkit-touch-callout: none;
 }
 button,
 a {
