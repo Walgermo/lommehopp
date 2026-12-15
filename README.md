@@ -11,7 +11,7 @@ A Norwegian browser game about a rubber ski jumper on a single 21 cm metal ski. 
 | Mode | How to play |
 | --- | --- |
 | [**Fjellside** · Downhill](https://lommehopp.com/) | Race the clock down Granskaret. Try a straight run from the middle, then move 32 cm left to catch the icy channel. |
-| [**Hoppbakke** · Ski jumping](https://lommehopp.com/?hopp) | Pick one of 19 start gates. Take off in the green zone, trim the ski in flight and land upright. The red line marks 3 metres. |
+| [**Hoppbakke** · Ski jumping](https://lommehopp.com/?hopp) | Pick one of 19 start gates. Tap **Sats** or press Space once just before the edge. Adjust the ski in flight and land upright. The red line marks 3 metres. |
 | [**Frikjøring** · Freeride](https://lommehopp.com/?fri) | Link turns, near misses and landings for up to ten minutes. A new mountain appears each day at midnight in Oslo. Share the six-digit mountain code to ride the same terrain again. |
 
 | [Hagehoppet · in flight](https://lommehopp.com/?hopp) | [Ravnhøa · night run](https://lommehopp.com/?fri=123456&natt) |
