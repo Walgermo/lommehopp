@@ -1,3 +1,4 @@
+import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
 import { reference } from './scale.js'
@@ -37,10 +38,10 @@ export function makeScene(canvas, jump = false, mountain) {
   })
   const lens = makeLens(renderer, mobile, terrain)
   const settings = {
-    near: localStorage.getItem('camera') !== 'wide',
+    near: storage.getItem('camera') !== 'wide',
     blur:
-      localStorage.getItem('shutter') === 'yes' ||
-      (!mobile && !reduced.matches && localStorage.getItem('shutter') !== 'no'),
+      storage.getItem('shutter') === 'yes' ||
+      (!mobile && !reduced.matches && storage.getItem('shutter') !== 'no'),
   }
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap

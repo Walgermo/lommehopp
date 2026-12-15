@@ -1,11 +1,16 @@
+import { storage, sessionOnly } from './storage.js'
 const storageKey = 'lh-player-v1'
 function player() {
-  let id = localStorage.getItem(storageKey)
+  let id = storage.getItem(storageKey)
   if (!/^[a-f0-9]{64}$/.test(id)) {
     id = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(
       '',
     )
-    localStorage.setItem(storageKey, id)
+    storage.setItem(storageKey, id)
+    if (sessionOnly(storageKey)) {
+      document.getElementById('nameInfo').textContent +=
+        ' Nettleseren lagrer ikke spillerkoden. Kopier den før du lukker fanen.'
+    }
   }
   return id
 }
@@ -63,28 +68,51 @@ export function transfer(setName) {
       message.textContent = 'Kopier den markerte koden manuelt.'
     }
   }
-  document.getElementById('restoreCode').onclick = async () => {
+  const panel = document.getElementById('player')
+  const submit = document.getElementById('restoreCode')
+  let revision = 0
+  function cancel() {
+    revision++
+    submit.disabled = false
+    submit.textContent = 'Hent spiller'
+    message.textContent = ''
+  }
+  nick.addEventListener('input', cancel)
+  code.addEventListener('input', cancel)
+  document.getElementById('restore').onsubmit = async (event) => {
+    event.preventDefault()
+    if (submit.disabled) return
     const key = code.value.trim()
     const name = nick.value.trim()
     if (!name || !/^[a-f0-9]{64}$/.test(key)) {
       message.textContent = 'Fyll ut kallenavnet over og lim inn hele koden.'
       return
     }
+    const current = ++revision
+    submit.disabled = true
+    submit.textContent = 'Henter spiller …'
     try {
       await ticket('', key, { name, start: 0, restore: true })
+      if (current !== revision || !panel.open) return
       if (
-        localStorage.getItem(storageKey) &&
+        storage.getItem(storageKey) &&
         !confirm('Erstatt spillerkoden på denne enheten? Ta vare på den gamle først.')
       )
         return
-      localStorage.setItem(storageKey, key)
+      storage.setItem(storageKey, key)
       nick.setCustomValidity('')
       setName()
     } catch {
-      message.textContent = 'Kunne ikke hente spilleren. Sjekk nettet, kallenavnet og koden.'
+      if (current === revision) message.textContent = 'Kunne ikke hente spilleren. Sjekk nettet, kallenavnet og koden.'
+    } finally {
+      if (current === revision) {
+        submit.disabled = false
+        submit.textContent = 'Hent spiller'
+      }
     }
   }
-  document.getElementById('player').addEventListener('close', () => {
+  panel.addEventListener('close', () => {
+    cancel()
     code.type = 'password'
     code.value = message.textContent = ''
     document.getElementById('transfer').open = false

@@ -22,9 +22,16 @@ try {
     localStorage.nick = 'Kontroll'
     window.requestAnimationFrame = (fn) => (window.paint = fn)
     window.notes = []
+    window.startPulses = []
     const start = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (Math.abs(this.buffer?.duration - 1.4) < 0.001) window.notes.push(this.playbackRate.value)
+      if (Math.abs(this.buffer?.duration - 0.28) < 0.0001) {
+        const samples = this.buffer.getChannelData(0)
+        let crossings = 0
+        for (let i = 1; i < samples.length; i++) if (samples[i - 1] <= 0 && samples[i] > 0) crossings++
+        window.startPulses.push(Math.round(crossings / this.buffer.duration))
+      }
       return start.apply(this, args)
     }
   })
@@ -66,6 +73,7 @@ try {
   }
   assert.deepEqual([...seen], ['jumpcam', 'snowcam'])
   assert.equal(await page.evaluate(() => window.notes.length), 9)
+  assert.deepEqual(await page.evaluate(() => window.startPulses), [])
   assert.equal(scores, 1)
   const admin = await ctx.newPage()
   await admin.goto(base + '/admin.html')
@@ -95,6 +103,7 @@ try {
   await frame(page, 12)
   // Two notes at the line, three on the result, six for the gold chord.
   assert.equal(await page.evaluate(() => window.notes.length), 11)
+  assert.deepEqual(await page.evaluate(() => window.startPulses), [1000])
   assert.equal(scores, 2)
   const oldCode = await page.evaluate(() => localStorage.getItem('lh-player-v1'))
   await page.evaluate(() => localStorage.removeItem('lh-player-v1'))

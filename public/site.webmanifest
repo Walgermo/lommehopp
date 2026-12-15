@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Lommehopp",
+  "short_name": "Lommehopp",
+  "lang": "nb",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#132c49",
+  "background_color": "#bcdff8",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Fjellside", "url": "/" },
+    { "name": "Hoppbakke", "url": "/?hopp" },
+    { "name": "Frikjøring", "url": "/?fri" }
+  ]
+}

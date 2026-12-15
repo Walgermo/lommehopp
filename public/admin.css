@@ -3,6 +3,7 @@
 }
 body {
   margin: 0;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   color: #112a47;
   background: #edf4fb;
   font:
@@ -10,6 +11,7 @@ body {
     sans-serif;
 }
 header {
+  padding-top: env(safe-area-inset-top);
   background: #102843;
   color: white;
 }
@@ -41,6 +43,7 @@ header a {
   font-size: 22px;
 }
 img {
+  height: auto;
   width: 44px;
 }
 h1 {
@@ -75,6 +78,7 @@ input {
   background: white;
   color: inherit;
   font: inherit;
+  font-size: 16px;
   font-weight: 650;
   padding: 11px 14px;
   min-height: 46px;
@@ -91,10 +95,12 @@ button,
   border-color: transparent;
   color: white;
 }
-button:hover,
-.actions a:hover {
-  filter: brightness(1.15);
+@media (hover: hover) and (pointer: fine) {
+  button:hover, .actions a:hover { filter: brightness(1.15); }
 }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+button:active, .actions a:active { filter: brightness(0.9); }
+#pages { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 26px; }
 button:disabled {
   opacity: 0.55;
 }

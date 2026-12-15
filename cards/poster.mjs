@@ -90,7 +90,7 @@ export function poster(ms, jump = false, free = false, points = false) {
   recent.set(key, png)
   return png
 }
-export function metadata(html, origin, ms, jump = false, seed, endless, points = false) {
+export function metadata(html, origin, ms, jump = false, seed, endless, points = false, review = false) {
   const href =
     origin +
     (seed
@@ -131,6 +131,13 @@ export function metadata(html, origin, ms, jump = false, seed, endless, points =
       ? 'Jeg kjørte Granskaret på ' + displayTime(ms) + '. Velg startsted og prøv å slå tiden min!'
       : 'Slipp en skihopper ned Granskaret. Finn din egen linje gjennom 33,6 meter med snø, is og skog.'
   }
+  const canonical = ms ? href : seed ? origin + '/?fri' : href
+  const scene = seed
+    ? 'Rød skihopper i puddersnø på fjellet'
+    : jump
+      ? 'Rød skihopper i svev over hoppbakken'
+      : 'Rød skihopper i den snødekte granskogen'
+  const alt = scene + ' · ' + title
   const attrs = {
     'og:type': 'website',
     'og:site_name': 'Lommehopp',
@@ -142,12 +149,15 @@ export function metadata(html, origin, ms, jump = false, seed, endless, points =
     'og:image:width': '1200',
     'og:image:height': '630',
     'og:image:type': 'image/png',
-    'og:image:alt': title,
+    'og:image:alt': alt,
     'twitter:card': 'summary_large_image',
     'twitter:image': img,
+    'twitter:image:alt': alt,
     'twitter:title': title,
     'twitter:description': description,
   }
+  const canonicalTag = '<link rel="canonical" href="' + canonical + '">'
+  const robots = review ? '<meta name="robots" content="noindex,nofollow">' : ''
   const tags = Object.entries(attrs)
     .map(
       ([k, v]) =>
@@ -160,6 +170,6 @@ export function metadata(html, origin, ms, jump = false, seed, endless, points =
       /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/,
       '<meta name="description" content="' + description + '">',
     )
-    .replace('</head>', tags + '\n</head>')
+    .replace('</head>', canonicalTag + robots + '\n' + tags + '\n</head>')
     .replace(/<body\b/, ms ? '<body data-target="' + ms + '"' : '<body')
 }

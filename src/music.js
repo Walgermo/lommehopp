@@ -1,3 +1,4 @@
+import { storage } from './storage.js'
 // Ryggvind. Decode once, keep both stems on the same sample clock between attempts.
 import { slideMusicLevel } from './sluff-sound.js'
 import { clamp } from './physics.js'
@@ -6,7 +7,7 @@ const query = new URLSearchParams(location.search),
 const freeride =
   ['fri', 'tur'].includes(route) ||
   ((!route || route === 'index.html') && !query.has('hopp') && query.has('fri'))
-export let music = freeride && localStorage.getItem('music') !== 'off'
+export let music = freeride && storage.getItem('music') !== 'off'
 let loading,
   context,
   scoreGain,
@@ -82,7 +83,7 @@ export function setScore(speed = 0, flying = false, gain = 0.43) {
 export function toggleMusic() {
   if (!freeride) return
   music = !music
-  localStorage.setItem('music', music ? 'on' : 'off')
+  storage.setItem('music', music ? 'on' : 'off')
   start()
   mix()
 }

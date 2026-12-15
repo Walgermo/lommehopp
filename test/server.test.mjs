@@ -490,3 +490,25 @@ test('Alle grener deler en falliste. Serveren måler hodestups og avviser oppdik
   }
   assert.deepEqual(await (await fetch(api)).json(), { scores: [] })
 })
+
+test('Delingsmetadata følger modus og fjerner visningsvalg fra kanoniske lenker', async (t) => {
+  const { base } = await launch(t)
+  for (const [path, canonical, image] of [
+    ['/index.html?natt=1', '/', 'lommehopp.png'],
+    ['/?hopp&grafikk=ultra', '/?hopp', 'hopp.png'],
+    ['/?fri=123456&natt=1', '/?fri', 'fri.png'],
+  ]) {
+    const html = await (await fetch(base + path)).text()
+    assert.ok(html.includes('<link rel="canonical" href="' + base + canonical + '">'))
+    assert.ok(html.includes('property="og:image" content="' + base + '/' + image + '"'))
+    assert.ok(html.includes('name="twitter:image" content="' + base + '/' + image + '"'))
+    assert.match(html, /name="twitter:image:alt" content="Rød skihopper/)
+    assert.match(html, /property="og:image:alt" content="Rød skihopper/)
+    assert.equal(html.match(/<title>/g).length, 1)
+    assert.ok(html.includes('rel="apple-touch-icon"'))
+    assert.ok(!html.includes('noindex'))
+  }
+  const review = await (await fetch(base + '/?review=control')).text()
+  assert.ok(review.includes('noindex,nofollow'))
+  assert.ok(!review.includes('review=control'))
+})

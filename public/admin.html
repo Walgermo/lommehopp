@@ -2,21 +2,23 @@
 <html lang="nb">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="robots" content="noindex,nofollow" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
+    <meta name="theme-color" content="#102843" />
+    <meta name="color-scheme" content="light" />
     <title>Resultatkontroll · Lommehopp</title>
-    <link rel="icon" href="/peak.svg" />
+    <link rel="icon" href="/favicon.svg" />
     <link rel="stylesheet" href="/admin.css" />
     <script type="module" src="/admin.js"></script>
   </head>
   <body>
     <header>
       <div>
-        <a href="/"><img src="/peak.svg" alt="" />LOMMEHOPP</a><button hidden id="out">Logg ut</button>
+        <a href="/"><img width="83" height="52" src="/peak.svg" alt="" />LOMMEHOPP</a><button hidden id="out">Logg ut</button>
       </div>
     </header>
     <main>
@@ -41,8 +43,13 @@
           <button id="refresh">Oppdater</button>
         </div>
       </section>
-      <p role="status" id="msg"></p>
+      <p role="status" id="msg" tabindex="-1">Kontrollerer tilgang …</p>
       <div id="results"></div>
+      <nav id="pages" hidden aria-label="Resultatsider">
+        <button id="previous">Forrige</button>
+        <span id="page"></span>
+        <button id="next">Neste</button>
+      </nav>
     </main>
   </body>
 </html>

@@ -7,16 +7,19 @@ function item(tag, text) {
   return element
 }
 function lock() {
+  revision++
+  $('pages').hidden = true
   $('results').replaceChildren()
   $('panel').hidden = $('out').hidden = true
   $('gate').hidden = false
-  $('key').focus()
+  if (!matchMedia('(pointer: coarse)').matches) $('key').focus()
 }
 async function send(action, more = {}) {
   const response = await fetch('/api/admin', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, ...more }),
+    signal: AbortSignal.timeout(15000),
   })
   if (response.status === 401) lock()
   const data = await response.json()
@@ -66,7 +69,8 @@ function entry(row, kind) {
         b.disabled = true
         try {
           await send(action, { kind, id: row.id })
-          await load()
+          await load(currentPage)
+          if (!$('panel').hidden) $('msg').focus()
         } finally {
           b.disabled = false
         }
@@ -79,26 +83,25 @@ function entry(row, kind) {
   return article
 }
 let revision = 0
-async function load() {
+let currentPage = 0
+async function load(page = 0) {
+  $('pages').hidden = true
   const version = ++revision
   const kind = $('kind').value
   $('results').replaceChildren()
   $('msg').textContent = 'Henter resultater …'
-  const { rows } = await send('list', { kind })
-  if (version !== revision || $('panel').hidden) return
   const filter = $('filter').value
-  const visible = rows.filter((row) => !filter || row.status === filter)
-  visible.sort(
-    (a, b) =>
-      Number(b.status === 'pending') - Number(a.status === 'pending') ||
-      (kind === 'race' ? 1 : -1) * (a.ms - b.ms),
-  )
-  $('results').replaceChildren(...visible.map((row) => entry(row, kind)))
-  $('msg').textContent =
-    visible.length +
-    ' vist · ' +
-    rows.filter((row) => row.status === 'pending').length +
-    ' til kontroll på denne listen'
+  const { rows, total, pending, pages, index } = await send('list', { kind, filter, page })
+  if (version !== revision || $('panel').hidden) return
+  currentPage = index
+  $('results').replaceChildren(...rows.map((row) => entry(row, kind)))
+  $('pages').hidden = pages < 2
+  $('page').textContent = 'Side ' + (index + 1) + ' av ' + pages
+  $('previous').disabled = index === 0
+  $('next').disabled = index + 1 >= pages
+  $('msg').textContent = total
+    ? total + ' resultater · ' + pending + ' til kontroll på denne listen'
+    : filter ? 'Ingen treff. Velg «Alle resultater» for å se resten.' : 'Ingen resultater ennå. Velg en annen toppliste.'
 }
 async function enter() {
   const { boards } = await send('boards')
@@ -113,16 +116,29 @@ async function perform(fn) {
   try {
     await fn()
   } catch (error) {
-    $('msg').textContent = error.message
+    $('msg').textContent = error.name === 'TimeoutError' || error instanceof TypeError
+      ? 'Ingen kontakt med serveren. Sjekk nettet og prøv igjen.'
+      : error.message
   }
 }
 $('gate').onsubmit = (event) => {
   event.preventDefault()
   const key = $('key').value.trim()
-  $('key').value = ''
+  const button = $('gate').querySelector('button')
+  if (button.disabled) return
+  button.disabled = true
+  button.textContent = 'Kontrollerer …'
+  $('msg').textContent = ''
   perform(async () => {
-    await send('login', { key })
-    await enter()
+    try {
+      await send('login', { key })
+      $('key').value = ''
+      await enter()
+      $('kind').focus()
+    } finally {
+      button.disabled = false
+      button.textContent = 'Åpne panelet'
+    }
   })
 }
 $('out').onclick = () =>
@@ -133,4 +149,9 @@ $('out').onclick = () =>
   })
 $('kind').onchange = $('filter').onchange = () => perform(load)
 $('refresh').onclick = () => perform(enter)
-enter().catch(() => lock())
+$('previous').onclick = () => perform(() => load(currentPage - 1))
+$('next').onclick = () => perform(() => load(currentPage + 1))
+enter().catch((error) => {
+  lock()
+  $('msg').textContent = error.message.startsWith('Ugyldig moderator') ? '' : 'Kunne ikke kontrollere økten. Prøv igjen.'
+})

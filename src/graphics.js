@@ -1,3 +1,4 @@
+import { storage } from './storage.js'
 export const skies = {
   morgen: [2, 0xffa276, 4.35, 0xaab8f2, 0xe1c7e8, 1.86, 0xf3bca7, 0.012, 0, 1, 0],
   sol: [0, 0xffe4c6, 4.05, 0xa7caff, 0xd7e4ff, 1.94, 0xb5cee8, 0.0098, 0, 0, 0],
@@ -13,7 +14,7 @@ export function graphics(scene) {
     moon = byId('skySwitch')
   const params = new URLSearchParams(location.search)
   const choices = menu.querySelectorAll('[data-sky],[data-tier]')
-  const stored = localStorage.getItem('light')
+  const stored = storage.getItem('light')
   let previous = 'sol'
   let weather = params.has('natt')
     ? 'natt'
@@ -21,7 +22,7 @@ export function graphics(scene) {
       ? 'sol'
       : params.get('vaer') || (stored === 'night' ? 'natt' : stored)
   if (!Object.hasOwn(skies, weather)) weather = 'sol'
-  let profile = params.get('grafikk') || localStorage.getItem('graphics')
+  let profile = params.get('grafikk') || storage.getItem('graphics')
   if (!tiers.includes(profile)) profile = scene.defaultTier
   function apply(update) {
     const n = weather === 'natt'
@@ -37,8 +38,8 @@ export function graphics(scene) {
       'Myke skygger, lysstråler og lett bakgrunnsuskarphet.',
       'Skarpere detaljer, flere lyssamplinger og fyldigere bokeh.',
     ][tiers.indexOf(profile)]
-    localStorage.setItem('graphics', profile)
-    localStorage.setItem('light', n ? 'night' : weather)
+    storage.setItem('graphics', profile)
+    storage.setItem('light', n ? 'night' : weather)
     if (update) {
       menu.dispatchEvent(new Event('graphicschange'))
       const url = new URL(location.href)

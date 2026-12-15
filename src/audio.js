@@ -1,3 +1,4 @@
+import { storage } from './storage.js'
 import { scoreBus, setScore, duckScore } from './music.js'
 export { music, toggleMusic } from './music.js'
 import { snowMixer } from './sluff-sound.js'
@@ -18,7 +19,7 @@ export function avalanche(mix, slow) {
   mixSlide?.(mix, slow)
 }
 const clips = {}
-export let voices = localStorage.getItem('voices') !== 'off'
+export let voices = storage.getItem('voices') !== 'off'
 export function hush() {
   if (!vocal) return
   const { src, gain } = vocal
@@ -29,7 +30,7 @@ export function hush() {
 export function toggleVoices() {
   voices = !voices
   if (!voices) hush()
-  localStorage.setItem('voices', voices ? 'on' : 'off')
+  storage.setItem('voices', voices ? 'on' : 'off')
 }
 if (typeof location !== 'undefined' && /^https?:/.test(location.protocol)) {
   const decode = new OfflineAudioContext(1, 1, 44100)
@@ -93,12 +94,12 @@ function fieldHit(offset, duration, level, pitch, pan) {
   src.stop(t + duration)
 }
 
-let ctx, master, bus, snow, air, metal, rubber, wood, latch, bell, chime
+let ctx, master, bus, snow, air, metal, rubber, wood, latch, bell, chime, startBeep
 let lastLanding = -1,
   lastThump = -1,
   previous,
   moving = false
-export let enabled = localStorage.getItem('sound') !== 'off'
+export let enabled = storage.getItem('sound') !== 'off'
 
 // A continuous bed of crushed crystals. Rare large fractures decay over
 // several grains, each channel gets its own finer independent crackle.
@@ -171,7 +172,7 @@ function bed(buf, q, type = 'bandpass') {
 export function unlock() {
   if (!enabled || !window.AudioContext) return
   if (ctx) {
-    if (ctx.state !== 'running') ctx.resume()
+    if (ctx.state !== 'running') ctx.resume().catch(() => {})
     scoreBus(ctx, bus)
     return
   }
@@ -269,7 +270,7 @@ export function unlock() {
 
 export function toggle() {
   enabled = !enabled
-  localStorage.setItem('sound', enabled ? 'on' : 'off')
+  storage.setItem('sound', enabled ? 'on' : 'off')
   if (enabled) unlock()
   else {
     hush()
@@ -305,6 +306,23 @@ function strike(buf, level, rate, pan, delay = 0, hz = 0, seconds = 0.2) {
   gain.gain.exponentialRampToValueAtTime(level * 0.002, t + seconds)
   src.start(t, random() * 1.5)
   src.stop(t + seconds)
+}
+
+// The high "go" pulse of an alpine start clock. Short ramps avoid a click
+// at the gate, and the shared outdoor bus supplies the reflection.
+export function raceStart() {
+  if (!enabled || !ctx) return
+  if (!startBeep) {
+    const rate = ctx.sampleRate
+    startBeep = ctx.createBuffer(1, Math.round(0.28 * rate), rate)
+    const samples = startBeep.getChannelData(0)
+    for (let i = 0; i < samples.length; i++) {
+      const phase = (2 * Math.PI * 1000 * i) / rate
+      const envelope = min(1, i / (0.004 * rate), (samples.length - 1 - i) / (0.012 * rate))
+      samples[i] = envelope * (sin(phase) + 0.09 * sin(3 * phase))
+    }
+  }
+  strike(startBeep, 0.15, 1, 0)
 }
 
 // Retain the original cue IDs. The finish is a distant cowbell with two
@@ -497,6 +515,29 @@ function motion(speed, pressure, deep, hard, lean, pitch, s, floating, pan = lea
     pan,
   )
   moving = true
+}
+
+// At the gate only the wind is moving. Reuse the two outdoor layers and
+// let their envelopes dissolve into the ski noise on release.
+let nextGust = 0
+export function gateWind(jump, free, x) {
+  if (!enabled || !ctx || document.hidden || ctx.state !== 'running') return
+  const time = ctx.currentTime
+  if (time < nextGust) return
+  nextGust = time + 0.12
+  const gust = 0.77 + 0.19 * sin(time * 0.89) + 0.10 * sin(time * 2.3 + x * 0.09)
+  const pan = 0.46 * sin(time * 0.42) + 0.13 * sin(time * 1.31)
+  const strength = free ? 1.25 : jump ? 0.76 : 1
+  beds[9](0.22 * strength * gust, 290 + 124 * gust, 0.63 + 0.15 * gust, pan, 0.32)
+  beds[10]((free ? 0.032 : 0.052) * gust, 1040 + 430 * gust, 0.74 + 0.13 * gust, -pan, 0.29)
+  setScore(0, false, 0.22)
+  moving = true
+}
+export function leaveGate() {
+  if (!ctx) return
+  beds[9](0, 0, 1, 0, 0.32)
+  beds[10](0, 0, 1, 0, 0.22)
+  nextGust = 0
 }
 
 export function stopMotion() {

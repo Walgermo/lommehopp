@@ -245,6 +245,8 @@ function rateLimit(trustProxy, now) {
 }
 
 const mime = {
+  '.xml': 'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
   '.txt': 'text/plain; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -440,6 +442,7 @@ export function createHandler({
           routeSeed,
           route.startsWith('/tur/'),
           pointsCard,
+          url.searchParams.has('review'),
         )
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' })
         return res.end(req.method === 'HEAD' ? undefined : html)

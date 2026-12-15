@@ -260,7 +260,21 @@ export function protection(boards, now, adminHash) {
       return {}
     }
     if (action !== 'list') throw new Rejection(400, 'Ukjent handling.')
-    return { rows: initial.map(({ log, ...row }) => ({ ...row, replay: !!log })) }
+    const visible = initial.filter((row) => !data.filter || row.status === data.filter)
+    visible.sort((a, b) =>
+      Number(b.status === 'pending') - Number(a.status === 'pending') || order(kind) * (a.ms - b.ms),
+    )
+    const size = 50
+    const pages = Math.max(1, Math.ceil(visible.length / size))
+    const index = Number.isInteger(data.page) ? Math.max(0, Math.min(data.page, pages - 1)) : 0
+    const rows = visible.slice(index * size, (index + 1) * size)
+    return {
+      rows: rows.map(({ log, ...row }) => ({ ...row, replay: !!log })),
+      total: visible.length,
+      pending: initial.filter((row) => row.status === 'pending').length,
+      pages,
+      index,
+    }
   }
   return { issue, submit, list, admin }
 }

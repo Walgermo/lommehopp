@@ -2,14 +2,24 @@
 <html lang="nb">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#132c49" />
     <meta
       name="description"
       content="Slipp en liten skihopper ned en norsk fjellside. Finn den raskeste linjen gjennom pudder, is og skog og ta førsteplassen i Lommehopp."
     />
     <title>Lommehopp – Tidsjakt i snøen</title>
-    <link rel="icon" href="/peak.svg" />
+    <meta name="color-scheme" content="light" />
+    <meta name="application-name" content="Lommehopp" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preload" href="/node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/node_modules/@fontsource/racing-sans-one/files/racing-sans-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/node_modules/@fontsource/barlow/files/barlow-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/node_modules/@fontsource/barlow/files/barlow-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/game.css" />
   </head>
   <body data-mode="ready">
@@ -183,8 +193,14 @@
         </div>
       </div>
       <div id="takeoff" hidden>
-        <div class="bar"><i></i></div>
-        <button class="primary" id="push">Sats <kbd>Space</kbd></button>
+        <div class="timing">
+          <span id="tapGuide">Avstand til hoppkanten</span>
+          <div class="bar" aria-hidden="true"><b></b><i></i></div>
+          <div class="marks" aria-hidden="true"><span>Tilløp</span><span>10 cm</span><span>Kant</span></div>
+        </div>
+        <button class="primary" id="push" aria-describedby="tapGuide" aria-keyshortcuts="Space">
+          <span id="pushLabel">Sats · ett trykk</span><kbd>Space</kbd>
+        </button>
       </div>
       <div id="steer">
         <button class="key" id="turnL" aria-label="Len til venstre">
@@ -212,19 +228,19 @@
         Avslutt reprise
       </button>
     </section>
-    <dialog id="collection">
+    <dialog id="collection" aria-labelledby="collectionTitle">
       <button class="x" aria-label="Lukk">
         <svg><use href="#close" /></svg>
       </button>
-      <h2>Velg skihopper</h2>
+      <h2 id="collectionTitle">Velg skihopper</h2>
       <div id="models"></div>
       <small>Samme fysikk for alle. Velg draktfarge ved start.</small>
     </dialog>
-    <dialog id="info">
+    <dialog id="info" aria-labelledby="infoTitle">
       <button class="x" aria-label="Lukk">
         <svg><use href="#close" /></svg>
       </button>
-      <h2>Slik spiller du</h2>
+      <h2 id="infoTitle">Slik spiller du</h2>
       <p>Få hopperen gjennom målporten på kortest mulig tid. Se etter åpninger i skogen.</p>
       <ol>
         <li>
@@ -300,7 +316,7 @@
           aria-describedby="nameInfo"
         />
         <p id="nameInfo">
-          Dagens beste vises offentlig. Vi lagrer styringen for å kontrollere resultater. Navnet knyttes til denne nettleseren.
+          Kallenavn og rekorder vises offentlig for dagen, uka og alle tider. Vi lagrer styringen for å kontrollere resultatene.
         </p>
         <button class="primary" id="submit">Start runden</button>
       </form>
@@ -308,9 +324,11 @@
         <summary>Flytt spiller til en annen enhet</summary>
         <p>Etter første lagrede resultat kan du kopiere koden. Alle som har den kan bruke navnet ditt. Hold den hemmelig.</p>
         <button id="copyCode" type="button">Kopier min spillerkode</button>
-        <label for="transferCode">Har du en kode fra før?</label>
-        <input id="transferCode" type="password" maxlength="64" placeholder="Lim inn spillerkode" autocomplete="off" />
-        <button id="restoreCode" type="button">Hent spiller</button>
+        <form id="restore">
+          <label for="transferCode">Har du en kode fra før?</label>
+          <input id="transferCode" type="password" maxlength="64" placeholder="Lim inn spillerkode" autocomplete="off" />
+          <button id="restoreCode" type="submit">Hent spiller</button>
+        </form>
         <p id="transferInfo" role="status"></p>
       </details>
     </dialog>
@@ -332,8 +350,8 @@
       <p id="qualityHint" aria-live="polite"></p>
       <button class="primary dismiss">Ferdig</button>
     </dialog>
-    <dialog id="pauseMenu">
-      <h2>Pause</h2>
+    <dialog id="pauseMenu" aria-labelledby="pauseMenuTitle">
+      <h2 id="pauseMenuTitle">Pause</h2>
       <div id="viewOptions">
         <button id="music" data-key="B" aria-keyshortcuts="b"></button
         ><button id="chase" data-key="C" aria-keyshortcuts="c"></button
@@ -344,7 +362,7 @@
       ><button class="primary dismiss" data-key="Esc" aria-keyshortcuts="Escape" autofocus>Fortsett</button
       ><button class="back" data-key="R" aria-keyshortcuts="r">Til start</button>
     </dialog>
-    <dialog id="results">
+    <dialog id="results" aria-labelledby="resultLabel resultTitle">
       <button class="x back" aria-label="Til start">
         <svg><use href="#close" /></svg>
       </button>
@@ -399,16 +417,16 @@
       </div>
       <p id="movieNote" hidden role="status"></p>
     </dialog>
-    <dialog id="cinema">
+    <dialog id="cinema" aria-label="Høydepunkter">
       <canvas id="screen"></canvas
       ><button id="skipMovie" aria-keyshortcuts="Space Escape" data-key="Space / Esc">Hopp over</button>
     </dialog>
-    <dialog id="shareMenu">
+    <dialog id="shareMenu" aria-labelledby="shareMenuTitle">
       <button class="x" aria-label="Lukk">
         <svg><use href="#close" /></svg>
       </button>
-      <h2>Utfordre en venn</h2>
-      <img id="card" alt="Delingskort med sluttiden din" hidden />
+      <h2 id="shareMenuTitle">Utfordre en venn</h2>
+      <img id="card" width="1200" height="630" alt="Delingskort med resultatet ditt" hidden />
       <p id="shareNote" role="status"></p>
       <div id="shareActions" hidden>
         <button class="primary" id="nativeShare">Del utfordringen</button>
@@ -418,7 +436,7 @@
         <input readonly id="linkBox" aria-label="Lenke til utfordringen" hidden />
       </div>
     </dialog>
-    <div id="loading">Laster fjellet …</div>
-    <script type="module" src="/src/main.js"></script>
+    <div id="loading" role="status">Laster fjellet …<noscript>Slå på JavaScript for å spille Lommehopp.</noscript></div>
+    <script type="module" src="/src/boot.js"></script>
   </body>
 </html>

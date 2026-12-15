@@ -8,14 +8,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 // Geometry, PBR materials, UV artwork and articulation groups come from
 // the five Blender masters in model/. Load once, then share the immutable mesh buffers.
 const loader = new GLTFLoader()
-const accessory = (await loader.loadAsync('/lykt.glb')).scene
+const lamp = loader.loadAsync('/lykt.glb')
 const types = ['modern', 'vintage', 'alpine', 'classic', 'retro']
-const templates = await Promise.all(
-  types.map(async (type) => {
-    const { scene } = await loader.loadAsync('/' + (type === 'modern' ? 'hopper' : type) + '.glb')
-    return scene
-  }),
-)
+const [{ scene: accessory }, ...models] = await Promise.all([
+  lamp,
+  ...types.map((type) => loader.loadAsync('/' + (type === 'modern' ? 'hopper' : type) + '.glb')),
+])
+const templates = models.map(({ scene }) => scene)
 
 // Batch each rigid part once. Constant PBR factors travel with the vertices,
 // so an elbow or binding needs one draw while retaining its material zones.

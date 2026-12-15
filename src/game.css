@@ -3,7 +3,13 @@
 @import '@fontsource/barlow-condensed/latin-800-italic.css';
 @import '@fontsource/barlow-condensed/latin-700.css';
 @import '@fontsource/racing-sans-one/latin-400.css';
+html {
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  font-synthesis: none;
+}
 :root {
+  color-scheme: light;
   --ink: #102843;
   --accent: #fa3927;
   --sport: 'Barlow Condensed', sans-serif;
@@ -21,8 +27,10 @@
 body {
   margin: 0;
   overflow: hidden;
+}
+button, #view, #setup, #hud {
   user-select: none;
-  touch-action: none;
+  -webkit-user-select: none;
 }
 [hidden],
 body:not([data-mode='ready']) #setup,
@@ -48,6 +56,9 @@ body[data-mode='ready'] .live {
   display: grid;
   place-content: center;
   background: #bcdff8;
+  padding: 24px;
+  gap: 18px;
+  text-align: center;
   font: italic 800 36px var(--sport);
 }
 button,
@@ -82,10 +93,9 @@ button:active,
 .held {
   transform: translateY(2px) scale(0.96) !important;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   button:hover {
     filter: brightness(1.08);
-    transform: translateY(-2px);
   }
 }
 svg {
@@ -159,6 +169,7 @@ h1 {
     0 4px 18px #0b2c4d62;
 }
 h1 img {
+  aspect-ratio: 83 / 52;
   width: 1.28em;
   margin-right: 0.11em;
   filter: drop-shadow(0 3px #163050);
@@ -281,6 +292,9 @@ h1 img {
   gap: 13px;
   font-size: clamp(23px, 2vw, 30px);
 }
+.primary kbd {
+  background: #b92117;
+}
 kbd {
   font: 700 13px Barlow;
   border: 1px solid #ffafa8;
@@ -380,6 +394,7 @@ kbd {
 }
 #fraction {
   height: 100%;
+  transform-origin: left;
   background: #ff5138;
 }
 .speed {
@@ -426,7 +441,7 @@ dialog {
   box-shadow: 0 20px 100px #0013286b;
   max-height: 94dvh;
   overflow: auto;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 dialog::backdrop {
   background: #021d3e67;
@@ -828,6 +843,7 @@ form div {
   font-size: clamp(27px, 7vw, 38px);
 }
 #card {
+  height: auto;
   width: 100%;
   border-radius: 12px;
   display: block;
@@ -934,6 +950,7 @@ body:not([data-mode='ready']) #sports {
   justify-content: flex-start;
 }
 #choose img {
+  aspect-ratio: 400 / 260;
   width: 60px;
 }
 #choose svg {
@@ -961,6 +978,7 @@ body:not([data-mode='ready']) #sports {
   font-size: 19px;
 }
 #models img {
+  aspect-ratio: 400 / 260;
   width: 100%;
   max-height: 104px;
   object-fit: contain;
@@ -978,7 +996,7 @@ body:not([data-mode='ready']) #sports {
   position: absolute;
   bottom: 0;
   left: 50%;
-  width: min(300px, 85vw);
+  width: min(340px, 85vw);
   transform: translateX(-50%);
   text-align: center;
 }
@@ -986,25 +1004,86 @@ body:not([data-mode='ready']) #sports {
   width: 100%;
   gap: 14px;
 }
-.bar {
-  background: linear-gradient(to right, #132a48 0% 75%, #14b17b 75% 97%, #132a48 97%);
-  border: 2px solid white;
-  border-radius: 12px;
-  height: 14px;
-  margin-bottom: 16px;
-  box-shadow: 0 2px 6px #1236;
+#takeoff .timing {
+  background: #102843ef;
+  border-radius: 14px;
+  padding: 10px 16px 8px;
+  margin-bottom: 9px;
+  box-shadow: inset 0 1px #ffffff38, 0 4px 14px #10284330;
+  color: white;
+  font: 700 17px/1.15 Barlow, sans-serif;
+  pointer-events: none;
+}
+#takeoff .bar {
   position: relative;
+  height: 12px;
+  margin: 12px 0 7px;
+  border-radius: 8px;
+  background: #59718b;
+}
+.bar b {
+  position: absolute;
+  inset: 0 var(--late) 0 var(--early);
+  background: #28d994;
+  border-radius: 2px;
+}
+.bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--ideal);
+  width: 2px;
+  background: #102843;
 }
 .bar i {
-  display: block;
   position: absolute;
-  top: -8px;
-  bottom: -8px;
-  width: 7px;
+  z-index: 1;
+  inset: -5px 0;
+}
+.bar i::before {
+  content: '';
+  display: block;
+  height: 100%;
+  width: 6px;
   border-radius: 8px;
   background: white;
-  box-shadow: 0 2px 4px #1238;
+  box-shadow: 0 1px 5px #102843;
   transform: translateX(-50%);
+}
+.timing .marks {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  color: #d3e5fa;
+  font: 700 13px Barlow, sans-serif;
+}
+.timing .marks span:nth-child(2) {
+  position: absolute;
+  right: calc(100% - var(--ideal));
+  transform: translateX(35%);
+  color: #61f8b9;
+}
+#push {
+  transition: filter 0.16s;
+  white-space: nowrap;
+}
+@media (max-height: 520px), (max-width: 370px) {
+  #takeoff #push { font-size: 20px; gap: 6px; padding-inline: 8px; }
+}
+#push:disabled {
+  cursor: default;
+  background: var(--ink);
+  box-shadow: 0 4px #071c34;
+}
+#push:disabled kbd {
+  display: none;
+}
+@media (max-height: 520px), (max-width: 370px) {
+  #takeoff .timing { padding: 7px 10px; font-size: 14px; }
+  .timing .marks { font-size: 12px; }
+  .timing .marks span:last-child { visibility: hidden; }
+  #takeoff .bar { margin: 8px 0 4px; }
 }
 #cue.ok {
   background: #087453;
@@ -1158,8 +1237,10 @@ body:not([data-mode='ready']) #sports {
   min-height: 42px;
   padding: 10px;
 }
-#viewOptions button:hover {
-  background: #d2e1f5;
+@media (hover: hover) and (pointer: fine) {
+  #viewOptions button:hover {
+    background: #d2e1f5;
+  }
 }
 body:not([data-mode='ready']) #skySwitch {
   display: none;
@@ -1286,8 +1367,10 @@ body:not([data-mode='ready']) #visual {
   background: #103359;
   color: white;
 }
-#graphics [aria-pressed]:hover {
-  box-shadow: 0 0 0 2px #6893c6;
+@media (hover: hover) and (pointer: fine) {
+  #graphics [aria-pressed]:hover {
+    box-shadow: 0 0 0 2px #6893c6;
+  }
 }
 #graphics [data-sky]::before {
   content: '';
@@ -1409,6 +1492,10 @@ body:not([data-mode='ready']) #visual {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  button:active, .held {
+    transform: none !important;
+    filter: brightness(0.92);
+  }
   #hud {
     --grow: 0.12;
   }
@@ -1464,7 +1551,7 @@ dialog button[data-key]::after,
 }
 dialog .primary[data-key]::after,
 #share::after {
-  background: #0000001a;
+  background: #00000038;
   color: #fff;
   border-color: #ffffff8c;
   box-shadow: 0 1px 0 #ffffff66;
@@ -1545,7 +1632,7 @@ dialog .primary[data-key] {
 }
 @media (prefers-reduced-motion: no-preference) {
   dialog[open] {
-    animation: snow-settle 0.32s cubic-bezier(0.2, 0.8, 0.37, 1);
+    animation: snow-settle 0.24s cubic-bezier(0.2, 0.8, 0.37, 1);
   }
   @keyframes snow-settle {
     from {
@@ -1611,8 +1698,10 @@ dialog .primary[data-key] {
   padding: 7px 12px;
   background: #fff2;
 }
-#sports #reroll:hover {
-  background: #fff4;
+@media (hover: hover) and (pointer: fine) {
+  #sports #reroll:hover {
+    background: #fff4;
+  }
 }
 #exitReplay::after {
   content: attr(data-key);
@@ -1653,8 +1742,10 @@ body.freeride #target {
 #reroll:focus-visible {
   outline: 3px solid #ffb92d;
 }
-#sports > a:not([aria-current]):hover {
-  background: #ffffff19;
+@media (hover: hover) and (pointer: fine) {
+  #sports > a:not([aria-current]):hover {
+    background: #ffffff19;
+  }
 }
 @media (max-width: 730px), (max-height: 610px) {
   #sports > a {
@@ -1847,9 +1938,11 @@ body[data-mode='result'] #audio {
 #results #movie {
   gap: 9px;
 }
-#movie:hover {
-  color: #122f51;
-  background: #dbeafa;
+@media (hover: hover) and (pointer: fine) {
+  #movie:hover {
+    color: #122f51;
+    background: #dbeafa;
+  }
 }
 #movieLinks {
   display: flex;
@@ -1868,8 +1961,8 @@ body[data-mode='result'] #audio {
 }
 
 /* The slope owns gestures. Lists and forms retain native scrolling. */
-body {
-  touch-action: auto;
+body[data-mode='ready'] #view {
+  touch-action: pan-y pinch-zoom;
 }
 #view,
 #steer button,
@@ -2190,7 +2283,7 @@ body[data-mode='run'] #wind {
     font-size: 15px;
   }
   #rows {
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
   }
 }
 @media (pointer: coarse) and (max-width: 730px) {
@@ -2249,7 +2342,7 @@ body[data-mode='run'] #wind {
 }
 @media (max-width: 383px) {
   nav button {
-    min-width: 42px;
+    min-width: 44px;
   }
   .brand h1 {
     font-size: 16px;
@@ -2621,7 +2714,12 @@ body:not([data-mode='ready']) #credits {
 #credits strong {
   font-weight: 700;
 }
-#credits a:hover,
+@media (hover: hover) and (pointer: fine) {
+  #credits a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
 #credits a:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -3177,6 +3275,7 @@ body:not([data-mode='ready']) #credits {
   color: #244962;
 }
 #transfer summary {
+  min-height: 44px;
   cursor: pointer;
   padding: 10px 0;
 }

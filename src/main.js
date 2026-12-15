@@ -1,3 +1,5 @@
+import { cmToEdge, timingPhase, marker, timingResult } from './timing.js'
+import { storage } from './storage.js'
 import { jumpReplay } from './jump-replay.js'
 import { openRun, saveRun, transfer } from './ranking.js'
 import { hopPad } from './hop-pad.js'
@@ -101,6 +103,10 @@ $('pop').hidden = jump
 if (jump) {
   document.querySelector('.meta').innerHTML = '<b>Hagehoppet</b> <i></i> 3 m'
   $('slider').step = 1
+  const bar = $('takeoff').style
+  bar.setProperty('--early', marker(16) * 100 + '%')
+  bar.setProperty('--late', (1 - marker(5)) * 100 + '%')
+  bar.setProperty('--ideal', marker(10) * 100 + '%')
   $('minus').ariaLabel = 'Lavere startbom'
   $('plus').ariaLabel = 'Høyere startbom'
   $('turnL').textContent = '↓ Løft'
@@ -117,7 +123,7 @@ if (jump) {
   document.querySelector('#info p').textContent =
     'Høyest poengsum vinner. Du får 60 poeng på den røde K-linjen ved 3 m og 0,3 poeng mer eller mindre per cm. Bare stående hopp teller.'
   document.querySelector('#info ol').innerHTML =
-    '<li><b>Velg startbom.</b> Høyere tall gir mer fart. Tilløpet vises i saktefilm. Slipp med mellomrom.</li><li><b>Sats i grønt.</b> Trykk mellomrom igjen eller bruk Sats. Du har ett forsøk. Sikt på 10 cm før kanten.</li><li><b>Fly i balanse.</b> Bruk ↓ for å løfte tuppen og ↑ for å senke den. ← og → virker også. Sikt på 15° mot fartsretningen, og slipp tasten. For høy vinkel gir ekstra luftmotstand. Juster bare hvis du trenger det før landing.</li>'
+    '<li><b>Velg startbom.</b> Høyere tall gir mer fart. Tilløpet vises i saktefilm. Slipp med mellomrom.</li><li><b>Sats i grønt.</b> Trykk én gang på mellomrom eller Sats når den hvite streken treffer grønt. Sikt på 10 cm før kanten. Det gir ingen ekstra kraft å holde inne.</li><li><b>Fly i balanse.</b> Bruk ↓ for å løfte tuppen og ↑ for å senke den. ← og → virker også. Sikt på 15° mot fartsretningen, og slipp tasten. For høy vinkel gir ekstra luftmotstand. Juster bare hvis du trenger det før landing.</li>'
   document.querySelector('#info ol+p').textContent = 'R starter på nytt. Esc setter hoppet på pause.'
   document.querySelector('.stats').innerHTML =
     '<div>Toppfart<b id="top"></b></div><div>Sats<b id="jump"></b></div><div>Lengde<b id="distance"></b></div>'
@@ -169,7 +175,7 @@ let mode = 'ready',
   authorization,
   runName,
   attempt = 0
-let best = Number(localStorage.getItem(bestKey)) || 0
+let best = Number(storage.getItem(bestKey)) || 0
 const bestUI = () => {
   if (best) $('best').textContent = clock(best)
 }
@@ -181,6 +187,14 @@ function setSound() {
   $('audio').ariaLabel = sound.enabled ? 'Slå av lyd' : 'Slå på lyd'
 }
 setSound()
+// Browsers may suspend Web Audio until a trusted pointer or key event.
+function startAudio() {
+  if (mode === 'ready' && !document.hidden && !params.has('review')) sound.unlock()
+}
+startAudio()
+for (const event of ['pointerdown', 'pointerup', 'keydown']) {
+  addEventListener(event, startAudio, { capture: true, once: true })
+}
 $('audio').onclick = () => {
   sound.toggle()
   setSound()
@@ -191,7 +205,7 @@ function select(type, persist = true) {
   const [name, , original] = models[type]
   const key = 'suit-' + type
   scene.setType(type)
-  if (persist) localStorage.setItem('jumperType', type)
+  if (persist) storage.setItem('jumperType', type)
   $('modelIcon').src = '/models/' + type + '.png'
   $('choose').querySelector('span').textContent = name
   $('colors').replaceChildren()
@@ -212,11 +226,11 @@ function select(type, persist = true) {
     b.innerHTML = '<b></b>'
     b.onclick = () => {
       dress(color)
-      localStorage.setItem(key, color)
+      storage.setItem(key, color)
     }
     $('colors').append(b)
   }
-  dress(localStorage.getItem(key) || original)
+  dress(storage.getItem(key) || original)
   all('#models button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === type))
 }
 for (const [id, [name, desc]] of Object.entries(models)) {
@@ -233,7 +247,7 @@ $('choose').onclick = () => {
   clear()
   $('collection').showModal()
 }
-const stored = localStorage.getItem('jumperType')
+const stored = storage.getItem('jumperType')
 select(Object.hasOwn(models, stored) ? stored : 'modern')
 function place(v) {
   if (mode !== 'ready') return
@@ -274,12 +288,12 @@ $('voices').onclick = () => {
 }
 $('chase').onclick = () => {
   scene.settings.near = !scene.settings.near
-  localStorage.setItem('camera', scene.settings.near ? 'near' : 'wide')
+  storage.setItem('camera', scene.settings.near ? 'near' : 'wide')
   updateOptions()
 }
 $('motion').onclick = () => {
   scene.settings.blur = !scene.settings.blur
-  localStorage.setItem('shutter', scene.settings.blur ? 'yes' : 'no')
+  storage.setItem('shutter', scene.settings.blur ? 'yes' : 'no')
   updateOptions()
 }
 updateOptions()
@@ -289,7 +303,7 @@ if (touch.matches) {
     ? '<b>Velg startbom.</b> Dra i snøen eller bruk pilene. Høyere bom gir mer fart. Trykk på Slipp hopperen.'
     : '<b>Velg linje.</b> Dra sidelengs i snøen eller bruk pilene. Trykk på Slipp hopperen.'
   if (jump) {
-    steps[1].innerHTML = '<b>Ta sats.</b> Trykk på Sats eller i bakken når markøren når det grønne feltet.'
+    steps[1].innerHTML = '<b>Ta sats.</b> Trykk én gang på Sats eller i bakken når streken treffer grønt. Sikt på 10 cm før kanten. Du trenger ikke holde inne.'
     steps[2].innerHTML =
       '<b>Fly i balanse.</b> Hold venstre side for å løfte tuppen og høyre for å senke den. Sikt mot 15° og slipp.'
   } else {
@@ -465,6 +479,7 @@ function drop(again = false, name = playerName) {
   sound.hush()
   document.activeElement?.blur()
   sound.unlock()
+  sound.leaveGate()
   clear()
   $('results').close()
   replay = again
@@ -485,8 +500,14 @@ function drop(again = false, name = playerName) {
   post = dir = 0
   acc = -0.21
   paused = false
+  if (jump) {
+    $('push').disabled = false
+    $('pushLabel').textContent = 'Sats · ett trykk'
+    $('takeoff').querySelector('.bar i').style.transform = 'translateX(0)'
+  }
   change('run')
-  sound.tone(425, 0.13, 0, 170)
+  if (jump || free) sound.tone(425)
+  else if (!replay) sound.raceStart()
 }
 $('drop').onclick = () => drop()
 $('again').onclick = reset
@@ -546,7 +567,7 @@ function finish() {
   if (!replay && won && isBetter(score, best)) {
     best = score
     personal = true
-    localStorage.setItem(bestKey, best)
+    storage.setItem(bestKey, best)
     bestUI()
   }
   $('resultLabel').textContent = won
@@ -572,14 +593,14 @@ function finish() {
   if (jump) {
     $('distance').textContent = metres(r.cm)
     showJump(points, quietMotion.matches)
-    const gap = r.trigger === null ? null : Math.round((EDGE - r.trigger) * METRE * 100)
+    const gap = r.trigger === null ? null : Math.round(cmToEdge(r.trigger))
     const angle = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
     const cue =
       gap === null
         ? 'Prøv å satse 10 cm før kanten.'
-        : gap > 13
+        : timingPhase(cmToEdge(r.trigger)) === 'early'
           ? 'Sats litt senere, rundt 10 cm før kanten.'
-          : gap < 7
+          : timingPhase(cmToEdge(r.trigger)) === 'late'
             ? 'Sats litt tidligere, rundt 10 cm før kanten.'
             : angle < 14
               ? 'Løft tuppen mot 15° tidligere i svevet.'
@@ -724,7 +745,7 @@ for (const el of all('[data-board]'))
         : document.querySelector('[data-tab][aria-pressed=true]').dataset.tab,
     )
 transfer(() => $('save').requestSubmit())
-let playerName = nickname(localStorage.getItem('nick'))
+let playerName = nickname(storage.getItem('nick'))
 let startAfterName = false
 function showPlayer() {
   $('editPlayer').textContent = playerName ? playerName + ' · Endre kallenavn' : 'Velg kallenavn'
@@ -738,8 +759,10 @@ function askName(startNow) {
   field.setCustomValidity('')
   $('submit').textContent = startNow ? 'Start runden' : 'Bruk kallenavn'
   $('player').showModal()
-  field.focus()
-  field.select()
+  if (!touch.matches) {
+    field.focus()
+    field.select()
+  }
 }
 $('editPlayer').onclick = () => askName(false)
 $('nick').oninput = () => $('nick').setCustomValidity('')
@@ -754,7 +777,7 @@ $('save').onsubmit = (e) => {
     return
   }
   playerName = name
-  localStorage.setItem('nick', name)
+  storage.setItem('nick', name)
   showPlayer()
   $('nick').blur()
   $('player').close()
@@ -990,7 +1013,6 @@ addEventListener('keydown', (e) => {
     return
   }
   if (
-    mode === 'ready' &&
     code === 'Space' &&
     e.target instanceof HTMLButtonElement &&
     e.target.matches(':focus-visible') &&
@@ -1027,10 +1049,10 @@ addEventListener('blur', () => {
 })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    if (runningOut) sound.ambience()
+    if (runningOut || mode === 'ready') sound.ambience()
     clear()
     pause()
-  }
+  } else startAudio()
 })
 for (const [key, d] of [
   ['minus', -1],
@@ -1046,7 +1068,9 @@ for (const [key, d] of [
     press(e.pointerId, d)
   }
   b.onclick = (e) => {
-    if (!e.detail && mode === 'ready') place(start + d * (jump ? 1 : 0.5))
+    if (e.detail) return
+    if (mode === 'ready') place(start + d * (jump ? 1 : 0.5))
+    else if (mode === 'run' && !paused && !replay) taps.set(key, d)
   }
   b.onlostpointercapture = release
 }
@@ -1100,7 +1124,10 @@ function liveCrash(fall) {
 function updateHud() {
   $('clock').textContent = clock(free ? r.points : r.ms)
   $('pace').textContent = Math.round(Math.hypot(r.vx, r.v, r.vy) * KPH)
-  $('fraction').style.width = (endless ? 1 - r.tick / LIMIT : clamp(r.s / LENGTH)) * 100 + '%'
+  const progress = jump
+    ? clamp(r.took ? r.flight / (110 * HILL) : r.s / EDGE)
+    : endless ? 1 - r.tick / LIMIT : clamp(r.s / LENGTH)
+  $('fraction').style.transform = 'scaleX(' + progress + ')'
   if (endless) {
     const left = remaining(r.tick)
     $('lapLabel').textContent =
@@ -1133,35 +1160,29 @@ function updateHud() {
     $('lapLabel').textContent = (replay ? 'Reprise · ' : '') + (r.took ? 'Lengde' : 'Til kanten')
     $('clock').textContent = r.took
       ? metres(r.cm || Math.round(r.flight * METRE * 100))
-      : Math.ceil((EDGE - r.s) * METRE * 100) + ' cm'
-    $('fraction').style.width = clamp(r.took ? r.flight / (110 * HILL) : r.s / EDGE) * 100 + '%'
+      : Math.round(cmToEdge(r.s)) + ' cm'
     $('takeoff').hidden = r.took || replay
     $('steer').hidden = !r.took || replay || mode !== 'run'
-    document.querySelector('.bar i').style.left = clamp(1 - (EDGE - r.s) / (22 * HILL)) * 100 + '%'
-    $('push').disabled = r.trigger !== null
+    const cm = cmToEdge(r.trigger ?? r.s)
+    const locked = r.trigger !== null
+    if (!r.took && !replay) {
+      const panel = $('takeoff')
+      if ($('push').disabled !== locked) {
+        $('push').disabled = locked
+        $('pushLabel').textContent = locked ? 'Sats registrert' : 'Sats · ett trykk'
+      }
+      panel.querySelector('.bar i').style.transform = 'translateX(' + marker(cm, r.gate) * 100 + '%)'
+    }
     const trim = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
     document.querySelector('#steer .cap').textContent = 'Vinkel ' + trim + '° / 15°'
-    cue = r.took
-      ? r.air < 3 * HILL && r.flight > 10 * HILL
-        ? 'Landing · ⅒×'
-        : trim > 21
-          ? 'For høyt'
-          : trim < 5
-            ? 'Løft tuppen'
-            : trim >= 14 && trim <= 16
-              ? 'Godt løft'
-              : '← Løft · Senk →'
-      : r.trigger !== null
-        ? r.trigger < 60 * HILL
-          ? 'Tidlig sats'
-          : 'Sats!'
-        : r.s < 60 * HILL
-          ? 'Sats i grønt'
-          : 'Sats nå!'
-    $('cue').classList.toggle(
-      'ok',
-      r.took ? trim >= 14 && trim <= 16 : r.s >= 60 * HILL && r.trigger === null,
-    )
+    const feedback = r.took && r.airSteps < 30
+    if (feedback || (!r.took && locked)) cue = timingResult(r.trigger)
+    else if (!r.took) cue = ''
+    else if (r.air < 3 * HILL && r.flight > 10 * HILL) cue = 'Landing · ⅒×'
+    else if (trim > 21) cue = 'For høyt'
+    else if (trim < 5) cue = 'Løft tuppen'
+    else cue = trim >= 14 && trim <= 16 ? 'Godt løft' : '← Løft · Senk →'
+    $('cue').classList.toggle('ok', r.took && !feedback ? trim >= 14 && trim <= 16 : locked && timingPhase(cm) === 'hit')
   }
   if (free && !cue && !r.chain && r.s < 25) cue = 'Sving og land mykt for poeng'
   if (free && r.chain && r.tick - r.lastMove <= 325 && !cue) {
@@ -1248,6 +1269,7 @@ function loop(now) {
   }
   if (mode !== 'result' && (!touch.matches || mode === 'run')) scene.adapt(dt)
   if (mode === 'ready') {
+    sound.gateWind(jump, free, start)
     const d = steer()
     if (jump) {
       repeatWait = d ? repeatWait + dt : 0
