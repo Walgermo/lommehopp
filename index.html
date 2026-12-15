@@ -175,8 +175,11 @@
           <strong id="liveFall"></strong>
           <b id="liveBonus" hidden>Hodestups ×1,5</b>
         </div>
-        <div class="comboParts">
-          <span id="liveImpact"></span><i>+</i><span id="liveSpin"></span><i>+</i><span id="liveSlide"></span>
+        <div class="comboStats">
+          <div class="comboParts">
+            <span id="liveImpact"></span><i>+</i><span id="liveSpin"></span><i>+</i><span id="liveSlide"></span>
+          </div>
+          <div id="liveAir" hidden></div>
         </div>
       </div>
       <div id="takeoff" hidden>
@@ -185,9 +188,18 @@
       </div>
       <div id="steer">
         <button class="key" id="turnL" aria-label="Len til venstre">
-          <svg><use href="#left" /></svg></button
-        ><span class="cap" hidden>Len hopperen</span
-        ><button id="pop" aria-keyshortcuts="Space">Sprett <kbd>Space</kbd></button>
+          <svg><use href="#left" /></svg>
+        </button>
+        <span class="cap" hidden>Len hopperen</span>
+        <button id="pop" aria-keyshortcuts="Space">
+          <svg class="hop-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 15V4m-5 5 5-5 5 5M3 19h14q3 0 4-3" />
+          </svg>
+          <span>Hopp</span><kbd>Space</kbd>
+          <span class="pitch-feedback" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M2 13h16q3 0 4-4" /></svg>
+          </span>
+        </button>
         <div id="tilt" hidden>
           <button class="key" id="lower" aria-label="Senk skituppen">↑ Senk</button
           ><button class="key" id="raise" aria-label="Løft skituppen">↓ Løft</button>
@@ -345,6 +357,7 @@
           <strong id="fallTitle"></strong><b id="headBonus" hidden>Hodestups ×1,5</b>
         </div>
         <div id="fallData"></div>
+        <div id="fallAir" hidden></div>
         <button id="fallRank">Se beste fall →</button>
         <button id="retryFall" hidden>Prøv igjen</button>
       </div>

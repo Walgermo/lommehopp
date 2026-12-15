@@ -1740,9 +1740,68 @@ body.freeride #target {
   border-radius: 5px;
   padding: 2px 6px;
 }
+#pop .hop-icon,
+.pitch-feedback {
+  display: none;
+}
 @media (pointer: coarse) {
   #pop kbd {
     display: none;
+  }
+  #pop .hop-icon {
+    display: block;
+  }
+  #pop {
+    position: relative;
+    margin-left: auto;
+    margin-right: 5px;
+    gap: 6px;
+    padding: 0 12px;
+    background: linear-gradient(#ff4731, #ec2a19);
+    box-shadow:
+      0 3px 0 #b92117,
+      0 6px 12px #33547422,
+      inset 0 1px 0 #ffad83;
+  }
+  #pop:active {
+    box-shadow: inset 0 2px 6px #86140080;
+  }
+  #pop:is([data-state='lift'], [data-state='lower']) .pitch-feedback {
+    position: absolute;
+    bottom: calc(100% + 14px);
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: #0c2647ed;
+    border-radius: 10px;
+    padding: 5px 10px;
+    font:
+      700 15px Barlow,
+      sans-serif;
+    pointer-events: none;
+  }
+  .pitch-feedback svg {
+    color: #ffd263;
+    rotate: -24deg;
+  }
+  .pitch-feedback::after {
+    content: 'Løfter';
+  }
+  #pop[data-state='lower'] .pitch-feedback svg {
+    rotate: 24deg;
+  }
+  #pop[data-state='lower'] .pitch-feedback::after {
+    content: 'Senker';
+  }
+}
+@media (pointer: coarse) and (min-width: 731px) and (min-height: 611px) {
+  body[data-mode='run'] .speed {
+    bottom: auto;
+    top: 114px;
+    left: 0;
+    right: auto;
   }
 }
 body[data-mode='result'] header,
@@ -2040,10 +2099,6 @@ body[data-mode='run'] #wind {
     height: 60px;
     border-radius: 17px;
   }
-  #steer #tilt button {
-    min-width: 0;
-    padding-inline: 10px;
-  }
   #steer.learnt {
     opacity: 0.82;
   }
@@ -2154,13 +2209,6 @@ body[data-mode='run'] #wind {
   #sports > a {
     padding-inline: clamp(6px, 2.6vw, 12px);
   }
-  #steer #tilt {
-    gap: 5px;
-  }
-  #steer #tilt button {
-    padding: 0 7px;
-    font-size: 14px;
-  }
   #steer .cap {
     padding-inline: 5px;
   }
@@ -2255,10 +2303,6 @@ body[data-mode='run'] #wind {
   }
   #steer .key {
     min-width: 56px;
-  }
-  #steer #tilt button {
-    padding-inline: 6px;
-    font-size: 13px;
   }
   #board h2 {
     font-size: 32px;
@@ -2641,6 +2685,7 @@ body:not([data-mode='ready']) #credits {
   border-radius: 14px;
 }
 #pointsSplit,
+#fallAir,
 #fallData {
   display: flex;
   align-items: baseline;
@@ -2649,10 +2694,42 @@ body:not([data-mode='ready']) #credits {
   font-size: 14px;
 }
 #pointsSplit b,
+#fallAir b,
 #fallData b {
   font: 700 22px var(--sport);
   color: white;
   margin-left: 6px;
+}
+#fallAir {
+  border-top: 1px solid #ffffff2b;
+  padding-top: 4px;
+}
+#fallAir > :last-child b {
+  color: #ffda60;
+}
+#fallAir > div,
+#fallData > div {
+  white-space: nowrap;
+}
+@media (max-width: 430px) and (orientation: portrait) {
+  #fallAir,
+  #fallData {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  #fallAir > :nth-child(2),
+  #fallData > :nth-child(2) {
+    text-align: center;
+  }
+  #fallAir > :last-child,
+  #fallData > :last-child {
+    text-align: right;
+  }
+  #results #fallAir b,
+  #results #fallData b {
+    display: block;
+    margin-left: 0;
+  }
 }
 #judges {
   display: grid;
@@ -2723,10 +2800,12 @@ body:not([data-mode='ready']) #credits {
     margin-block: 5px 10px;
   }
   #pointsSplit,
+  #fallAir,
   #fallData {
     font-size: 13px;
   }
   #pointsSplit b,
+  #fallAir b,
   #fallData b {
     font-size: 18px;
     margin-left: 4px;
@@ -2749,13 +2828,16 @@ body:not([data-mode='ready']) #credits {
 }
 @media (max-width: 374px), (max-height: 610px) {
   #pointsSplit,
+  #fallAir,
   #fallData {
     font-size: 12px;
   }
   #pointsSplit b,
+  #fallAir b,
   #fallData b {
     font-size: 16px;
   }
+  #fallAir b,
   #fallData b {
     display: block;
     margin: 0;
@@ -2779,6 +2861,7 @@ body:not([data-mode='ready']) #credits {
   }
   #results[open] .stats > div,
   #results[open] #pointsSplit > div,
+  #results[open] #fallAir,
   #results[open] #fallData,
   #results[open] #judges > * {
     animation: stat-in 0.21s var(--enter) backwards;
@@ -2939,6 +3022,7 @@ body:not([data-mode='ready']) #credits {
   #results #fallRank {
     font-size: 13px;
   }
+  #results #fallAir b,
   #results #fallData b {
     display: inline;
     margin-left: 3px;
@@ -2954,6 +3038,7 @@ body:not([data-mode='ready']) #credits {
   }
 }
 @media (max-width: 610px) and (orientation: landscape) {
+  #results #fallAir b,
   #results #fallData b {
     display: block;
     margin-left: 0;
@@ -3004,15 +3089,24 @@ body:not([data-mode='ready']) #credits {
   padding: 6px 10px;
   rotate: -5deg;
 }
-.comboParts {
-  gap: 9px;
+.comboStats {
   margin-inline: auto;
   width: fit-content;
   background: #0b2544ee;
   padding: 6px 16px;
   border-radius: 9px;
   box-shadow: 0 3px 9px #0a213c38;
+}
+.comboParts {
+  gap: 9px;
   font: 700 clamp(17px, 2.6vh, 23px)/1.15 var(--sport);
+}
+#liveAir {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid #ffffff35;
+  color: #ffdc75;
+  font: 700 clamp(14px, 2vh, 18px)/1.1 var(--sport);
 }
 .comboParts i {
   color: #ffcd4b;
@@ -3027,10 +3121,12 @@ body:not([data-mode='ready']) #credits {
     font-size: clamp(26px, 8vw, 34px);
     gap: 8px;
   }
+  .comboStats {
+    padding: 5px 12px;
+  }
   .comboParts {
     font-size: 16px;
     gap: 7px;
-    padding: 5px 12px;
   }
   #liveBonus {
     padding: 5px 7px;

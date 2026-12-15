@@ -17,7 +17,7 @@ Du trenger en nettleser med WebGL 2. Bruk en av lenkene til spillet eller [kjør
 | Flytt startstedet | ← og → | Dra i snøen, bruk måleren eller pilene |
 | Slipp | Mellomrom | Slipp hopperen |
 | Len hopperen | ← og → eller A og D | Trykk på venstre eller høyre halvdel av skjermen |
-| Skitupp i svev | ↑ senker og ↓ løfter | Senk og Løft |
+| Skitupp i svev | ↑ senker og ↓ løfter | Hold Hopp for å løfte, dra opp for å senke. I Hoppbakken bruker du Løft og Senk. |
 | Lys og grafikk | Åpne Vær og grafikk før start eller i pausen | Trykk på skyvebryterne |
 | Kameravstand i fjellsiden | C | Kamera i pausemenyen |
 | Fartsuskarphet | M | Fartsuskarphet i pausemenyen |
@@ -26,7 +26,7 @@ Du trenger en nettleser med WebGL 2. Bruk en av lenkene til spillet eller [kjør
 | Musikk i Frikjøring | B | Musikk i pausemenyen |
 | Tilbake til start | R | Rund pil øverst |
 | Nytt forsøk med justerbar startposisjon | Mellomrom i resultatmenyen | Nytt forsøk |
-| Lite hopp med snøkontakt | Mellomrom i Fjellside og Frikjøring | Sprett |
+| Lite hopp med snøkontakt | Mellomrom i Fjellside og Frikjøring | Trykk på Hopp ved høyrepilen |
 | Film etter turen | K | Høydepunkter |
 | Reprise og krasjkamera | P for runden, F for et fall | Reprise eller Se fallet |
 | Hjelp og hurtigtaster | H ved start | Spørsmålstegnet |
@@ -107,6 +107,8 @@ Vindpilen viser hvor det blåser, med styrke i m/s. Opp er medvind og ned er mot
 Trykk på pokalen og velg **Beste fall**. Alle grener konkurrerer på samme liste. Et fysisk fall kan gi poeng selv om hoppet eller løpet ble underkjent. I frikjøring beholder du også de vanlige turpoengene.
 
 Krasjkameraet viser fallpoeng, støthastighet, rotasjon og fallengde mens fallet pågår. I reprisen følger telleren fallet på nytt.
+
+**Luftbonus** gir ett poeng per centimeter på det høyeste og et halvt poeng per vannrette centimeter i lufta etter krasjet. Vi måler avstanden fra det laveste punktet på kroppen til snøen. Skien teller med så lenge den sitter på. Høyden må nå 5 mm og svevet må vare i minst tre fysikksteg. Ved flere sprett bruker vi den største høyden og summerer lengdene. Med 14 cm høyde og 25 cm i lufta får du 27 ekstra poeng før eventuell hodestupsbonus. Eldre resultater beholder poengsummen sin.
 
 Hver centimeter overkroppen beveger seg gir 0,5 poeng og en hel rotasjon gir 60. Støtet gir 0,3 ganger kvadratet av høyeste støthastighet i km/t. Vi måler farten inn mot underlaget som et mål på styrken på støtet. En løs ski gir ingen ekstra poeng. Når hodet leder det første tydelige kroppstreffet i snøen, ganges grunnpoengene med 1,5 én gang. De første ti simulerte sekundene teller, eller til kroppen ligger stille. «Hopp over» påvirker ikke poengsummen.
 

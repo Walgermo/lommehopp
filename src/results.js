@@ -63,6 +63,7 @@ export function showJump(score, reduced) {
 }
 
 export function showFall(score, free) {
+  el('fallAir').hidden = score?.airBonus == null
   el('headBonus').hidden = !score?.headFirst
   if (!score) {
     el('fallTitle').textContent = 'Fallpoeng'
@@ -79,6 +80,12 @@ export function showFall(score, free) {
       : score.degrees >= 360
         ? 'Rundkast!'
         : 'Fallet i tall'
+  if (score.airBonus != null)
+    el('fallAir').replaceChildren(
+      stat('Maks høyde', score.heightCm + ' cm'),
+      stat('I lufta', score.airCm + ' cm'),
+      stat('Luftbonus', '+' + score.airBonus + ' p'),
+    )
   el('fallData').replaceChildren(
     stat('Fallengde', distance(score.cm)),
     stat('Støt', (score.speed / 10).toFixed(1).replace('.', ',') + ' km/t'),
@@ -94,6 +101,13 @@ export function boardLine(row, details, fall) {
         details.course,
         distance(details.cm),
         details.degrees + '°',
+        ...(details.airBonus
+          ? [
+              'Høyde ' + details.heightCm + ' cm',
+              'I lufta ' + details.airCm + ' cm',
+              '+' + details.airBonus + ' p',
+            ]
+          : []),
         ...(details.headFirst ? ['Hodestups ×1,5'] : []),
       ].join(' · ')
     : [distance(details.cm), 'Stil ' + formatPoints(details.style), 'Vind ' + signed(details.wind)].join(

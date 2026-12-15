@@ -440,12 +440,25 @@ test('Et kortere hopp med bedre stil kan vinne. Gamle lengder og nye poeng holde
 test('Alle grener deler en falliste. Serveren måler hodestups og avviser oppdiktede fall', async (t) => {
   const { base, api } = await launch(t)
   const query = 'sport=race&scoring=fall'
-  const crash = (start) => ({ name: 'Velt', start, inputs: [], headFirst: true, total: 999999 })
+  const crash = (start) => ({
+    name: 'Velt',
+    start,
+    inputs: [],
+    headFirst: true,
+    total: 999999,
+    airCm: 9999,
+    heightCm: 9999,
+    airBonus: 9999,
+  })
   const noBonus = await (await ranked(base, query, crash(-3))).json()
   assert.equal(noBonus.details.headFirst, false)
   assert.equal(noBonus.ms, noBonus.details.base)
   const first = await (await ranked(base, query, crash(4))).json()
   assert.equal(first.details.headFirst, true)
+  assert.equal(first.details.heightCm, 14)
+  assert.equal(first.details.airCm, 25)
+  assert.equal(first.details.airBonus, 27)
+  assert.equal(first.ms, 273)
   assert.equal(first.ms, Math.round(first.details.base * 1.5))
   assert.ok(first.details.degrees >= 360 && first.details.speed > 0 && first.details.cm > 0)
   const replay = await (await ranked(base, query, crash(4))).json()

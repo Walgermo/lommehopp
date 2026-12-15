@@ -1,3 +1,4 @@
+import { hopPad } from './hop-pad.js'
 import { jumpScore, formatPoints } from './jump-score.js'
 import { showJump, updateTally, showFall, boardLine } from './results.js'
 import { nickname } from './nickname.js'
@@ -26,6 +27,7 @@ import {
 import * as sound from './audio.js'
 const menuSnow = winterMenus()
 const touch = matchMedia('(pointer: coarse)')
+const pad = hopPad()
 const $ = (id) => document.getElementById(id)
 const all = (q) => [...document.querySelectorAll(q)]
 const params = new URLSearchParams(location.search)
@@ -291,7 +293,7 @@ if (touch.matches) {
     const steerHelp =
       '<b>Styr med tomlene.</b> Hold på venstre eller høyre side. Dra over midten for å bytte retning. Slipp for å rette opp.'
     const popHelp =
-      '<b>Hopp.</b> Trykk på Sprett med en annen finger mens du styrer. I lufta kan du senke eller løfte skituppen.'
+      '<b>Hopp.</b> Trykk for å hoppe. Hold for å løfte skituppen i lufta. Dra opp for å senke den. Slipp når vinkelen er riktig.'
     if (free) steps[0].insertAdjacentHTML('afterend', '<li>' + steerHelp + '</li><li>' + popHelp + '</li>')
     else {
       steps[1].innerHTML = steerHelp
@@ -300,7 +302,7 @@ if (touch.matches) {
     }
     if (!free || endless)
       steps[steps.length - 1].innerHTML =
-        '<b>Løssnøskred.</b> Slipp svingen for å rette opp eller sprett ut av snøen.'
+        '<b>Løssnøskred.</b> Slipp svingen for å rette opp eller trykk på Hopp for å komme ut av snøen.'
   }
   if (!free)
     document.querySelector('#info ol+p').textContent =
@@ -318,7 +320,7 @@ document
   .querySelector('#info ol')
   .insertAdjacentHTML(
     'beforeend',
-    '<li><b>Beste fall.</b> Alle grener deler én toppliste for fall. Du får poeng for fart i støtet, fallengde og rotasjon. Lander du på hodet først, får du 1,5 ganger fallpoengene.</li>',
+    '<li><b>Beste fall.</b> Alle grener deler én toppliste for fall. Du får poeng for støt, fallengde og rotasjon. Høyde og lengde i lufta etter krasjet gir bonus. Lander du på hodet først, får du 1,5 ganger fallpoengene.</li>',
   )
 function showWind(s) {
   const { along, cross } = jumpWind(s)
@@ -479,11 +481,23 @@ $('fallReplay').onclick = () => {
 function pop() {
   if (!jump && mode === 'run' && !paused && !replay && !r.air) trigger = true
 }
-// Fire on contact, including a second thumb while the first still steers.
-// Only the keyboard/accessibility click should trigger a second event path.
-$('pop').onpointerdown = pop
-$('pop').onclick = (e) => {
-  if (!e.detail) pop()
+// One thumb owns the pad through takeoff. The other can still steer.
+const hopButton = $('pop')
+if (touch.matches)
+  hopButton.setAttribute('aria-description', 'Hold for å løfte skituppen. Dra opp for å senke den.')
+hopButton.onpointerdown = (e) => {
+  if (!touch.matches) return pop()
+  if (jump || mode !== 'run' || paused || replay) return
+  if (pad.down(e.pointerId, e.clientY, r)) hopButton.setPointerCapture(e.pointerId)
+}
+hopButton.onpointermove = (e) => pad.move(e.pointerId, e.clientY)
+hopButton.onlostpointercapture = release
+hopButton.onclick = (e) => {
+  if (e.detail) return
+  if (touch.matches && r.air && mode === 'run' && !replay && !paused) {
+    pad.down('activate', 0, r)
+    pad.release('activate', false)
+  } else pop()
 }
 function takeoff() {
   if (jump && !replay && mode === 'run' && !r.took && r.trigger === null) trigger = true
@@ -877,10 +891,13 @@ function steer() {
   return Number(vals.includes(1)) - Number(vals.includes(-1))
 }
 function pitchInput() {
+  const thumb = pad.pitch(r)
+  if (thumb) return thumb
   const vals = [...pressed.values(), ...taps.values()]
   return Number(vals.includes(4)) - Number(vals.includes(-4))
 }
 function clear() {
+  pad.clear()
   pressed.clear()
   drag = null
   taps.clear()
@@ -1023,6 +1040,7 @@ $('view').onpointermove = (e) => {
 }
 $('view').onlostpointercapture = release
 function release(e) {
+  pad.release(e.pointerId, e.type !== 'pointerup')
   if (e.type === 'pointercancel' || (e.type === 'lostpointercapture' && pressed.has(e.pointerId)))
     taps.delete(e.pointerId)
   if (drag?.id === e.pointerId) drag = null
@@ -1035,13 +1053,16 @@ screen.orientation?.addEventListener('change', clear)
 // Always read the pose just drawn. Server confirmation may arrive while
 // slow motion is still playing and must never give away the final score.
 function liveCrash(fall) {
-  const { total, speed, cm, degrees, headFirst } = fall.score()
+  const { total, speed, cm, degrees, headFirst, airCm, heightCm, airBonus } = fall.score()
   $('fallCombo').hidden = false
   $('cue').hidden = true
   $('liveFall').textContent = total + ' fallpoeng'
   $('liveBonus').hidden = !headFirst
   $('liveImpact').textContent = 'Støt ' + (speed / 10).toFixed(1).replace('.', ',') + ' km/t'
   $('liveSlide').textContent = metres(cm)
+  $('liveAir').hidden = !airBonus
+  if (airBonus)
+    $('liveAir').textContent = 'Høyde ' + heightCm + ' cm · I lufta ' + airCm + ' cm · +' + airBonus + ' p'
   const spin = $('liveSpin')
   const turn = String(Math.floor(degrees / 180))
   if (spin.dataset.turn !== turn) {
@@ -1065,10 +1086,15 @@ function updateHud() {
       ':' +
       String(left % 60).padStart(2, '0')
   }
-  if (!jump) $('pop').hidden = r.air > 0.025 && r.s > 1
   const inFlight = !jump && r.air > 0.025 && r.s > 1
+  if (!jump) {
+    hopButton.hidden = !touch.matches && inFlight
+    const pitch = pad.pitch(r)
+    const state = pitch > 0 ? 'lift' : pitch < 0 ? 'lower' : inFlight ? 'air' : 'ground'
+    if (hopButton.dataset.state !== state) hopButton.dataset.state = state
+  }
   $('steer').classList.toggle('learnt', !jump && !inFlight && r.tick > 490)
-  $('tilt').hidden = !inFlight
+  $('tilt').hidden = touch.matches || !inFlight
   document.querySelector('#steer .cap').hidden = !jump
   $('lower').classList.toggle('held', pitchInput() < 0)
   $('raise').classList.toggle('held', pitchInput() > 0)
@@ -1143,7 +1169,7 @@ function advance() {
       : r.took
         ? -pitchInput() || steer()
         : 0
-    : controls(steer(), pitchInput(), trigger)
+    : controls(steer(), pitchInput(), pad.takeImpulse() || trigger)
   trigger = false
   if (input !== dir) {
     inputs.push([r.tick, input])
@@ -1151,7 +1177,10 @@ function advance() {
   }
   taps.clear()
   step(r, dir)
-  if (dir >= 11) dir -= 16
+  if (dir >= 11) {
+    if (!r.air) pad.clear()
+    dir -= 16
+  }
   if (dir === 2) dir = 0
   frames.push({ ...r, support: null, windTime: elapsed })
 }
@@ -1216,6 +1245,7 @@ function loop(now) {
       // Detect touchdown in the 120 Hz loop. Several steps can be batched
       // into one animation frame and the last jump step ends the run.
       if (airborne && r.air === 0) {
+        pad.clear()
         for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
         if (r.status !== 'crash') sound.land(r, slow)
       }

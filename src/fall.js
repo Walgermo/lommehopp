@@ -422,20 +422,51 @@ export function fallMeter(by, contact, terrain) {
     first = false,
     headFirst = false,
     steps = 0
+  let height = 0,
+    airDistance = 0,
+    flightSteps = 0,
+    flightPeak = 0,
+    flightLength = 0
+  const particles = Object.values(by)
   let peak = contact.swept ? 0 : Math.max(0, contact.impact)
   function sample() {
     if (++steps > 1200) return
     const current = frame('torso', points)
     if (by.belly.v.length() > 0.14) distance += centre.distanceTo(points.belly)
-    centre.copy(points.belly)
     if (by.belly.v.length() > 0.14 || by.neck.v.length() > 0.2) radians += last.angleTo(current)
     last = current
     let hit = false
-    for (const p of Object.values(by)) {
+    let clearance = Infinity
+    for (const p of particles) {
+      // Use the same snow plane as collide(), including compression. A
+      // released ski neither earns flight points nor grounds the rider.
+      if (!p.metal || !contact.separate) {
+        if (p.contact || p.wall) clearance = 0
+        else if (clearance > 0) {
+          const { pos, n } = p
+          const dy = pos.y - p.ground + ((pos.x - p.probeX) * n.x + (pos.z - p.probeZ) * n.z - p.radius) / n.y
+          clearance = Math.min(clearance, dy)
+        }
+      }
       if (p.metal) continue
       peak = Math.max(peak, p.impact)
       if (p.contact && p.impact > 0.65) hit = true
     }
+    // Only count free flight after impact. Reject solver chatter under
+    // 5 mm or three physics steps. Include the start of each qualifying arc.
+    if (clearance > 0) {
+      flightSteps++
+      flightPeak = Math.max(flightPeak, clearance)
+      flightLength += Math.hypot(points.belly.x - centre.x, points.belly.z - centre.z)
+      if (flightSteps >= 3 && flightPeak * meadow.METRE >= 0.005) {
+        height = Math.max(height, flightPeak)
+        airDistance += flightLength
+        flightLength = 0
+      }
+    } else {
+      flightSteps = flightPeak = flightLength = 0
+    }
+    centre.copy(points.belly)
     // Ignore the ski and light brushes. Only a head leading the first
     // body impact into snow earns the bonus, once per fall.
     if (!first && hit) {
@@ -450,8 +481,21 @@ export function fallMeter(by, contact, terrain) {
     const cm = Math.round(distance * meadow.METRE * 100)
     const degrees = Math.round((radians * 180) / Math.PI)
     const speed = Math.round(peak * meadow.KPH * 10)
-    const base = Math.round(cm * 0.5 + degrees / 6 + 0.3 * (speed / 10) ** 2)
-    return { cm, degrees, speed, headFirst, base, total: Math.round(base * (headFirst ? 1.5 : 1)) }
+    const heightCm = Math.round(height * meadow.METRE * 100)
+    const airCm = Math.round(airDistance * meadow.METRE * 100)
+    const airBonus = heightCm + Math.round(airCm / 2)
+    const base = Math.round(cm * 0.5 + degrees / 6 + 0.3 * (speed / 10) ** 2) + airBonus
+    return {
+      cm,
+      degrees,
+      speed,
+      heightCm,
+      airCm,
+      airBonus,
+      headFirst,
+      base,
+      total: Math.round(base * (headFirst ? 1.5 : 1)),
+    }
   }
   return { sample, score }
 }

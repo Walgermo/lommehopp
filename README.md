@@ -20,9 +20,9 @@ A Norwegian browser game about a rubber ski jumper on a single 21 cm metal ski. 
 
 The game is in Norwegian. Use a WebGL 2 browser with a keyboard or touch controls. On a touchscreen, drag to choose your start, tap **Slipp hopperen** to drop and press either side of the slope to steer.
 
-Use a second thumb to hop while steering. In **Hoppbakke**, the arrow shows where the wind blows. All players face the same wind at the same point on the hill. The leaderboard adds distance, the three counting judges’ marks and wind compensation. The red 3 m line is worth 60 points. Earlier distance-only records are under **Lengdearkiv**.
+In Fjellside and Frikjøring, tap **Hopp** beside the right arrow to jump. Hold it to lift the ski tip in the air, slide up to lower it and release to stop adjusting. You can keep steering with your other thumb. In **Hoppbakke**, the arrow shows where the wind blows. All players face the same wind at the same point on the hill. The leaderboard adds distance, the three counting judges’ marks and wind compensation. The red 3 m line is worth 60 points. Earlier distance-only records are under **Lengdearkiv**.
 
-All modes share a separate **Beste fall** leaderboard. The server replays the impact and scores tumble distance, rotation and impact speed. Landing headfirst multiplies the fall score by 1.5. Freeride points stay separate.
+All modes share a separate **Beste fall** leaderboard. The server replays the impact and scores tumble distance, rotation and impact speed. A flight bonus rewards peak clearance and horizontal distance in the air after the crash. Landing headfirst multiplies the fall score by 1.5. Freeride points stay separate.
 
 ### Keyboard controls
 
