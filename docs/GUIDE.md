@@ -95,7 +95,7 @@ Bruk ↓ eller ← for å løfte tuppen og ↑ eller → for å senke den. Måle
 
 Vindpilen viser hvor det blåser, med styrke i m/s. Opp er medvind og ned er motvind. Før sats ser du vinden ved hoppkanten. I svevet ser du vinden der du er. Den påvirker løft, luftmotstand og sideveis avdrift. Vinden på hvert punkt er lik for alle.
 
-**Hoppoeng** er summen av lengde, stil og vind. Resultatet låses ved landing mens hopperen fortsetter ned unnarennet og bremser.
+**Hoppoeng** er summen av lengde, stil og vind. Resultatet låses ved landing mens hopperen fortsetter ned unnarennet og bremser. Først vises lengdepoengene, deretter dommerkarakterene, stilpoengene og vinden. Til slutt telles summen opp. Med redusert bevegelse vises alt med én gang.
 
 - Ved K-punktet på 3,00 m får du 60 lengdepoeng. Hver centimeter over eller under gir 0,3 poeng i tillegg eller trekk.
 - Fem simulerte dommere gir opptil 20 poeng hver. De vektlegger sats, stødig svev nær 15° og myk landing litt ulikt. Høyeste og laveste karakter strykes. Tre tellende karakterer gir opptil 60 stilpoeng.
@@ -105,6 +105,8 @@ Vindpilen viser hvor det blåser, med styrke i m/s. Opp er medvind og ned er mot
 ### Beste fall
 
 Trykk på pokalen og velg **Beste fall**. Alle grener konkurrerer på samme liste. Et fysisk fall kan gi poeng selv om hoppet eller løpet ble underkjent. I frikjøring beholder du også de vanlige turpoengene.
+
+Krasjkameraet viser fallpoeng, støthastighet, rotasjon og fallengde mens fallet pågår. I reprisen følger telleren fallet på nytt.
 
 Hver centimeter overkroppen beveger seg gir 0,5 poeng og en hel rotasjon gir 60. Støtet gir 0,3 ganger kvadratet av høyeste støthastighet i km/t. Vi måler farten inn mot underlaget som et mål på styrken på støtet. En løs ski gir ingen ekstra poeng. Når hodet leder det første tydelige kroppstreffet i snøen, ganges grunnpoengene med 1,5 én gang. De første ti simulerte sekundene teller, eller til kroppen ligger stille. «Hopp over» påvirker ikke poengsummen.
 
@@ -128,6 +130,7 @@ Alle filstier er relative til prosjektets rotmappe.
 - `src/physics.js` kjører 120 faste steg per intern tidsenhet i nettleseren og på serveren. Én lengdeenhet er 8 cm. Én tidsenhet er √0,08 sekunder. Denne skaleringen bevarer tyngdeakselerasjonen på 9,81 m/s². Tid og fart regnes om både for spillet og serveren. Tiden interpoleres ved målstreken. Saktefilm påvirker bare avspillingstakten.
 - `src/physics.js` beregner et støtteplan under skien ut fra terrenghøyden i seks punkter. Et søkk kan avlaste midten og en kul kan avlaste endene. Vinkelfeil i nedslaget gir energitap. Seks soner beregner kompresjon, fra tupp til bakkant langs hver side. Dybde, hastighet, kanttrykk og støt påvirker innsynkning og motstand i fjellsiden. Hoppbakken bruker et eget hardt tilløp og innsynkning ut fra støtet i nedslaget.
 - `src/strip.js` reserverer ekstra punkter for sporet. Trekantenes kanter følger skien gjennom svingene. Bremsesladden utvider overgangssonen slik at snøflaten ikke brettes.
+- `src/rock-snow.js` beregner snødybden ved treff på opptil fire steiner per fall. Skien og kroppen kan presse sammen snø eller rive den løs. Løse klumper følger tyngdekraften og bremses av steinen og bakken. Snøen tilbakestilles ved nytt forsøk. Den harde kollisjonsflaten og poengberegningen er uendret.
 - `src/contact.js` tester begge skikanter i 13 posisjoner langs skien. Steinen tilnærmes som en ellipsoide. Treffpunktet og normalen styrer rotasjon, glidning og eventuell løsrivelse.
 - `src/sluff.js` modellerer små løssnøskred i bratte partier etter sving og landing. Snømasser og ski utveksler bevegelsesmengde ved kontakt i Fjellside og Frikjøring. Ujevn belastning kan vippe hopperen over, og snøen kan dra ham videre etter fallet. Serveren beregner samme skred når den kontrollerer forsøket. Modellen er tilpasset spillet og er ikke kalibrert mot virkelige skred. Inspirasjon fra [granulær strømning](https://github.com/gokayfem/glsl-studies/blob/main/granular/lib/01_dry_sand_avalanche_and_repose.glsl).
 - `src/shafts.glsl` kombinerer [volumetrisk spredning](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/volume.glsl) med [lys gjennom dis](https://github.com/gokayfem/glsl-studies/blob/main/volumes/lib/41_sparse_fog_sun_shaft.glsl). Tåkebankene følger høydefeltet på Kvalitet og Ultra. På Ytelse gjenstår enklere dis og snøfokk.

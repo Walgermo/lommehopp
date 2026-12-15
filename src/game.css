@@ -2778,7 +2778,7 @@ body:not([data-mode='ready']) #credits {
     animation: score-in 0.32s var(--enter) both;
   }
   #results[open] .stats > div,
-  #results[open] #pointsSplit,
+  #results[open] #pointsSplit > div,
   #results[open] #fallData,
   #results[open] #judges > * {
     animation: stat-in 0.21s var(--enter) backwards;
@@ -2790,8 +2790,29 @@ body:not([data-mode='ready']) #credits {
   #results .stats > div:nth-child(3) {
     --i: 2;
   }
+  #results[open] #pointsSplit > div {
+    animation-delay: 130ms;
+  }
   #results[open] #judges > * {
-    animation-delay: calc(155ms + 38ms * var(--i));
+    animation-delay: calc(240ms + 75ms * var(--i));
+  }
+  #results[open] #judges s {
+    animation-name: stat-in, strike-mark;
+    animation-duration: 210ms, 140ms;
+    animation-delay: calc(240ms + 75ms * var(--i)), 625ms;
+  }
+  @keyframes strike-mark {
+    from {
+      background: #f2f9ff;
+      color: var(--ink);
+      text-decoration-color: transparent;
+    }
+  }
+  #results[open] #pointsSplit > div:nth-child(2) {
+    animation-delay: 670ms;
+  }
+  #results[open] #pointsSplit > div:nth-child(3) {
+    animation-delay: 810ms;
   }
   #results[open] #headBonus {
     animation: bonus-in 0.32s 0.18s var(--enter) both;
@@ -2804,6 +2825,35 @@ body:not([data-mode='ready']) #credits {
     animation:
       score-in 0.32s var(--enter) both,
       record-flash 0.8s 0.32s ease-out forwards;
+  }
+  #results[open].has-points #resultTitle {
+    font-variant-numeric: tabular-nums;
+    animation:
+      score-in 0.32s var(--enter) both,
+      total-pop 260ms var(--total-at, 0ms) ease-out;
+  }
+  #results[open].has-points.record-run #resultTitle {
+    animation:
+      score-in 0.32s var(--enter) both,
+      total-pop 260ms var(--total-at, 0ms) ease-out,
+      record-flash 650ms var(--total-at, 0ms) ease-out forwards;
+  }
+  #results[open].has-points #resultTitle[data-count] {
+    position: relative;
+    color: transparent;
+    background: none;
+  }
+  #resultTitle[data-count]::before {
+    content: attr(data-count);
+    position: absolute;
+    left: 0;
+    white-space: nowrap;
+    color: var(--ink);
+  }
+  @keyframes total-pop {
+    35% {
+      transform: scale(1.065);
+    }
   }
   @keyframes result-in {
     from {
@@ -2912,5 +2962,115 @@ body:not([data-mode='ready']) #credits {
 @media (forced-colors: active) {
   #results[open].record-run #resultTitle {
     color: CanvasText;
+  }
+}
+
+/* Keep the tumble visible between the camera HUD and the skip action. */
+#fallCombo {
+  position: absolute;
+  bottom: clamp(64px, 10vh, 108px);
+  left: 50%;
+  translate: -50% 0;
+  pointer-events: none;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.comboLine,
+.comboParts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.comboLine {
+  gap: 12px;
+  margin-bottom: 7px;
+  font: italic 800 clamp(32px, 5.7vh, 54px)/1 var(--sport);
+  text-transform: uppercase;
+}
+#liveFall {
+  color: #ffda60;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.105em #0a213c;
+  text-shadow:
+    0 0.095em 0 #0a213c,
+    0 0.15em 0.28em #0a213c85;
+}
+#liveBonus {
+  font-size: 0.54em;
+  border-radius: 5px;
+  background: #e43120;
+  box-shadow: 0 3px 0 #931f18;
+  padding: 6px 10px;
+  rotate: -5deg;
+}
+.comboParts {
+  gap: 9px;
+  margin-inline: auto;
+  width: fit-content;
+  background: #0b2544ee;
+  padding: 6px 16px;
+  border-radius: 9px;
+  box-shadow: 0 3px 9px #0a213c38;
+  font: 700 clamp(17px, 2.6vh, 23px)/1.15 var(--sport);
+}
+.comboParts i {
+  color: #ffcd4b;
+  font-style: normal;
+}
+#liveSpin b {
+  display: inline-block;
+  min-width: 2em;
+}
+@media (max-width: 520px), (max-height: 480px) {
+  .comboLine {
+    font-size: clamp(26px, 8vw, 34px);
+    gap: 8px;
+  }
+  .comboParts {
+    font-size: 16px;
+    gap: 7px;
+    padding: 5px 12px;
+  }
+  #liveBonus {
+    padding: 5px 7px;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #fallCombo {
+    bottom: 4px;
+    left: 4px;
+    translate: none;
+  }
+  #fallCombo:not([hidden]) ~ #exitReplay {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+  #fallCombo:not([hidden]) ~ #exitReplay::after {
+    display: none;
+  }
+  .comboLine {
+    font-size: 24px;
+  }
+  .comboParts {
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #fallCombo {
+    animation: score-in 0.23s ease-out both;
+  }
+  #liveBonus {
+    animation: bonus-in 0.29s ease-out both;
+  }
+  #liveSpin:not([data-turn='0']) b {
+    animation: rotate-bonus 0.33s ease-out;
+  }
+  @keyframes rotate-bonus {
+    35% {
+      transform: scale(1.24);
+      color: #ffda60;
+    }
   }
 }

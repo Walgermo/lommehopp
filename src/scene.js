@@ -7,6 +7,7 @@ import { makeLens } from './lens.js'
 import { lowBranches } from './twigs.js'
 import { landingMesh } from './landing.js'
 import { tracks } from './tracks.js'
+import { rockSnow } from './rock-snow.js'
 import { powderFX } from './spray.js'
 import * as T from 'three'
 import { horizon, piste } from './alpine.js'
@@ -144,7 +145,8 @@ export function makeScene(canvas, jump = false, mountain) {
   scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
   const dome = horizon(scene, mobile, skyUniforms),
     { parts, nx, ny, contactPoint, bed, syncBed, stream } = piste(scene, mobile, terrain, skyUniforms),
-    forest = scenery(scene, mobile, terrain),
+    caps = rockSnow(terrain),
+    forest = scenery(scene, mobile, terrain, caps),
     flags = mountain ? summit(scene, mountain) : jump ? stadium(scene) : raceKit(scene)
   const scaleProps = jump || mountain ? null : reference(scene)
   const crystals = edgeCamera(scene, terrain)
@@ -183,6 +185,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const crash = r.status === 'crash',
       won = r.status === 'finished' && !terrain.endless
     if (tumble && (tumble.source.tick !== r.tick || tumble.source.x !== r.x || post < tumble.last)) {
+      caps.reset()
       tumble.restore()
       tumble = null
     }
@@ -234,7 +237,14 @@ export function makeScene(canvas, jump = false, mountain) {
       )
     if (hard && !tumble) {
       bed.reset(x, -s)
+      function strike(hit, point, normal, velocity, radius, metal) {
+        const burst = caps.strike(hit, point, normal, velocity, radius, metal)
+        if (burst) spray.rockBurst(burst, tick / 120 + (tumble?.physics.time ?? 0))
+      }
+      if (contact.point)
+        strike(contact.hit, contact.point, contact.normal, new T.Vector3(r.vx, r.vy, -r.v), 0.066, true)
       tumble = {
+        strike,
         ...beginFall(jumper, contact, r, terrain, bed),
         source: r,
         last: 0,
@@ -246,7 +256,7 @@ export function makeScene(canvas, jump = false, mountain) {
       tumble.last = post
       tumble.impact = 0
       while (!p.settled && p.time + 1 / 120 <= post / 3) {
-        p.step()
+        p.step(tumble.strike)
         bed.step(p.by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + p.time))
         if (p.knock > tumble.impact) {
           tumble.impact = p.knock
@@ -287,6 +297,7 @@ export function makeScene(canvas, jump = false, mountain) {
       }
       bed.step(by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + post))
     }
+    spray.drawCrumbs()
     if (crash) landing(r, true)
     syncBed()
     // Fit the full 1.44 m release line at any aspect ratio. The eye
@@ -593,6 +604,7 @@ export function makeScene(canvas, jump = false, mountain) {
     defaultTier: mobile || navigator.hardwareConcurrency <= 4 ? 'ytelse' : 'kvalitet',
     setColor: jumper.setColor,
     setType(type) {
+      caps.reset()
       tumble?.restore()
       tumble = null
       jumper.setType(type)

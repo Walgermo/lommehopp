@@ -239,6 +239,38 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
   }
   // Emit where a joint or a loose edge actually displaces fresh snow.
   // Small scraping events add up, independently of the display frame rate.
+  function rockBurst({ pos: origin, n, v, volume, force, hit }, t) {
+    const count = min(mobile ? 92 : 165, Math.floor(volume * (mobile ? 2200 : 4100)))
+    if (!count) return
+    const rand = rng((Math.round(120 * t) * 7817) ^ Math.round(origin.z * 521 + origin.x * 71))
+    const normal = [n.x, n.y, n.z]
+    for (let i = 0; i < count; i++) {
+      const a = rand() * 2 * Math.PI
+      const spread = (0.3 + 2.3 * rand()) * (0.3 + force)
+      const kick = (0.52 + rand() * 2.6) * (0.36 + force)
+      const drag = rand() * 0.21
+      const x = origin.x + cos(a) * 0.1,
+        z = origin.z + sin(a) * 0.1
+      const vx = v.x * drag + cos(a) * spread + n.x * kick
+      const vz = v.z * drag + sin(a) * spread + n.z * kick
+      const vy = v.y * drag + n.y * kick + 0.65 * spread
+      const y = origin.y + rand() * 0.13
+      const seed = rand()
+      if (i % 7 === 0 && volume > 0.001) {
+        crumbs.shed(x, y, z, vx, vy, vz, t, 0.045 + seed * 0.055, hit)
+      } else {
+        const d = rand() < 0.19 ? 0.17 + rand() * 0.22 : 0.012 + rand() * 0.021
+        emit(x, y, z, vx, vy, vz, t, 0.35 + rand() * 0.48, d, seed, normal)
+      }
+    }
+    flushImpact()
+  }
+  function flushImpact() {
+    for (const attr of [pos, vel, data, plane]) {
+      attr.clearUpdateRanges()
+      attr.needsUpdate = true
+    }
+  }
   function bounce(p, volume, t) {
     const speed = p.v.length()
     if (speed < 0.17 && p.impact < 0.35) return
@@ -269,10 +301,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
         norm,
       )
     }
-    for (const attr of [pos, vel, data, plane]) {
-      attr.clearUpdateRanges()
-      attr.needsUpdate = true
-    }
+    flushImpact()
   }
   // Wrap a sparse, world-anchored field of windblown crystals around the eye.
   const windClock = { value: 0 },
@@ -396,7 +425,6 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
         contact(slideAt(f, k / HZ, terrain), r.tick + k, (r.tick + k) / HZ)
       }
     }
-    crumbs.draw(clock.value)
     postStep = Math.floor(extra * HZ)
     last = r.tick
     if (written)
@@ -406,5 +434,5 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
         attr.needsUpdate = true
       }
   }
-  return { update, bounce, aim }
+  return { update, bounce, rockBurst, aim, drawCrumbs: () => crumbs.draw(clock.value) }
 }

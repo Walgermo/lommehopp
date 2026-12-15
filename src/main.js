@@ -1,5 +1,5 @@
 import { jumpScore, formatPoints } from './jump-score.js'
-import { showJump, showFall, boardLine } from './results.js'
+import { showJump, updateTally, showFall, boardLine } from './results.js'
 import { nickname } from './nickname.js'
 import { highlights } from './cuts.js'
 import { playFilm } from './film.js'
@@ -339,6 +339,9 @@ function change(next) {
   }
   document.body.dataset.mode = mode
   $('hud').hidden = mode === 'ready' || mode === 'result'
+  $('fallCombo').hidden = true
+  $('liveBonus').hidden = true
+  $('liveSpin').dataset.turn = ''
   $('steer').hidden = replay || mode !== 'run' || (jump && !r.took)
   $('takeoff').hidden = !jump || mode !== 'run' || replay || r.took
   $('exitReplay').textContent = 'Avslutt reprise'
@@ -535,7 +538,7 @@ function finish() {
   $('jump').textContent = metres(Math.round(r.longest * METRE * 100))
   if (jump) {
     $('distance').textContent = metres(r.cm)
-    showJump(points)
+    showJump(points, quietMotion.matches)
     const gap = r.trigger === null ? null : Math.round((EDGE - r.trigger) * METRE * 100)
     const angle = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
     const cue =
@@ -1029,6 +1032,26 @@ addEventListener('pointerup', release)
 addEventListener('pointercancel', release)
 screen.orientation?.addEventListener('change', clear)
 
+// Always read the pose just drawn. Server confirmation may arrive while
+// slow motion is still playing and must never give away the final score.
+function liveCrash(fall) {
+  const { total, speed, cm, degrees, headFirst } = fall.score()
+  $('fallCombo').hidden = false
+  $('cue').hidden = true
+  $('liveFall').textContent = total + ' fallpoeng'
+  $('liveBonus').hidden = !headFirst
+  $('liveImpact').textContent = 'Støt ' + (speed / 10).toFixed(1).replace('.', ',') + ' km/t'
+  $('liveSlide').textContent = metres(cm)
+  const spin = $('liveSpin')
+  const turn = String(Math.floor(degrees / 180))
+  if (spin.dataset.turn !== turn) {
+    spin.dataset.turn = turn
+    const mark = document.createElement('b')
+    spin.replaceChildren(mark)
+  }
+  spin.firstChild.textContent = degrees + '°'
+  $('pace').textContent = Math.round(fall.speed * KPH)
+}
 function updateHud() {
   $('clock').textContent = clock(free ? r.points : r.ms)
   $('pace').textContent = Math.round(Math.hypot(r.vx, r.v, r.vy) * KPH)
@@ -1103,11 +1126,6 @@ function updateHud() {
     $('cue').classList.remove('ok')
     cue = Math.abs(r.lean) > 0.45 ? 'Løssnø · Rett opp' : 'Løssnøskred'
   }
-  if (scene.fall) {
-    $('cue').classList.remove('ok')
-    cue = r.swept ? 'Tatt av løssnøskred' : 'Krasjkamera'
-    $('pace').textContent = Math.round(scene.fall.speed * KPH)
-  }
   $('cue').hidden = !cue
   $('cue').textContent = cue
   const side = jump ? -pitchInput() || steer() : steer()
@@ -1144,7 +1162,9 @@ function coast() {
     $('hud').classList.add('timed')
     $('cue').hidden = true
   }
-  if (collision(r, mountain)?.dynamic && !replay) {
+  if (collision(r, mountain)?.dynamic) {
+    $('lapLabel').textContent = replay ? 'Reprise' : r.swept ? 'Løssnøskred' : 'Krasjkamera'
+    if (replay) return
     if (runName) registerFall()
     $('exitReplay').hidden = false
     $('exitReplay').textContent = 'Hopp over'
@@ -1229,13 +1249,13 @@ function loop(now) {
         sound.thump(scene.impact, scene.fall, scene.impactPoint)
         lastHit = post
       }
-      updateHud()
       if (scene.fall.settled) quiet += dt
       if (quiet > 0.55) finish()
     } else if (stopped ? (jump ? post > 0.72 : stopped.stoppedFor > 0.49 || post > 4.25) : post > 0.88)
       finish()
   }
   if (mode === 'result') {
+    if (jump) updateTally(now, quietMotion.matches)
     const gliding = runningOut
     if (gliding) {
       post += dt
@@ -1261,6 +1281,7 @@ function loop(now) {
     macro ? 'macro' : '',
     mode === 'result' ? orbitTime : 0,
   )
+  if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
   sound.avalanche(snowMix, mode === 'coast' || macro)
   $('loading').hidden = true
 }

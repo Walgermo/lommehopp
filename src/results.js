@@ -12,9 +12,37 @@ const stat = (label, text) => {
   return cell
 }
 
-export function showJump(score) {
+// Keep the final score in the heading for screen readers and instant film
+// export. Only its painted value counts up, on the game's existing clock.
+const reveal = 940,
+  duration = 650
+let tally
+export function updateTally(now, reduced) {
+  if (!tally) return
+  const title = el('resultTitle')
+  tally.start ??= now
+  const t = (now - tally.start - reveal) / duration
+  if (reduced || t >= 1) {
+    title.removeAttribute('data-count')
+    title.removeAttribute('aria-label')
+    tally = null
+  } else if (t >= 0) {
+    const value = Math.floor(tally.total * (1 - (1 - t) ** 2))
+    title.dataset.count = formatPoints(value) + ' p'
+  }
+}
+
+export function showJump(score, reduced) {
+  updateTally(0, true)
   el('marks').hidden = !score
   if (!score) return
+  if (!reduced) {
+    const title = el('resultTitle')
+    title.setAttribute('aria-label', title.textContent)
+    title.dataset.count = '– p'
+    el('results').style.setProperty('--total-at', reveal + duration + 'ms')
+    tally = { total: score.total }
+  }
   el('pointsSplit').replaceChildren(
     stat('Lengde', formatPoints(score.distance)),
     stat('Stil', formatPoints(score.style)),

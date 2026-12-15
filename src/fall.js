@@ -201,6 +201,7 @@ export function simulateFall(rest, contact, r, terrain = meadow, bed) {
       q.x += c.nx * push
       q.y += c.ny * push
       q.z += c.nz * push
+      c.hit = o
       p.wall = c
     }
   }
@@ -244,7 +245,7 @@ export function simulateFall(rest, contact, r, terrain = meadow, bed) {
     for (const p of particles) p.v.add(drag)
   }
   const meter = fallMeter(by, contact, terrain)
-  function step() {
+  function step(onRock) {
     if (settled) return
     timer++
     carry()
@@ -282,6 +283,12 @@ export function simulateFall(rest, contact, r, terrain = meadow, bed) {
       const pre = p.v.length()
       const incoming = -p.v.dot(p.n)
       p.impact = p.contact ? Math.max(0, incoming) : 0
+      // Report pre-solve velocity. The snow effect must never feed back
+      // into the server-reproducible fall or its points.
+      if (onRock && p.wall?.hit[2] === 'rock') {
+        const { hit, nx, ny, nz } = p.wall
+        onRock(hit, p.pos, V(nx, ny, nz), p.v, p.radius, p.metal)
+      }
       p.v.subVectors(p.pos, p.prev).divideScalar(h)
       // Projection may remove initial penetration, but cannot supply kinetic energy.
       p.v.clampLength(0, Math.min(27, pre + 0.36))

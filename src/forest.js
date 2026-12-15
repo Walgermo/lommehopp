@@ -1,3 +1,4 @@
+import { rockSnow } from './rock-snow.js'
 import { PATCH } from './wild.js'
 import windShader from './wind.glsl?raw'
 import { flutter } from './cloth.js'
@@ -277,26 +278,21 @@ function fir(far, mobile = false, jump = false) {
   return g
 }
 function rock() {
-  const g = new T.IcosahedronGeometry(1, 2),
-    a = g.attributes.position,
-    colors = []
+  const g = new T.IcosahedronGeometry(1, 4)
+  const a = g.attributes.position
+  g.setAttribute('capDir', a.clone())
   for (let i = 0; i < a.count; i++) {
     const x = a.getX(i),
       y = a.getY(i),
       z = a.getZ(i)
-    const scale = 1 + sin(x * 7 + z * 4 + y) * 0.155 + 0.082 * cos(z * 9 + y * 13)
-    a.setXYZ(i, x * scale, Math.min(0.92, y * scale + 0.12 * x), z * scale)
-    colors.push(
-      ...new T.Color(y > 0.56 ? 0xe9f3ff : y > 0.44 ? 0xbbcfe7 : 0x354052)
-        .multiplyScalar(0.55 + 0.43 * scale + 0.23 * sin(12 * y + z - x))
-        .toArray(),
-    )
+    // Keep the snow crown close to the collision ellipsoid.
+    const rough = (sin(x * 7 + z * 4 + y) * 0.155 + 0.082 * cos(z * 9 + y * 13)) * (1 - 0.74 * Math.max(0, y))
+    a.setXYZ(i, x * (1 + rough), Math.min(0.92, y * (0.92 + rough) + 0.055 * x), z * (1 + rough))
   }
-  g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   g.computeVertexNormals()
   return g
 }
-export function scenery(scene, mobile, terrain = meadow) {
+export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain)) {
   const { height, center, width, obstacles } = terrain
   const list = [],
     far = [],
@@ -353,6 +349,7 @@ export function scenery(scene, mobile, terrain = meadow) {
   }
   const data = [],
     tmp = new T.Object3D()
+  const rockDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })
   function batch(
     arr,
     geo,
@@ -374,6 +371,7 @@ export function scenery(scene, mobile, terrain = meadow) {
         mesh.setMatrixAt(j, tmp.matrix)
       })
       if (mat === leaves && shadow) mesh.customDepthMaterial = depth
+      if (geo.attributes.capDir) mesh.customDepthMaterial = rockDepth
       mesh.castShadow = shadow
       mesh.receiveShadow = shadow
       scene.add(mesh)
@@ -434,24 +432,64 @@ export function scenery(scene, mobile, terrain = meadow) {
   batch(list, trunk, wood)
   batch(far, fir(true, mobile), leaves, false)
   batch(far, distantTrunk, wood, false)
-  const granite = vertexMat.clone()
+  const granite = new T.MeshLambertMaterial({ side: T.DoubleSide })
+  const map = new T.DataTexture(caps.pixels, caps.N, caps.N * caps.slots, T.RGFormat)
+  map.magFilter = map.minFilter = T.LinearFilter
+  map.needsUpdate = true
+  function capVertex(shader) {
+    shader.uniforms.caps = { value: caps.centres }
+    shader.uniforms.capMap = { value: map }
+    shader.vertexShader =
+      `
+      attribute vec3 capDir;
+      uniform vec4 caps[${caps.slots}];
+      uniform sampler2D capMap;
+      varying vec3 local, capUV;
+    ` +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+      #include <begin_vertex>
+      local = position;
+      capUV = vec3(0.);
+      if (caps[0].w > 0. && capDir.y > .05) {
+        for(int i=0; i<${caps.slots}; i++){
+          vec2 delta = instanceMatrix[3].xz - caps[i].xy;
+          if(caps[i].w > 0. && dot(delta,delta) < .000001) {
+            vec2 dir = (mat3(instanceMatrix)*capDir).xz / length(instanceMatrix[0].xyz);
+            vec2 uv = .5 + .5*dir/(1.+capDir.y);
+            capUV = vec3(uv.x, (uv.y+caps[i].z)/${caps.slots}.0, 1.);
+            vec2 snow = texture2D(capMap, capUV.xy).rg;
+            float h = instanceMatrix[1].y;
+            float depth = min(.16, .16/h)*smoothstep(.22,.57,capDir.y);
+            transformed.y += (.22*snow.g-snow.r)*depth;
+          }
+        }
+      }
+    `,
+      )
+  }
+  rockDepth.onBeforeCompile = capVertex
   granite.onBeforeCompile = (shader) => {
     shader.uniforms.clearance = clearance
-    shader.vertexShader =
-      'varying vec3 local;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n local=position;')
+    capVertex(shader)
     shader.fragmentShader =
       noise +
-      '\nuniform float clearance; varying vec3 local;\n' +
+      '\nuniform float clearance; uniform sampler2D capMap; varying vec3 local, capUV;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
-    if(vViewPosition.z<clearance)discard;
+    if(vViewPosition.z<clearance-(capUV.z>.5?1.2:0.))discard;
     vec2 uv=(local.xy+local.zy*.67)*8.;
     float veins=fb(uv+vec2(1.,.3)*fb3(uv*2.6));
     float coat=smoothstep(.27,.32,local.y+.49*(veins-.48));
     vec3 cliff=mix(vec3(.027,.036,.05),vec3(.22,.26,.29),veins*veins+fb3(uv*6.)*.16);
-    diffuseColor.rgb=mix(cliff,vec3(.83,.92,1.)*(.8+veins*.24),coat);
+    vec2 cut=vec2(0.);
+    if(capUV.z>.99) cut=texture2D(capMap,capUV.xy).rg;
+    float scrape = smoothstep(.52,.82,cut.r + (veins-.48)*.82);
+    coat *= 1.-scrape;
+    vec3 snow = mix(vec3(.83,.92,1.),vec3(.44,.63,.82),cut.r);
+    diffuseColor.rgb=mix(cliff*(1.-.28*scrape),snow*(.8+veins*.24+.12*cut.g),coat);
   `,
       )
   }
@@ -464,6 +502,7 @@ export function scenery(scene, mobile, terrain = meadow) {
       mesh.castShadow = mesh.receiveShadow = true
       mesh.frustumCulled = false
       if (mat === leaves) mesh.customDepthMaterial = depth
+      if (geo.attributes.capDir) mesh.customDepthMaterial = rockDepth
       scene.add(mesh)
       return mesh
     }
@@ -478,6 +517,7 @@ export function scenery(scene, mobile, terrain = meadow) {
     return (s, cut, seconds, tier, x) => {
       time.value = seconds
       clearance.value = cut
+      if (caps.flush()) map.needsUpdate = true
       const X = Math.round(x / 21) * 21,
         S = Math.round(s / 21) * 21,
         key = X + '/' + S
@@ -507,6 +547,7 @@ export function scenery(scene, mobile, terrain = meadow) {
     detail(s, tier)
     time.value = seconds
     clearance.value = cut
+    if (caps.flush()) map.needsUpdate = true
     for (const [d, mesh, casts] of data) {
       mesh.visible = d - s > -37 && d - s < (mobile ? 110 : 145)
       mesh.castShadow = casts && Math.abs(d - s) < 53

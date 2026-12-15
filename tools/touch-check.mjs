@@ -94,7 +94,20 @@ try {
       assert.equal(await p.locator('#judges s').count(), 2)
       const points = await p.textContent('#resultTitle')
       assert.match(points, /^\d+,\d p$/)
+      assert.equal(await p.getAttribute('#resultTitle', 'data-count'), '– p')
+      const delays = await p
+        .locator('#pointsSplit > div, #judges > *')
+        .evaluateAll((nodes) => nodes.map((n) => parseFloat(getComputedStyle(n).animationDelay)))
+      const [distance, style, wind, ...marks] = delays
+      const sequence = [distance, ...marks, style, wind]
+      assert.ok(sequence.every((v, i) => !i || v > sequence[i - 1]))
+      for (let i = 0; i < 12 && (await p.getAttribute('#resultTitle', 'data-count')) === '– p'; i++)
+        await frame()
+      const counting = await p.getAttribute('#resultTitle', 'data-count')
+      assert.match(counting, /^\d+,\d p$/)
+      assert.notEqual(counting, points)
       await frame(50)
+      assert.equal(await p.getAttribute('#resultTitle', 'data-count'), null)
       assert.equal(await p.textContent('#resultTitle'), points)
     }
     await tap('#ranking')
@@ -127,7 +140,21 @@ try {
   })
   await tap('#drop')
   for (let i = 0; i < 60 && (await frame()) !== 'coast'; i++) {}
-  await tap('#exitReplay')
+  const first = parseInt(await p.textContent('#liveFall'))
+  assert.ok(first > 0 && first < 233)
+  assert.ok(!(await p.isVisible('#liveBonus')))
+  await frame(33, 100)
+  assert.ok(await p.isVisible('#liveBonus'))
+  assert.ok(parseInt(await p.textContent('#liveFall')) > first)
+  await p.setViewportSize({ width: 568, height: 320 })
+  await frame()
+  const combo = await p.locator('#fallCombo').boundingBox()
+  const skip = await p.locator('#exitReplay').boundingBox()
+  assert.ok(combo.x + combo.width <= skip.x || combo.y + combo.height <= skip.y)
+  await p.setViewportSize({ width: 360, height: 740 })
+  for (let i = 0; i < 16 && (await frame(6)) !== 'result'; i++) {}
+  assert.equal(await p.textContent('#liveFall'), '233 fallpoeng')
+  assert.ok(!(await p.isVisible('#fallCombo')))
   await p.locator('#headBonus').waitFor()
   assert.equal(await p.textContent('#resultTitle'), '233 fallpoeng')
   assert.equal(await p.locator('#results').evaluate((el) => el.getAnimations({ subtree: true }).length), 0)
