@@ -1,0 +1,422 @@
+import { createDescent, LIMIT } from './src/wild.js'
+import { createMountain, startFree, stepFree, validSeed, dailySeed } from './src/freeride.js'
+import { metadata, poster } from './cards/poster.mjs'
+import { createServer } from 'node:http'
+import { mkdirSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { dirname, extname, join, resolve, sep } from 'node:path'
+import { isIP } from 'node:net'
+import { DatabaseSync } from 'node:sqlite'
+import { blobBoards } from './blob-boards.mjs'
+import { createRun, step } from './src/physics.js'
+import { createJump, stepJump } from './src/jump.js'
+
+const here = import.meta.dirname
+const oslo = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Oslo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+// Start from the local calendar date. Never subtract 24 h from an Oslo instant
+// since daylight saving changes the length of a day.
+function dates(now) {
+  const day = oslo.format(now)
+  const monday = new Date(day + 'T00:00:00Z')
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
+  return { day, week: monday.toISOString().slice(0, 10), all: '' }
+}
+
+function leaderboard(path) {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+  const db = new DatabaseSync(path)
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000;')
+  // Both disciplines use one connection. Keep the existing race schema intact.
+  function competition(jump) {
+    const table = jump ? 'mini_jumps' : 'granskaret_v2_scores'
+    const challenges = jump ? 'mini_jump_challenges' : 'granskaret_v2_challenges'
+    const value = jump ? 'cm' : 'ms'
+    const better = jump ? '>' : '<'
+    const bestOf = jump ? 'MAX' : 'MIN'
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ${challenges}(${value} INTEGER PRIMARY KEY) STRICT;
+      CREATE TABLE IF NOT EXISTS ${table} (
+        day TEXT NOT NULL, player TEXT NOT NULL, name TEXT NOT NULL, ${value} INTEGER NOT NULL,
+        PRIMARY KEY(day, player)
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS ${jump ? 'mini_player_jumps' : 'granskaret_v2_times'} ON ${table}(player, ${value});
+    `)
+    const store = db.prepare(`
+      INSERT INTO ${table}(day, player, name, ${value}) VALUES(?, ?, ?, ?)
+      ON CONFLICT(day, player) DO UPDATE SET name=excluded.name, ${value}=excluded.${value}
+      WHERE excluded.${value} ${better} ${table}.${value}
+    `)
+    // SQLite takes the spelling from a row with the best result.
+    const best = db.prepare(`
+      SELECT name, ${bestOf}(${value}) AS ms FROM ${table} WHERE day BETWEEN ? AND ?
+      GROUP BY player ORDER BY ms ${jump ? 'DESC' : 'ASC'}, player LIMIT 20
+    `)
+    const rank = db.prepare(`
+      SELECT 1 + COUNT(DISTINCT player) AS rank FROM ${table}
+      WHERE ${value} ${better} (SELECT ${bestOf}(${value}) FROM ${table} WHERE player = ?)
+    `)
+    const remember = db.prepare(`INSERT OR IGNORE INTO ${challenges}(${value}) VALUES(?)`)
+    const known = db.prepare(`SELECT 1 FROM ${challenges} WHERE ${value}=?`)
+    return {
+      remember: (ms) => remember.run(ms),
+      known: (ms) => known.get(ms),
+      list: (from, to) => best.all(from, to),
+      save(day, name, ms) {
+        const player = name.toLowerCase()
+        store.run(day, player, name, ms)
+        return { name, ms, rank: rank.get(player).rank }
+      },
+    }
+  }
+  // The same nickname can have independent personal bests on each mountain.
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS free_runs(seed INTEGER NOT NULL, day TEXT NOT NULL, player TEXT NOT NULL, name TEXT NOT NULL, points INTEGER NOT NULL, PRIMARY KEY(seed,day,player)) STRICT;
+  CREATE TABLE IF NOT EXISTS free_cards(seed INTEGER NOT NULL, points INTEGER NOT NULL, PRIMARY KEY(seed,points)) STRICT;
+  CREATE INDEX IF NOT EXISTS free_players ON free_runs(seed,player,points);
+  `)
+  const store = db.prepare(`INSERT INTO free_runs VALUES(?,?,?,?,?) ON CONFLICT(seed,day,player)
+   DO UPDATE SET name=excluded.name,points=excluded.points WHERE excluded.points>free_runs.points`)
+  const list = db.prepare(
+    `SELECT name, MAX(points) AS ms FROM free_runs WHERE seed=? AND day BETWEEN ? AND ? GROUP BY player ORDER BY ms DESC, player LIMIT 20`,
+  )
+  const rank = db.prepare(
+    `SELECT 1+COUNT(DISTINCT player) AS rank FROM free_runs WHERE seed=? AND points>(SELECT MAX(points) FROM free_runs WHERE seed=? AND player=?)`,
+  )
+  const card = db.prepare('INSERT OR IGNORE INTO free_cards VALUES(?,?)')
+  const known = db.prepare('SELECT 1 FROM free_cards WHERE seed=? AND points=?')
+  const free = (seed) => ({
+    remember: (ms) => card.run(seed, ms),
+    known: (ms) => known.get(seed, ms),
+    list: (from, to) => list.all(seed, from, to),
+    save(day, name, ms) {
+      const player = name.toLowerCase()
+      store.run(seed, day, player, name, ms)
+      return { name, ms, rank: rank.get(seed, seed, player).rank }
+    },
+  })
+  return { free, race: competition(false), jump: competition(true), close: () => db.close() }
+}
+
+class Rejection extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+function validate(data, jump, seed, endless) {
+  const name = typeof data?.name === 'string' ? data.name.normalize('NFC').trim().replace(/ +/g, ' ') : ''
+  if (!/^[\p{L}\p{N} ._-]{1,16}$/u.test(name) || !/[\p{L}\p{N}]/u.test(name)) {
+    throw new Rejection(
+      400,
+      'Bruk 1–16 tegn og minst én bokstav eller ett tall. Mellomrom, punktum, bindestrek og understrek er tillatt.',
+    )
+  }
+  const { start, inputs } = data
+  if (endless && (!Number.isInteger(data.ticks) || data.ticks < 1 || data.ticks > LIMIT))
+    throw new Rejection(400, 'Ugyldig turlengde.')
+  const maxTicks = endless ? data.ticks : seed ? 12000 : jump ? 3600 : 7200
+  const validStart = jump ? Number.isInteger(start) : Number.isFinite(start)
+  if (!validStart || Math.abs(start) > 9 || !Array.isArray(inputs) || inputs.length > maxTicks) {
+    throw new Rejection(400, 'Ugyldig start eller løpsdata.')
+  }
+  let prev = -1,
+    triggered = false
+  for (const change of inputs) {
+    if (
+      !Array.isArray(change) ||
+      change.length !== 2 ||
+      !Number.isInteger(change[0]) ||
+      change[0] <= prev ||
+      change[0] >= maxTicks ||
+      !(
+        [-1, 0, 1].includes(change[1]) ||
+        (!jump && [-5, -4, -3, 3, 4, 5, 11, 12, 13, 15, 16, 17, 19, 20, 21].includes(change[1])) ||
+        (jump && !triggered && change[1] === 2)
+      )
+    ) {
+      throw new Rejection(400, 'Ugyldige styredata.')
+    }
+    if (change[1] === 2) triggered = true
+    prev = change[0]
+  }
+
+  // The browser can only specify the release position and steering changes.
+  const mountain = endless ? createDescent(seed) : seed ? createMountain(seed) : undefined
+  const advance = seed ? stepFree : jump ? stepJump : step
+  const run = seed
+    ? startFree(start, mountain)
+    : jump
+      ? createJump(start)
+      : createRun(Math.round(start * 100) / 100)
+  let cursor = 0,
+    direction = 0
+  for (let tick = 0; tick < maxTicks && run.status === 'running'; tick++) {
+    if (inputs[cursor]?.[0] === tick) direction = inputs[cursor++][1]
+    advance(run, direction, mountain)
+    if (!jump && direction >= 11) direction -= 16
+    if (direction === 2) direction = 0
+  }
+  const ms = seed ? run.points : jump ? run.cm : Math.round(run.ms)
+  if (
+    (endless ? run.tick !== data.ticks : run.status !== 'finished') ||
+    !Number.isInteger(ms) ||
+    ms <= 0 ||
+    ms > (endless ? 999999 : jump ? 30000 : 60000) ||
+    cursor !== inputs.length
+  ) {
+    if (jump) throw new Rejection(422, 'Hoppet kunne ikke bekreftes. Prøv et nytt hopp.')
+    throw new Rejection(422, 'Løpet kunne ikke bekreftes. Prøv et nytt løp.')
+  }
+  return { name, ms }
+}
+
+async function readJSON(req, endless) {
+  if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    throw new Rejection(415, 'Send løpsdata som JSON.')
+  }
+  const maxBytes = endless ? 2 * 1024 * 1024 : 128 * 1024
+  if (Number(req.headers['content-length']) > maxBytes) throw new Rejection(413, 'For mye løpsdata.')
+  // Some serverless runtimes parse JSON before calling the Node handler.
+  if ('body' in req) {
+    try {
+      const body = req.body
+      if (body === undefined) throw new Error()
+      const raw = Buffer.isBuffer(body) || typeof body === 'string' ? body : JSON.stringify(body)
+      if (Buffer.byteLength(raw) > maxBytes) throw new Rejection(413, 'For mye løpsdata.')
+      return JSON.parse(raw.toString())
+    } catch (error) {
+      if (error instanceof Rejection) throw error
+      throw new Rejection(400, 'Kunne ikke lese løpsdataene.')
+    }
+  }
+  let bytes = 0
+  const chunks = []
+  for await (const chunk of req) {
+    bytes += chunk.length
+    if (bytes > maxBytes) throw new Rejection(413, 'For mye løpsdata.')
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString())
+  } catch {
+    throw new Rejection(400, 'Kunne ikke lese løpsdataene.')
+  }
+}
+
+function rateLimit(trustProxy, now) {
+  const counters = new Map()
+  let window = 0
+  return (req) => {
+    const minute = Math.floor(now() / 60000)
+    if (minute !== window) {
+      window = minute
+      counters.clear()
+    }
+    const ip = req.headers['x-real-ip']
+    const address = trustProxy && typeof ip === 'string' && isIP(ip) ? ip : req.socket.remoteAddress
+    const key = req.method + address
+    const count = counters.get(key) ?? 0
+    if (count >= (req.method === 'POST' ? 20 : 120) || (!count && counters.size >= 20000)) {
+      throw new Rejection(429, 'For mange forsøk. Vent et minutt og prøv igjen.')
+    }
+    counters.set(key, count + 1)
+  }
+}
+
+const mime = {
+  '.txt': 'text/plain; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+}
+
+async function serveFile(req, res, root, path) {
+  if (!['GET', 'HEAD'].includes(req.method)) throw new Rejection(405, 'Metoden støttes ikke.')
+  const file = resolve(root, path === '/' ? 'index.html' : path.slice(1))
+  const type = mime[extname(file)]
+  if (!type || !file.startsWith(root + sep)) throw new Rejection(404, 'Finner ikke filen.')
+  const content = await readFile(file).catch((err) => {
+    if (['ENOENT', 'EISDIR', 'ENOTDIR'].includes(err.code)) throw new Rejection(404, 'Finner ikke filen.')
+    throw err
+  })
+  res.writeHead(200, {
+    'Content-Type': type,
+    'Content-Length': content.length,
+    'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+  })
+  res.end(req.method === 'GET' ? content : undefined)
+}
+
+export function createApp(options) {
+  const handler = createHandler(options)
+  const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, handler)
+  server.once('close', handler.close)
+  return server
+}
+
+export function createHandler({
+  storage,
+  dbPath = process.env.DB_PATH,
+  dist = join(here, 'dist'),
+  now = Date.now,
+  trustProxy = process.env.TRUST_PROXY === '1',
+} = {}) {
+  const root = resolve(dist)
+  const site = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : null
+  function origin(req) {
+    if (site) return site
+    const host = req.headers.host || 'localhost'
+    if (!/^[a-z0-9.-]+(:[0-9]{1,5})?$/i.test(host)) return 'http://localhost'
+    return (/^(localhost|127[.]|0[.]0[.]0[.]0)/.test(host) ? 'http://' : 'https://') + host
+  }
+  const path = dbPath || join(here, 'data', 'scores.sqlite')
+  if (resolve(path).startsWith(root + sep)) throw new Error('DB_PATH må være utenfor dist.')
+  const onVercel = process.env.VERCEL === '1' && !dbPath
+  const blob = !dbPath && (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID)
+  const boards = storage ?? (blob ? blobBoards() : onVercel ? null : leaderboard(path))
+  const limit = rateLimit(trustProxy, now)
+  const handler = async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'",
+    )
+    const send = (status, payload) => {
+      res.writeHead(status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      })
+      res.end(JSON.stringify(payload))
+    }
+    try {
+      let url
+      try {
+        url = new URL(req.url, 'http://localhost')
+      } catch {
+        throw new Rejection(400, 'Ugyldig adresse.')
+      }
+      const route = url.pathname
+      const sport = url.searchParams.get('sport') ?? 'race'
+      if (
+        route.startsWith('/api/') &&
+        sport !== 'race' &&
+        sport !== 'jump' &&
+        sport !== 'fri' &&
+        sport !== 'tur'
+      )
+        throw new Rejection(400, 'Ukjent konkurranse.')
+      const jump = sport === 'jump',
+        endless = sport === 'tur'
+      const seed =
+        (endless || sport === 'fri') && route.startsWith('/api/')
+          ? Number(url.searchParams.get('seed'))
+          : undefined
+      if (seed !== undefined && !validSeed(seed)) throw new Rejection(400, 'Ugyldig fjellkode.')
+      if (!boards && route.startsWith('/api/'))
+        throw new Rejection(503, 'Topplisten er midlertidig utilgjengelig.')
+      const board = seed ? boards?.free(endless ? -seed : seed) : jump ? boards?.jump : boards?.race
+      if (route === '/api/challenge') {
+        if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
+        limit(req)
+        const { ms } = validate({ ...(await readJSON(req, endless)), name: 'Anonym' }, jump, seed, endless)
+        await board.remember(ms)
+        return send(200, {
+          ms,
+          path: (seed ? (endless ? '/tur/' : '/fri/') + seed + '/' : jump ? '/hopp/' : '/duell/') + ms,
+        })
+      }
+      if (route === '/hopp.png') return await serveFile(req, res, join(here, 'cards'), '/hopp.png')
+      const freeMatch = route.match(/^\/(?:fri|tur)\/([1-9]\d{5})\/([1-9]\d{0,5})(\.png)?$/)
+      const match = freeMatch || route.match(/^\/(duell|hopp)\/([1-9]\d{0,4})(\.png)?$/)
+      if (route === '/' || route === '/index.html' || match) {
+        if (!['GET', 'HEAD'].includes(req.method)) throw new Rejection(405, 'Bruk GET')
+        const jumpCard = match ? match[1] === 'hopp' : url.searchParams.has('hopp')
+        const routeSeed = freeMatch
+          ? Number(freeMatch[1])
+          : !match && !jumpCard && url.searchParams.has('fri')
+            ? validSeed(Number(url.searchParams.get('fri')))
+              ? Number(url.searchParams.get('fri'))
+              : dailySeed(new Date(now()))
+            : undefined
+        const ms = match ? Number(match[2]) : 0
+        if (match) {
+          if (!boards) throw new Rejection(503, 'Utfordringer er midlertidig utilgjengelige.')
+          const challenges = routeSeed
+            ? boards.free(route.startsWith('/tur/') ? -routeSeed : routeSeed)
+            : jumpCard
+              ? boards.jump
+              : boards.race
+          if (!(await challenges.known(ms))) throw new Rejection(404, 'Utfordringen finnes ikke.')
+        }
+        if (match?.[3]) {
+          limit(req)
+          const png = await poster(ms, jumpCard, routeSeed)
+          res.writeHead(200, {
+            'Content-Type': 'image/png',
+            'Content-Length': png.length,
+            'Cache-Control': 'public, max-age=604800',
+          })
+          return res.end(req.method === 'HEAD' ? undefined : png)
+        }
+        const html = metadata(
+          await readFile(join(root, 'index.html'), 'utf8'),
+          origin(req),
+          ms,
+          jumpCard,
+          routeSeed,
+          route.startsWith('/tur/'),
+        )
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' })
+        return res.end(req.method === 'HEAD' ? undefined : html)
+      }
+      if (url.pathname !== '/api/scores') return await serveFile(req, res, root, url.pathname)
+      if (!['GET', 'POST'].includes(req.method)) throw new Rejection(405, 'Metoden støttes ikke.')
+      limit(req)
+      if (req.method === 'GET') {
+        const period = url.searchParams.get('period') ?? 'day'
+        const from = dates(now())
+        if (!Object.hasOwn(from, period)) throw new Rejection(400, 'Ugyldig periode.')
+        return send(200, { scores: await board.list(from[period], from.day) })
+      }
+      const { name, ms } = validate(await readJSON(req, endless), jump, seed, endless)
+      send(200, await board.save(dates(now()).day, name, ms))
+    } catch (err) {
+      if (res.destroyed || res.headersSent) return
+      if (err instanceof Rejection) return send(err.status, { error: err.message })
+      console.error(err)
+      send(500, { error: 'Topplisten er midlertidig utilgjengelig.' })
+    }
+  }
+  handler.close = () => boards?.close()
+  return handler
+}
+
+if (import.meta.main) {
+  const host = process.env.HOST || '127.0.0.1'
+  const server = createApp()
+  server.listen(Number(process.env.PORT || 4173), host, () => {
+    console.log(`Lommehopp: http://${host}:${server.address().port}/`)
+  })
+  process.once('SIGTERM', () => server.close())
+  process.once('SIGINT', () => server.close())
+}

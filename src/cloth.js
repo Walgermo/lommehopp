@@ -1,0 +1,83 @@
+import * as T from 'three'
+const { sin, cos, sqrt } = Math
+
+// Numerically integrate the local fabric tangent along each warp yarn.
+// Pole edge pinned, equal arc length in every row. A travelling bend, gravity
+// and tip flutter vary orientation without stretching the printed cross.
+export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff } = {}) {
+  const pennant = !map
+  const cols = pennant ? 14 : 32,
+    rows = pennant ? 5 : 16
+  const cloth = new T.PlaneGeometry(width, height, cols, rows)
+  const { position: p, uv } = cloth.attributes
+  const colors = new T.Float32BufferAttribute(new Float32Array(p.count * 3), 3)
+  cloth.setAttribute('color', colors)
+  for (let i = 0; i < p.count; i++) {
+    const u = (i % (cols + 1)) / cols,
+      v = Math.floor(i / (cols + 1)) / rows
+    uv.setXY(i, u, 1 - v)
+  }
+  const mat = new T.MeshStandardMaterial({
+    side: T.DoubleSide,
+    roughness: 0.88,
+    color,
+    map: map || null,
+    vertexColors: true,
+  })
+  // Back-lit thread colour is strongest in the thin single layer. The folded
+  // hem and hoist tape transmit less light. See glsl-studies' silk membrane.
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `
+   float rim=1.-abs(dot(normalize(vViewPosition),normal));
+   outgoingLight+=diffuseColor.rgb*(.09+.14*rim*rim)*clamp(length(reflectedLight.indirectDiffuse)*1.9,0.,1.);
+   #include <opaque_fragment>`,
+    )
+  }
+  const mesh = new T.Mesh(cloth, mat)
+  mesh.position.set(x, y, -s)
+  mesh.castShadow = mesh.receiveShadow = true
+  scene.add(mesh)
+  const phase = x * 0.036 + s * 0.013
+  const dx = width / cols
+  const update = (time) => {
+    const gust = (0.5 - 0.5 * cos(0.82 * time + phase)) ** 4
+    const billow = 0.48 + 0.42 * gust + 0.13 * sin(1.12 * time + 0.28 * x)
+    const travel = time * (pennant ? 5.4 : 4.3) + phase
+    for (let j = 0; j <= rows; j++) {
+      const v = j / rows - 0.5
+      let px = 0,
+        py = -v * height,
+        pz = 0
+      for (let i = 0; i <= cols; i++) {
+        const id = j * (cols + 1) + i,
+          u = i / cols
+        const w = travel - 8.5 * u + 1.37 * v + 0.47 * sin(2.04 * time - 3 * u + x)
+        const wrinkle = sin(18 * u - 3.76 * time + v * 4.4 + x * 0.16)
+        if (i) {
+          const yaw =
+            0.24 +
+            0.28 * sin(0.97 * time + phase) +
+            (0.32 + 0.41 * u) * sin(w) +
+            0.21 * wrinkle +
+            0.16 * u * sin(30 * u + v * 6 - travel * 2)
+          const slope =
+            -(0.21 - 0.17 * billow) - (0.34 - 0.22 * billow) * u + 0.14 * cos(w) + 0.09 * u * wrinkle
+          const step = dx / sqrt(1 + slope * slope)
+          px -= step * cos(yaw)
+          py += step * slope
+          pz += step * sin(yaw)
+        }
+        p.setXYZ(id, px, py + (pennant ? v * height * u * 0.985 : 0), pz)
+        const hem = i === 0 || i === cols || j === 0 || j === rows
+        const shade = (hem ? 0.68 : 1) * (0.9 + 0.1 * cos(w) + 0.055 * wrinkle)
+        colors.setXYZ(id, shade, shade, shade)
+      }
+    }
+    p.needsUpdate = colors.needsUpdate = true
+    cloth.computeVertexNormals()
+  }
+  update(0)
+  return update
+}

@@ -1,0 +1,106 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { blobBoards } from '../blob-boards.mjs'
+import { createHandler } from '../server.mjs'
+
+// Two clients backed by the same origin with no shared process state.
+function store() {
+  const objects = new Map()
+  let version = 0
+  class BlobPreconditionFailedError extends Error {}
+  const sdk = () => ({
+    BlobPreconditionFailedError,
+    async get(key, opts) {
+      assert.equal(opts.access, 'private')
+      assert.equal(opts.useCache, false)
+      const current = objects.get(key)
+      if (!current) return null
+      return { blob: { etag: current.etag }, stream: new Response(current.value).body }
+    },
+    async put(key, value, opts) {
+      assert.equal(opts.access, 'private')
+      assert.equal(opts.addRandomSuffix, false)
+      const current = objects.get(key)
+      if (opts.ifMatch) {
+        if (opts.ifMatch !== current?.etag) throw new BlobPreconditionFailedError()
+      } else if (!opts.allowOverwrite && current) throw Error('Already exists')
+      objects.set(key, { value, etag: 'version-' + ++version })
+    },
+  })
+  return () => blobBoards({ sdk })
+}
+
+test('Samtidige opprettelser og oppdateringer beholder begge spillernes resultater', async () => {
+  const open = store()
+  const day = '2026-12-15'
+  const a = open().race
+  const b = open().race
+  await Promise.all([a.save(day, 'B', 7000), b.save(day, 'A', 8000)])
+  await Promise.all([a.save(day, 'b', 6000), b.save(day, 'a', 6100)])
+  assert.equal((await a.save(day, 'A', 6900)).rank, 2)
+  assert.deepEqual(await open().race.list('', day), [
+    { name: 'b', ms: 6000 },
+    { name: 'a', ms: 6100 },
+  ])
+})
+
+test('Private resultatdata skiller perioder, øvelser, fjell og delingskort', async () => {
+  const open = store()
+  const jump = open().jump
+  const day = '2026-12-15'
+  await jump.save('2026-12-01', 'Fjell', 520)
+  await jump.save('2026-12-07', 'Fjell', 499)
+  await jump.save('2026-12-14', 'Fjell', 455)
+  await jump.save(day, 'Fjell', 400)
+  await jump.save(day, 'Fjell', 410)
+  await jump.save(day, 'Anita', 520)
+  const check = async (from, ms) =>
+    assert.deepEqual(await open().jump.list(from, day), [
+      { name: 'Anita', ms: 520 },
+      { name: 'Fjell', ms },
+    ])
+  await check(day, 410)
+  await check('2026-12-14', 455)
+  await check('', 520)
+  assert.deepEqual(await open().race.list('', day), [])
+  const tour = open().free(-123456)
+  await tour.save(day, 'Vinter', 80)
+  await tour.remember(80)
+  assert.equal(await open().free(-123456).known(80), true)
+  for (const other of [open().free(-123457), open().free(123456), open().race]) {
+    assert.equal(await other.known(80), false)
+    assert.deepEqual(await other.list('', day), [])
+  }
+})
+
+test('Node-funksjonen verifiserer forhåndstolket JSON og deler resultat på tvers av instanser', async (t) => {
+  const open = store()
+  const server = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    if (chunks.length) req.body = JSON.parse(Buffer.concat(chunks))
+    const handler = createHandler({ storage: open() })
+    await handler(req, res)
+    handler.close()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port
+  const post = async (endpoint) =>
+    fetch(base + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Prøve', ms: 1, start: 0, inputs: [] }),
+    })
+  const { ms, rank } = await (await post('/api/scores')).json()
+  assert.ok(ms > 1000)
+  assert.equal(rank, 1)
+  const { scores } = await (await fetch(base + '/api/scores')).json()
+  assert.deepEqual(scores, [{ name: 'Prøve', ms }])
+  const { path } = await (await post('/api/challenge')).json()
+  assert.equal(path, '/duell/' + ms)
+  assert.equal((await fetch(base + path + '.png')).status, 200)
+})

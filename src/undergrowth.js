@@ -1,0 +1,195 @@
+import * as T from 'three'
+import { rng } from './alpine.js'
+const { sin, cos, PI } = Math
+const v = (...xyz) => new T.Vector3(...xyz)
+
+// Static detail in 16-unit strips. Only the nearest strips are submitted.
+// Dimensions here use the same 8 cm frame as the ski. These small surface
+// details have no collision volume, and never change the ranked track.
+export function undergrowth(scene, terrain, trees) {
+  const rnd = rng(7433),
+    { height, slope, center } = terrain
+  const groups = new Map()
+  const col = new T.Color()
+  const mat = new T.MeshStandardMaterial({
+    side: T.DoubleSide,
+    vertexColors: true,
+    roughness: 0.74,
+  })
+  let geo
+  function start(s) {
+    const index = Math.floor(s / 16)
+    if (!groups.has(index)) groups.set(index, { positions: [], tints: [] })
+    geo = groups.get(index)
+  }
+  function tri(a, b, c, rgb, k = 1) {
+    geo.positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+    col.setHex(rgb).multiplyScalar(k)
+    for (const l of [0.78, 1, 1.12]) geo.tints.push(col.r * l, col.g * l, col.b * l)
+  }
+  function stick(a, b, r, tip, rgb, cap = false) {
+    const axis = b.clone().sub(a).normalize()
+    const right = v(0, 1, 0.012).cross(axis).normalize(),
+      up = axis.clone().cross(right)
+    let x, y
+    for (let i = 0; i <= 5; i++) {
+      const t = i * PI * 0.4
+      const dir = right.clone().multiplyScalar(cos(t)).addScaledVector(up, sin(t))
+      const p = a.clone().addScaledVector(dir, r),
+        q = b.clone().addScaledVector(dir, tip)
+      if (i) {
+        const tint = cap && dir.y > 0.3 ? 0xddeafa : rgb
+        tri(x, y, p, tint)
+        if (tip) tri(p, y, q, tint)
+      }
+      x = p
+      y = q
+    }
+  }
+  // Helical imbricated scales, after glsl-studies plants/03_pine_cone.
+  function cone(x, s) {
+    const a = rnd() * 6.28,
+      [dx, ds] = slope(x, s)
+    const axis = v(cos(a), cos(a) * dx + sin(a) * ds, -sin(a)).normalize()
+    const radial = axis
+      .clone()
+      .cross(v(0, 1, 0))
+      .normalize()
+    const up = radial.clone().cross(axis)
+    const p = v(x, height(x, s) + 0.065, -s)
+    stick(p.clone().addScaledVector(axis, -0.4), p.clone().addScaledVector(axis, 0.4), 0.128, 0.055, 0x4c3020)
+    for (let i = 0; i < 60; i++) {
+      const k = i / 60,
+        theta = i * 2.399963
+      const dir = up.clone().multiplyScalar(cos(theta)).addScaledVector(radial, sin(theta))
+      const edge = dir.clone().cross(axis)
+      const radius = 0.18 * Math.sqrt(4 * k * (1 - k)) * (1.2 - 0.61 * k)
+      const root = p
+        .clone()
+        .addScaledVector(axis, k * 0.82 - 0.42)
+        .addScaledVector(dir, radius * 0.42)
+      const outer = root
+        .clone()
+        .addScaledVector(dir, 0.044 + radius * 0.51)
+        .addScaledVector(axis, 0.105)
+      const l = outer.clone().addScaledVector(edge, -0.051),
+        r = outer.clone().addScaledVector(edge, 0.051)
+      const tip = outer.addScaledVector(axis, 0.047).addScaledVector(dir, 0.017)
+      const hue = dir.y > 0.68 && rnd() > 0.54 ? 0xe6f4fd : 0x945f38
+      tri(root, l, tip, hue, 0.46 + rnd() * 0.33)
+      tri(root, tip, r, hue, 0.69 + rnd() * 0.46)
+    }
+  }
+  function needles(base, axis, scale) {
+    // Cluster needles around a single growing shoot, with a waxed tip.
+    const up = v(0, 1, 0),
+      side = up.clone().cross(axis).normalize()
+    for (let i = 0; i < 29; i++) {
+      const t = i / 29,
+        a = 2.4 * i + 0.42 * rnd()
+      const p = base.clone().addScaledVector(axis, t * scale)
+      const di = up.clone().multiplyScalar(cos(a)).addScaledVector(side, sin(a))
+      const b = p
+        .clone()
+        .addScaledVector(di, scale * (0.16 + 0.25 * rnd()))
+        .addScaledVector(axis, scale * 0.26)
+      tri(
+        p,
+        p.clone().addScaledVector(axis, scale * 0.058),
+        b,
+        di.y > 0.35 ? 0xbcd2d5 : rnd() < 0.45 ? 0x405a40 : 0x1c3c31,
+      )
+    }
+  }
+  for (const [x, y, z, w, h] of trees) {
+    const s = -z
+    if (Math.abs(x - center(s)) > 16 || s > (terrain.jump ? 105 : terrain.LENGTH + 16)) continue
+    start(s)
+    for (let i = 0; i < 4; i++) {
+      const a = i * 2.4 + s
+      const root = v(x, y + Math.min(h * 0.21, 2.67) * (0.61 + rnd() * 0.55), z)
+      const axis = v(cos(a), -0.42 + rnd() * 0.62, sin(a)).normalize()
+      const base = root.clone().addScaledVector(axis, 0.036 * w)
+      const end = base.clone().addScaledVector(axis, 0.44 + rnd() * 0.68)
+      stick(base, end, 0.061, 0.013, 0x564033, true)
+      if (i === 1) continue
+      for (let j = -1; j <= 1; j++) {
+        const twig = axis.clone().applyAxisAngle(v(0, 1, 0), j * 0.54)
+        const p = end.clone().addScaledVector(axis, -0.29 * Math.abs(j))
+        const tip = p.clone().addScaledVector(twig, 0.59)
+        stick(p, tip, 0.039, 0.002, 0x61452d, true)
+        needles(p, twig, 0.68)
+        if (j === 0) {
+          // Pendant rime under the snow lip.
+          for (let k = 0; k < 3; k++) {
+            const a = p.clone().addScaledVector(twig, k * 0.09)
+            stick(a, a.clone().add(v(0.012, -0.07 - 0.27 * rnd(), 0)), 0.033, 0, 0xbad9ef)
+          }
+        }
+      }
+    }
+  }
+  for (
+    let i = 0;
+    i < (terrain.jump ? 68 : terrain.free ? Math.floor((terrain.LENGTH - terrain.treeline) / 1.76) : 244);
+    i++
+  ) {
+    const s = (terrain.treeline || 0) + i * (terrain.jump ? 1.46 : 1.76) + rnd()
+    const x = center(s) + (i % 2 ? 1 : -1) * ((terrain.jump ? 3.25 : 1.68) + rnd() * 8.6)
+    start(s)
+    if (i % 5 === 1) cone(x, s)
+    for (let k = 0; k < 8; k++) {
+      const a = rnd() * 6.28
+      const X = x + (rnd() - 0.5) * 1.3,
+        S = s + (rnd() - 0.5) * 1.4
+      const p = v(X, height(X, S) - 0.016, -S)
+      const q = p.clone().add(v(0.22 * cos(a), 0.085 + 0.38 * rnd(), 0.22 * sin(a)))
+      if (i % 3) {
+        const px = X + 0.32 * cos(a),
+          ps = S + 0.32 * sin(a)
+        tri(
+          p,
+          p.clone().add(v(0.022, 0.035, 0.018)),
+          v(px, height(px, ps) + 0.017, -ps),
+          k % 2 ? 0x675133 : 0x43472c,
+        )
+      } else {
+        tri(p, p.clone().add(v(0.037, 0.019, 0.02)), q, k % 3 ? 0x948456 : 0xd6e9ed)
+      }
+    }
+    if (i % 4 === 0) {
+      const radius = 0.105 + rnd() * 0.193
+      const top = v(x, height(x, s) + radius * 0.67, -s)
+      let old
+      for (let j = 0; j <= 7; j++) {
+        const t = (j * PI * 2) / 7
+        const p = v(x + radius * cos(t), top.y - radius * (0.21 + 0.21 * rnd()), -s + radius * 0.72 * sin(t))
+        if (j) {
+          const b = p.clone().add(v(0, -radius * 1.32, 0)),
+            c = old.clone().add(v(0, -radius * 1.32, 0))
+          tri(top, old, p, 0xe0edf8)
+          tri(p, old, b, 0x64646a)
+          tri(old, c, b, 0x4c525b)
+        }
+        old = p
+      }
+    }
+  }
+  const tiles = []
+  for (const [i, { positions, tints }] of groups) {
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+    g.setAttribute('color', new T.Float32BufferAttribute(tints, 3))
+    g.computeVertexNormals()
+    const m = new T.Mesh(g, mat)
+    m.receiveShadow = true
+    scene.add(m)
+    tiles.push([i * 16 + 8, m])
+  }
+  return (s, tier) => {
+    for (const [where, m] of tiles) {
+      m.visible = tier > 0 && where - s >= -13 && where - s < (tier === 2 ? 48 : 30)
+      m.castShadow = m.visible && Math.abs(where - s) < 21
+    }
+  }
+}

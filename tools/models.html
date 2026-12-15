@@ -1,0 +1,18 @@
+<!doctype html><meta charset="UTF-8"><script type="module">
+import * as T from 'three'
+import {createJumper} from '/src/jumper.js'
+import {models} from '/src/models.js'
+const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true})
+renderer.setSize(400,260)
+const scene=new T.Scene(), j=createJumper(), sun=new T.DirectionalLight(0xffefe1,3.16)
+sun.position.set(4,5,-1)
+scene.add(new T.HemisphereLight(0xd8edff,0x91abde,2.26),sun,j.root)
+const camera=new T.OrthographicCamera(-1.46,1.46,.949,-.949,.01,100)
+camera.position.set(4,2.15,-2.62);camera.lookAt(0,.61,-.16)
+const out={}
+for(const [id,[name,desc,color]] of Object.entries(models)){
+ j.setType(id);j.setColor(color);j.pose();renderer.render(scene,camera)
+ out[id]=renderer.domElement.toDataURL()
+}
+window.thumbs=out
+</script>

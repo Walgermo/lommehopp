@@ -1,0 +1,145 @@
+import { flutter } from './cloth.js'
+import * as T from 'three'
+import { profile, grade, EDGE, hill } from './jump.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { METRE } from './physics.js'
+
+// A child's snow jump made with an ordinary spade, wood strips, twine
+// and measuring tape. Positions are laid out in the 8 cm model frame.
+export function stadium(scene) {
+  const flags = [],
+    pieces = [],
+    wood = 0xc69460,
+    handle = 0xe7bc86,
+    dark = 0x442a1b,
+    red = 0xc52117,
+    white = 0xfff6e5
+  function add(g, color) {
+    const v = g.index ? g.toNonIndexed() : g
+    const c = new T.Color(color),
+      attr = new T.Float32BufferAttribute(new Float32Array(v.attributes.position.count * 3), 3)
+    for (let i = 0; i < attr.count; i++) attr.setXYZ(i, c.r, c.g, c.b)
+    v.setAttribute('color', attr)
+    v.deleteAttribute('uv')
+    pieces.push(v)
+  }
+  function beam(x, y, s, w, h, d, a, c, tilt = 0) {
+    add(new T.BoxGeometry(w, h, d).rotateX(a).rotateZ(tilt).translate(x, y, -s), c)
+  }
+  function pin(x, y, s, r, h, c, a = 0) {
+    add(new T.CylinderGeometry(r, r * 1.04, h, 12).rotateZ(a).translate(x, y, -s), c)
+  }
+  // Retaining strips follow the pressed channel, irregularly pegged.
+  for (const side of [-1, 1]) {
+    for (let i = -5; i < 27; i++) {
+      const length = Math.min(1, EDGE - i),
+        s = i + length * 0.5,
+        y = profile(s),
+        a = Math.atan(grade(s))
+      const x = side * 1.04
+      beam(x, y + 0.073, s, 0.113, 0.414, (length + 0.008) / Math.cos(a), a, wood)
+      beam(x, y + 0.292, s, 0.115, 0.036, (length + 0.008) / Math.cos(a), a, s > 24 ? 0x26a45c : handle)
+      if ((i + 5) % 4 === 0) pin(x + side * 0.126, y + 0.08, s, 0.071, 0.89, dark, Math.sin(i) * 0.078)
+      if (i >= 0 && i < 8) {
+        beam(x, y + 0.313, s, 0.123, 0.015, 0.041, a, red)
+      }
+    }
+    beam(1.01 * side, profile(EDGE) + 0.15, EDGE, 0.16, 0.39, 0.06, 0, red)
+    for (let i = 0; i < 6; i++) {
+      const s = EDGE - 1 - i * 2.8
+      beam(side * 2.03, profile(s) - 0.26, s, 0.18, 1.03, 0.28, 0, dark)
+    }
+  }
+  // Measurement is horizontal from the lip. Clamp tape flush to the landing.
+  for (let i = 0; i < 84; i++) {
+    const s = EDGE + 1.5 + i * 0.625
+    beam(
+      -3.68,
+      profile(s) + 0.044,
+      s,
+      0.39,
+      0.024,
+      0.633 / Math.cos(Math.atan(grade(s))),
+      Math.atan(grade(s)),
+      0xffca36,
+    )
+  }
+  for (let cm = 16; cm <= 420; cm += 2) {
+    const s = EDGE + cm / (METRE * 100)
+    beam(
+      -3.5 - (cm % 10 === 0 ? 0.116 : 0.05),
+      profile(s) + 0.065,
+      s,
+      cm % 10 === 0 ? 0.27 : 0.12,
+      0.012,
+      0.03,
+      Math.atan(grade(s)),
+      cm % 50 === 0 ? red : dark,
+    )
+  }
+  const plates = [],
+    canvas = document.createElement('canvas')
+  canvas.width = 2048
+  canvas.height = 192
+  const ctx = canvas.getContext('2d')
+  for (let j = 0; j < 8; j++) {
+    const n = (j + 1) * 50,
+      s = EDGE + n / 8,
+      x = -4.38,
+      y = profile(s)
+    ctx.fillStyle = n === 300 ? '#ce2819' : '#f4d6a3'
+    ctx.fillRect(j * 256, 0, 256, 192)
+    ctx.save()
+    ctx.translate(j * 256 + 128, 96)
+    ctx.rotate(0.041 * Math.sin(7 * j))
+    ctx.font = 'italic bold 92px Arial'
+    ctx.textAlign = 'center'
+    ctx.fillStyle = n === 300 ? '#fff2df' : '#352418'
+    ctx.fillText((n / 100).toFixed(1).replace('.', ',') + ' m', 0, 30, 221)
+    ctx.restore()
+    pin(x, y + 0.5, s, 0.06, 1.8, wood, 0.03 * Math.sin(j * 4))
+    beam(x, y + 1.31, s, 1.36, 0.956, 0.09, 0, wood)
+    const face = new T.PlaneGeometry(1.35, 0.95).translate(x, y + 1.31, -s + 0.051)
+    const u = face.attributes.uv
+    for (let k = 0; k < 4; k++) u.setX(k, (j + u.getX(k)) / 8)
+    plates.push(face)
+    // The opposite marker is a small triangular cloth pennant.
+    if (j % 2 === 1) {
+      pin(8.35, y + 0.61, s, 0.042, 1.8, wood)
+      flags.push(flutter(scene, 8.35, y + 1.24, s, 0.96, 0.54, { color: n === 300 ? red : 0x275587 }))
+    }
+  }
+  const tex = new T.CanvasTexture(canvas)
+  tex.colorSpace = T.SRGBColorSpace
+  const labels = new T.Mesh(
+    mergeGeometries(plates),
+    new T.MeshLambertMaterial({ map: tex, side: T.DoubleSide }),
+  )
+  labels.receiveShadow = true
+  scene.add(labels)
+  // Full-size shovel: 28 cm blade, rolled rails, socket, shaft and D grip.
+  const x = -5.3,
+    s = 13.8,
+    y = hill(x, s) - 0.58
+  for (let i = -7; i <= 7; i++) {
+    const a = i / 7
+    beam(x + 0.228 * i, y + 1.72, s - 0.63 * a * a, 0.239, 3.48, 0.145, -0.095, red)
+    if (i % 3 === 0)
+      beam(x + 0.228 * i, y + 1.79, s - 0.63 * a * a - 0.077, 0.077, 3.02, 0.111, -0.095, 0xa6190a)
+  }
+  beam(x, y + 0.09, s - 0.38, 3.48, 0.19, 0.65, 0, 0xbec5c8)
+  pin(x, y + 3.39, s - 0.08, 0.327, 2.45, 0x9b1b13)
+  pin(x, y + 7.64, s - 0.08, 0.183, 6.42, handle)
+  for (const side of [-1, 1]) pin(x + side * 0.38, y + 11.29, s - 0.08, 0.119, 1.21, red, -side * 0.5)
+  pin(x, y + 11.8, s - 0.08, 0.171, 1.55, red, Math.PI / 2)
+  for (const offset of [-0.38, 0.38]) pin(x + offset, y + 3, s - 0.27, 0.061, 0.11, white)
+  const mesh = new T.Mesh(
+    mergeGeometries(pieces),
+    new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
+  )
+  mesh.receiveShadow = mesh.castShadow = true
+  scene.add(mesh)
+  return (time) => {
+    for (const wave of flags) wave(time)
+  }
+}

@@ -1,0 +1,159 @@
+# Lommehopp · spillguide og teknikk
+
+[Spill Lommehopp](https://lommehopp.com/) · [Kom i gang lokalt](../README.md#run-locally) · [Server og topplister](../SERVER.md)
+
+Tre konkurranser for en liten skihopper. Jakt på tid i Granskaret, sett bakkerekord i Hagehoppet K3 eller samle poeng i Frikjøring. Granskaret er en fritt utformet spillbane på 33,6 meter, uten geografisk oppmåling. Modellen tar utgangspunkt i en framoverlent lekehoppfigur med gummikropp og én bred metallski.
+
+## Spill
+
+En moderne ski måler 21,2 cm fra bakkant til tupp. En gul linjal på 30 cm og en kongle viser størrelsen ved start. I Granskaret er 33,6 m avstanden langs bakkens vannrette akse. Kjørt strekning varierer med linjen. Fjellside og Frikjøring vises i fast halv fart. Hoppbakken har sitt eget tidsvindu for sats og landing. Saktefilm før mål, ved sats, landing og fall styres automatisk. Tiden måler hvor lang tid hopperen bruker i simuleringen.
+
+Hagehoppet har et 2,11 m langt vannrett tilløp fra øverste kant av konstruksjonen til hoppkanten, med rundt 1,16 m høydeforskjell. Startbommen bestemmer hvor mye av dette du bruker. Trelistene styrer leken i en håndformet renne. En spade, støvelavtrykk og målebånd langs nedslagsfeltet viser at banen er laget i menneskestørrelse for en liten leke.
+
+Du trenger en nettleser med WebGL 2. Bruk en av lenkene til spillet eller [kjør en lokal kopi](../README.md#run-locally).
+
+| Handling | Tastatur | Berøring eller mus |
+| --- | --- | --- |
+| Flytt startstedet | ← og → | Dra i snøen, bruk måleren eller pilene |
+| Slipp | Mellomrom | Slipp hopperen |
+| Len hopperen | ← og → eller A og D | Trykk på venstre eller høyre halvdel av skjermen |
+| Skitupp i svev | ↑ senker og ↓ løfter | Senk og Løft |
+| Lys og grafikk | Åpne Vær og grafikk før start eller i pausen | Trykk på skyvebryterne |
+| Kameravstand i fjellsiden | C | Kamera i pausemenyen |
+| Fartsuskarphet | M | Fartsuskarphet i pausemenyen |
+| Pause | Esc | Pauseknappen |
+| Avbryt krasjkamera, film eller reprise | Mellomrom eller Esc | Hopp over eller Avslutt reprise |
+| Musikk i Frikjøring | B | Musikk i pausemenyen |
+| Tilbake til start | R | Rund pil øverst |
+| Nytt forsøk med justerbar startposisjon | Mellomrom i resultatmenyen | Nytt forsøk |
+| Lite hopp med snøkontakt | Mellomrom i Fjellside og Frikjøring | Sprett |
+| Film etter turen | K | Høydepunkter |
+| Reprise og krasjkamera | P for runden, F for et fall | Reprise eller Se fallet |
+| Hjelp og hurtigtaster | H ved start | Spørsmålstegnet |
+| Vær og grafikk | G ved start eller i pause | Skyvebryterne |
+| Toppliste | T ved start eller etter runden | Toppliste |
+| Deling | D for et gyldig resultat | Del tid, Del hopp eller Del tur |
+
+**Målgang i Granskaret.** Tidtakeren blir større i saktefilm de siste 88 cm og låses i målporten. Etter streken dreier skien på tvers i en automatisk bremsesladd. Sporet, den løse snøen, lyden og farten følger samme bevegelse i reprise. Utløpet flater ut utenfor konkurranseområdet. Fjellside og Frikjøring kjører fast i halv fart. Resultatene vises ved siden av hopperen, eller under på smale skjermer. Velg Nytt forsøk, flytt hopperen og trykk mellomrom for å slippe igjen.
+
+Kameraet går en runde rundt hopperen på omtrent 44 sekunder mens resultatet står fast. Med redusert bevegelse i systeminnstillingene står kameraet stille.
+
+**Fall.** Ved treff brukes anslagshastighet, bevegelsesretning og underlag for lyd og reaksjon. Rop kan slås av separat i pausemenyen. Styrken er et spilluttrykk for støtet. Stemmeopptakene er fra [HaelDB](https://opengameart.org/content/male-gruntyelling-sounds) og kontaktene i snøen er hentet fra [Craig Smith](https://freesound.org/people/craigsmith/sounds/675895/), [Elements-Library](https://freesound.org/people/Elements-Library/sounds/683786/) og [bajko](https://freesound.org/people/bajko/sounds/378058/). Opptakene er utgitt under CC0. Kropp, ski, skare og glidning bruker ulike utsnitt, filtrert etter treffet og snøens tilstand. Se også [public/NOTICE.txt](../public/NOTICE.txt).
+
+### Fjellside
+
+Starten heller omtrent 38°. Begge flaggene er synlige før slipp. Prøv å slippe fra midten uten å styre. Prøv så 32 cm til venstre gjennom den isete renna eller 48 cm til høyre over skulderen. Bruk korte trykk. I svev styrer ← og → rullingen. ↑ og ↓ endrer skivinkelen. En skjev landing koster fart. Flytt deretter startstedet mot venstre. Hold utkikk etter blanke blå isflater og løssnø langs kantene. Vekten på skikanten gir mindre kontroll på is. Kuler og skrenter gir naturlige svev. Mellomrom gir et ekstra lite sprett fra bakken. For en rask demonstrasjon av krasjkameraet kan du sette startstedet 40 cm til høyre for midten og slippe uten å styre. Etter et hardt treff løsner skien. «Se fallet» starter like før treffet. «Reprise» viser hele forsøket.
+
+### Frikjøring
+
+Velg [dagens fjell](https://lommehopp.com/?fri) eller prøv [Ravnhøa](https://lommehopp.com/?fri=123456). **Nytt fjell** bytter fjellkode. Mellomrom etter turen lar deg plassere hopperen på samme fjell igjen. Når du deler et resultat, får vennene dine samme fjell og poengsummen å slå.
+
+Fjellsiden bygges fortløpende i alle retninger. Det er ingen målport. Fjellkoden bestemmer snøforhold, steiner, skoggrense, helling og bratte fjellhyller. Du kan styre rundt klippene eller hoppe fra dem. Tidsgrensen er ti minutter aktiv kjøring ved halv fart. Pause, film og reprise bruker ingen tid. «Avslutt tur» i pausemenyen beholder poengene.
+
+- Skjær vekselvis mot venstre og høyre. En sving med tilstrekkelig belastning og sideveis forflytning gir 50 grunnpoeng.
+- Kjør tett på trær eller steiner for opptil 95 grunnpoeng. Jo lenger du hopper og jo bedre skien treffer helningen, desto mer får du for landingen.
+- Du har omtrent 1,53 sekunder på skjermen til å følge opp med et nytt trekk. Bonusen stiger med 25 prosentpoeng per trekk til du får dobbelt. Du kan registrere en tur med poeng etter fall, frivillig stopp eller ved tidsgrensen. Tidligere utfordringer under `/fri/` beholder den gamle løypa, målbonusen og en egen toppliste.
+- Hver fjellkode har egen toppliste. Dagens fjell skifter ved midnatt i Oslo. Gamle fjell er tilgjengelige gjennom lenkene.
+
+**Løssnø.** Med hodetelefoner kan du høre skredet komme bakfra eller fra siden. Når snøen nærmer seg, blir rumlingen kraftigere og kornene tydeligere. Slipp styretasten når «Løssnø · Rett opp» vises. På Ravnhøa (123456) kan du starte midt på, vente omtrent ett sekund og holde høyre for å kjenne hvordan en lang sving belaster skikanten.
+
+**Høydepunkter.** Etter hvert forsøk velges utsnitt fra den faktiske kjøringen, blant annet svev, passeringer, nærbilder av skikanten, løssnø og avslutningen. Trykk K eller velg Høydepunkter. Når filmen er ferdig, kan du lagre den som MP4 eller WebM i nettlesere med støtte for opptak. «Del film» vises ved støtte for fildeling. Opptaket bruker spillets lydmiks og gjøres lokalt uten mikrofon eller opplasting. Lagring fungerer også med spillet dempet, da uten lyd.
+
+**Musikk i Frikjøring.** «Ryggvind» er et originalt instrumentalt spor på 80 sekunder. Etter første slipp går melodien og rytmesporet på én lydklokke. Trommer og bass kommer inn med farten og dempes i svev og ved fall. Når et løssnøskred nærmer seg, dempes begge musikksporene gradvis med opptil 15 dB. Musikken kommer rolig tilbake i samme takt når snøen stanser eller du kjører fra den. B eller pausemenyen slår musikken av og på uavhengig av effektene. Hovedlyden styrer begge. Kjør `python3 tools/Ryggvind.py` med NumPy, SciPy og ffmpeg for å gjenskape sporene og en samlet lytteversjon.
+
+### Dagslys og måneskinn
+
+Prøv [dagslys](https://lommehopp.com/?dag) og [natt](https://lommehopp.com/?natt) med samme startsted. Du kan også velge [natthopp](https://lommehopp.com/?hopp&natt). Måneknappen lyser når natt er valgt. Valget huskes på enheten. I de åpne partiene får du plass til lange svinger. Legg vekten over på den andre kanten i god tid før skogen. Hodelykta er festet på hodet og følger også et fall. Lysvalget endrer bare det visuelle. Dag og natt har felles toppliste for hver gren.
+
+### Vær og grafikk
+
+Åpne knappen med tre skyvebrytere ved start eller velg **Vær og grafikk** i pausemenyen. Valgene lagres lokalt på tvers av konkurransene. Prøv [morgen](https://lommehopp.com/?vaer=morgen&grafikk=ultra), [vintersol](https://lommehopp.com/?vaer=sol), [overskyet](https://lommehopp.com/?vaer=skyet), [snøvær](https://lommehopp.com/?vaer=sno), [blåtime](https://lommehopp.com/?hopp&vaer=blaatime) og [polarnatt](https://lommehopp.com/?natt&grafikk=ultra). Skyer, snø og nordlys beveger seg. Tidspunktet er fast for hvert valg. «Polarnatt» er navnet på spillets nattstemning ved måneskinn. Stedet som brukes i himmelberegningen ligger sør for polarsirkelen.
+
+| Profil | Bilde | Solskygger | Lys i luft | Kamerafilter |
+| --- | --- | --- | --- | --- |
+| Ytelse | Opptil 1,6 megapiksler | 1024² | Enkel dis og partikler | Valgfri fartsuskarphet |
+| Kvalitet | Opptil 3,1 megapiksler | 2048², 1536² på små skjermer | 9 prøver langs synsstrålen | Dybdeskarphet, eksponering og kontaktskygger |
+| Ultra | Opptil 5,6 megapiksler | 3072² | 18 prøver langs synsstrålen | Flere prøver for skygger og uskarphet, tettere snødrev |
+
+Spillet foreslår Ytelse på små skjermer og enheter med opptil fire rapporterte prosessorkjerner. Ellers starter det med Kvalitet. Ved lav bildefrekvens reduseres oppløsningen trinnvis innenfor valgt profil. Spillet øker den igjen når kapasiteten tillater det. På små skjermer brukes færre trekanter i terreng og skog i alle tre profiler.
+
+Grafikken påvirker sikt og lesbarhet. Konkurransefysikken og serverens kontroll av resultatene er felles. Kjør `node tools/graphics-check.mjs` med lokalt spill, utviklingsavhengigheter og Chrome for å teste menyen, pause og lagring i begge grener.
+
+#### Fra kildene til spillet
+
+- [Kamera og tynn linse](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/camera.glsl) gir grunnlaget for blender og fokus i `src/shutter.glsl`. Kameraet fokuserer på figuren, åpner blenderen ved fall og i reprise og skiller figurens bevegelse fra terrengets. `src/meter.glsl` tilpasser eksponeringen med 35 lysmålinger og en tidsforsinkelse.
+- [Lys i volum](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/volume.glsl) er tilpasset i `src/shafts.glsl`. Solstråler og lyktekjeglen bruker spillets skyggekart. Et høydekart samler dis i søkk. Kontrast ved kontakt beregnes fra dybdebildet, og draktfargen gir et lokalt fargestikk i snøen.
+- [Nordlys](https://github.com/gokayfem/glsl-studies/blob/main/volumes/lib/13_auroral_curtain.glsl) er forenklet til to bevegelige folder på himmelkulen. [Bark](https://github.com/gokayfem/glsl-studies/blob/main/plants/lib/13_pine_bark_plates.glsl), [nåler](https://github.com/gokayfem/glsl-studies/blob/main/leaves/lib/09_pine_fascicle.glsl) og [kongler](https://github.com/gokayfem/glsl-studies/blob/main/plants/lib/03_pine_cone_opening_with_scale_angle.glsl) ligger til grunn for tekstur og geometri i `forest.js` og `undergrowth.js`. Småstein, gras, døde greiner, istapper og harespor er visuelle detaljer.
+- [Riper i stål](https://github.com/gokayfem/glsl-studies/blob/main/wear/lib/01_directional_scuff_scratches.glsl) er tilpasset metallskien i `src/finish.glsl`. Lokalt snøbelegg bygger på de siste kontaktprøvene. Refleksjonene anslår nærmeste trekroner og himmellys. Glans og rim gir inntrykk av fukt og smelting uten termisk simulering.
+- `snow.glsl` og `ice.glsl` skiller vindpakket skare, løs pudder, våt glans og is med ulik kornstruktur og lysspredning. `spray.js` lager snøvirvler. De største klumpene i `granules.js` spretter og ruller langs terrenget. Linsesprut følger støt, fall og nedbør. Spredning i snø, linsedråper og partikkelbevegelse er sanntidstilnærminger.
+
+### Hoppbakke
+
+Velg [Hoppbakke](https://lommehopp.com/?hopp) øverst. Velg en av 19 startbommer og slipp med mellomrom. Høyere nummer gir større fart. Trykk én gang til når den hvite streken er midt i det grønne feltet for å få best sats. På berøringsskjerm bruker du «Sats».
+
+Bruk ↓ eller ← for å løfte tuppen og ↑ eller → for å senke den. Måleren viser vinkel mot fartsretningen. Slipp tasten når måleren viser omtrent 15°. Skien følger da svevbanen med samme angrepsvinkel. Du kan fortsatt finjustere. Unngå et stort utslag rett før landing. Sikt på 10 cm før kanten. Da strekker hopperen seg gradvis mens bakskien fortsatt har støtte. En veldig sen sats gir mindre tid til frasparket. Start gjerne på bom 10 for å øve. Alle har tilgang til alle bommer. Det gis ingen kompensasjon for lavere bom. Bare stående hopp teller. Lengden er den vannrette avstanden fra kanten til første snøkontakt. Rød strek markerer 3 m.
+
+### Samlingen
+
+Trykk på figuren ved fargevalgene. Spillet husker typen og draktfargen per modell. Modellene konkurrerer på like vilkår. Målestokken tar utgangspunkt i ca. 21 cm lange ski slik som i Epla-annonsen. Årstallene i menyen beskriver stil og er ikke autentisering eller datering av samleobjektene.
+
+- **Moderne** bygger på [lekehoppideen hos Sunne Leker](https://sunneleker.no/products/skihopper-klassisk-leke-for-barn).
+- **Klassiker** har topplue, selebukse og blå ski inspirert av [FINN-bildene](https://www.finn.no/recommerce/forsale/item/478164754).
+- **Vintage og Alpinist** bruker gule ski. Hjelm med briller og dyp utforstilling bygger på [Epla](https://www.epla.no/samler/produkter/1085292/) og [en annen utgave med briller](https://www.finn.no/recommerce/forsale/item/475553857).
+- **Kobolt, Sølv og Solgul** bruker én ensfarget støpeform med forskjellige skifarger. Inspirasjonen er [blå figur](https://www.finn.no/recommerce/forsale/item/482288597), [grå figur](https://www.finn.no/recommerce/forsale/item/478164710), [grønn figur](https://www.finn.no/recommerce/forsale/item/478629569) og [gul figur](https://www.finn.no/recommerce/forsale/item/464984514). Velg grønn drakt på Sølv for grønn figur på rød ski.
+
+### Konkurranse og deling
+
+Velg «Lagre tid», «Lagre hopp» eller «Lagre poeng» for å sende inn et offentlig kallenavn. Topplisten har dag, uke og alle tider for hver gren. Deling virker uavhengig av topplisten. «Del tid», «Del hopp» og «Del tur» gir en lenke til samme bakke med en målverdi og et nedlastbart bilde. Kortet bruker den moderne hopperen som felles motiv. Lokale lenker virker på maskinen som kjører serveren. Publisering og lagring beskrives i [SERVER.md](../SERVER.md).
+
+## Teknisk
+
+Alle filstier er relative til prosjektets rotmappe.
+
+- `src/physics.js` kjører 120 faste steg per intern tidsenhet i nettleseren og på serveren. Én lengdeenhet er 8 cm. Én tidsenhet er √0,08 sekunder. Denne skaleringen bevarer tyngdeakselerasjonen på 9,81 m/s². Tid og fart regnes om både for spillet og serveren. Tiden interpoleres ved målstreken. Saktefilm påvirker bare avspillingstakten.
+- `src/physics.js` beregner et støtteplan under skien ut fra terrenghøyden i seks punkter. Et søkk kan avlaste midten og en kul kan avlaste endene. Vinkelfeil i nedslaget gir energitap. Seks soner beregner kompresjon, fra tupp til bakkant langs hver side. Dybde, hastighet, kanttrykk og støt påvirker innsynkning og motstand i fjellsiden. Hoppbakken bruker et eget hardt tilløp og innsynkning ut fra støtet i nedslaget.
+- `src/strip.js` reserverer ekstra punkter for sporet. Trekantenes kanter følger skien gjennom svingene. Bremsesladden utvider overgangssonen slik at snøflaten ikke brettes.
+- `src/contact.js` tester begge skikanter i 13 posisjoner langs skien. Steinen tilnærmes som en ellipsoide. Treffpunktet og normalen styrer rotasjon, glidning og eventuell løsrivelse.
+- `src/sluff.js` modellerer små løssnøskred i bratte partier etter sving og landing. Snømasser og ski utveksler bevegelsesmengde ved kontakt i Fjellside og Frikjøring. Ujevn belastning kan vippe hopperen over, og snøen kan dra ham videre etter fallet. Serveren beregner samme skred når den kontrollerer forsøket. Modellen er tilpasset spillet og er ikke kalibrert mot virkelige skred. Inspirasjon fra [granulær strømning](https://github.com/gokayfem/glsl-studies/blob/main/granular/lib/01_dry_sand_avalanche_and_repose.glsl).
+- `src/shafts.glsl` kombinerer [volumetrisk spredning](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/volume.glsl) med [lys gjennom dis](https://github.com/gokayfem/glsl-studies/blob/main/volumes/lib/41_sparse_fog_sun_shaft.glsl). Tåkebankene følger høydefeltet på Kvalitet og Ultra. På Ytelse gjenstår enklere dis og snøfokk.
+- `src/flow.js` løser transport av et grunt lag løssnø i 27 celler på tvers av sporet ved 30 Hz. Tyngde, overflatehelning, friksjon og avsetning styrer flyten. Hver rad er aktiv i 1,2 sekunder. Små snørygger blir stående i terrengnettet. `src/tracks.js` oppdaterer geometri, normaler og farge, og nullstiller alt ved ny start. Flyten i sporet etter skien påvirker ikke skien på nytt. Partiklene i `src/spray.js` bruker kastbaner, vind og luftmotstand som et eget visuelt lag. Dette er en forenklet modell av kornmateriale. Den følger ikke hvert enkelt snøkorn i 3D. Se også [granulær flyt og rasvinkel](https://github.com/gokayfem/glsl-studies/blob/main/granular/lib/01_dry_sand_avalanche_and_repose.glsl).
+- I et fall bruker `src/impact.js` et lokalt snøfelt på 1,92 × 1,92 m med 3,75 mm mellom prøvene. Kropp og løs ski presser ned snøen og skyver materiale opp i kanter. Kontakt, hastighet og hvor mye snø som flyttes bestemmer spruten. Fordypninger påvirker de neste stegene i fallfysikken. Lange utglidninger kan fortsette utenfor feltet.
+- `src/snowlight.glsl` beregner lysets retning, avstandsfall og skygge for snøfnugg i lykta. Toveis spredning bygger på [volume.glsl](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/volume.glsl). Fem prøver av belyst terreng anslår indirekte lys i spruten.
+- `src/wind.glsl` og `src/cloth.js` lar et vindkast følge terrenget, med tregere respons i snøtunge greiner og friere bevegelse langs flaggkanten. Stoffmodellen holder lengden konstant langs hver tråd fra stangen og beregner nye flatenormaler. Dette er en tilnærming til tekstilfysikk. Se [vind](https://github.com/gokayfem/glsl-studies/blob/main/common/wind.glsl), [granbar](https://github.com/gokayfem/glsl-studies/blob/main/terrain/lib/38_spruce_fan_impostors.glsl) og [tynne tekstiler](https://github.com/gokayfem/glsl-studies/blob/main/fibres/lib/03_silk_membrane.glsl).
+- [Foliage](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/foliage.glsl) og [Snow sliding off a pine bough](https://github.com/gokayfem/glsl-studies/blob/main/coupled/lib/03_snow_sliding_off_a_pine_bough.glsl) ligger til grunn for vind, fjæring og avlasting. Utvalgte lave grangreiner har egne treffsoner. Fart og treffsted bestemmer om kvisten bøyes eller knekker. Motstanden reduserer farten. Frakturen og snølasten er forenklet.
+- Følgekameraet bruker opptil 0,085 sekunder med lagret bevegelse til å jevne ut retningsendringer og krenging. Videre synsfelt ved høy fart, siktlinjekontroll og dempet støt ved landing følger fysikken. `src/shutter.glsl` projiserer dybden gjennom forrige kameramatrise etter [GPU Gems 3, kapittel 27](https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-27-motion-blur-post-processing-effect). Kantene får mer uskarphet enn midten. Effekten er i utgangspunktet av på små skjermer og med redusert bevegelse.
+- `node tools/sky.mjs` beregner retninger, vinkeldiametre og månefase med [Astronomy Engine](https://github.com/cosinekitty/astronomy) for 60,8° N, 6,55° Ø ved 1120 m og kjøreretning 184°. `src/sky.json` gir fire faste tidspunkter 8. februar 2026 kl. 05.25, 09.18, 10.31 og 17.40 norsk tid. [Atmosfæremodellen i shader-skills](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/atmosphere.glsl) brukes til å beregne en tabell med enkel spredning i luft og aerosoler samt ozonabsorpsjon. Sol og måne følger de beregnede retningene med fysisk vinkelstørrelse. Eksponering, skyer, stjernemønster, lykt og lysstyrke er tilpasset spillet. Stjernene er prosedyregenerert. Himmelen følger ikke sanntid.
+- `src/jump.js` beskriver tilløpet og landingsbakken, løft, luftmotstand og vinkel ved landing. `src/stadium.js` lager rekkverk, avstandsmerker og stolper. Satsimpulsen er en arkademekanikk.
+- `src/fall.js` bruker 15 massepunkter for kroppen og seks for skien, bundet sammen med avstandsbegrensninger innenfor hver del. Snøkontakt, luftmotstand og friksjon bremser fallet. Avspillingen går med omtrent 9,4 prosent av sanntid til kroppen har vært i ro i 30 fysikksteg. Skien kan da fortsatt være i bevegelse. Svake treff og fastkjøring gir ikke utløsning.
+- `src/jumper.js` laster fem GLB-filer fra Blender og styrer drakt, skifarge, ledd og refleksjoner. Gummi og lakkert metall har ulike materialparametre. `src/forest.js` former trær, snøgreiner og steiner med kode.
+- `src/sluff-sound.js` bruker posisjon, masse og fart for snøen som fortsatt beveger seg. To romlige lydkilder følger snøen på hver side av hopperen med HRTF i Web Audio. Lyttepunktet følger hodet under fall, med stabil retning fra skien ved velten. Skredlyden blander filtrert støy, syntetiske snøkorn og et bearbeidet utsnitt av skiopptaket fra Vossestrand.
+- `src/audio.js` kombinerer [Lydmakerens CC0-opptak fra Vossestrand](https://freesound.org/people/Lydmakeren/sounds/567839/) med syntetisert vind, snøkorn, metallkant og støt i stereo med Web Audio. Opptaket er fra en preparert bakke. Kontakt, snøtype, fart og kanting styrer avspillingen. Første kontakt etter svev utløser nedslaget, også når det samme fysikksteget avslutter hoppet. Spillet bruker syntese alene hvis lydfilen ikke kan lastes. Lyd aktiveres ved første slipp eller via lydknappen.
+- `src/alpine.js` og `src/noise.glsl` bruker PCG og verdistøy fra [shader-skills](https://github.com/gokayfem/shader-skills/tree/6b5b79a60355a65126fede68501b22306bfc43be/skills/shader-art-coding/glsl) og flerfrekvent støy tilpasset fra [Glacial trough](https://github.com/gokayfem/glsl-studies/blob/main/terrain/lib/01_glacial_trough.glsl). Snøkorn og kompresjon bygger på ideer i [Refrozen granular crust](https://github.com/gokayfem/glsl-studies/blob/main/ice/lib/09_refrozen_granular_crust.glsl) og [Compressed footprint](https://github.com/gokayfem/glsl-studies/blob/main/ice/lib/10_compressed_footprint_with_displaced_snow.glsl). Lisenser er samlet i [public/NOTICE.txt](../public/NOTICE.txt).
+
+Fysikken bruker kvadratisk luftmotstand, friksjon, snøkompresjon og forenklede kollisjoner. Skala og motstand er tilpasset spillbarhet. Snøen simuleres som et komprimerbart overflatelag. Parametrene er ikke kalibrert med målinger fra en ekte leke. Reprisen finnes i minnet til neste forsøk.
+
+## Videreutvikling og drift
+
+Kjør `npm ci`, `npm test` og `npm run build` ved endringer. Start utviklingsserveren med `npm run dev`. Denne bruker en midlertidig toppliste. `npm start` bruker SQLite på disk. Se [SERVER.md](../SERVER.md) for publisering og datalagring.
+
+## Modellverktøy
+
+Spillet laster ferdige GLB-filer fra `public/`. For å lage redigerbare Blender-filer lokalt trenger du Chrome, Blender tilgjengelig som `blender` og avhengighetene fra `npm ci`. Ta vare på eventuelle manuelle endringer før du starter. Skriptene erstatter de genererte modellene.
+
+Kjør fra prosjektmappen.
+
+```sh
+mkdir -p model
+node tools/sculpt.mjs
+blender -b --factory-startup --python-exit-code 1 -P tools/Lamp.py
+```
+
+[Grunngeometrien](../tools/sculpt.js) får detaljer, materialer, lys og kamera i [Blender-skriptet](../tools/Hopper.py). De redigerbare filene lagres i `model/` og er utelatt fra Git. [Hodelykta](../tools/Lamp.py) lagres i `model/Hodelykt.blend` og `public/lykt.glb`. Skriptet lagrer også et studiobilde i mappen over prosjektet. Lyskilden starter like foran glasset og bruker kvadratisk avstandsfall, en myk lyskjegle, vinkelen mot overflaten, refleksjon og skyggekart. Lysstyrken er valgt for lesbarhet.
+
+Start `npm run dev -- --port 5184` i et annet terminalvindu. Kjør følgende for å fornye miniatyrene og delingskortene.
+
+```sh
+node tools/render-models.mjs
+node tools/render-card.mjs
+npm run build
+```

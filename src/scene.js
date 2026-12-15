@@ -1,0 +1,624 @@
+import { edgeCamera } from './edge.js'
+import { powderClouds } from './drift.js'
+import { reference } from './scale.js'
+import { skies, tiers } from './graphics.js'
+import { makeSky } from './sky.js'
+import { makeLens } from './lens.js'
+import { lowBranches } from './twigs.js'
+import { landingMesh } from './landing.js'
+import { tracks } from './tracks.js'
+import { powderFX } from './spray.js'
+import * as T from 'three'
+import { horizon, piste } from './alpine.js'
+import { summit } from './summit.js'
+import { scenery, raceKit } from './forest.js'
+import { createJumper } from './jumper.js'
+import { collision, beginFall } from './fall.js'
+import { jumpField, EDGE, HILL, profile } from './jump.js'
+import { stadium } from './stadium.js'
+import { raceTerrain, skateTime, slideAt } from './finish.js'
+import { clamp, LENGTH as raceLength } from './physics.js'
+const { min, max, sin, cos } = Math
+const ease = (x) => ((x = clamp(x)), x * x * (3 - 2 * x))
+export function makeScene(canvas, jump = false, mountain) {
+  const LENGTH = mountain?.LENGTH ?? raceLength
+  const terrain = jump ? jumpField : (mountain ?? raceTerrain),
+    { height, slope } = terrain
+  let tumble = null
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const mobile = Math.min(innerWidth, innerHeight) < 570 || innerWidth < 760
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    powerPreference: 'high-performance',
+  })
+  const lens = makeLens(renderer, mobile, terrain)
+  const settings = {
+    near: localStorage.getItem('camera') !== 'wide',
+    blur:
+      localStorage.getItem('shutter') === 'yes' ||
+      (!mobile && !reduced.matches && localStorage.getItem('shutter') !== 'no'),
+  }
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(50, 1, 0.08, 5700)
+  const sun = new T.DirectionalLight(0xffebce, 3.92)
+  sun.castShadow = true
+  sun.shadow.mapSize.setScalar(mobile ? 1024 : 2048)
+  Object.assign(sun.shadow.camera, {
+    left: -25,
+    right: 25,
+    top: 25,
+    bottom: -25,
+    near: 1,
+    far: 108,
+  })
+  sun.shadow.bias = -0.00019
+  sun.shadow.normalBias = 0.023
+  sun.shadow.radius = 2
+  const sky = makeSky(renderer),
+    skyUniforms = sky.uniforms
+  const hemi = new T.HemisphereLight(0xa7caff, 0xd7e4ff, 1.91)
+  const lamp = new T.SpotLight(0xfff3db, 0, 55, 0.585, 0.74, 2)
+  lamp.shadow.mapSize.setScalar(mobile ? 512 : 1024)
+  lamp.shadow.camera.near = 0.056
+  lamp.shadow.camera.far = 55
+  lamp.shadow.bias = -0.000035
+  lamp.shadow.normalBias = 0.009
+  lamp.shadow.radius = 1.45
+  scene.add(sun, sun.target, hemi, lamp, lamp.target)
+  let tier = -1,
+    skyName,
+    scale = 1,
+    measured = 0,
+    samples = 0,
+    cooldown = 0
+  function adapt(seconds) {
+    // Use long windows and hysteresis so a shader compile or a single late
+    // frame cannot change quality. Preserve the player's selected effects.
+    if (seconds <= 0 || document.hidden) return
+    if (cooldown > 0) {
+      cooldown -= seconds
+      return
+    }
+    measured += seconds
+    samples++
+    if (measured < 2.4) return
+    const hz = samples / measured
+    const next =
+      hz < 49 ? Math.max([0.66, 0.7, 0.77][tier], scale - 0.1) : hz > 58 ? Math.min(1, scale + 0.05) : scale
+    if (Math.abs(next - scale) > 0.01) {
+      scale = next
+      resize()
+      cooldown = 3
+    }
+    measured = samples = 0
+  }
+  function environment(name, profile) {
+    const next = tiers.indexOf(profile)
+    if (tier !== next) {
+      tier = next
+      skyUniforms.quality.value = tier
+      for (const [l, n] of [
+        [sun, [1024, mobile ? 1536 : 2048, 3072][tier]],
+        [lamp, [512, 1024, 1536][tier]],
+      ]) {
+        if (l.shadow.mapSize.x !== n) {
+          l.shadow.map?.dispose()
+          l.shadow.map = null
+          l.shadow.mapSize.setScalar(n)
+        }
+      }
+      sun.shadow.radius = [1.3, 2.2, 3.2][tier]
+      scale = 1
+      measured = samples = 0
+      cooldown = 1.2
+      resize()
+    }
+    if (name === skyName) return
+    skyName = name
+    const [index, light, power, ambient, bounce, fill, haze, density, cloud, dusk, snow] = skies[name]
+    const n = name === 'natt'
+    sky.setNight(n, index)
+    skyUniforms.weather.value.set(cloud, dusk, snow)
+    sun.color.setHex(light)
+    sun.intensity = power
+    hemi.color.setHex(ambient)
+    hemi.groundColor.setHex(bounce)
+    hemi.intensity = fill
+    scene.fog.color.setHex(haze)
+    scene.fog.density = density * (mountain ? 0.76 : 1)
+    // 0.64 cd centre intensity expressed in the 8 cm simulation frame.
+    lamp.intensity = n ? 0.64 / (0.08 * 0.08) : 0
+    lamp.castShadow = n
+    lamp.visible = n
+    jumper.band.visible = n
+  }
+  scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
+  const dome = horizon(scene, mobile, skyUniforms),
+    { parts, nx, ny, contactPoint, bed, syncBed, stream } = piste(scene, mobile, terrain, skyUniforms),
+    forest = scenery(scene, mobile, terrain),
+    flags = mountain ? summit(scene, mountain) : jump ? stadium(scene) : raceKit(scene)
+  const scaleProps = jump || mountain ? null : reference(scene)
+  const crystals = edgeCamera(scene, terrain)
+  const drift = powderClouds(scene, terrain, skyUniforms)
+  const jumper = createJumper(skyUniforms, terrain)
+  scene.add(jumper.root)
+  const shoots = jump ? null : lowBranches(scene, mobile, terrain)
+  const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
+  const imprint = tracks(parts, nx, ny, terrain),
+    spray = powderFX(
+      scene,
+      terrain,
+      mobile,
+      skyUniforms.night,
+      lamp,
+      skyUniforms.weather,
+      skyUniforms.quality,
+    ),
+    target = new T.Vector3()
+  function resize() {
+    camera.aspect = innerWidth / innerHeight
+    const limit = [1, mobile ? 1.55 : 1.65, 2][tier] || 1
+    const ceiling = [1600000, 3100000, 5600000][tier] || 3100000
+    renderer.setPixelRatio(
+      min(devicePixelRatio, limit, Math.sqrt(ceiling / (innerWidth * innerHeight))) * scale,
+    )
+    renderer.setSize(innerWidth, innerHeight, false)
+  }
+  addEventListener('resize', resize)
+  resize()
+  const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0) => {
+    camera.clearViewOffset()
+    const result = mode === 'result'
+    terrain.focus?.(r.x, r.s)
+    stream(r.x, r.s)
+    const crash = r.status === 'crash',
+      won = r.status === 'finished' && !terrain.endless
+    if (tumble && (tumble.source.tick !== r.tick || tumble.source.x !== r.x || post < tumble.last)) {
+      tumble.restore()
+      tumble = null
+    }
+    if (!crash && bed.active) bed.reset()
+    if (!crash) landing(r, false)
+    const contact = collision(r, terrain),
+      hard = contact?.dynamic
+    const sliding = won && !jump
+    const extra = hard ? post / 3 : sliding ? skateTime(post) : won ? post * 0.25 : post
+    if (sliding) r = slideAt(frames.at(-1), extra, terrain)
+    else if (won && post) {
+      // Continue across the line while keeping the timing sample immutable.
+      const t = 0.25 * post,
+        x = r.x + r.vx * t,
+        s = r.s + r.v * t
+      r = {
+        ...r,
+        x,
+        s,
+        shock: r.shock * Math.exp(-9 * t),
+        y: height(x, s),
+        pitch: Math.atan(slope(x, s)[1]),
+      }
+    }
+    const ready = mode === 'ready'
+    imprint(r, frames, extra)
+    spray.update(frames, r, extra, canvas.height, contact?.hit, ready ? time : null, orbit)
+    const { x, y, s, yaw, air, lean, pitch, roll, tick, shock } = r
+    const portrait = camera.aspect < 0.85
+    const ground = height(x, s)
+    const f = ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
+    let skiY = ready ? ground + 0.008 : y + 0.016 - r.sink * 0.64
+    let skiPitch = pitch
+    if (!ready && air === 0 && !hard && !(jump && !r.took)) {
+      const ahead = cos(pitch) * 0.94
+      const nose = height(x + sin(yaw) * ahead, s + cos(yaw) * ahead)
+      const heel = height(x - sin(yaw) * ahead, s - cos(yaw) * ahead)
+      skiPitch = 0.16 * pitch + 0.84 * Math.atan2(nose - heel, 2 * ahead)
+      if (!jump) skiPitch += 0.19 * r.trim
+      skiY += min(0.085, max(0, 0.5 * (nose + heel) - ground))
+    }
+    if (jump && air > 0 && r.took && s > EDGE + 2 && air < 0.45) {
+      // Do not let the pitched shovel or heel dip through the landing.
+      const contact = Math.atan(slope(x, s)[1])
+      skiPitch = contact + (pitch - contact) * ease(air / 0.45)
+    }
+    const fall = crash && !hard ? ease(post * 2.9) : 0
+    const cut = ease((s - LENGTH + 17) / 16)
+
+    jumper.polish(r, frames, post)
+    jumper.root.position.set(x, skiY, -s)
+    jumper.root.rotation.set(
+      skiPitch,
+      -yaw + fall * 0.5,
+      roll + (r.snowRoll || 0) * 0.31 + fall * 1.52,
+      'YXZ',
+    )
+    if (!tumble)
+      jumper.pose(
+        lean - (r.snowRoll || 0) * 1.75,
+        ready ? 0 : clamp(air * 1.6),
+        hard ? tick / 120 : time,
+        shock,
+      )
+    if (hard && !tumble) {
+      bed.reset(x, -s)
+      tumble = {
+        ...beginFall(jumper, contact, r, terrain, bed),
+        source: r,
+        last: 0,
+      }
+    }
+    let focus = new T.Vector3(x, skiY, -s)
+    if (tumble) {
+      const p = tumble.physics
+      tumble.last = post
+      tumble.impact = 0
+      while (!p.settled && p.time + 1 / 120 <= post / 3) {
+        p.step()
+        bed.step(p.by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + p.time))
+        if (p.knock > tumble.impact) {
+          tumble.impact = p.knock
+          const hit = Object.values(p.by).reduce((a, b) => (a.impact > b.impact ? a : b))
+          const { x, z } = hit.pos
+          tumble.point = {
+            metal: hit.metal,
+            dx: x - p.by.belly.pos.x,
+            hard: terrain.ice(x, -z),
+            deep: terrain.powder(x, -z),
+            speed: hit.v.length(),
+          }
+        }
+      }
+      focus = tumble.draw()
+    }
+    if (crash && !hard) {
+      if (!bed.active) bed.reset(x, -s)
+      // An attached tip-over has no independent ragdoll. Sample the
+      // articulated model instead, rejecting joints still clear of the bed.
+      const by = {}
+      for (const [name, node] of Object.entries(jumper.joints)) {
+        const pos = node.getWorldPosition(new T.Vector3())
+        const radius = name === 'head' ? 0.19 : 0.105
+        const [dx, ds] = slope(pos.x, -pos.z)
+        const n = new T.Vector3(-dx, 1, ds).normalize()
+        if ((pos.y - height(pos.x, -pos.z)) * n.y > radius) continue
+        by[name] = {
+          pos,
+          n,
+          radius,
+          metal: false,
+          contact: true,
+          v: new T.Vector3(),
+          inv: 1,
+          impact: 1.2,
+        }
+      }
+      bed.step(by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + post))
+    }
+    if (crash) landing(r, true)
+    syncBed()
+    // Fit the full 1.44 m release line at any aspect ratio. The eye
+    // stays on the centreline until the zoom into the chosen chute.
+    const wideFov = 63 + 22 * clamp((1.6 - camera.aspect) / 1.1)
+    const radius = max(10.6, 10.85 / (camera.aspect * Math.tan((wideFov * Math.PI) / 360)))
+    const startZ = radius * 0.73
+    const startY = radius * 0.684
+    const nearX = -x
+    // A finite, exponentially damped history follows the slope, not each bump.
+    // Sample simulation time so replay seeks and uneven frame rates agree.
+    const close = settings.near && !jump
+    let heading = yaw,
+      bank = lean,
+      velocity = r.v
+    for (let k = 36; k >= 0; k -= 3) {
+      const a = frames[tick - 1 - k]
+      if (!a) continue
+      heading += 0.24 * (a.yaw - heading)
+      bank += 0.28 * (a.lean - bank)
+      velocity += 0.17 * (a.v - velocity)
+    }
+    const fast = ease((velocity - 3) / 24)
+    const back = close ? (portrait ? 5.18 : 4.45) + 0.65 * fast : 6.22 + fast
+    const playZ = back * cos(heading * 0.61)
+    const followX = x - back * sin(heading * 0.61)
+    const uphill =
+      0.5 * height(followX, s - playZ) +
+      0.25 * (height(followX, s - playZ - 1.6) + height(followX, s - playZ + 1.6))
+    const playY = close
+      ? max(y + 1.68, uphill + 1.61, y + 2.24 - air * 0.25)
+      : max(ground + 3.34 + min(air, 0.95), uphill + 2.18, y + 2.32)
+    const side = replay ? 1.45 * sin(s * 0.051) : 0
+    camera.position.set(
+      x + nearX * (1 - f) + f * (side + followX - x),
+      (ground + startY) * (1 - f) + playY * f,
+      s * -1 + startZ * (1 - f) + playZ * f,
+    )
+    const look = close ? 6 + fast * 3.1 : 7
+    const ahead = x + look * sin(heading * 0.64)
+    const fallLine =
+      (height(ahead, s + look - 3) + 2 * height(ahead, s + look) + height(ahead, s + look + 3)) * 0.25
+    const aim = close
+      ? max(y - 4.7, min(y + 0.22, fallLine + 1.42 + air * 0.52))
+      : max(ground + air * 0.5 - 1.45, fallLine + 0.94)
+    target.set(ahead * f, (ground + 1.42) * (1 - f) + aim * f, -s - 2.12 * (1 - f) - look * f)
+    // Tie the camera side to a recorded frame so seeks and replays match.
+    const finishSide = cut > 0 && frames.find((sample) => sample.s >= LENGTH - 17)?.x > 0 ? -1 : 1
+    if (cut > 0) {
+      const follow = ease(post / 1.95)
+      const radius = portrait ? 4.1 : 6.1
+      // Move past the ski during braking to reveal the broadside stop and the furrow behind it.
+      const orbit = reduced.matches ? 0 : follow
+      const distance = Math.hypot(radius, 4.6) * (1 - follow) + (portrait ? 4.86 : 5.28) * follow
+      const angle = Math.atan2(4.6, radius) * (1 - orbit) - 1.08 * orbit
+      camera.position.lerp(
+        new T.Vector3(
+          x + finishSide * distance * cos(angle),
+          ground + 1.49 + 0.81 * follow,
+          -s + distance * sin(angle),
+        ),
+        cut,
+      )
+      target.lerp(new T.Vector3(x + finishSide * 0.36 * follow, y + 0.58, -s - 1 + follow), cut)
+    }
+    if (jump) {
+      // Ease from the inrun to a side-on flight camera so the pitch is legible.
+      const flight = ease((s - EDGE + 17 * HILL) / (30 * HILL))
+      const bx = portrait ? 1.18 : 1.56
+      camera.position.set(
+        (1 - f) * bx + f * 0.41,
+        (1 - f) * (ground + (portrait ? 4.7 : 3.86)) + f * max(y + 2.8, height(0, s - 6.2) + 1.87),
+        -s + (1 - f) * (portrait ? 5.4 : 4.1) + f * 6.2,
+      )
+      target.set(0, (ground + 0.68) * (1 - f) + f * (y - 2.4), -s - 0.13 - 5.7 * f)
+      const offset = (portrait ? 5.1 : 5.94) + 1.8 * sin(flight * 3.14)
+      camera.position.lerp(
+        new T.Vector3((replay ? 0.73 : 1) * offset, y + (replay ? 3.22 : 2.6), -s + 4.7 - post * 2.15),
+        flight,
+      )
+      target.lerp(new T.Vector3(0, y + 0.34, -s - (portrait ? 1.25 : 2.4)), flight)
+    }
+    if (tumble) {
+      const turn = ease(post / 0.82)
+      const sign = (contact.normal.x >= 0 ? 1 : -1) * (jump && replay ? -1 : 1)
+      const offset = new T.Vector3(sign * (3.1 + sin(post * 0.38) * 0.6), 2.37, 3.5 - min(post, 10) * 0.31)
+      camera.position.lerp(focus.clone().add(offset), turn)
+      target.lerp(focus, turn)
+    }
+    // Check both the camera and the segment to the ski against ridges.
+    // The offset must be applied after the replay and slow-motion blend.
+    const eye = camera.position
+    for (let i = 1; i <= 10; i++) {
+      const u = i / 10
+      const surface = height(focus.x + (eye.x - focus.x) * u, -focus.z - (eye.z - focus.z) * u)
+      eye.y = max(eye.y, focus.y + (surface - focus.y - 0.04) / u + 1.15)
+    }
+    camera.fov =
+      (portrait ? 55 : 50) +
+      (jump ? 0 : wideFov - (portrait ? 55 : 50)) * (1 - f) +
+      f * (jump ? 5 + min(10, r.v * 0.4) : reduced.matches ? 8 : 4 + 11 * fast) -
+      cut * 11 -
+      (jump ? 11 * ease((s - EDGE + 12 * HILL) / (28 * HILL)) : 0) -
+      (tumble ? ease(post) * 7 : 0)
+    camera.updateProjectionMatrix()
+    // A short damped spring responds to normal impact, including replay seeks.
+    if (!reduced.matches && !tumble && !ready) {
+      for (let i = tick - 1; i >= Math.max(tick - 52, 1); i--) {
+        const hit = frames[i]
+        if (hit?.shock > 0.15 && !hit.air && frames[i - 1]?.air > 0) {
+          const elapsed = (tick - i - 1) / 120 + post * (won ? 0.25 : 1)
+          const kick = 0.13 * hit.shock * Math.exp(-12 * elapsed) * sin(34 * elapsed)
+          camera.position.y -= kick
+          target.y -= kick * 1.7
+          break
+        }
+      }
+    }
+    if (!reduced.matches && !ready && !crash && !won && !jump) {
+      // Filtered chatter follows travelled distance. Airborne silence and
+      // the same motion during a replay, regardless of rendering speed.
+      const grit = fast * (1 - cut) * Math.max(0, 1 - air * 14) * (0.006 + 0.009 * r.hard + 0.14 * r.sink)
+      eye.y += grit * (sin(s * 2.85) + 0.3 * sin(s * 4.7))
+      // Anticipate close passes, with a gentle pan to keep the escape line visible.
+      let clearance = 0
+      for (const [tx, ts, , radius] of terrain.obstacles) {
+        const ds = ts - s
+        if (ds < -2 || ds > 9) continue
+        const lateral = x + ds * sin(heading) - tx
+        const gap = Math.abs(lateral) - radius
+        if (gap > 2.6) continue
+        clearance += Math.tanh(lateral) * ease((2.6 - gap) / 2.1) * ease((ds + 2) / 4) * ease((9 - ds) / 6)
+      }
+      target.x += 0.37 * clamp(clearance, -1, 1) * fast
+      const event = r.brushes?.at(-1)
+      if (event && tick - event.tick < 96) {
+        const pulse = Math.sin((Math.PI * (tick - event.tick)) / 96)
+        target.x += event.side * 0.49 * pulse * event.force
+      }
+      if (air > 0) target.y -= 0.42 * ease(air) * ease((0.25 - r.vy) / 4)
+    }
+    if (!jump && !tumble && !crash && !portrait) target.y += (1 - cut) * (0.64 + 0.93 * f)
+    camera.lookAt(target)
+    if (!reduced.matches) camera.rotateZ((close ? 0.059 : 0.024) * bank * f * (1 - cut))
+    const macro = shot === 'macro' && !crash && !r.air
+    crystals(frames, r, macro, 1)
+    if (macro) {
+      const mark = jumper.root.localToWorld(new T.Vector3(0.19, 0.051, -0.02))
+      camera.position.copy(
+        jumper.root.localToWorld(new T.Vector3(jump ? 0.84 : 1.21, jump ? 0.48 : 0.33, 0.86)),
+      )
+      camera.position.y = max(camera.position.y, height(camera.position.x, -camera.position.z) + 0.23)
+      camera.lookAt(mark)
+      camera.fov = portrait ? 52 : 39
+      camera.updateProjectionMatrix()
+      focus.copy(mark)
+      focus.y -= 0.58
+    } else if (shot === 'flight' || shot === 'close' || shot === 'sluff') {
+      const powder = shot === 'sluff'
+      const sign = powder ? r.slide?.side || 1 : 1
+      const d = powder ? 4.3 : portrait ? 7 : 5.4
+      const xx = x + sign * d,
+        ss = s + (powder ? 3.8 : -1.75)
+      camera.position.set(xx, max(y + (powder ? 3.3 : 1.64), height(xx, ss) + 1.8), -ss)
+      if (powder && r.slide && !r.slide.edge) {
+        const t = (r.tick - r.slide.tick) / 120
+        const sx = r.slide.x + r.slide.vx * t * 0.47,
+          ss = r.slide.s - 0.64 + r.slide.v * t * 0.4
+        const sy = height(sx, ss)
+        const pan = ease(t / 0.47)
+        const centre = new T.Vector3(x, y + 0.6, -s).lerp(new T.Vector3(sx, sy + 0.28, -ss), pan)
+        camera.position.set(centre.x + sign * 3.54, centre.y + 2.25, centre.z - 2.92)
+        camera.lookAt(centre)
+        focus.copy(centre)
+        focus.y -= 0.58
+      } else camera.lookAt(x, y + 0.81, -s)
+      camera.fov = powder ? 51 : 46
+      camera.updateProjectionMatrix()
+    }
+    if (result) {
+      const stacked = innerWidth < 820
+      // The athlete and race clock stay at rest. Only the camera and
+      // airborne snow advance while the results remain on screen.
+      const arc = ((2 * Math.PI) / 44) * (orbit - 0.65 * (1 - Math.exp(-orbit / 0.65)))
+      const angle = yaw + (crash ? -1.12 : yaw > 0 ? 1.04 : -1.04) + arc
+      const d = stacked ? max(9.1, 4.1 / camera.aspect) : max(5.1, 8.1 / camera.aspect)
+      const centre = focus.clone()
+      if (!tumble) {
+        const helmet = jumper.joints.head.getWorldPosition(new T.Vector3())
+        centre.lerp(helmet, 0.44)
+        centre.y += 0.13
+      }
+      camera.position.set(centre.x + d * sin(angle), centre.y + d * 0.25, centre.z - d * cos(angle))
+      const eye = camera.position
+      for (let i = 1; i <= 8; i++) {
+        const u = i / 8
+        const sample = centre.clone().lerp(eye, u)
+        eye.y += max(0, (height(sample.x, -sample.z) + 0.24 - sample.y) / u)
+      }
+      camera.fov = stacked ? 50 : 42
+      camera.lookAt(centre)
+      const left = stacked ? 0 : Math.min(300, innerWidth * 0.268)
+      camera.setViewOffset(
+        innerWidth,
+        innerHeight,
+        left,
+        stacked ? innerHeight * 0.32 : 0,
+        innerWidth,
+        innerHeight,
+      )
+      focus = centre.clone()
+      focus.y -= 0.58
+    }
+    dome.position.copy(camera.position)
+    const weatherTime = reduced.matches
+      ? 0
+      : ready
+        ? time
+        : (r.windTime ?? frames[tick - 1]?.windTime ?? time) + extra * 0.55 + orbit
+    dome.userData.seconds.value = weatherTime
+    const front =
+      0.5 + 0.32 * sin(0.17 * weatherTime + 0.008 * s) + 0.18 * sin(0.51 * weatherTime + 0.032 * x)
+    const cloud = skyUniforms.weather.value.x
+    scene.fog.density =
+      skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
+    sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
+    contactPoint.value.set(focus.x, focus.z, yaw, tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
+    sun.target.position.copy(focus).add(new T.Vector3(0, -2, -7))
+    sun.position.copy(sun.target.position).addScaledVector(skyUniforms.daylight.value, 56)
+    if (lamp.intensity) {
+      // Beam originates in the Blender lens. Both axes follow the actual
+      // head transform even when the ragdoll separates from the binding.
+      jumper.emitter.getWorldPosition(lamp.position)
+      lamp.target.position.set(0, 0, -1)
+      jumper.emitter.localToWorld(lamp.target.position)
+      spray.aim(r, ready || tumble || post, settings.blur && !reduced.matches)
+    }
+    parts.forEach(
+      (p, i) => (p.visible = (i - 1) * 42 - s < (mobile && crash ? 116 : 184) && (i - 1) * 42 - s > -55),
+    )
+    forest(
+      s,
+      tumble || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
+      weatherTime,
+      tier,
+      x,
+    )
+    const head =
+      r.slide && (mode === 'run' || mode === 'coast')
+        ? (tumble?.physics.by.head.pos ?? jumper.joints.head.getWorldPosition(new T.Vector3()))
+        : null
+    const snowMix = drift(r, weatherTime, extra + orbit, tier, canvas.height, tumble?.physics.flow, head)
+    shoots?.(r, hard ? post / 3 : post)
+    flags(weatherTime)
+    scaleProps?.(r, ready)
+    lens(
+      scene,
+      camera,
+      focus,
+      time,
+      settings.blur && !ready && !result && !shot && !reduced.matches
+        ? (tumble?.physics ? 0.12 : jump ? 0.47 : 1) * fast * (1 - cut)
+        : 0,
+      {
+        tier,
+        sun,
+        lamp,
+        sky: skyUniforms,
+        windTime: weatherTime,
+        clock: tick / 120 + post,
+        macro: macro
+          ? 0.018
+          : result
+            ? 0.025
+            : reduced.matches
+              ? 0.009
+              : tumble
+                ? 0.047
+                : replay || won
+                  ? 0.043
+                  : ready
+                    ? jump
+                      ? 0.039
+                      : 0.017
+                    : 0.015 + 0.013 * cut,
+        splash:
+          ready || result || macro
+            ? 0
+            : clamp(
+                0.58 * shock +
+                  (crash ? 0.82 * Math.exp(-0.58 * post) : 0) +
+                  skyUniforms.weather.value.z * 0.33,
+              ),
+      },
+    )
+    return snowMix
+  }
+  return {
+    draw,
+    renderer,
+    settings,
+    environment,
+    adapt,
+    defaultTier: mobile || navigator.hardwareConcurrency <= 4 ? 'ytelse' : 'kvalitet',
+    setColor: jumper.setColor,
+    setType(type) {
+      tumble?.restore()
+      tumble = null
+      jumper.setType(type)
+    },
+    openingSpan() {
+      const origin = new T.Vector3(0, height(0, 0), 0).project(camera)
+      return 2 / (new T.Vector3(1, height(0, 0), 0).project(camera).x - origin.x)
+    },
+    get fall() {
+      return tumble?.physics
+    },
+    get impactPoint() {
+      return tumble?.point
+    },
+    get impact() {
+      return tumble?.impact
+    },
+  }
+}

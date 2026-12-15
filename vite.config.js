@@ -1,0 +1,22 @@
+import { defineConfig } from 'vite'
+import { createApp } from './server.mjs'
+export default defineConfig({
+  plugins: [
+    {
+      name: 'local-scores',
+      configureServer(dev) {
+        const api = createApp({ dbPath: ':memory:' })
+        dev.middlewares.use((req, res, next) =>
+          req.url.startsWith('/api/') ||
+          req.url.startsWith('/duell/') ||
+          req.url.startsWith('/hopp/') ||
+          req.url.startsWith('/fri/') ||
+          req.url.startsWith('/tur/')
+            ? api.emit('request', req, res)
+            : next(),
+        )
+        dev.httpServer?.once('close', () => api.emit('close'))
+      },
+    },
+  ],
+})

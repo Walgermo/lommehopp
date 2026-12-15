@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="/src/game.css" />
+    <link rel="icon" href="/peak.svg" />
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <script type="module">
+      import * as T from 'three'
+      import { makeSky } from '/src/sky.js'
+      import { horizon, piste } from '/src/alpine.js'
+      import { scenery } from '/src/forest.js'
+      import { createJumper } from '/src/jumper.js'
+      import { height } from '/src/physics.js'
+      import { createMountain } from '/src/freeride.js'
+      const free = new URLSearchParams(location.search).has('fri')
+      const mountain = free ? createMountain(123456) : undefined
+      const jump = new URLSearchParams(location.search).has('jump')
+      const renderer = new T.WebGLRenderer({
+        canvas: document.getElementById('stage'),
+        antialias: true,
+        preserveDrawingBuffer: true,
+      })
+      renderer.setSize(1200, 630)
+      renderer.setPixelRatio(2)
+      const scene = new T.Scene(),
+        camera = new T.PerspectiveCamera(43, 1200 / 630, 0.07, 5700)
+      const sun = new T.DirectionalLight(0xfff2de, 3.32)
+      sun.position.set(12, 19, 4)
+      scene.add(sun, new T.HemisphereLight(0xa5ceff, 0xb7d2ff, 2.4))
+      scene.fog = new T.FogExp2(0xb5cee8, 0.012)
+      const { uniforms } = makeSky(renderer)
+      const sky = horizon(scene, false, uniforms)
+      const { parts } = piste(scene, false, mountain, uniforms)
+      const forest = scenery(scene, false, mountain)
+      const j = createJumper(uniforms, mountain ?? { obstacles: [] })
+      scene.add(j.root)
+      const x = 0,
+        s = 0,
+        ground = height(x, s)
+      j.root.position.set(x, ground + 0.39, -s)
+      j.root.rotation.set(0.004, -0.31, -0.13, 'YXZ')
+      j.pose(0.05, 0.42, 1, 0)
+      camera.position.set(1.65, ground + 1.42, -s + 2.94)
+      camera.lookAt(x, ground + 0.93, -s - 0.2)
+      camera.setViewOffset(1200, 630, -314, 0, 1200, 630)
+      if (free) {
+        j.root.rotation.set(-0.24, -0.42, 0.39, 'YXZ')
+        j.pose(-0.56, 0.27, 0.42, 0)
+        camera.position.set(1.98, ground + 1.95, -s + 3.08)
+        camera.lookAt(x, ground + 0.88, -s - 0.18)
+      }
+      if (jump) {
+        j.root.position.set(x, ground + 30.5, -s)
+        j.root.rotation.set(0.05, -0.52, -0.08, 'YXZ')
+        j.pose(0.02, 1, 1, 0)
+        camera.position.set(2.33, ground + 31.22, -s + 3.36)
+        camera.lookAt(x, ground + 31.01, -s - 0.1)
+        camera.setViewOffset(1200, 630, -306, 0, 1200, 630)
+      }
+      sky.position.copy(camera.position)
+      forest(s)
+      renderer.shadowMap.enabled = true
+      sun.castShadow = true
+      sun.shadow.mapSize.set(1024, 1024)
+      sun.shadow.bias = -0.0001
+      sun.shadow.normalBias = 0.012
+      renderer.render(scene, camera)
+      const logo = new Image()
+      logo.src = '/peak.svg'
+      await logo.decode()
+      await Promise.all([
+        document.fonts.load('400 64px "Racing Sans One"'),
+        document.fonts.load('italic 800 154px "Barlow Condensed"'),
+        document.fonts.load('700 28px "Barlow Condensed"'),
+      ])
+      const canvas = document.createElement('canvas')
+      canvas.width = 1200
+      canvas.height = 630
+      const c = canvas.getContext('2d')
+      function shape(color, pts) {
+        c.fillStyle = color
+        c.beginPath()
+        pts.forEach(([x, y]) => c.lineTo(x, y))
+        c.closePath()
+        c.fill()
+      }
+      function poster(general) {
+        c.drawImage(renderer.domElement, 0, 0, 1200, 630)
+        const fade = c.createLinearGradient(0, 545, 0, 630)
+        fade.addColorStop(0, '#06336600')
+        fade.addColorStop(1, '#0824483b')
+        c.fillStyle = fade
+        c.fillRect(0, 0, 1200, 630)
+        const g = c.createLinearGradient(50, 50, 630, 630)
+        g.addColorStop(0, '#133658')
+        g.addColorStop(1, '#071d37')
+        shape(g, [
+          [0, 0],
+          [732, 0],
+          [564, 630],
+          [0, 630],
+        ])
+        shape('#ef3424', [
+          [697, 0],
+          [720, 0],
+          [550, 630],
+          [527, 630],
+        ])
+        shape('#ffffff18', [
+          [737, 0],
+          [767, 0],
+          [600, 630],
+          [567, 630],
+        ])
+        shape('#ffffff0a', [
+          [0, 0],
+          [361, 0],
+          [190, 630],
+          [0, 630],
+        ])
+        c.drawImage(logo, 60, 56, 97, 61)
+        c.fillStyle = '#fff'
+        c.font = '400 71px "Racing Sans One"'
+        c.letterSpacing = '-2.5px'
+        c.fillText('LOMMEHOPP', 165, 111)
+        c.letterSpacing = '3px'
+        c.font = '700 27px "Barlow Condensed"'
+        c.fillStyle = '#bfd9ed'
+        c.fillText(
+          free ? 'FRIKJØRING    /    POENG' : jump ? 'SKIHOPP    /    LENGDE' : 'GRANSKARET    /    33,6 M',
+          69,
+          163,
+        )
+        c.letterSpacing = '0px'
+        c.fillStyle = '#ffffff'
+        if (general) {
+          c.font = 'italic 800 88px "Barlow Condensed"'
+          c.fillText(free ? 'FINN DIN' : jump ? 'HVOR LANGT' : 'FINN RASKESTE', 58, 296)
+          c.fillText(free ? 'EGEN LINJE' : jump ? 'HOPPER DU?' : 'VEI NED!', 58, 386)
+        }
+        shape('#fa3825', [
+          [73, 455],
+          [511, 455],
+          [487, 545],
+          [49, 545],
+        ])
+        c.font = 'italic 800 42px "Barlow Condensed"'
+        c.fillStyle = '#fff'
+        c.fillText(
+          free
+            ? general
+              ? 'PRØV FJELLET'
+              : 'SLÅ REKORDEN!'
+            : jump
+              ? general
+                ? 'PRØV BAKKEN'
+                : 'HOPP LENGER!'
+              : general
+                ? 'SLIPP HOPPEREN'
+                : 'SLÅ TIDEN MIN!',
+          100,
+          515,
+        )
+        for (let i = 0; i < 2; i++) {
+          const x = 421 + i * 21
+          shape('#fff', [
+            [x, 481],
+            [x + 11, 481],
+            [x + 23, 499],
+            [x + 7, 517],
+            [x - 4, 517],
+            [x + 12, 499],
+          ])
+        }
+        return canvas.toDataURL()
+      }
+      window.poster = poster
+      window.digit = (str) => {
+        const a = document.createElement('canvas')
+        a.width = 110
+        a.height = 205
+        const k = a.getContext('2d')
+        k.font = str === 'm' ? 'italic 800 119px "Barlow Condensed"' : 'italic 800 171px "Barlow Condensed"'
+        k.textAlign = 'center'
+        k.fillStyle = 'white'
+        k.fillText(str, 55, 158)
+        return a.toDataURL()
+      }
+      window.done = true
+    </script>
+  </body>
+</html>

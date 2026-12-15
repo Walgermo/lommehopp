@@ -1,0 +1,389 @@
+import { createJump, stepJump, EDGE } from '../src/jump.js'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createApp } from '../server.mjs'
+import { createRun, step } from '../src/physics.js'
+
+function play(start, inputs = []) {
+  const run = createRun(start)
+  let index = 0,
+    steer = 0
+  for (let tick = 0; tick < 7200 && run.status === 'running'; tick++) {
+    if (inputs[index]?.[0] === tick) steer = inputs[index++][1]
+    step(run, steer)
+  }
+  return { start, inputs, status: run.status, ms: Math.round(run.ms) }
+}
+
+async function launch(t, options = {}) {
+  const server = createApp({ dbPath: ':memory:', trustProxy: false, ...options })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const close = () => new Promise((resolve) => server.close(resolve))
+  t.after(async () => {
+    if (server.listening) await close()
+  })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const api = base + '/api/scores'
+  const post = (body) =>
+    fetch(api, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const list = async (period) => {
+    const response = await fetch(api + '?period=' + period)
+    assert.equal(response.status, 200)
+    return (await response.json()).scores
+  }
+  return { base, api, close, post, list }
+}
+
+function temporary(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'lommehopp-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+test('Serveren beregner tiden fra styredata og beholder beste tid etter omstart', async (t) => {
+  const dbPath = join(temporary(t), 'scores.sqlite')
+  const { post, list, close } = await launch(t, { dbPath })
+  const runs = [
+    play(0),
+    play(-1, [
+      [0, 1],
+      [30, 0],
+    ]),
+  ].sort((a, b) => a.ms - b.ms)
+  const [fast, slow] = runs
+  assert.ok(runs.every((run) => run.status === 'finished'))
+  assert.ok(fast.ms < slow.ms)
+  const submit = async (name, run) => {
+    const response = await post({ name, start: run.start, inputs: run.inputs, ms: 1, rank: 1 })
+    assert.equal(response.status, 200)
+    return response.json()
+  }
+  assert.deepEqual(await submit('Åse', fast), { name: 'Åse', ms: fast.ms, rank: 1 })
+  assert.equal((await submit(' åse ', slow)).rank, 1)
+  assert.equal((await submit('Bob', slow)).rank, 2)
+  const expected = [
+    { name: 'Åse', ms: fast.ms },
+    { name: 'Bob', ms: slow.ms },
+  ]
+  assert.deepEqual(await list('day'), expected)
+  await close()
+  const next = await launch(t, { dbPath })
+  assert.deepEqual(await next.list('all'), expected)
+})
+
+test('Topplistene følger døgnet og mandag i Oslo over sommertidsskiftet', async (t) => {
+  let time = Date.parse('2026-03-28T22:59:00Z') // Saturday 23:59 CET
+  const { post, list } = await launch(t, { now: () => time })
+  const save = async (name) => assert.equal((await post({ name, start: 0, inputs: [] })).status, 200)
+  await save('Lørdag')
+  time = Date.parse('2026-03-29T21:59:00Z') // Sunday 23:59 CEST
+  await save('Søndag')
+  assert.deepEqual(
+    (await list('day')).map((x) => x.name),
+    ['Søndag'],
+  )
+  assert.equal((await list('week')).length, 2)
+  time += 60_000
+  assert.deepEqual(await list('day'), [])
+  assert.deepEqual(await list('week'), [])
+  await save('Mandag')
+  assert.equal((await list('week')).length, 1)
+  assert.equal((await list('all')).length, 3)
+})
+
+test('Ugyldige innspill, krasj og oppdiktede tider avvises', async (t) => {
+  const { post, list, api } = await launch(t)
+  const good = { name: 'Ada', start: 0, inputs: [] }
+  for (const change of [
+    { name: '<script>' },
+    { name: '  ' },
+    { name: 'a'.repeat(17) },
+    { start: 9.01 },
+    { start: null },
+    { inputs: null },
+    { inputs: [[10, 2]] },
+    {
+      inputs: [
+        [1, 0],
+        [1, 1],
+      ],
+    },
+    { inputs: [[1.2, 1]] },
+  ])
+    assert.equal((await post({ ...good, ...change })).status, 400)
+  assert.equal((await post({ ...good, inputs: [[7199, 1]] })).status, 422)
+  assert.equal((await post({ ...good, start: 9, ms: 1 })).status, 422)
+  assert.equal((await post({ ...good, extra: 'x'.repeat(132_000) })).status, 413)
+  assert.equal((await fetch(api, { method: 'POST', body: '{}' })).status, 415)
+  assert.equal((await fetch(api + '?period=constructor')).status, 400)
+  assert.deepEqual(await list('all'), [])
+})
+
+test('Forespørselsgrense og maksimalt 20 ulike navn per liste', async (t) => {
+  let time = Date.parse('2026-03-28T12:00:00Z')
+  const { post, list } = await launch(t, { now: () => time })
+  for (let i = 1; i <= 20; i++)
+    assert.equal((await post({ name: 'Test' + i, start: 0, inputs: [] })).status, 200)
+  assert.equal((await post({ name: 'Test21', start: 0, inputs: [] })).status, 429)
+  time += 60_000
+  assert.equal((await post({ name: 'Test21', start: 0, inputs: [] })).status, 200)
+  assert.equal((await list('all')).length, 20)
+})
+
+test('Kun filer fra dist er offentlig tilgjengelige', async (t) => {
+  const dist = temporary(t)
+  writeFileSync(join(dist, 'index.html'), '<main>Spill</main>')
+  const { base } = await launch(t, { dist })
+  assert.equal(await (await fetch(base)).text(), '<main>Spill</main>')
+  for (const path of ['/server.mjs', '/data/scores.sqlite', '/%2e%2e/server.mjs', '/src/physics.js']) {
+    assert.equal((await fetch(base + path)).status, 404)
+  }
+})
+
+test('Utfordringer krever et bekreftet løp og røper ingen profilopplysninger', async (t) => {
+  const dist = temporary(t)
+  const db = join(temporary(t), 'scores.sqlite')
+  writeFileSync(
+    join(dist, 'index.html'),
+    '<html><head><title>Spill</title></head><body data-mode="ready"></body></html>',
+  )
+  const live = await launch(t, { dist, dbPath: db })
+  const submit = (start) =>
+    fetch(live.base + '/api/challenge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ start, inputs: [], name: 'Usynlig', ms: 123 }),
+    })
+  assert.equal((await submit(5)).status, 422)
+  assert.equal((await fetch(live.base + '/duell/123.png')).status, 404)
+  const { ms, path } = await (await submit(0)).json()
+  assert.equal(ms, play(0).ms)
+  assert.equal(path, '/duell/' + ms)
+  assert.deepEqual(await live.list('day'), [])
+  await live.close()
+  const next = await launch(t, { dist, dbPath: db })
+  const html = await (await fetch(next.base + path)).text()
+  assert.ok(html.includes('property="og:image" content="' + next.base + path + '.png"'))
+  assert.ok(!html.includes('Usynlig'))
+  assert.ok(html.includes('data-target="' + ms + '"'))
+  const res = await fetch(next.base + path + '.png')
+  assert.equal(res.headers.get('content-type'), 'image/png')
+  const png = Buffer.from(await res.arrayBuffer())
+  assert.equal(png.readUInt32BE(16), 1200)
+  assert.equal(png.readUInt32BE(20), 630)
+})
+
+function jumpResult(start, takeOff = false) {
+  const run = createJump(start)
+  const inputs = []
+  while (run.status === 'running' && run.tick < 3600) {
+    const trigger = takeOff && !inputs.length && run.s >= EDGE - 1.6
+    if (trigger) inputs.push([run.tick, 2])
+    stepJump(run, trigger ? 2 : 0)
+  }
+  assert.equal(run.status, 'finished')
+  return { start, inputs, cm: run.cm }
+}
+
+function submitJump(base, data, api = 'scores') {
+  return fetch(base + '/api/' + api + '?sport=jump', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+}
+
+test('Lengste verifiserte hopp vinner hver periode, uavhengig av tidsjakten', async (t) => {
+  let now = Date.parse('2026-12-15T20:00:00Z')
+  const dbPath = join(temporary(t), 'scores.sqlite')
+  const live = await launch(t, { dbPath, now: () => now })
+  const [short, long] = [jumpResult(0), jumpResult(0, true)].sort((a, b) => a.cm - b.cm)
+  assert.ok(short.cm < long.cm)
+  const save = async (name, run) => {
+    const response = await submitJump(live.base, {
+      name,
+      start: run.start,
+      inputs: run.inputs,
+      ms: 30000,
+      cm: 30000,
+    })
+    assert.equal(response.status, 200)
+    return response.json()
+  }
+  assert.deepEqual(await save('Åse', long), { name: 'Åse', ms: long.cm, rank: 1 })
+  assert.equal((await save('åSE', short)).rank, 1)
+  assert.equal((await save('Bob', short)).rank, 2)
+  assert.deepEqual(await (await fetch(live.api + '?sport=jump')).json(), {
+    scores: [
+      { name: 'Åse', ms: long.cm },
+      { name: 'Bob', ms: short.cm },
+    ],
+  })
+  assert.deepEqual(await live.list('all'), [])
+  assert.equal((await live.post({ name: 'Åse', start: 0, inputs: [] })).status, 200)
+  now += 24 * 3600 * 1000
+  assert.equal((await save('Bob', long)).rank, 1)
+  await live.close()
+  const next = await launch(t, { dbPath, now: () => now })
+  const jumps = async (period) =>
+    (await (await fetch(next.api + '?sport=jump&period=' + period)).json()).scores
+  const bob = { name: 'Bob', ms: long.cm }
+  assert.deepEqual(await jumps('day'), [bob])
+  for (const period of ['week', 'all'])
+    assert.deepEqual(await jumps(period), [bob, { name: 'Åse', ms: long.cm }])
+  assert.deepEqual(await next.list('all'), [{ name: 'Åse', ms: play(0).ms }])
+})
+
+test('Hopp har heltallig avsats, høyst én sats og krever godkjent landing', async (t) => {
+  const { base, api } = await launch(t)
+  const good = { name: 'Ravn', start: 0, inputs: [] }
+  for (const change of [
+    { start: 0.5 },
+    { start: -10 },
+    {
+      inputs: [
+        [0, 2],
+        [1, 2],
+      ],
+    },
+    { inputs: [[0, -2]] },
+    { inputs: [[3600, 0]] },
+  ]) {
+    assert.equal((await submitJump(base, { ...good, ...change })).status, 400)
+  }
+  assert.equal((await fetch(api + '?sport=ukjent')).status, 400)
+  assert.equal((await submitJump(base, { ...good, inputs: [[3599, 1]] })).status, 422)
+  for (const endpoint of ['scores', 'challenge']) {
+    assert.equal((await submitJump(base, { ...good, inputs: [[0, 1]], cm: 10000 }, endpoint)).status, 422)
+  }
+  assert.deepEqual(await (await fetch(api + '?sport=jump')).json(), { scores: [] })
+})
+
+test('Lenker og delingskort viser verifisert hopplengde i meter uten å legge inn navn', async (t) => {
+  const dist = temporary(t)
+  const dbPath = join(temporary(t), 'scores.sqlite')
+  writeFileSync(join(dist, 'index.html'), '<html><head><title>Spill</title></head><body></body></html>')
+  const live = await launch(t, { dbPath, dist })
+  const { start, inputs, cm } = jumpResult(0, true)
+  const path = '/hopp/' + cm
+  assert.equal((await fetch(live.base + path)).status, 404)
+  const challenge = await submitJump(live.base, { start, inputs, ms: 1, name: 'Usynlig' }, 'challenge')
+  assert.deepEqual(await challenge.json(), { ms: cm, path })
+  await live.close()
+  const { base, api } = await launch(t, { dbPath, dist })
+  assert.deepEqual(await (await fetch(api + '?sport=jump')).json(), { scores: [] })
+  assert.equal((await fetch(base + '/duell/' + cm + '?sport=jump')).status, 404)
+  const home = await (await fetch(base + '/?hopp')).text()
+  assert.ok(home.includes(base + '/hopp.png'))
+  assert.equal((await fetch(base + '/hopp.png', { method: 'HEAD' })).headers.get('content-type'), 'image/png')
+  const html = await (await fetch(base + path)).text()
+  assert.ok(html.includes('data-target="' + cm + '"'))
+  assert.ok(html.includes('Hopper du lenger enn ' + (cm / 100).toFixed(2).replace('.', ',') + ' m'))
+  assert.ok(html.includes('property="og:image" content="' + base + path + '.png"'))
+  assert.ok(!html.includes('Usynlig'))
+  const img = await fetch(base + path + '.png')
+  assert.equal(img.headers.get('content-type'), 'image/png')
+  const png = Buffer.from(await img.arrayBuffer())
+  assert.equal(png.readUInt32BE(16), 1200)
+  assert.equal(png.readUInt32BE(20), 630)
+})
+
+test('Topplisten spiller av sideveis len og skivinkel samtidig', async (t) => {
+  const { post } = await launch(t)
+  const run = play(0, [
+    [609, 5],
+    [649, 0],
+  ])
+  assert.equal(run.status, 'finished')
+  const response = await post({ ...run, name: 'Svev' })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).ms, run.ms)
+  assert.notEqual(run.ms, play(0).ms)
+  assert.equal((await post({ name: 'Ugyldig', start: 0, inputs: [[1, 6]] })).status, 400)
+})
+
+test('Frikjøring kontrolleres på serveren og topplister og delingskort er knyttet til fjellkoden', async (t) => {
+  const { base } = await launch(t)
+  function post(route, seed, start = 0) {
+    return fetch(base + '/api/' + route + '?sport=fri&seed=' + seed, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ start, name: 'Snø', inputs: [], ms: 55555 }),
+    })
+  }
+  assert.equal((await post('scores', 99)).status, 400)
+  assert.equal((await post('scores', 123456, -6)).status, 422)
+  const result = await (await post('scores', 123456)).json()
+  assert.equal(result.rank, 1)
+  assert.equal(result.ms, 887)
+  const api = base + '/api/scores?sport=fri&seed='
+  for (const period of ['day', 'week', 'all']) {
+    assert.equal((await (await fetch(api + '123456&period=' + period)).json()).scores[0].ms, result.ms)
+    assert.deepEqual((await (await fetch(api + '123457&period=' + period)).json()).scores, [])
+  }
+  const card = await (await post('challenge', 123456)).json()
+  assert.equal(card.path, '/fri/123456/' + result.ms)
+  const html = await (await fetch(base + card.path)).text()
+  assert.ok(
+    html.includes('data-target="' + result.ms + '"') &&
+      html.includes('Ravnhøa') &&
+      html.includes(card.path + '.png'),
+  )
+  assert.equal((await fetch(base + card.path + '.png')).headers.get('content-type'), 'image/png')
+  assert.equal((await fetch(base + card.path.replace('123456', '123457'))).status, 404)
+})
+
+test('Åpen tur verifiserer sprett, deling og stopptid på egen toppliste', async (t) => {
+  const { base } = await launch(t)
+  const path = '?sport=tur&seed=123456'
+  const { createDescent, LIMIT } = await import('../src/wild.js')
+  const { startFree, stepFree } = await import('../src/freeride.js')
+  const m = createDescent(123456),
+    r = startFree(0, m)
+  const inputs = [[200, 16]]
+  while (r.tick < 1050 && r.status === 'running') stepFree(r, r.tick === 200 ? 16 : 0, m)
+  assert.ok(r.points > 0 && r.hopTick === 201)
+  const post = (route, ticks) =>
+    fetch(base + '/api/' + route + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ start: 0, name: 'Test', inputs, ticks, ms: 999999 }),
+    })
+  assert.equal((await post('scores', LIMIT + 1)).status, 400)
+  assert.equal((await post('scores', undefined)).status, 400)
+  assert.equal((await (await post('scores', r.tick)).json()).ms, r.points)
+  const card = await (await post('challenge', r.tick)).json()
+  assert.equal(card.path, '/tur/123456/' + r.points)
+  const html = await (await fetch(base + card.path)).text()
+  assert.ok(html.includes(card.path + '.png'))
+  assert.equal((await fetch(base + card.path + '.png')).status, 200)
+  assert.deepEqual((await (await fetch(base + '/api/scores?sport=fri&seed=123456')).json()).scores, [])
+})
+
+test('Serveren verifiserer turen etter oppretting og avviser videre kjøring etter skredfall', async (t) => {
+  const { base } = await launch(t)
+  const post = (until) =>
+    fetch(base + '/api/challenge?sport=tur&seed=123456', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        start: 0,
+        inputs: [
+          [211, 1],
+          [until, 0],
+        ],
+        ticks: 1886,
+      }),
+    })
+  assert.equal((await (await post(300)).json()).ms, 88)
+  assert.equal((await post(410)).status, 422)
+})

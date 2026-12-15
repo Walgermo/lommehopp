@@ -1,0 +1,13 @@
+.git
+.env*
+*.sqlite*
+*.log
+data/
+artifacts/
+model/
+docs/
+test/
+tools/
+coverage/
+dist/
+node_modules/

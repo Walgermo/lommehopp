@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "regions": ["arn1"],
+  "functions": {
+    "api/game.mjs": {
+      "includeFiles": "{dist/index.html,cards/**}",
+      "maxDuration": 30
+    }
+  },
+  "routes": [
+    { "src": "/(index\\.html)?$", "dest": "/api/game" },
+    { "src": "/(api/(scores|challenge)|hopp\\.png|(duell|hopp|fri|tur)/.*)$", "dest": "/api/game" },
+    { "handle": "filesystem" }
+  ]
+}
