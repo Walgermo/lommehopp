@@ -31,6 +31,7 @@ import {
   SECOND,
   KPH,
 } from './physics.js'
+import { modePicker } from './mode-picker.js'
 import * as sound from './audio.js'
 const menuSnow = winterMenus()
 const touch = matchMedia('(pointer: coarse)')
@@ -196,6 +197,8 @@ setSound()
 // One activation on entry. A same-tab mode link replaces the document,
 // so carry a single-use destination across the navigation.
 const welcome = $('welcome')
+const picker = $('modePicker')
+const quietMotion = matchMedia('(prefers-reduced-motion: reduce)')
 let continued = false
 try {
   continued = sessionStorage.getItem('next-mode') === location.href
@@ -215,12 +218,17 @@ welcome.hidden = reviewing || continued
 function startAudio(event) {
   if (welcome.hidden && mode === 'ready' && !document.hidden && !reviewing) sound.unlock(!!event?.isTrusted)
 }
+function showStart() {
+  pullback = quietMotion.matches ? 0 : 0.62
+  resized = true
+}
+const chooseMode = modePicker(picker, all('#sports > a'), quietMotion, showStart)
 function enterGame() {
   if (welcome.hidden) return
   sound.unlock()
   welcome.hidden = true
-  pullback = quietMotion.matches ? 0 : 0.62
-  resized = true
+  if (home && !jump && !free) chooseMode()
+  else showStart()
 }
 welcome.onclick = enterGame
 if (continued && !reviewing) sound.unlock()
@@ -408,7 +416,6 @@ function change(next) {
 let cuts = [],
   cancelFilm,
   movieFile
-const quietMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const cameraButton = $('replayCamera')
 const cameraNames = Object.keys(cameras)
 let cameraChoice = 'auto'
@@ -1348,7 +1355,11 @@ function loop(now) {
   requestAnimationFrame(loop)
   const dt = clamp((now - last) / 1000, 0, 0.12)
   last = now
-  if (!document.hidden) menuSnow(now)
+  // The three small clips replace the live scene while the picker is open.
+  if (picker.open && !document.hidden) {
+    sound.gateWind(jump, free, start)
+    if (!resized) return
+  } else if (!document.hidden) menuSnow(now)
   if (paused || hold || document.hidden || cancelFilm) return
   elapsed += dt
   // Leave the physics loop at full cadence. Limit GPU work only while idle.
@@ -1469,7 +1480,7 @@ function loop(now) {
     frames,
     shot,
     mode === 'result' ? orbitTime : 0,
-    welcome.hidden ? pullback / 0.62 : 1,
+    welcome.hidden && !picker.open ? pullback / 0.62 : 1,
   )
   if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
   sound.avalanche(snowMix, mode === 'coast' || shot === 'macro')

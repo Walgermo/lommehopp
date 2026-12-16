@@ -267,6 +267,7 @@ const mime = {
   '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
 }
@@ -276,9 +277,9 @@ async function serveFile(req, res, root, path) {
   const file = resolve(root, path === '/' ? 'index.html' : path.slice(1))
   const type = mime[extname(file)]
   if (!type || !file.startsWith(root + sep)) throw new Rejection(404, 'Finner ikke filen.')
-  // Production serves music from the CDN. Support the same byte probes,
-  // seeking and loop restarts in standalone WebKit without buffering the song.
-  if (type === 'audio/mpeg') {
+  // Production serves media from the CDN. Support the same byte probes,
+  // seeking and loop restarts in standalone WebKit without buffering the entire file.
+  if (type === 'audio/mpeg' || type === 'video/mp4') {
     const info = await stat(file).catch(() => null)
     if (!info?.isFile() || !info.size) throw new Rejection(404, 'Finner ikke filen.')
     const { size } = info
@@ -297,9 +298,9 @@ async function serveFile(req, res, root, path) {
       ...(partial && { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size }),
     })
     if (req.method === 'HEAD') return res.end()
-    const audio = createReadStream(file, { start, end })
-    res.once('close', () => audio.destroy())
-    audio.on('error', () => res.destroy()).pipe(res)
+    const stream = createReadStream(file, { start, end })
+    res.once('close', () => stream.destroy())
+    stream.on('error', () => res.destroy()).pipe(res)
     return
   }
   const content = await readFile(file).catch((err) => {

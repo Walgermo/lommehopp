@@ -25,6 +25,7 @@ try {
     await p.goto(base + (mobile ? '?hopp' : ''))
     await p.waitForSelector('#loading', { state: 'hidden' })
     await p.click('#welcome')
+    if (await p.isVisible('#modePicker')) await p.click('[data-preview=fjellside]')
     const click = (selector) => p.locator(selector).click()
     const frames = () =>
       p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))
@@ -65,6 +66,7 @@ try {
     await p.goto(base + (mobile ? '' : '?hopp'))
     await p.waitForSelector('#loading', { state: 'hidden' })
     await p.click('#welcome')
+    if (await p.isVisible('#modePicker')) await p.click('[data-preview=fjellside]')
     await click('#visual')
     assert.equal(await p.getAttribute('[data-sky=sno]', 'aria-pressed'), 'true')
     assert.equal(await p.getAttribute('[data-tier=ytelse]', 'aria-pressed'), 'true')

@@ -38,7 +38,7 @@ All modes share a separate **Beste fall** leaderboard. The server replays the im
 | **P / F / K** | After a run, watch the replay, crash or highlights. |
 | **D** | Share a valid result as a challenge. |
 
-Tap, click or press Enter or Space to enter the start area and enable audio. “Fjorden at Dusk” starts at one of eight musical phrases before a run and on the results screen. A second press of Space releases the jumper after you choose a starting position.
+Tap, click or press Enter or Space to enable audio and choose a mode. Use the arrow keys and Enter or tap a preview. Direct links to a mode or challenge skip the picker. “Fjorden at Dusk” starts at one of eight musical phrases before a run and on the results screen. Space releases the jumper after you choose a starting position.
 
 Try [Ravnhøa](https://lommehopp.com/?fri=123456) with headphones. Hold a long turn in deep snow and listen for loose snow behind you. As it closes in, the music fades down. Release the turn when **Løssnø · Rett opp** appears to give the jumper a chance to recover.
 

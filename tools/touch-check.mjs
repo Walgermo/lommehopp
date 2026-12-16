@@ -43,6 +43,7 @@ try {
     })
     await frame(2)
     await p.locator('#welcome').tap()
+    if (await p.isVisible('#modePicker')) await p.locator('[data-preview=fjellside]').tap()
   }
   const tap = (sel) => p.locator(sel).tap()
   await open('')

@@ -3264,7 +3264,7 @@ body:not([data-mode='ready']) #credits {
 
 /* One full-screen touch target above the live snow. Keep inactive controls
    out of both hit testing and keyboard navigation until the first gesture. */
-body:has(#welcome:not([hidden])) > :not(#welcome, #loading, #view, #shade) {
+body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker, #loading, #view, #shade) {
   visibility: hidden;
 }
 #welcome {
@@ -3348,3 +3348,127 @@ body:has(#welcome:not([hidden])) > :not(#welcome, #loading, #view, #shade) {
 }
 #graphics .preferences { display: flex; align-items: center; gap: 10px; }
 #graphics .preferences button { flex: 1; padding-inline: 6px; height: 48px; margin: 0; }
+
+/* The opening picker uses the live mountain as a backdrop. */
+#modePicker {
+  --gutter: clamp(12px, 1.6vw, 22px);
+  width: min(1210px, 100vw);
+  max-width: none;
+  max-height: 100dvh;
+  padding: max(18px, env(safe-area-inset-top)) max(min(4vw, 52px), env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(min(4vw, 52px), env(safe-area-inset-left));
+  border: none;
+  border-radius: 0;
+  color: white;
+  background: none;
+  box-shadow: none;
+}
+#modePicker::backdrop {
+  background: linear-gradient(#081e3fd9, #0c26499c 60%, #061b3ac7);
+  backdrop-filter: blur(8px);
+}
+#modeTitle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .23em;
+  margin: 0 0 clamp(20px, 4.5dvh, 44px);
+  font-size: clamp(42px, min(7vw, 11dvh), 82px);
+  text-shadow: 0 .055em #112d51, 0 .09em .21em #071d40a6;
+}
+#modeTitle img {
+  width: 1.15em;
+  filter: drop-shadow(0 .055em #112d51);
+}
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gutter);
+}
+.modes button {
+  display: grid;
+  position: relative;
+  text-align: left;
+  height: auto;
+  padding: 0;
+  gap: 0;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto 1fr;
+  border: 1px solid #c4e1ff80;
+  background: linear-gradient(125deg, #1b3b60, #0b213d);
+  box-shadow: 0 9px 19px #02173255;
+  border-radius: clamp(14px, 1.6vw, 21px);
+  overflow: hidden;
+  touch-action: manipulation;
+  transition: transform .18s, border-color .18s;
+}
+.modes video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/10;
+  object-fit: cover;
+  grid-column: 1 / -1;
+  pointer-events: none;
+  background: #345574;
+}
+.modes span {
+  padding: var(--gutter) 0 calc(var(--gutter) * 1.12) var(--gutter);
+  color: #d1e5fb;
+  text-wrap: balance;
+  font: 600 clamp(14px, 1.35vw, 17px)/1.25 Barlow, sans-serif;
+}
+.modes strong {
+  display: flex;
+  gap: .26em;
+  align-items: center;
+  color: white;
+  font: italic 800 clamp(26px, 3vw, 40px)/1 var(--sport);
+  text-transform: uppercase;
+  margin-bottom: .16em;
+}
+.modes strong svg {
+  width: .8em;
+  height: .8em;
+}
+.modes button > svg {
+  color: #ff5139;
+  width: clamp(19px, 2vw, 28px);
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0 var(--gutter) 0 6px;
+}
+.modes button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 4px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .modes button:hover {
+    border-color: white;
+    transform: translateY(-5px);
+  }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-width: 550px) {
+  #modePicker { width: min(100%, 570px); }
+  .modes { grid-template-columns: 1fr; }
+  .modes button { grid-template-columns: 40% 1fr auto; grid-template-rows: auto; }
+  .modes video {
+    grid-column: 1;
+    height: 100%;
+    min-height: clamp(96px, 17dvh, 158px);
+    aspect-ratio: auto;
+  }
+  .modes strong { font-size: clamp(22px, 6.4vw, 32px); }
+  .modes span { font-size: clamp(14px, 3.7vw, 17px); }
+  .modes button > svg { margin: 0 9px 0 3px; width: 17px; }
+}
+@media (max-height: 480px) and (min-width: 551px) {
+  #modePicker { padding-block: 12px; }
+  #modeTitle { font-size: 36px; margin-bottom: 14px; }
+  .modes video { height: min(43dvh, 16vw); }
+  .modes span { padding-block: 9px; }
+  .modes strong { font-size: clamp(20px, 3.5vw, 25px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modes button { transition: none; }
+  .modes button:hover { transform: none; }
+}

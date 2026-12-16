@@ -99,6 +99,7 @@ try {
   })
   await frame(page, 2)
   await page.click('#welcome')
+  await page.click('[data-preview=fjellside]')
   await page.click('#drop')
   for (let i = 0; i < 62; i++) if ((await frame(page, 5))[0] === 'result') break
   await page.getByText(/Lagret · Kontroll/).waitFor({ timeout: 6000 })
