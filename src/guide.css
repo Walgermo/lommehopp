@@ -1,0 +1,133 @@
+@import '@fontsource/barlow/latin-600.css';
+@import '@fontsource/barlow/latin-700.css';
+@import '@fontsource/barlow-condensed/latin-800-italic.css';
+@import '@fontsource/racing-sans-one/latin-400.css';
+
+body {
+  margin: 0;
+  font:
+    600 18px/1.5 Barlow,
+    sans-serif;
+  color: #102843;
+  background: linear-gradient(#d5eaff, #f5faff 900px);
+}
+header {
+  background: #102843;
+}
+main,
+nav,
+footer {
+  width: min(1120px, 90%);
+  margin: auto;
+}
+nav,
+footer,
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+}
+nav,
+footer {
+  justify-content: space-between;
+  padding: 18px 0;
+  flex-wrap: wrap;
+}
+nav a {
+  color: white;
+  text-decoration: none;
+}
+.brand {
+  font:
+    400 clamp(20px, 4vw, 32px) 'Racing Sans One',
+    sans-serif;
+}
+.play {
+  padding: 9px 16px;
+  border-radius: 12px;
+  background: #cc2918;
+}
+a {
+  color: #064c83;
+  text-underline-offset: 0.2em;
+  font-weight: 700;
+}
+a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+a:focus-visible {
+  outline: 3px solid #dc6a00;
+  outline-offset: 4px;
+}
+h1,
+h2 {
+  font:
+    italic 800 clamp(32px, 4vw, 38px)/1.1 'Barlow Condensed',
+    sans-serif;
+  margin: 1.1em 0 0.4em;
+}
+h1 {
+  font-size: clamp(42px, 6vw, 70px);
+  margin-top: 0.72em;
+}
+.intro {
+  font-size: clamp(19px, 2vw, 22px);
+  max-width: 70ch;
+}
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 22px;
+  margin: 36px auto 52px;
+}
+section {
+  border-radius: 18px;
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 6px 24px #12365c14;
+  padding: 0 24px 20px;
+  display: flex;
+  flex-direction: column;
+}
+section img {
+  margin: 0 -24px;
+  width: calc(100% + 48px);
+  aspect-ratio: 16/9;
+  object-fit: cover;
+}
+section h2 {
+  margin-top: 0.6em;
+}
+section p {
+  margin: 0 0 16px;
+}
+section a {
+  margin-top: auto;
+  padding: 10px 0;
+}
+article {
+  max-width: 70ch;
+  margin: auto;
+}
+li {
+  margin: 0.5em 0;
+}
+footer {
+  margin-top: 50px;
+  border-top: 1px solid #c0d5e4;
+}
+footer a {
+  padding: 10px 0;
+}
+@media (max-width: 860px) {
+  .modes {
+    grid-template-columns: 1fr;
+  }
+  main {
+    max-width: 560px;
+  }
+  .play {
+    padding: 9px 12px;
+  }
+}

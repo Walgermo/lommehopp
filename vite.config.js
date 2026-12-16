@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { defineConfig } from 'vite'
 import { createApp } from './server.mjs'
 export default defineConfig({
+  build: { rolldownOptions: { input: ['index.html', 'spillguide.html'] } },
   plugins: [
     {
       name: 'local-scores',

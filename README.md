@@ -1,52 +1,93 @@
-# Lommehopp
+[![Lommehopp — a red toy ski jumper at sunrise in Granskaret. Click to play.](docs/start.jpg)](https://lommehopp.com/)
 
-**[Play at lommehopp.com](https://lommehopp.com/)** · [Norsk spillguide](docs/GUIDE.md) · [Run locally](#run-locally) · [Hosting](SERVER.md)
+<p align="center">
+  <strong><a href="https://lommehopp.com/">Play Lommehopp</a></strong> ·
+  <a href="https://lommehopp.com/duell/6343">Beat 6.343 seconds</a> ·
+  <a href="https://lommehopp.com/spillguide.html">Norsk spillguide</a> ·
+  <a href="#run-locally">Run locally</a>
+</p>
 
-A Norwegian browser game about a rubber ski jumper on a single 21 cm metal ski. Move the toy a few centimetres at the start and the same downhill run can end in a record, a clean jump or a face full of powder.
+**Remember the little rubber ski jumper?** You packed a ramp out of snow, lined up the metal ski and let go. Lommehopp brings that Norwegian winter toy to the browser. This time you can lean into a turn, save a landing and watch the whole disaster from a drone.
 
-[![A red ski jumper between Norwegian flags at the start of Granskaret in the morning sun](docs/granskaret.jpg)](https://lommehopp.com/?vaer=morgen)
+The game is in Norwegian. Play with a keyboard or touch in a WebGL 2 browser. Pick a public nickname for your first run. No account required.
 
-## Pick a challenge
+## Pick a line
 
-| Mode | How to play |
-| --- | --- |
-| [**Fjellside** · Downhill](https://lommehopp.com/) | Race the clock down Granskaret. Try a straight run from the middle, then move 32 cm left to catch the icy channel. |
-| [**Hoppbakke** · Ski jumping](https://lommehopp.com/?hopp) | Pick one of 19 start gates. Tap **Sats** or press Space once just before the edge. Adjust the ski in flight and land upright. The red line marks 3 metres. |
-| [**Frikjøring** · Freeride](https://lommehopp.com/?fri) | Choose your own line above the tree line on a steep Norwegian mountainside. Link turns, near misses and landings for up to ten minutes. A new mountain appears each day at midnight in Oslo. Share the six-digit mountain code to ride the same terrain again. |
+| [Fjellside](https://lommehopp.com/duell/6343) | [Hoppbakke](https://lommehopp.com/?hopp) | [Frikjøring](https://lommehopp.com/?fri) |
+| :--- | :--- | :--- |
+| <a href="https://lommehopp.com/duell/6343"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fjellside.webp"><img src="public/modus/fjellside.webp" alt="Carving through the spruce forest at dawn"></picture></a> | <a href="https://lommehopp.com/?hopp"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/hoppbakke.webp"><img src="public/modus/hoppbakke.webp" alt="Taking off from a handmade snow ramp"></picture></a> | <a href="https://lommehopp.com/?fri"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fri.webp"><img src="public/modus/fri.webp" alt="Dropping into fresh powder above the fjord"></picture></a> |
+| **Downhill** · Race the clock through 33.6 m of snow, ice and trees in Granskaret. | **Ski jumping** · Pick one of 19 gates. Time a single push and land on your ski. | **Freeride** · Link turns, close passes and jumps above a fjord for up to ten minutes. |
 
-| [Hagehoppet · in flight](https://lommehopp.com/?hopp) | [Ravnhøa · night run](https://lommehopp.com/?fri=123456&natt) |
-| --- | --- |
-| [![The jumper sailing past a measuring tape at Hagehoppet](docs/hagehoppet.jpg)](https://lommehopp.com/?hopp) | [![A headlamp lighting the snow below the northern lights on Ravnhøa](docs/ravnhoa.jpg)](https://lommehopp.com/?fri=123456&natt) |
+**Your first challenge** · [Can you beat 6.343 seconds without steering?](https://lommehopp.com/duell/6343) That's the time from a dead-centre drop in Granskaret. Move the start a few centimetres and let gravity do the rest.
 
-The game is in Norwegian. Use a WebGL 2 browser with a keyboard or touch controls. On a touchscreen, drag to choose your start, tap **Slipp hopperen** to drop and press either side of the slope to steer.
+<details>
+<summary>A hint, and a reliable way to crash</summary>
 
-In Fjellside and Frikjøring, tap **Hopp** beside the right arrow to jump. Hold it to lift the ski tip in the air, slide up to lower it and release to stop adjusting. You can keep steering with your other thumb. In **Hoppbakke**, the arrow shows where the wind blows. All players face the same wind at the same point on the hill. The leaderboard adds distance, the three counting judges’ marks and wind compensation. The red 3 m line is worth 60 points. Earlier distance-only records are under **Lengdearkiv**.
+An exact start 8 cm to the right finishes in 6.240 seconds in the current simulation. Try 40 cm to the right for a very short trip to a tree. Press **F** to see where it all went wrong.
 
-All modes share a separate **Beste fall** leaderboard. The server replays the impact and scores tumble distance, rotation and impact speed. A flight bonus rewards peak clearance and horizontal distance in the air after the crash. Landing headfirst multiplies the fall score by 1.5. In Frikjøring, **Lengste hopp** ranks the longest landed jump per player on each mountain for the day, week and all time. The server derives centimetres from the same verified run as the points. A lower-scoring run can set a distance record. Updated terrain uses a separate leaderboard so competitors ski the same obstacles. Earlier runs retain their original terrain for review.
+</details>
 
-### Keyboard controls
+## How to play
 
-| Key | Action |
-| --- | --- |
-| **← / →** | Choose the start position or gate, then lean during a run. |
-| **Space** | Drop the jumper. Press again to hop off the snow or time your takeoff in Hoppbakke. |
-| **↑ / ↓** | Lower or raise the tip of the ski in flight. |
-| **Esc** | Pause, or skip a replay or crash sequence. |
-| **R** | Return to the start and reposition the jumper. |
-| **H / G / T** | At the start, open help, graphics and weather, or the leaderboard. |
-| **B** | Toggle both menu and freeride music. |
-| **P / F / K** | After a run, watch the replay, crash or highlights. |
-| **D** | Share a valid result as a challenge. |
+Tap **Trykk for å starte** or press **Enter**. Choose a preview by tapping it or using the arrow keys and Enter. Direct links to a jump, mountain or challenge skip the picker. You can mute the game in the picker and use **Esc** to go back.
 
-Tap, click or press Enter or Space to enable audio and choose a mode. Use the arrow keys and Enter or tap a preview. Direct links to a mode or challenge skip the picker. “Fjorden at Dusk” starts at one of eight musical phrases before a run and on the results screen. Space releases the jumper after you choose a starting position.
+| Action | Keyboard | Touch |
+| --- | --- | --- |
+| Choose your start | ← → | Drag on the snow or the slider |
+| Release the toy | Space | **Slipp hopperen** |
+| Lean into a turn | ← → | Hold either side of the slope |
+| Hop off the snow | Space | **Hopp** beside the right arrow |
+| Take off in Hoppbakke | Tap Space once just before the edge | Tap **Sats** once |
+| Lower / raise the ski tip | ↑ / ↓ | Hold **Hopp** to raise, slide up to lower. In Hoppbakke use **Senk** / **Løft**. |
+| Pause or skip a replay | Esc | Pause or **Hopp over** |
+| Return to the start | R | Circular arrow |
 
-Try [Ravnhøa](https://lommehopp.com/?fri=123456) with headphones. Hold a long turn in deep snow and listen for loose snow behind you. As it closes in, the music fades down. Release the turn when **Løssnø · Rett opp** appears to give the jumper a chance to recover.
+<details>
+<summary>Scoring, wind and the crash leaderboard</summary>
 
-In Frikjøring, open **Vær og grafikk → Låt i bakken** before a run or while paused. **Automatisk** rotates through “Fjord Breakbeat” and both versions of “Half-Down the Slope” between runs. Pick a specific track to keep it for every run. Your browser remembers the choice. Each track loops during the run. Press **B** to toggle music separately from sound effects.
+- **Hoppbakke** rewards distance, style and wind compensation. Start at gate 10 and aim to push about 10 cm before the edge. The red 3 m line earns 60 distance points. Each centimetre adds or costs 0.3 points. Five judges score your takeoff, flight and landing. The middle three marks count. Only upright landings qualify.
+- **Frikjøring** gets a new mountain at midnight in Oslo. Share its six-digit code to ride the same terrain. Each mountain has separate points and **Lengste hopp** rankings, so a shorter run can still win the longest landed jump.
+- **Beste fall** is one crash leaderboard across all three modes. The game measures tumble distance, rotation, impact speed, height and distance in the air after the crash. A qualifying headfirst impact multiplies the score by **1.5**.
+
+</details>
+
+<details>
+<summary>Replays, music and night skiing</summary>
+
+Press **P** to replay, **F** to revisit a crash or **K** to watch highlights. **C** cycles through automatic cuts, drone, ski-mounted action and follow cameras during replay. Browsers with recording support can save a highlight film locally. After a successful ski jump, the replay runs behind the results unless reduced motion is enabled.
+
+[Ride Ravnhøa at night](https://lommehopp.com/?fri=123456&natt) with headphones. A hard turn in powder can release loose snow. Listen behind you as the music fades. Straighten out when **Løssnø · Rett opp** appears.
+
+**G** opens weather and graphics at the start. In freeride, **Låt i bakken** lets you choose “Fjord Breakbeat” or either version of “Half-Down the Slope”. Automatic mode rotates through all three. “Fjorden at Dusk” plays in the lobby and after a run. **B** toggles music separately from sound effects.
+
+</details>
+
+## Meet the jumpers
+
+<p align="center">
+  <img src="public/models/classic.png" width="13%" alt="Klassiker">
+  <img src="public/models/retro.png" width="13%" alt="Kobolt">
+  <img src="public/models/vintage.png" width="13%" alt="Vintage">
+  <img src="public/models/nineties.png" width="13%" alt="Sølv">
+  <img src="public/models/gold.png" width="13%" alt="Solgul">
+  <img src="public/models/alpine.png" width="13%" alt="Alpinist">
+  <img src="public/models/modern.png" width="13%" alt="Moderne">
+</p>
+
+Open the jumper selector at the start to try all seven designs, from the woolly hat of **Klassiker** to the striped helmet of **Moderne**. The modern ski measures 21.2 cm. Look for the 30 cm ruler in the snow.
+
+## Behind the snow
+
+- [Ski contact](src/physics.js) samples the snow under both edges. [Moving snow](src/sluff.js) can carry the toy downhill. During a crash, the [detached body](src/fall.js) leaves its own trail.
+- [Seeded terrain](src/wild.js) generates the mountain in sections. The same six-digit code recreates the ridges, snow and cliffs for everyone on that version of the course.
+- [Three.js](src/scene.js) and [GLSL](src/snow.glsl) render snow, tracks and changing light. [Web Audio](src/sluff-sound.js) positions moving snow relative to the jumper.
+- [The server](server.mjs) replays signed attempts from the start position and timed inputs. It calculates scores independently and can hold unusual results for [review](SERVER.md#resultatkontroll).
+
+Press **T** at the start to see daily, weekly and all-time rankings. Your best verified result for each Oslo day is saved automatically. **D** shares a challenge without your nickname. To move your nickname to another browser, open the trophy, edit your nickname and choose **Flytt spiller**. Keep the transfer code private and save it before clearing browser data.
 
 ## Run locally
 
-Use Node.js 24.20 or newer and npm. The repository includes the exported models, shaders and sound files. Blender is only needed to edit the models.
+Use Node.js 24.x and npm. Models, shaders and audio are included. You only need Blender to edit the models.
 
 ```sh
 git clone https://github.com/Walgermo/lommehopp.git
@@ -55,9 +96,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. The development leaderboard lives in memory and resets when you stop the server.
-
-To run the tests and try the production build with a persistent SQLite leaderboard, stop Vite and run the following commands.
+Open the URL printed by Vite. The development leaderboard lives in memory. For a production build with a persistent SQLite leaderboard, stop Vite and run
 
 ```sh
 npm test
@@ -65,33 +104,25 @@ npm run build
 npm start
 ```
 
-Open [127.0.0.1:4173](http://127.0.0.1:4173/). Leaderboards and challenge previews need the server routes as well as the files in `dist/`. See [SERVER.md](SERVER.md) for deployment and storage options.
+Open [127.0.0.1:4173](http://127.0.0.1:4173/). Leaderboards and challenge cards need the server routes. See [SERVER.md](SERVER.md) for self-hosting and Vercel Blob setup.
 
-Run `node tools/touch-check.mjs` after building to test touch controls and automatic scoring in Chrome with an isolated in-memory database.
+After building, run these checks with Chrome installed. Each starts its own local server with an isolated database.
 
-## Inside the game
-
-- **Physics.** [The simulation](src/physics.js) samples the snow under both ski edges. The [loose snow model](src/sluff.js) transfers momentum between moving snow and the toy. The physics are tuned for play at miniature scale.
-- **Terrain.** [Freeride](src/wild.js) generates the slope in sections from the mountain code. The same code reproduces the snow, cliffs and obstacles for a challenge.
-- **Graphics and audio.** [Three.js and GLSL](src/scene.js) render the mountain, tracks and changing light. [Web Audio](src/sluff-sound.js) positions the moving snow relative to the jumper's head.
-- **Competition.** The [server](server.mjs) replays the starting position and timed inputs to calculate each result. The game remembers your public nickname and automatically saves your best result each Oslo day. Select the trophy to change names or see daily, weekly and all-time rankings. Challenge links omit your name.
-
-## Fair play and replays
-
-Play without an account. A private guest code protects your nickname after your first verified run. To move to another device, open the trophy, edit your nickname and choose **Flytt spiller**. Save the code before clearing browser storage. Anyone with the code can use your nickname.
-
-The server checks signed attempts and replays the steering inputs. Unusual results wait for review. See [moderation and data retention](SERVER.md#resultatkontroll). To exercise the private review flow, run `node tools/check-review.mjs` after building. The test uses an isolated local database.
-
-During replay, press **C** or tap the camera button to cycle between automatic cuts, drone, ski-mounted action and follow views. Reduced motion disables automatic cuts.
-
-After a successful jump, the results stay open while a side camera and a low snow camera replay the flight and landing. The replay respects reduced motion and never submits another score.
+| Command | Coverage |
+| --- | --- |
+| `node tools/check-seo.mjs` | Sitemap, robots, structured data, share images and the JavaScript-free guide |
+| `node tools/check-modes.mjs` | Preview playback, storage restrictions, keyboard and touch navigation |
+| `node tools/touch-check.mjs` | Multi-touch, scoring and replay controls |
+| `node tools/check-review.mjs` | Moderator replay and duplicate submission checks |
 
 ## Contributing
 
-For a gameplay bug, include the mode, start position or gate, mountain code if relevant, and the inputs that triggered it. For a visual issue, include the browser, device and graphics preset. When changing physics, add a reproducible case in [test/](test/) and run `npm test` and `npm run build`.
+[Report a bug](https://github.com/Walgermo/lommehopp/issues/new) with the mode, start position or gate, mountain code and inputs that reproduce it. For visual issues, include the browser, device and graphics preset. Physics changes should include a reproducible case in [test/](test/). Run `npm test` and `npm run build` before submitting.
 
-The [Norwegian guide](docs/GUIDE.md) covers scoring, graphics profiles, the simulation and rebuilding the Blender models and soundtrack.
+The [Norwegian guide](docs/GUIDE.md) covers the simulation, graphics and Blender model workflow.
 
 ## Credits and license
 
-The original code is available under the [MIT License](LICENSE). The project uses Three.js, Gökay Aydoğan’s [shader-skills](https://github.com/gokayfem/shader-skills) and [glsl-studies](https://github.com/gokayfem/glsl-studies), and field recordings including Lydmakeren’s snow audio from Vossestrand. See [third-party credits](THIRD_PARTY.md) and [license notices](public/NOTICE.txt) for individual terms and sources.
+Made by [Stian Walgermo](https://www.linkedin.com/in/walgermo/). The project draws on Gökay Aydoğan’s [shader-skills](https://github.com/gokayfem/shader-skills) and [glsl-studies](https://github.com/gokayfem/glsl-studies), with field recordings including Lydmakeren’s snow audio from Vossestrand.
+
+The original code is [MIT licensed](LICENSE). The supplied music recordings have separate terms. See [third-party credits](THIRD_PARTY.md) and [license notices](public/NOTICE.txt) before reusing assets.

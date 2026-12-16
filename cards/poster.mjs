@@ -1,3 +1,4 @@
+import { modeHelp } from '../src/mode-help.js'
 import { formatPoints } from '../src/jump-score.js'
 import { mountainName } from '../src/freeride.js'
 import { readFileSync } from 'node:fs'
@@ -90,13 +91,57 @@ export function poster(ms, jump = false, free = false, points = false) {
   recent.set(key, png)
   return png
 }
+const overview =
+  'Spill Lommehopp gratis på mobil eller PC. Styr en liten lekehopper gjennom skogen i Fjellside, ta sats i Hoppbakke eller velg din egen linje i Frikjøring.'
+
+function structuredData(origin, canonical, title, description, img) {
+  const site = origin + '/#website'
+  const game = origin + '/#game'
+  const graph = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'WebSite', '@id': site, url: origin + '/', name: 'Lommehopp', inLanguage: 'nb' },
+      {
+        '@type': 'WebPage',
+        url: canonical,
+        name: title,
+        description,
+        image: img,
+        inLanguage: 'nb',
+        isPartOf: { '@id': site },
+        mainEntity: { '@id': game },
+      },
+      {
+        '@type': 'VideoGame',
+        '@id': game,
+        name: 'Lommehopp',
+        url: origin + '/',
+        description: overview,
+        image: origin + '/lommehopp.png',
+        author: { '@type': 'Person', name: 'Stian Walgermo', url: 'https://www.linkedin.com/in/walgermo/' },
+        sameAs: 'https://github.com/Walgermo/lommehopp',
+        inLanguage: 'nb',
+        isAccessibleForFree: true,
+        gamePlatform: 'Web browser',
+        playMode: 'https://schema.org/SinglePlayer',
+        genre: 'Skispill',
+      },
+    ],
+  }
+  return (
+    '<script type="application/ld+json">' + JSON.stringify(graph).replaceAll('<', '\\u003c') + '</script>'
+  )
+}
+
 export function metadata(html, origin, ms, jump = false, seed, endless, points = false, review = false) {
   const href =
     origin +
     (seed
       ? ms
         ? (endless ? '/tur/' : '/fri/') + seed + '/' + ms
-        : '/?fri=' + seed
+        : seed === 'daily'
+          ? '/?fri'
+          : '/?fri=' + seed
       : jump
         ? ms
           ? (points ? '/hopp/p/' : '/hopp/') + ms
@@ -106,7 +151,11 @@ export function metadata(html, origin, ms, jump = false, seed, endless, points =
           : '/')
   const img = ms ? href + '.png' : origin + (seed ? '/fri.png' : jump ? '/hopp.png' : '/lommehopp.png')
   let title, description
-  if (seed) {
+  if (seed === 'daily') {
+    title = 'Frikjøring i puddersnø – dagens fjell | Lommehopp'
+    description =
+      'Kjør fritt i opptil ti minutter over en norsk fjord. Kombiner svinger og myke landinger, og konkurrer om dagens lengste hopp på samme fjell.'
+  } else if (seed) {
     title = ms
       ? 'Slår du ' + ms + ' poeng på ' + mountainName(seed) + '?'
       : 'Frikjøring på ' + mountainName(seed) + ' · Lommehopp'
@@ -114,22 +163,24 @@ export function metadata(html, origin, ms, jump = false, seed, endless, points =
       'Fjell ' +
       seed +
       ' i Lommehopp. Kjør din egen linje med tette passeringer, S-svinger og myke landinger.'
+  } else if (jump && !ms) {
+    title = 'Hoppbakke – skihopping i Hagehoppet | Lommehopp'
+    description =
+      'Velg mellom 19 startbommer og ta sats med ett trykk. Se hvordan lengde, stilpoeng og vindkompensasjon avgjør hvem som vinner i Hagehoppet.'
   } else if (points) {
-    title = ms ? 'Slår du ' + formatPoints(ms) + ' poeng i Hagehoppet?' : 'Lommehopp – Hagehoppet'
+    title = 'Slår du ' + formatPoints(ms) + ' poeng i Hagehoppet?'
     description =
       'Treff satsen, finn balansen i svevet og land mykt. Lengde, stil og vind avgjør poengsummen.'
   } else if (jump) {
-    title = ms
-      ? 'Hopper du lenger enn ' + displayDistance(ms) + ' i Lommehopp?'
-      : 'Lommehopp – Hvor langt hopper du?'
-    description = ms
-      ? 'Jeg hoppet ' + displayDistance(ms) + '. Treff hoppkanten og prøv å slå lengden min!'
-      : 'Velg startsted, sats på hoppkanten og juster vinkelen i lufta. Hvor langt klarer du å hoppe i Lommehopp?'
+    title = 'Hopper du lenger enn ' + displayDistance(ms) + ' i Lommehopp?'
+    description = 'Jeg hoppet ' + displayDistance(ms) + '. Treff hoppkanten og prøv å slå lengden min!'
   } else {
-    title = ms ? 'Slår du ' + displayTime(ms) + ' i Lommehopp?' : 'Lommehopp – Finn raskeste vei ned!'
+    title = ms
+      ? 'Slår du ' + displayTime(ms) + ' i Lommehopp?'
+      : 'Lommehopp – gratis norsk skispill i nettleseren'
     description = ms
       ? 'Jeg kjørte Granskaret på ' + displayTime(ms) + '. Velg startsted og prøv å slå tiden min!'
-      : 'Slipp en skihopper ned Granskaret. Finn din egen linje gjennom 33,6 meter med snø, is og skog.'
+      : overview
   }
   const canonical = ms ? href : seed ? origin + '/?fri' : href
   const scene = seed
@@ -157,7 +208,15 @@ export function metadata(html, origin, ms, jump = false, seed, endless, points =
     'twitter:description': description,
   }
   const canonicalTag = '<link rel="canonical" href="' + canonical + '">'
-  const robots = review ? '<meta name="robots" content="noindex,nofollow">' : ''
+  const policy = review ? 'noindex,nofollow' : ms ? 'noindex,follow' : 'max-image-preview:large'
+  const robots = '<meta name="robots" content="' + policy + '">'
+  const schema = ms || review ? '' : structuredData(origin, canonical, title, description, img)
+  if (jump || seed) {
+    html = html.replace(
+      /<section id="modeHelp">[\s\S]*?<\/section>/,
+      '<section id="modeHelp">' + modeHelp(jump, seed && ms && !endless) + '</section>',
+    )
+  }
   const tags = Object.entries(attrs)
     .map(
       ([k, v]) =>
@@ -170,6 +229,7 @@ export function metadata(html, origin, ms, jump = false, seed, endless, points =
       /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/,
       '<meta name="description" content="' + description + '">',
     )
-    .replace('</head>', canonicalTag + robots + '\n' + tags + '\n</head>')
+    .replace('</head>', canonicalTag + robots + '\n' + tags + '\n' + schema + '\n</head>')
+    .replace(/<p id="summary">.*?<\/p>/, '<p id="summary">' + description + '</p>')
     .replace(/<body\b/, ms ? '<body data-target="' + ms + '"' : '<body')
 }

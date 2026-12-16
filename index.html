@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#132c49" />
     <meta
       name="description"
-      content="Slipp en liten skihopper ned en norsk fjellside. Finn den raskeste linjen gjennom pudder, is og skog og ta førsteplassen i Lommehopp."
+      content="Spill Lommehopp gratis på mobil eller PC. Styr en liten lekehopper gjennom skogen i Fjellside, ta sats i Hoppbakke eller velg din egen linje i Frikjøring."
     />
-    <title>Lommehopp – Tidsjakt i snøen</title>
+    <title>Lommehopp – gratis norsk skispill i nettleseren</title>
     <meta name="color-scheme" content="light" />
     <meta name="application-name" content="Lommehopp" />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
@@ -276,25 +276,28 @@
         <svg><use href="#close" /></svg>
       </button>
       <h2 id="infoTitle">Slik spiller du</h2>
-      <p>Få hopperen gjennom målporten på kortest mulig tid. Se etter åpninger i skogen.</p>
-      <ol>
-        <li>
-          <b>Velg linje.</b> Dra måleren, dra i snøen eller bruk piltastene til å flytte hopperen før start.
-        </li>
-        <li><b>Slipp.</b> Trykk mellomrom eller startknappen. Tyngdekraften gjør resten.</li>
-        <li>
-          <b>Len deg.</b> Hold ← eller →, eller trykk på venstre eller høyre side av skjermen. Du har mindre
-          grep på blå is. Dyp snø bremser.
-        </li>
-        <li>
-          <b>I lufta.</b> ↑ senker tuppen og ↓ løfter den. Bruk ← og → til å balansere. Prøv å lande med skien
-          parallelt med bakken.
-        </li>
-      </ol>
-      <p>
-        C bytter kamera. M slår fartsuskarphet av og på. Du finner begge valgene i pausen (Esc). R starter på
-        nytt.
-      </p>
+      <section id="modeHelp">
+        <p>Få hopperen gjennom målporten på kortest mulig tid. Se etter åpninger i skogen.</p>
+        <ol>
+          <li>
+            <b>Velg linje.</b> Dra måleren, dra i snøen eller bruk piltastene til å flytte hopperen før start.
+          </li>
+          <li><b>Slipp.</b> Trykk mellomrom eller startknappen. Tyngdekraften gjør resten.</li>
+          <li>
+            <b>Len deg.</b> Hold ← eller →, eller trykk på venstre eller høyre side av skjermen. Du har mindre
+            grep på blå is. Dyp snø bremser.
+          </li>
+          <li>
+            <b>I lufta.</b> ↑ senker tuppen og ↓ løfter den. Bruk ← og → til å balansere. Prøv å lande med skien
+            parallelt med bakken.
+          </li>
+        </ol>
+        <p>
+          C bytter kamera. M slår fartsuskarphet av og på. Du finner begge valgene i pausen (Esc). R starter på
+          nytt.
+        </p>
+      </section>
+      <a class="guideLink" href="/spillguide.html" target="_blank" rel="noopener">Spillguide for alle tre moduser ↗</a>
       <div class="hotkeys">
         <h3>Hurtigtaster</h3>
         <div><span>Slipp, hopp over eller nytt forsøk</span><kbd>Space</kbd></div>
@@ -481,7 +484,13 @@
         <input readonly id="linkBox" aria-label="Lenke til utfordringen" hidden />
       </div>
     </dialog>
-    <div id="loading" role="status">Laster fjellet …<noscript>Slå på JavaScript for å spille Lommehopp.</noscript></div>
+    <div id="loading" role="status"><span>Laster fjellet …</span>
+      <noscript>
+        <strong>Lommehopp</strong>
+        <p id="summary">Spill Lommehopp gratis på mobil eller PC. Styr en liten lekehopper gjennom skogen i Fjellside, ta sats i Hoppbakke eller velg din egen linje i Frikjøring.</p>
+        <p>Du trenger JavaScript og WebGL 2 for å spille.</p>
+        <a href="/spillguide.html">Les spillguiden</a>
+      </noscript></div>
     <script type="module" src="/src/boot.js"></script>
   </body>
 </html>

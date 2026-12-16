@@ -3523,3 +3523,23 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   .modes button { transition: none; }
   .modes button:not([aria-disabled]):hover { transform: none; }
 }
+
+.guideLink, #loading noscript {
+  font: 600 18px/1.45 Barlow, sans-serif;
+  color: var(--ink);
+}
+.guideLink {
+  display: inline-block;
+  padding: 11px 0;
+}
+#loading noscript {
+  max-width: 32em;
+}
+@media (scripting: none) {
+  #loading {
+    overflow: auto;
+    place-content: safe center;
+    z-index: 100;
+  }
+  #loading > span { display: none; }
+}

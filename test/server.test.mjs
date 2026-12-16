@@ -192,6 +192,8 @@ test('Utfordringer krever et bekreftet løp og røper ingen profilopplysninger',
   const html = await (await fetch(next.base + path)).text()
   assert.ok(html.includes('property="og:image" content="' + next.base + path + '.png"'))
   assert.ok(!html.includes('Usynlig'))
+  assert.ok(html.includes('noindex,follow'))
+  assert.ok(!html.includes('application/ld+json'))
   assert.ok(html.includes('data-target="' + ms + '"'))
   const res = await fetch(next.base + path + '.png')
   assert.equal(res.headers.get('content-type'), 'image/png')
@@ -308,6 +310,8 @@ test('Lenker og delingskort viser verifisert hopplengde i meter uten å legge in
   assert.ok(html.includes('Hopper du lenger enn ' + (cm / 100).toFixed(2).replace('.', ',') + ' m'))
   assert.ok(html.includes('property="og:image" content="' + base + path + '.png"'))
   assert.ok(!html.includes('Usynlig'))
+  assert.ok(html.includes('noindex,follow'))
+  assert.ok(!html.includes('application/ld+json'))
   const img = await fetch(base + path + '.png')
   assert.equal(img.headers.get('content-type'), 'image/png')
   const png = Buffer.from(await img.arrayBuffer())
@@ -555,4 +559,34 @@ test('Frikjøring keeps verified jump length independently of points for each mo
     (await (await fetch(api.replace('123456', '123457') + '&scoring=distance')).json()).scores,
     [],
   )
+})
+
+test('Indekserbar HTML beskriver riktig gren uten å laste spillet', async (t) => {
+  const { base } = await launch(t)
+  const titles = new Set()
+  for (const [route, label, help] of [
+    ['/', 'gratis norsk skispill', 'målporten'],
+    ['/?hopp', 'Hoppbakke', 'Velg startbom'],
+    ['/?fri', 'Frikjøring', 'ti minutter'],
+  ]) {
+    const html = await (await fetch(base + route)).text()
+    const title = html.match(/<title>(.+?)<\/title>/)[1]
+    titles.add(title)
+    assert.ok(title.includes(label))
+    assert.ok(html.includes('property="og:url" content="' + base + route + '"'))
+    assert.ok(html.includes('href="/spillguide.html"'))
+    assert.ok(html.match(/<section id="modeHelp">([\s\S]*?)<\/section>/)[1].includes(help))
+    const schema = JSON.parse(html.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1])
+    const [, page, game] = schema['@graph']
+    assert.equal(page.url, base + route)
+    assert.equal(page.name, title)
+    assert.ok(html.includes('name="description" content="' + page.description + '"'))
+    assert.equal(page.mainEntity['@id'], game['@id'])
+    assert.equal(game['@type'], 'VideoGame')
+    assert.equal(game.isAccessibleForFree, true)
+  }
+  assert.equal(titles.size, 3)
+  const mountain = await (await fetch(base + '/?fri=123456&natt')).text()
+  assert.ok(mountain.includes('property="og:url" content="' + base + '/?fri=123456"'))
+  assert.ok(mountain.includes('Ravnhøa'))
 })

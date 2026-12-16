@@ -6,5 +6,9 @@ import('./main.js').catch(() => {
   const retry = document.createElement('button')
   retry.textContent = 'Last på nytt'
   retry.onclick = () => location.reload()
-  loading.append(retry)
+  const guide = document.createElement('a')
+  guide.href = '/spillguide.html'
+  guide.textContent = 'Les spillguiden'
+  guide.className = 'guideLink'
+  loading.append(retry, guide)
 })

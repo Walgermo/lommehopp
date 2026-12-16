@@ -4,7 +4,7 @@ import { jumpScore } from './src/jump-score.js'
 import { replayFall } from './fall-score.mjs'
 import { nickname } from './src/nickname.js'
 import { createDescent, LIMIT } from './src/wild.js'
-import { createMountain, startFree, stepFree, validSeed, dailySeed } from './src/freeride.js'
+import { createMountain, startFree, stepFree, validSeed } from './src/freeride.js'
 import { metadata, poster } from './cards/poster.mjs'
 import { createServer } from 'node:http'
 import { createReadStream, mkdirSync } from 'node:fs'
@@ -447,7 +447,7 @@ export function createHandler({
           : !match && !jumpCard && url.searchParams.has('fri')
             ? validSeed(Number(url.searchParams.get('fri')))
               ? Number(url.searchParams.get('fri'))
-              : dailySeed(new Date(now()))
+              : 'daily'
             : undefined
         const ms = match ? Number(match[2]) : 0
         if (match) {
