@@ -23,14 +23,21 @@ export function sqliteVault(db) {
   }
 }
 
+// Vercel weakens the same quoted object tag when serving a compressed
+// response. Conditional writes expect the original PUT tag. Keep it bound
+// to this GET's content, never a later HEAD which could race another write.
+export function writeTag(etag) {
+  if (!etag) throw Error('Missing private ETag')
+  return etag.replace(/^W\/(?=")/, '')
+}
+
 export function blobVault(sdk, prefix) {
   const path = (key) => prefix + '/integrity/' + key + '.json'
   async function load(key) {
     const { get } = await sdk()
     const object = await get(path(key), { access: 'private', useCache: false })
     if (!object) return { value: null }
-    if (!object.blob.etag) throw Error('Missing private ETag')
-    return { etag: object.blob.etag, value: await new Response(object.stream).text() }
+    return { etag: writeTag(object.blob.etag), value: await new Response(object.stream).text() }
   }
   return {
     async read(key) {

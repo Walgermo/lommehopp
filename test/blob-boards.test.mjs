@@ -18,7 +18,7 @@ function store() {
       assert.equal(opts.useCache, false)
       const current = objects.get(key)
       if (!current) return null
-      return { blob: { etag: current.etag }, stream: new Response(current.value).body }
+      return { blob: { etag: current.value.length > 1000 ? 'W/' + current.etag : current.etag }, stream: new Response(current.value).body }
     },
     async put(key, value, opts) {
       assert.equal(opts.access, 'private')
@@ -27,7 +27,7 @@ function store() {
       if (opts.ifMatch) {
         if (opts.ifMatch !== current?.etag) throw new BlobPreconditionFailedError()
       } else if (!opts.allowOverwrite && current) throw Error('Already exists')
-      objects.set(key, { value, etag: 'version-' + ++version })
+      objects.set(key, { value, etag: '"version-' + ++version + '"' })
     },
   })
   return () => blobBoards({ sdk })
@@ -148,4 +148,13 @@ test('Two cold functions cannot redeem one ticket twice or lose historical rows'
     (await (await fetch(b + 'scores')).json()).scores.map((r) => r.name),
     ['Etter', 'Før'],
   )
+})
+
+test('Komprimerte svar beholder versjonskontrollen ved samtidig oppdatering', async () => {
+  const open = store()
+  const a = open().vault
+  const b = open().vault
+  await a.update('large', () => ['x'.repeat(1600)])
+  await Promise.all([a.update('large', (rows) => [...rows, 'run']), b.update('large', (rows) => [...rows, 'fall'])])
+  assert.deepEqual((await a.read('large')).slice(1).sort(), ['fall', 'run'])
 })

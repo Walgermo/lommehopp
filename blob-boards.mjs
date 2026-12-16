@@ -1,4 +1,4 @@
-import { blobVault } from './vault.mjs'
+import { blobVault, writeTag } from './vault.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 
 // Private, inspectable snapshots for a small community leaderboard. Each
@@ -18,8 +18,7 @@ export function blobBoards({ sdk = () => import('@vercel/blob'), prefix = 'lomme
       const { get } = await sdk()
       const result = await get(path, read)
       if (!result) return { rows: [] }
-      if (!result.blob.etag) throw new Error('Missing leaderboard ETag')
-      return { rows: await new Response(result.stream).json(), etag: result.blob.etag }
+      return { rows: await new Response(result.stream).json(), etag: writeTag(result.blob.etag) }
     }
     // SQLite stores one personal best per Oslo day. Older than seven
     // days, only the best of each player can still affect a visible rank.
