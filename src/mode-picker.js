@@ -2,6 +2,7 @@
 // the same navigation and audio handoff as the header links.
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   const cards = [...dialog.querySelectorAll('[data-preview]')]
+  const boards = [...dialog.querySelectorAll('[data-leaders]')]
   const back = dialog.querySelector('#modeBack')
   const status = dialog.querySelector('#modeStatus')
   let opening, pending, timeout
@@ -10,6 +11,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     clearTimeout(timeout)
     pending?.removeAttribute('aria-busy')
     pending = null
+    for (const button of boards) button.disabled = false
     for (const button of [back, ...cards]) button.removeAttribute('aria-disabled')
     status.textContent = ''
   }
@@ -43,6 +45,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
         return
       }
       pending = card
+      for (const button of boards) button.disabled = true
       card.setAttribute('aria-busy', 'true')
       for (const button of [back, ...cards]) button.setAttribute('aria-disabled', 'true')
       status.textContent = 'Laster ' + link.textContent.trim() + ' …'
@@ -70,7 +73,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
           video.removeAttribute('src')
           video.load()
         }
-      } else if (document.hidden) {
+      } else if (document.hidden || board.open) {
         video.pause()
       } else {
         if (!video.src) video.src = base + '.mp4'
@@ -81,6 +84,10 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     }
   }
 
+  const board = document.getElementById('board')
+  board.addEventListener('toggle', () => {
+    if (dialog.open) updateClips()
+  })
   back.onclick = () => {
     if (!pending) dialog.close()
   }
@@ -91,10 +98,11 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     const dir = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
     if (dir) {
       event.preventDefault()
-      const current = cards.indexOf(document.activeElement)
+      const items = boards.includes(document.activeElement) ? boards : cards
+      const current = items.indexOf(document.activeElement)
       const index =
-        current < 0 ? (dir > 0 ? 0 : cards.length - 1) : (current + dir + cards.length) % cards.length
-      if (!pending) cards[index].focus()
+        current < 0 ? (dir > 0 ? 0 : items.length - 1) : (current + dir + items.length) % items.length
+      if (!pending) items[index].focus()
     } else if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault()
   }
   dialog.onclose = () => {

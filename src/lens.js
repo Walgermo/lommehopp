@@ -111,7 +111,7 @@ export function makeLens(renderer, mobile, terrain) {
     const { tier, lamp, sun, sky, macro, splash, clock } = options
     renderer.info.reset()
     const dt = now - last
-    if (tier === 0 && intensity === 0) {
+    if (tier === 0 && intensity === 0 && !options.paused) {
       last = -1
       renderer.render(scene, camera)
       return
@@ -140,7 +140,7 @@ export function makeLens(renderer, mobile, terrain) {
     u.movement.value.sub(u.subject.value)
     u.aspect.value = camera.aspect
     u.focal.value = camera.projectionMatrix.elements[5] * 0.5
-    u.aperture.value = macro
+    u.aperture.value = tier || options.paused ? macro : 0
     u.quality.value = tier
     u.splash.value = splash
     u.clock.value = clock
@@ -175,7 +175,7 @@ export function makeLens(renderer, mobile, terrain) {
       renderer.render(adapt, flat)
       u.gain.value = meters[flip].texture
     }
-    last = now
+    last = options.paused ? -1 : now
     renderer.setRenderTarget(null)
     renderer.render(film, flat)
   }

@@ -42,7 +42,25 @@ function nextRide() {
   return song
 }
 
-export function setupRideMusic(select) {
+// Keep the lobby and the avalanche envelope independent of the ride mix.
+let volume = clamp(Number(storage.getItem('ride-volume') ?? 70) || 0, 0, 100)
+const rideGain = (song) => level * song.trim * 3.2 * (volume / 100) ** 2
+
+export function setupRideMusic(select, slider, percent) {
+  function display() {
+    slider.value = volume
+    slider.setAttribute('aria-valuetext', volume + ' prosent')
+    percent.value = volume + ' %'
+  }
+  display()
+  slider.oninput = () => {
+    volume = slider.valueAsNumber
+    display()
+    storage.setItem('ride-volume', volume)
+    if (!lobby && ride?.track && !ride.track.paused)
+      ride.fader.gain.setTargetAtTime(rideGain(ride), output.context.currentTime, 0.05)
+  }
+
   for (const song of rides) select.add(new Option(song.title, song.file))
   select.value = selected?.file ?? 'auto'
   select.onchange = () => {
@@ -104,7 +122,7 @@ function play(song) {
     if (ctx.state !== 'running') ctx.resume().catch(() => {})
     track.play().catch(() => {})
   }
-  fader.gain.setTargetAtTime(song === dusk ? dusk.level : level * song.trim, ctx.currentTime, 0.22)
+  fader.gain.setTargetAtTime(song === dusk ? dusk.level : rideGain(song), ctx.currentTime, 0.22)
 }
 
 function stop(song, immediate) {
@@ -141,15 +159,14 @@ export function muteScore() {
   playback()
 }
 
-// At cruising speed this puts the -14.2 LUFS track about 5 LU below the
-// skis. Follow speed gently and leave room for the quieter wind in flight.
+// Follow speed gently and leave room for the quieter wind in flight.
 export function setScore(speed = 0, flying = false, amount = 1) {
   if (!freeride) return
   const next = amount * (0.08 + 0.1 * clamp((speed - 3) / 18)) * (flying ? 0.48 : 1)
   if (Math.abs(next - level) < 0.002) return
   level = next
   if (!lobby && ride?.track && !ride.track.paused)
-    ride.fader.gain.setTargetAtTime(next * ride.trim, output.context.currentTime, 0.24)
+    ride.fader.gain.setTargetAtTime(rideGain(ride), output.context.currentTime, 0.24)
 }
 
 // The avalanche has an independent envelope, including during slow motion.

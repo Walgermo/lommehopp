@@ -12,7 +12,7 @@ import { highlights } from './cuts.js'
 import { playFilm } from './film.js'
 import { createArchivedDescent } from './archived-descent.js'
 import { createDescent, TOUR_VERSION, LIMIT, remaining } from './wild.js'
-import { dailySeed, validSeed, createMountain, startFree, stepFree } from './freeride.js'
+import { dailySeed, mountainName, validSeed, createMountain, startFree, stepFree } from './freeride.js'
 import { winterMenus } from './menu-snow.js'
 import { finishZoom, skateTime, slideAt, runoutTime } from './finish.js'
 import { graphics } from './graphics.js'
@@ -59,15 +59,21 @@ const mountain = endless
     ? createMountain(seed)
     : undefined
 const LENGTH = mountain?.LENGTH ?? raceLength
-const competition = endless
-  ? '?sport=tur&seed=' + seed
-  : free
-    ? '?sport=fri&seed=' + seed
-    : jump
-      ? '?sport=jump'
-      : ''
-const rankingQuery = jump ? competition + '&scoring=points' : competition
-const fallQuery = (competition || '?sport=race') + '&scoring=fall'
+const sport = endless ? 'tur' : free ? 'fri' : jump ? 'jump' : 'race'
+function boardFor(sport, seed) {
+  const seeded = sport === 'tur' || sport === 'fri'
+  const competition = seeded ? '?sport=' + sport + '&seed=' + seed : sport === 'jump' ? '?sport=jump' : ''
+  return {
+    sport,
+    competition,
+    rankingQuery: sport === 'jump' ? competition + '&scoring=points' : competition,
+    fallQuery: (competition || '?sport=race') + '&scoring=fall',
+    course: seeded ? 'Frikjøring · ' + mountainName(seed) + ' · ' + seed
+      : sport === 'jump' ? 'Hoppbakke · Hagehoppet' : 'Fjellside · Granskaret',
+  }
+}
+const currentBoard = boardFor(sport, seed)
+const { competition, rankingQuery, fallQuery } = currentBoard
 const legacyDuel = jump && /^\/hopp\/\d+$/.test(location.pathname)
 const createRun = free ? (x) => startFree(x, mountain) : jump ? createJump : race,
   step = free ? (r, d) => stepFree(r, d, mountain) : jump ? stepJump : ski
@@ -86,7 +92,7 @@ all('#sports a')[free ? 2 : +jump].setAttribute('aria-current', 'page')
 if (free || jump) $('modeHelp').innerHTML = modeHelp(jump, free && !endless)
 if (free) {
   document.body.classList.add('freeride')
-  setupRideMusic($('rideMusic'))
+  setupRideMusic($('rideMusic'), $('rideVolume'), $('ridePercent'))
   document.querySelector('.meta').innerHTML = '<b>' + mountain.name + '</b> <i></i> 67,2 m'
   $('route').hidden = false
   $('rid').textContent = (seed === dailySeed() ? 'Dagens fjell' : 'Fjell') + ' · ' + seed
@@ -96,7 +102,6 @@ if (free) {
   document.querySelector('.record .cap').textContent = 'Lokal rekord'
   $('share').lastChild.textContent = 'Del tur'
   $('card').alt = 'Delingskort med poengene dine'
-  document.querySelector('#board small').textContent = 'Beste poengsum per kallenavn · Norsk tid'
 }
 if (endless) {
   document.querySelector('.meta').innerHTML = '<b>' + mountain.name + '</b> <i></i> 10 min'
@@ -118,7 +123,6 @@ if (jump) {
   $('share').lastChild.textContent = 'Del hopp'
   $('resultTitle').style.textTransform = 'none'
   $('card').alt = 'Delingskort med hoppoengene dine'
-  document.querySelector('#board small').textContent = 'Beste poengsum per kallenavn · Norsk tid'
   document.querySelector('.stats').innerHTML =
     '<div>Toppfart<b id="top"></b></div><div>Sats<b id="jump"></b></div><div>Lengde<b id="distance"></b></div>'
 }
@@ -136,10 +140,10 @@ try {
   throw e
 }
 const metres = (cm) => (cm / 100).toFixed(2).replace('.', ',') + ' m'
-const clock = (ms) =>
-  free
+const clock = (ms, discipline = sport) =>
+  discipline === 'tur' || discipline === 'fri'
     ? ms.toLocaleString('nb-NO') + ' p'
-    : jump
+    : discipline === 'jump'
       ? formatPoints(ms) + ' p'
       : Math.floor(ms / 60000) +
         ':' +
@@ -322,20 +326,20 @@ function place(v) {
 }
 place(0)
 $('slider').oninput = (e) => place(+e.target.value)
-$('lobbyMusic').onclick = $('music').onclick = () => {
+$('music').onclick = () => {
   sound.toggleMusic()
   updateOptions()
 }
 $('chase').hidden = jump
 function updateOptions() {
-  for (const toggle of [$('music'), $('lobbyMusic')]) {
-    toggle.textContent = 'Musikk · ' + (sound.music ? 'På' : 'Av')
-    toggle.setAttribute('aria-pressed', String(sound.music))
-  }
-  $('chase').textContent = 'Kamera · ' + (scene.settings.near ? 'Nært' : 'Oversikt')
-  $('voices').textContent = 'Rop ved fall · ' + (sound.voices ? 'På' : 'Av')
+  $('music').querySelector('span').textContent = 'Musikk · ' + (sound.music ? 'På' : 'Av')
+  $('music').setAttribute('aria-pressed', String(sound.music))
+  $('rideVolume').disabled = !sound.music
+  $('chase').querySelector('span').textContent = 'Kamera · ' + (scene.settings.near ? 'Nært' : 'Oversikt')
+  $('voices').querySelector('span').textContent = 'Rop ved fall · ' + (sound.voices ? 'På' : 'Av')
   $('voices').setAttribute('aria-pressed', String(sound.voices))
-  $('motion').textContent = 'Fartsuskarphet · ' + (scene.settings.blur ? 'På' : 'Av')
+  $('motion').querySelector('span').textContent = 'Fartsuskarphet · ' + (scene.settings.blur ? 'På' : 'Av')
+  $('motion').setAttribute('aria-pressed', String(scene.settings.blur))
 }
 $('voices').onclick = () => {
   sound.toggleVoices()
@@ -758,9 +762,15 @@ function finish() {
   $('results').scrollTop = 0
   $('again').focus({ preventScroll: true })
 }
+let pauseOrbit = 0
+$('graphics').addEventListener('graphicschange', () => {
+  resized = true
+})
 function pause() {
   if (!['run', 'coast'].includes(mode) || paused) return
   paused = true
+  pauseOrbit = 0
+  resized = true
   sound.pauseMusic(true)
   sound.hush()
   clear()
@@ -773,14 +783,13 @@ $('bank').onclick = () => {
   r.status = 'finished'
   r.manual = true
   frames[r.tick - 1] = { ...frames.at(-1), status: 'finished', manual: true }
+  $('graphics').close()
   $('pauseMenu').close()
   finish()
 }
 $('stop').onclick = pause
-$('graphics').addEventListener('graphicschange', () => {
-  if (paused) scene.draw(r, mode, elapsed, post, replay, frames)
-})
 $('pauseMenu').onclose = () => {
+  $('bank').hidden = true
   sound.pauseMusic(false)
   paused = false
   last = performance.now()
@@ -794,21 +803,9 @@ $('results').oncancel = (e) => {
   e.preventDefault()
   reset()
 }
-const normalCourse = free
-  ? 'Frikjøring · ' + mountain.name + ' · ' + seed
-  : jump
-    ? 'Hoppbakke · Hagehoppet'
-    : 'Fjellside · Granskaret'
-const normalNote = document.querySelector('#board small').textContent
-let boardMode = 'normal',
+let activeBoard = currentBoard,
+  boardMode = 'normal',
   fallDetails = null
-document.querySelector('[data-board=normal]').textContent = jump
-  ? 'Hoppoeng'
-  : free
-    ? 'Frikjøring'
-    : 'Fjellside'
-document.querySelector('[data-board=legacy]').hidden = !jump
-document.querySelector('[data-board=distance]').hidden = !endless
 function setBoard(type, period = 'day') {
   boardMode = type
   for (const el of all('[data-board]')) el.setAttribute('aria-pressed', String(el.dataset.board === type))
@@ -817,7 +814,7 @@ function setBoard(type, period = 'day') {
       ? 'Beste fall · Alle grener'
       : type === 'legacy'
         ? 'Hagehoppet · Tidligere lengderekorder'
-        : normalCourse
+        : activeBoard.course
   document.querySelector('#board small').textContent =
     type === 'fall'
       ? 'Beste fall per kallenavn · Norsk tid'
@@ -825,7 +822,7 @@ function setBoard(type, period = 'day') {
         ? 'Tidligere hopp mangler stil- og vinddata.'
         : type === 'distance'
           ? 'Lengste landede hopp per kallenavn · Norsk tid'
-          : normalNote
+          : activeBoard.sport === 'race' ? 'Beste tid per kallenavn · Norsk tid' : 'Beste poengsum per kallenavn · Norsk tid'
   loadBoard(period)
 }
 for (const el of all('[data-board]'))
@@ -890,6 +887,7 @@ async function loadBoard(period) {
   const token = ++request,
     box = $('rows')
   all('[data-tab]').forEach((el) => el.setAttribute('aria-pressed', el.dataset.tab === period))
+  const { sport, competition, rankingQuery, fallQuery } = activeBoard
   const query =
     boardMode === 'distance'
       ? competition + '&scoring=distance'
@@ -915,9 +913,9 @@ async function loadBoard(period) {
         ? 'Ingen fall ennå.'
         : boardMode === 'legacy'
           ? 'Ingen tidligere hopp i denne perioden.'
-          : jump || boardMode === 'distance'
+          : sport === 'jump' || boardMode === 'distance'
             ? 'Ingen hopp ennå. Sett den første rekorden!'
-            : free
+            : sport !== 'race'
               ? 'Sett den første poengrekorden!'
               : 'Ingen tider ennå. Bli den første i mål!'
     const nick = playerName.toLowerCase()
@@ -938,7 +936,7 @@ async function loadBoard(period) {
           ? metres(ms)
           : boardMode === 'fall'
             ? ms + ' p'
-            : clock(ms)
+            : clock(ms, sport)
       if (details) boardLine(row, details, boardMode === 'fall')
       box.append(row)
     })
@@ -948,13 +946,22 @@ async function loadBoard(period) {
   }
 }
 all('[data-tab]').forEach((b) => (b.onclick = () => loadBoard(b.dataset.tab)))
-$('leaders').onclick = $('ranking').onclick = () => {
+function openBoard(board) {
   clear()
+  activeBoard = board
+  const { sport } = board
+  document.querySelector('[data-board=normal]').textContent =
+    sport === 'jump' ? 'Hoppoeng' : sport === 'race' ? 'Fjellside' : 'Frikjøring'
+  document.querySelector('[data-board=legacy]').hidden = sport !== 'jump'
+  document.querySelector('[data-board=distance]').hidden = sport !== 'tur'
   $('board').showModal()
   showToday()
   $('board').scrollTop = 0
   setBoard(mode === 'result' && !$('crashScore').hidden ? 'fall' : 'normal')
 }
+$('leaders').onclick = $('ranking').onclick = () => openBoard(currentBoard)
+for (const button of all('[data-leaders]'))
+  button.onclick = () => openBoard(boardFor(button.dataset.leaders, dailySeed()))
 $('fallRank').onclick = () => $('ranking').click()
 function refreshBoard() {
   showToday()
@@ -1115,7 +1122,9 @@ addEventListener('keydown', (e) => {
             KeyD: 'share',
             KeyR: 'reset',
           }
-        : dialog === $('pauseMenu')
+        : dialog === $('graphics')
+          ? { KeyM: 'motion', KeyC: 'chase' }
+          : dialog === $('pauseMenu')
           ? { KeyR: 'reset', KeyG: 'pauseVisual', KeyM: 'motion', KeyB: 'music', KeyC: 'chase' }
           : {}
     const id = commands[code]
@@ -1396,9 +1405,18 @@ function loop(now) {
   // The three small clips replace the live scene while the picker is open.
   if (picker.open && !document.hidden) {
     sound.gateWind(jump, free, start)
+    if ($('board').open) menuSnow(now)
     if (!resized) return
   } else if (!document.hidden) menuSnow(now)
-  if (paused || hold || document.hidden || cancelFilm) return
+  if (hold || document.hidden || cancelFilm) return
+  if (paused) {
+    if (!quietMotion.matches) pauseOrbit += dt
+    if (!resized && (quietMotion.matches || now - lastIdle < 32)) return
+    resized = false
+    lastIdle = now
+    scene.draw(r, 'paused', elapsed, post, replay, frames, '', pauseOrbit)
+    return
+  }
   elapsed += dt
   // Leave the physics loop at full cadence. Limit GPU work only while idle.
   if (touch.matches && !resized && (mode === 'ready' || mode === 'result')) {

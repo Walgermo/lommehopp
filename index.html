@@ -55,6 +55,25 @@
       <symbol id="redo" viewBox="0 0 24 24">
         <path d="M3 5v6h6m-5 0a8 8 0 1 1 2 7" />
       </symbol>
+      <symbol id="playIcon" viewBox="0 0 24 24">
+        <path d="M6 3.8 20 12 6 20.2Z" fill="currentColor" />
+      </symbol>
+      <symbol id="gearIcon" viewBox="0 0 24 24">
+        <path d="m10 2-.6 2.6-2.1 1.2-2.6-.7-2.1 3.6L4.5 11v2l-1.9 2.3 2.1 3.6 2.6-.7 2.1 1.2.6 2.6h4l.6-2.6 2.1-1.2 2.6.7 2.1-3.6-1.9-2.3v-2l1.9-2.3-2.1-3.6-2.6.7-2.1-1.2L14 2Z"/>
+        <circle cx="12" cy="12" r="3.4"/>
+      </symbol>
+      <symbol id="noteIcon" viewBox="0 0 24 24">
+        <path d="M8 18V6l12-3v12M8 10l12-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/>
+      </symbol>
+      <symbol id="cameraIcon" viewBox="0 0 24 24">
+        <path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/>
+      </symbol>
+      <symbol id="speedIcon" viewBox="0 0 24 24">
+        <path d="M3 7h8M1 12h7M4 17h7M14 6a6 6 0 1 1 0 12M10 12h6"/>
+      </symbol>
+      <symbol id="flagIcon" viewBox="0 0 24 24">
+        <path d="M4 22V4c6-5 10 4 16 0v10c-6 4-10-5-16 0"/>
+      </symbol>
       <symbol id="pause" viewBox="0 0 24 24">
         <path d="M8 5v14M16 5v14" stroke-width="4" />
       </symbol>
@@ -74,22 +93,45 @@
         </button>
       </div>
       <div class="modes">
-        <button data-preview="fjellside" autofocus>
-          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
-          <span><strong>Fjellside</strong>Slå klokka i Granskaret.</span>
-          <svg aria-hidden="true"><use href="#go" /></svg>
-        </button>
-        <button data-preview="hoppbakke">
-          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
-          <span><strong>Hoppbakke</strong>Hopp langt og land med stil.</span>
-          <svg aria-hidden="true"><use href="#go" /></svg>
-        </button>
-        <button data-preview="fri">
-          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
-          <span><strong>Frikjøring</strong>Velg din egen linje i pudderet.</span>
-          <svg aria-hidden="true"><use href="#go" /></svg>
-        </button>
+        <div class="modeEntry">
+          <button data-preview="fjellside" autofocus>
+            <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+            <span><strong>Fjellside</strong>Slå klokka i Granskaret.</span>
+            <svg aria-hidden="true"><use href="#go" /></svg>
+          </button>
+          <button data-leaders="race" aria-label="Toppliste for Fjellside" aria-haspopup="dialog">
+            <svg aria-hidden="true"><use href="#trophy" /></svg>Toppliste
+          </button>
+        </div>
+        <div class="modeEntry">
+          <button data-preview="hoppbakke">
+            <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+            <span><strong>Hoppbakke</strong>Hopp langt og land med stil.</span>
+            <svg aria-hidden="true"><use href="#go" /></svg>
+          </button>
+          <button data-leaders="jump" aria-label="Toppliste for Hoppbakke" aria-haspopup="dialog">
+            <svg aria-hidden="true"><use href="#trophy" /></svg>Toppliste
+          </button>
+        </div>
+        <div class="modeEntry">
+          <button data-preview="fri">
+            <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+            <span><strong>Frikjøring</strong>Velg din egen linje i pudderet.</span>
+            <svg aria-hidden="true"><use href="#go" /></svg>
+          </button>
+          <button data-leaders="tur" aria-label="Toppliste for Frikjøring" aria-haspopup="dialog">
+            <svg aria-hidden="true"><use href="#trophy" /></svg>Toppliste
+          </button>
+        </div>
       </div>
+      <footer class="modeFooter">
+        <a href="https://www.linkedin.com/in/walgermo/" target="_blank" rel="noopener noreferrer">Laget av <strong>Stian W.</strong></a>
+        <a href="https://github.com/Walgermo/lommehopp" target="_blank" rel="noopener noreferrer"
+           aria-label="Se eller last ned kildekoden på GitHub (Open Source)">
+          <img src="/github.svg" width="18" height="18" alt="" />
+          <span><span class="sourceText">Se eller last ned kildekoden på </span>GitHub · Open Source</span>
+        </a>
+      </footer>
       <div id="modeStatus" role="status"></div>
     </dialog>
     <header>
@@ -119,7 +161,7 @@
         <button id="leaders" aria-label="Toppliste" aria-keyshortcuts="t" title="Toppliste (T)">
           <svg><use href="#trophy" /></svg>
         </button>
-        <button id="visual" aria-label="Vær og grafikk" aria-keyshortcuts="g" title="Vær og grafikk (G)">
+        <button id="visual" aria-label="Innstillinger" aria-keyshortcuts="g" title="Innstillinger (G)">
           <svg viewBox="0 0 24 24">
             <path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h6m4 0h8" />
             <circle cx="9" cy="6" r="2" />
@@ -303,7 +345,7 @@
         <div><span>Slipp, hopp over eller nytt forsøk</span><kbd>Space</kbd></div>
         <div><span>Pause, hopp over eller tilbake</span><kbd>Esc</kbd></div>
         <div><span>Velg startsted på nytt</span><kbd>R</kbd></div>
-        <div><span>Vær og grafikk før start eller i pausen</span><kbd>G</kbd></div>
+        <div><span>Innstillinger før start eller i pausen</span><kbd>G</kbd></div>
         <div><span>Høydepunkter</span><kbd>K</kbd></div>
         <div><span>Reprise etter runden</span><kbd>P</kbd></div>
         <div><span>Bytt kamera i reprisen</span><kbd>C</kbd></div>
@@ -381,7 +423,23 @@
       <button class="x" aria-label="Lukk">
         <svg><use href="#close" /></svg>
       </button>
-      <h2 id="visualTitle">Vær og grafikk</h2>
+      <h2 id="visualTitle">Innstillinger</h2>
+      <div id="viewOptions">
+        <button id="music" data-key="B" aria-keyshortcuts="b"><svg aria-hidden="true"><use href="#noteIcon"/></svg><span></span></button>
+        <button id="voices"><svg aria-hidden="true"><use href="#speaker"/></svg><span></span></button>
+        <button id="chase" data-key="C" aria-keyshortcuts="c"><svg aria-hidden="true"><use href="#cameraIcon"/></svg><span></span></button>
+        <button id="motion" data-key="M" aria-keyshortcuts="m"><svg aria-hidden="true"><use href="#speedIcon"/></svg><span></span></button>
+      </div>
+      <label class="rideChoice rideLevel" for="rideVolume">Musikk i bakken
+        <output id="ridePercent" for="rideVolume"></output>
+        <input type="range" id="rideVolume" min="0" max="100" step="1" value="70" />
+      </label>
+      <label class="rideChoice">Låt i bakken
+        <select id="rideMusic">
+          <option value="auto">Automatisk</option>
+        </select>
+      </label>
+      <h3>Vær og grafikk</h3>
       <div class="weatherList">
         <button data-sky="morgen">Morgen</button><button data-sky="sol">Vintersol</button>
         <button data-sky="skyet">Overskyet</button><button data-sky="sno">Snøvær</button>
@@ -393,27 +451,24 @@
         ><button data-tier="ultra">Ultra</button>
       </div>
       <p id="qualityHint" aria-live="polite"></p>
-      <label class="rideChoice">Låt i bakken
-        <select id="rideMusic">
-          <option value="auto">Automatisk</option>
-        </select>
-      </label>
       <div class="preferences">
-        <button id="lobbyMusic" aria-keyshortcuts="b"></button>
+        <button hidden id="bank"><svg aria-hidden="true"><use href="#flagIcon"/></svg>Avslutt tur</button>
         <button class="primary dismiss">Ferdig</button>
       </div>
     </dialog>
     <dialog id="pauseMenu" aria-labelledby="pauseMenuTitle">
-      <h2 id="pauseMenuTitle">Pause</h2>
-      <div id="viewOptions">
-        <button id="music" data-key="B" aria-keyshortcuts="b"></button
-        ><button id="chase" data-key="C" aria-keyshortcuts="c"></button
-        ><button id="motion" data-key="M" aria-keyshortcuts="m"></button><button id="voices"></button>
+      <div class="pauseTitle">
+        <h2 id="pauseMenuTitle">Pause</h2>
+        <button id="pauseVisual" title="Innstillinger (G)" aria-label="Innstillinger" aria-keyshortcuts="g" aria-haspopup="dialog">
+          <svg aria-hidden="true"><use href="#gearIcon"/></svg>
+        </button>
       </div>
-      <button hidden id="bank">Avslutt tur</button
-      ><button id="pauseVisual" data-key="G" aria-keyshortcuts="g">Vær og grafikk</button
-      ><button class="primary dismiss" data-key="Esc" aria-keyshortcuts="Escape" autofocus>Fortsett</button
-      ><button class="back" data-key="R" aria-keyshortcuts="r">Til start</button>
+      <button class="primary dismiss" data-key="Esc" aria-keyshortcuts="Escape" autofocus>
+        <svg aria-hidden="true"><use href="#playIcon"/></svg>Fortsett
+      </button>
+      <button class="back" data-key="R" aria-keyshortcuts="r">
+        <svg aria-hidden="true"><use href="#redo"/></svg>Start på nytt
+      </button>
     </dialog>
     <dialog id="results" aria-labelledby="resultLabel resultTitle">
       <button class="x back" aria-label="Til start">

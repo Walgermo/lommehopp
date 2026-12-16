@@ -182,7 +182,8 @@ export function makeScene(canvas, jump = false, mountain) {
   resize()
   const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0, intro = 0) => {
     camera.clearViewOffset()
-    const result = mode === 'result'
+    const paused = mode === 'paused'
+    const result = paused || mode === 'result'
     terrain.focus?.(r.x, r.s)
     stream(r.x, r.s)
     const crash = r.status === 'crash',
@@ -278,7 +279,7 @@ export function makeScene(canvas, jump = false, mountain) {
       }
       focus = tumble.draw()
     }
-    if (crash && !hard) {
+    if (crash && !hard && !paused) {
       if (!bed.active) bed.reset(x, -s)
       // An attached tip-over has no independent ragdoll. Sample the
       // articulated model instead, rejecting joints still clear of the bed.
@@ -499,19 +500,23 @@ export function makeScene(canvas, jump = false, mountain) {
     const snowcam = shot === 'snowcam'
     const broadcast = shot === 'jumpcam' || snowcam
     if (result) {
-      const stacked = innerWidth < 820 && innerHeight > innerWidth
+      const stacked = paused
+        ? innerWidth <= 560 || (innerWidth <= 700 && innerHeight >= innerWidth)
+        : innerWidth < 820 && innerHeight > innerWidth
       // The athlete and race clock stay at rest. Only the camera and
       // airborne snow advance while the results remain on screen.
       const arc = ((2 * Math.PI) / 44) * (orbit - 0.65 * (1 - Math.exp(-orbit / 0.65)))
-      const angle = jump && won ? 1.25 + arc : yaw + (crash ? -1.12 : yaw > 0 ? 1.04 : -1.04) + arc
-      const d = stacked ? max(9.1, 4.1 / camera.aspect) : max(5.1, 8.1 / camera.aspect)
+      const angle = paused ? yaw + 1.78 + arc : jump && won ? 1.25 + arc : yaw + (crash ? -1.12 : yaw > 0 ? 1.04 : -1.04) + arc
+      const d = stacked
+        ? paused ? max(6.2, 3.1 / camera.aspect) : max(9.1, 4.1 / camera.aspect)
+        : max(5.1, 8.1 / camera.aspect)
       const centre = focus.clone()
       if (!tumble) {
         const helmet = jumper.joints.head.getWorldPosition(new T.Vector3())
         centre.lerp(helmet, 0.44)
         centre.y += 0.13
       }
-      camera.position.set(centre.x + d * sin(angle), centre.y + d * 0.25, centre.z - d * cos(angle))
+      camera.position.set(centre.x + d * sin(angle), centre.y + d * (paused ? 0.16 : 0.25), centre.z - d * cos(angle))
       if (broadcast) {
         // Side tracking through takeoff, then a camera planted just downhill of
         // the recorded landing. Pan the lens as the ski passes the snowbank.
@@ -534,12 +539,13 @@ export function makeScene(canvas, jump = false, mountain) {
       }
       camera.fov = broadcast ? (snowcam ? 56 : 41) : stacked ? 50 : 42
       camera.lookAt(centre)
-      const left = stacked ? 0 : Math.min(300, innerWidth * 0.268)
+      const panel = Math.min(390, innerWidth * 0.45) + innerWidth * 0.04
+      const left = stacked ? 0 : paused ? panel / 2 : Math.min(300, innerWidth * 0.268)
       camera.setViewOffset(
         innerWidth,
         innerHeight,
         left,
-        stacked ? innerHeight * 0.32 : 0,
+        stacked ? innerHeight * (paused ? 0.19 : 0.32) : 0,
         innerWidth,
         innerHeight,
       )
@@ -589,7 +595,7 @@ export function makeScene(canvas, jump = false, mountain) {
     )
     forest(
       s,
-      tumble || mounted || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
+      paused || tumble || mounted || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
       weatherTime,
       tier,
       x,
@@ -617,7 +623,8 @@ export function makeScene(canvas, jump = false, mountain) {
         sky: skyUniforms,
         windTime: weatherTime,
         clock: tick / 120 + post,
-        macro: mounted
+        paused,
+        macro: paused ? 0.042 : mounted
           ? 0.004
           : macro
             ? 0.018
@@ -633,7 +640,7 @@ export function makeScene(canvas, jump = false, mountain) {
                       ? jump
                         ? 0.039
                         : alpine
-                          ? 0.006
+                          ? 0.002
                           : 0.017
                       : (alpine ? 0.009 : 0.015) + 0.013 * cut,
         splash:

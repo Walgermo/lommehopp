@@ -68,6 +68,27 @@ try {
         ),
       )
     }
+    assert.equal(
+      await p.locator('.modeFooter a').evaluateAll((links) => links.map((link) => link.href).join(' ')),
+      'https://www.linkedin.com/in/walgermo/ https://github.com/Walgermo/lommehopp',
+    )
+    const rankings = p.locator('#modePicker [data-leaders]')
+    assert.equal(await rankings.count(), 3)
+    const response = p.waitForResponse((r) => r.url().includes('/api/scores?period=day'))
+    await rankings.nth(mode).click()
+    const scores = await response
+    assert.ok(scores.ok())
+    const query = new URL(scores.url()).searchParams
+    assert.equal(query.get('sport') ?? 'race', ['race', 'jump', 'tur'][mode])
+    if (mode === 1) assert.equal(query.get('scoring'), 'points')
+    if (mode === 2) assert.match(query.get('seed'), /^\d{6}$/)
+    await p.waitForSelector('#boardCourse')
+    assert.ok((await p.innerText('#boardCourse')).startsWith(label))
+    assert.equal(await p.isVisible('[data-board=distance]'), mode === 2)
+    assert.equal(await p.isVisible('[data-board=legacy]'), mode === 1)
+    await p.click('#board .x')
+    await cards.first().waitFor()
+    await cards.first().focus()
     let loading
     if (mode === 1) {
       await p.keyboard.press('ArrowRight')

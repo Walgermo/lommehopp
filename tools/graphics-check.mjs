@@ -55,6 +55,20 @@ try {
     await click('#drop')
     await p.waitForTimeout(1500)
     await click('#stop')
+    assert.deepEqual(
+      await p
+        .locator('#pauseMenu > button')
+        .allTextContents()
+        .then((labels) => labels.map((text) => text.trim())),
+      ['Fortsett', 'Start på nytt'],
+    )
+    assert.ok(await p.isHidden('#hud'))
+    assert.ok(await p.isHidden('#music'))
+    await click('#pauseVisual')
+    assert.ok(await p.isVisible('#music'))
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('#graphics', { state: 'hidden' })
+    assert.ok(await p.isVisible('#pauseMenu'))
     await click('#pauseVisual')
     await click('[data-tier=ytelse]')
     await click('[data-sky=sno]')
@@ -80,7 +94,10 @@ try {
       await frames()
     }
     assert.deepEqual([...new Set(errors)], [])
-    console.log(mobile ? 'Touch' : 'Desktop', '18 settings, pause, preference retention and fjord lighting passed')
+    console.log(
+      mobile ? 'Touch' : 'Desktop',
+      '18 settings, pause, preference retention and fjord lighting passed',
+    )
     await p.close()
   }
 } finally {

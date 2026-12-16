@@ -1265,11 +1265,6 @@ body:not(.night) #shade {
 body:not([data-mode='ready']) #visual {
   display: none;
 }
-#pauseVisual {
-  width: 100%;
-  background: #dce9f7;
-  margin-bottom: 12px;
-}
 #graphics {
   width: min(478px, 94vw);
 }
@@ -1291,7 +1286,7 @@ body:not([data-mode='ready']) #visual {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
-#graphics [aria-pressed] {
+#graphics :is([data-sky], [data-tier]) {
   position: relative;
   font: 700 16px Barlow;
   padding: 0;
@@ -1305,12 +1300,12 @@ body:not([data-mode='ready']) #visual {
   gap: 6px;
   padding: 4px 4px 9px;
 }
-#graphics [aria-pressed='true'] {
+#graphics :is([data-sky], [data-tier])[aria-pressed='true'] {
   background: #103359;
   color: white;
 }
 @media (hover: hover) and (pointer: fine) {
-  #graphics [aria-pressed]:hover {
+  #graphics :is([data-sky], [data-tier]):hover {
     box-shadow: 0 0 0 2px #6893c6;
   }
 }
@@ -1377,7 +1372,7 @@ body:not([data-mode='ready']) #visual {
     font-size: 11px;
   }
 
-  #graphics [aria-pressed] {
+  #graphics :is([data-sky], [data-tier]) {
     font-size: 14px;
   }
 }
@@ -1529,12 +1524,6 @@ dialog .primary[data-key] {
 #resultLabel {
   padding-right: 32px;
 }
-#pauseMenu #viewOptions button,
-#pauseVisual {
-  justify-content: space-between;
-  padding-inline: 16px;
-  font: 700 18px var(--sport);
-}
 #pauseMenu .primary {
   margin-top: 4px;
 }
@@ -1566,10 +1555,6 @@ dialog .primary[data-key] {
   }
   #results .actions .primary {
     font-size: 21px;
-  }
-  #pauseMenu #viewOptions button,
-  #pauseVisual {
-    justify-content: center;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -2399,40 +2384,6 @@ body[data-mode='run'] #wind {
     left: auto;
     right: 0;
     transform: none;
-  }
-  #pauseMenu[open] {
-    display: grid;
-    width: min(560px, 89vw);
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    padding: 17px 20px;
-  }
-  #pauseMenu h2,
-  #pauseMenu .primary,
-  #pauseMenu .back {
-    grid-column: 1/-1;
-    margin: 0;
-  }
-  #pauseMenu h2 {
-    font-size: 28px;
-  }
-  #pauseMenu #viewOptions {
-    display: contents;
-  }
-  #pauseMenu button,
-  #pauseMenu #viewOptions button,
-  #pauseMenu #pauseVisual {
-    font-size: 16px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0 8px;
-    margin: 0;
-  }
-  #pauseMenu .primary {
-    font-size: 21px;
-  }
-  #pauseMenu .back {
-    margin-top: 4px;
   }
   #board[open] {
     padding: 16px 21px;
@@ -3264,7 +3215,7 @@ body:not([data-mode='ready']) #credits {
 
 /* One full-screen touch target above the live snow. Keep inactive controls
    out of both hit testing and keyboard navigation until the first gesture. */
-body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker, #loading, #view, #shade) {
+body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker, #board, #player, #loading, #view, #shade) {
   visibility: hidden;
 }
 #welcome {
@@ -3349,6 +3300,143 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
 #graphics .preferences { display: flex; align-items: center; gap: 10px; }
 #graphics .preferences button { flex: 1; padding-inline: 6px; height: 48px; margin: 0; }
 
+/* Keep the skier clear of the pause panel. Depth blur is rendered in the lens. */
+body:has(#pauseMenu[open]) :is(header, #hud, #wind) {
+  visibility: hidden;
+}
+#pauseMenu::backdrop,
+body:has(#pauseMenu[open]) #graphics::backdrop {
+  background: linear-gradient(90deg, transparent 35%, #041e402b);
+  backdrop-filter: none;
+}
+body:has(#graphics[open]) #pauseMenu {
+  opacity: 0;
+}
+#pauseMenu,
+body:has(#pauseMenu[open]) #graphics {
+  margin: auto max(4vw, env(safe-area-inset-right)) auto auto;
+  width: min(390px, 45vw);
+  padding: 26px;
+}
+body:has(#pauseMenu[open]) #graphics {
+  width: min(478px, 49vw);
+}
+.pauseTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.pauseTitle h2 {
+  margin: 0;
+}
+#pauseVisual {
+  padding: 0;
+  background: #dce9f7;
+}
+#pauseMenu > button {
+  width: 100%;
+}
+#pauseMenu .back,
+#bank {
+  background: #d6e6f5;
+  color: var(--ink);
+}
+#viewOptions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#viewOptions button {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 7px;
+  line-height: 1.05;
+  padding: 4px 9px;
+}
+#viewOptions svg {
+  flex: none;
+  width: 19px;
+}
+#viewOptions button::after {
+  margin-left: auto;
+  min-width: 18px;
+}
+#graphics h3 {
+  margin: 16px 0 10px;
+  font: 700 20px var(--sport);
+}
+.rideLevel {
+  justify-content: space-between;
+  gap: 0;
+  margin-bottom: 6px;
+}
+#ridePercent {
+  color: #23517c;
+  font-variant-numeric: tabular-nums;
+}
+#rideVolume {
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  accent-color: #ed3723;
+  touch-action: pan-y;
+}
+@media (max-width: 840px) {
+  #pauseMenu,
+  body:has(#pauseMenu[open]) #graphics {
+    padding: 20px 16px;
+  }
+  #viewOptions button {
+    font-size: 16px;
+  }
+  #viewOptions button[data-key]::after {
+    display: none;
+  }
+}
+@media (max-width: 700px) and (orientation: portrait), (max-width: 560px) {
+  #pauseMenu,
+  body:has(#pauseMenu[open]) #graphics {
+    margin: auto auto max(4dvh, env(safe-area-inset-bottom));
+    width: min(420px, 93vw);
+  }
+  body:has(#pauseMenu[open]) #graphics {
+    max-height: 92dvh;
+  }
+}
+@media (max-height: 500px) {
+  #pauseMenu {
+    padding-block: 16px;
+  }
+  .pauseTitle {
+    margin-bottom: 6px;
+  }
+  #pauseMenu .primary {
+    height: 50px;
+  }
+}
+
+@media (max-height: 880px), (max-width: 700px) {
+  #graphics [data-sky]::before,
+  #graphics [data-sky]::after {
+    height: 38px;
+  }
+  #graphics p {
+    margin: 7px 0 12px;
+  }
+  #graphics {
+    padding-block: 22px;
+  }
+  #graphics h2 {
+    margin-bottom: 15px;
+  }
+  #graphics h3 {
+    margin-block: 10px 6px;
+  }
+  #qualityHint {
+    min-height: 0;
+  }
+}
+
 /* The opening picker uses the live mountain as a backdrop. */
 #modePicker {
   --gutter: clamp(12px, 1.6vw, 22px);
@@ -3401,7 +3489,70 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--gutter);
 }
-.modes button {
+.modeEntry {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 7px;
+  min-width: 0;
+}
+.modeEntry [data-leaders] {
+  justify-self: center;
+  height: 44px;
+  background: #0b2443a6;
+  color: white;
+  font: 700 16px Barlow, sans-serif;
+  border-radius: 24px;
+  gap: 8px;
+}
+.modeEntry [data-leaders] svg {
+  width: 18px;
+  color: #ffcb49;
+}
+.modeFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: clamp(12px, 3dvh, 32px);
+  padding-top: 8px;
+  border-top: 1px solid #c4e1ff59;
+}
+.modeFooter a {
+  display: inline-flex;
+  align-items: center;
+  gap: .3em;
+  min-height: 44px;
+  color: #e6f2ff;
+  text-decoration: none;
+  font-size: 16px;
+  text-shadow: 0 1px 4px #021732;
+}
+.modeFooter img {
+  filter: invert(1);
+  margin-right: 3px;
+}
+.modeFooter a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.modeEntry [data-leaders]:is(:hover, :focus-visible) {
+  background: #0b2443;
+}
+.modeEntry [data-leaders]:focus-visible,
+.modeFooter a:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 2px;
+}
+@media (max-width: 760px), (max-height: 480px) {
+  .modeFooter { margin-top: 6px; padding-top: 0; }
+  .modeFooter a { font-size: 14px; }
+  .modeFooter .sourceText { display: none; }
+  .modeEntry { gap: 3px; }
+}
+@media (max-width: 355px) {
+  .modeFooter a { font-size: 13px; }
+  .modeFooter img { width: 15px; height: 15px; }
+}
+.modes [data-preview] {
   display: grid;
   position: relative;
   text-align: left;
@@ -3446,22 +3597,22 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   width: .8em;
   height: .8em;
 }
-.modes button > svg {
+.modes [data-preview] > svg {
   color: #ff5139;
   width: clamp(19px, 2vw, 28px);
   height: auto;
   aspect-ratio: 1;
   margin: 0 var(--gutter) 0 6px;
 }
-.modes button:focus-visible {
+.modes [data-preview]:focus-visible {
   outline: 3px solid white;
   outline-offset: 4px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .modes:not(:has([aria-busy])):has(button:hover) button:not(:hover) {
+  .modes:not(:has([aria-busy])):has([data-preview]:hover) [data-preview]:not(:hover) {
     filter: brightness(.76) saturate(.75);
   }
-  .modes button:not([aria-disabled]):hover {
+  .modes [data-preview]:not([aria-disabled]):hover {
     border-color: white;
     transform: translateY(-5px);
   }
@@ -3473,42 +3624,48 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   text-align: center;
   text-shadow: 0 2px 4px #071d40;
 }
-.modes button[aria-busy] {
+.modes [data-preview][aria-busy] {
   border-color: white;
   cursor: progress;
 }
-.modes button[aria-busy] > svg {
+.modes [data-preview][aria-busy] > svg {
   border: 3px solid #ffffff59;
   border-top-color: white;
   border-radius: 50%;
 }
-.modes button[aria-busy] > svg use { display: none; }
-.modes button[aria-disabled]:not([aria-busy]), #modeBack[aria-disabled] {
+.modes [data-preview][aria-busy] > svg use { display: none; }
+.modes [data-preview][aria-disabled]:not([aria-busy]), #modeBack[aria-disabled] {
   filter: brightness(.66);
   cursor: wait;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .modes button[aria-busy] > svg { animation: modeWait .75s linear infinite; }
+  .modes [data-preview][aria-busy] > svg { animation: modeWait .75s linear infinite; }
   @keyframes modeWait { to { transform: rotate(1turn); } }
 }
 @media (max-width: 760px) and (orientation: portrait), (max-width: 439px) {
   #modePicker { width: min(100%, 570px); }
-  .modes { grid-template-columns: 1fr; }
-  .modes button { grid-template-columns: 40% 1fr auto; grid-template-rows: auto; }
+  .modes { grid-template-columns: 1fr; gap: 7px; }
+  .modeBar { margin-bottom: 12px; }
+  .modeEntry [data-leaders] {
+    justify-self: end;
+    font-size: 14px;
+    padding-inline: 15px;
+  }
+  .modes [data-preview] { grid-template-columns: 40% 1fr auto; grid-template-rows: auto; }
   .modes video {
     grid-column: 1;
     height: 100%;
-    min-height: clamp(96px, 17dvh, 158px);
+    min-height: clamp(76px, 14dvh, 146px);
     aspect-ratio: auto;
   }
   .modes strong { font-size: clamp(22px, 6.4vw, 32px); }
   .modes span { font-size: clamp(14px, 3.7vw, 17px); }
-  .modes button > svg { margin: 0 9px 0 3px; width: 17px; }
+  .modes [data-preview] > svg { margin: 0 9px 0 3px; width: 17px; }
 }
 @media (orientation: landscape) and (min-width: 440px) and (max-width: 659px) {
   #modePicker { --gutter: 8px; }
-  .modes button { grid-template-columns: minmax(0, 1fr); }
-  .modes button > svg { display: none; }
+  .modes [data-preview] { grid-template-columns: minmax(0, 1fr); }
+  .modes [data-preview] > svg { display: none; }
   .modes span { padding-inline: 8px; font-size: 13px; }
   .modes strong { font-size: clamp(18px, 3.7vw, 23px); }
 }
@@ -3516,12 +3673,18 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   #modePicker { padding-block: max(8px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-bottom)); }
   .modeBar { margin-bottom: 10px; }
   #modeTitle { font-size: 36px; }
-  .modes video { height: min(43dvh, 16vw); }
+  .modes video { height: min(29dvh, 16vw); }
   .modes span { padding-block: 9px; }
 }
+@media (max-height: 365px) and (min-width: 440px) {
+  #modePicker { padding-block: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom)); }
+  .modes video { height: 22dvh; }
+  .modes span { padding-block: 6px; }
+  .modeBar { margin-bottom: 7px; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .modes button { transition: none; }
-  .modes button:not([aria-disabled]):hover { transform: none; }
+  .modes [data-preview] { transition: none; }
+  .modes [data-preview]:not([aria-disabled]):hover { transform: none; }
 }
 
 .guideLink, #loading noscript {

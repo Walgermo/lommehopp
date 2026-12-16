@@ -19,7 +19,7 @@ export function rng(seed = 77) {
   return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 }
 const { sin, cos, floor, abs, max, min, exp } = Math
-function grid(nx, ny, fn) {
+function grid(nx, ny, fn, floorY = -Infinity) {
   const pos = [],
     idx = [],
     rgb = []
@@ -29,7 +29,12 @@ function grid(nx, ny, fn) {
       const [x, y, z, ...data] = fn(i / nx, j / ny)
       pos.push(x, y, z)
       if (data.length) rgb.push(...data)
-      if (i * j) idx.push(k - 1 - nx - 1, k - nx - 1, k, k - 1 - nx - 1, k, k - 1)
+      if (i && j) {
+        const above = k - nx - 1
+        // Skip only cells entirely below the sea. Keep their positions for the reflection bake.
+        if (floorY === -Infinity || Math.max(y, pos[3 * k - 2], pos[3 * above + 1], pos[3 * above - 2]) >= floorY)
+          idx.push(above - 1, above, k, above - 1, k, k - 1)
+      }
     }
   const geom = new T.BufferGeometry()
   geom.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
@@ -98,6 +103,52 @@ function bakeReflection(geometry, map, sea) {
   }
 }
 
+// A tile of folded granite. Bake height, two slopes and exposed grain once.
+// Mips keep small fractures stable when looking across the fjord in motion.
+function granite(values) {
+  const size = 256
+  const pixels = new Uint8Array(size * size * 4)
+  const rock = new Float32Array(size * size)
+  function noise(x, y, period) {
+    const i = floor(x), j = floor(y), mask = period - 1
+    const a = x - i, b = y - j
+    const k = (j & mask) * size, l = ((j + 1) & mask) * size
+    const left = i & mask, right = (i + 1) & mask
+    return (values[k + left]*(1-a) + values[k + right]*a)*(1-b)
+         + (values[l + left]*(1-a) + values[l + right]*a)*b
+  }
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let u = x / size, v = y / size
+      u += .08 * noise(u*8, v*8, 8)
+      v += .04 * noise(u*16, v*16, 16)
+      let h = 0, weight = .48
+      for (let f = 8; f <= 128; f *= 2) {
+        const fracture = abs(noise((u+v)*f, (v-u)*f, f) * 2 - 1)
+        h += weight * (1 - fracture) ** 3
+        weight *= .58
+      }
+      rock[y*size+x] = h
+    }
+  }
+  for (let i = 0; i < rock.length; i++) {
+    const x = i & 255, row = i - x
+    const dx = rock[row + ((x+1)&255)] - rock[row + ((x-1)&255)]
+    const dy = rock[(i+size)&65535] - rock[(i-size)&65535]
+    pixels[4*i] = clamp(rock[i]) * 255
+    pixels[4*i+1] = clamp(.5 + dx) * 255
+    pixels[4*i+2] = clamp(.5 + dy) * 255
+    pixels[4*i+3] = values[i] * 255
+  }
+  const tile = new T.DataTexture(pixels, size, size)
+  tile.wrapS = tile.wrapT = T.RepeatWrapping
+  tile.minFilter = T.LinearMipmapLinearFilter
+  tile.magFilter = T.LinearFilter
+  tile.generateMipmaps = true
+  tile.needsUpdate = true
+  return tile
+}
+
 export function horizon(scene, mobile, skyUniforms, alpine = false) {
   const dome = new T.Group()
   scene.add(dome)
@@ -153,12 +204,15 @@ export function horizon(scene, mobile, skyUniforms, alpine = false) {
     [0.54, 0.164],
     [0.93, 0.09],
   ]
-  const samples = mobile ? 410 : 770
+  const materialMaps = alpine ? { strata: { value: granite(values) } } : {}
+  const [samples, bands] = alpine
+    ? mobile ? [576, 29] : [1248, 56]
+    : mobile ? [410, 27] : [770, 51]
   const sea = -394
   const rows = mobile ? 112 : 224
   const mirrored = alpine && new T.DataTexture(new Uint8Array((samples + 1) * rows * 4), samples + 1, rows)
   for (let layer = 0; layer < 3; layer++) {
-    const geo = grid(samples, mobile ? 27 : 51, (i, j) => {
+    const geo = grid(samples, bands, (i, j) => {
       // Concentrate the same mesh budget above sea level on distant peaks.
       if (alpine) j *= 0.69 + 0.155 * layer
       const a = (i - 0.5) * 3.6,
@@ -205,7 +259,7 @@ export function horizon(scene, mobile, skyUniforms, alpine = false) {
         // (glsl-studies) and the weighted ridges in shader-skills/noise.glsl.
         const bend = n(u * 7 + 31, j * 4 + layer) - .5
         let x = (u + .064 * bend + j * .046 * cos(u * 17)) * 19 + layer * 43
-        let z = j * 3.9, amp = .019, weight = 1
+        let z = j * 7.1, amp = .021, weight = 1
         rough *= .71
         for (let k = 0; k < 4; k++) {
           const rib = (1 - abs(2 * n(x, z) - 1)) ** 2
@@ -216,6 +270,7 @@ export function horizon(scene, mobile, skyUniforms, alpine = false) {
           z = z * 1.98 - x * .45
           x = next
         }
+        rough += .004 * (n(425 * u, 67 * j) - .5)
         rough *= (1 - .64 * j) * (layer === 0 ? .89 : .75)
         // Wind-loaded, rounded caps taper to a short blue lip on the lee face.
         const drift = .003 + .006 * n(u * 31, layer * 9)
@@ -229,7 +284,7 @@ export function horizon(scene, mobile, skyUniforms, alpine = false) {
       const fan = foot > 0 ? foot * foot * (.032 + .051 * n(u * 21, layer * 9)) : 0
       const radius = dist * (1 - j * 0.55 + 0.035 * sin(13 * u + layer) + cape - fan)
       return [sin(a) * radius, y, -cos(a) * radius]
-    })
+    }, alpine ? sea : -Infinity)
     if (alpine) {
       bakeRelief(geo, samples)
       bakeReflection(geo, mirrored, sea)
@@ -238,7 +293,7 @@ export function horizon(scene, mobile, skyUniforms, alpine = false) {
       side: T.DoubleSide,
       vertexShader: alpine ? `attribute vec2 shelter; varying vec2 relief; varying vec3 p; varying vec3 nv;
         void main(){relief=shelter;p=position;nv=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}` : vertexShader,
-      uniforms: { ...skyUniforms, layer: { value: layer }, seconds },
+      uniforms: { ...skyUniforms, layer: { value: layer }, seconds, ...materialMaps },
       fragmentShader: noise + atmosphere + (alpine ? inversion + coast : summit),
     })
     const ridge = new T.Mesh(geo, mat)

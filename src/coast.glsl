@@ -5,36 +5,40 @@ varying vec3 nv;
 varying vec2 relief;
 uniform float seconds;
 uniform float layer;
+uniform sampler2D strata;
 
 void main() {
   vec3 view = normalize(p);
   vec3 normal = normalize(nv) * sign(nv.y);
-  // Fractures follow steep diagonal planes. Suppress sub-pixel breakup
-  // instead of turning distant outcrops into horizontal bands.
-  vec2 uv = vec2(dot(p,vec3(.90,.29,.43)),dot(p,vec3(-.26,.65,.54)));
-  vec2 fold = uv * vec2(.034,.013) + 6.1*layer;
-  float warp = fb3(fold*.32);
-  fold += vec2(2.3,-1.4)*(warp-.5);
-  float width = max(length(dFdx(fold)),length(dFdy(fold)));
-  vec3 seam = valueNoiseD(fold);
-  float fine = mix(.5,fb3(R*fold*3.2),1.-smoothstep(.04,.32,width));
-  // Split granite ledges cross the main thrust at an oblique angle.
-  vec2 joint = vec2(.061*p.x-.042*p.z,.122*p.y+.054*p.x+.027*p.z);
-  vec3 crack = valueNoiseD(joint + 2.9*fine + warp);
-  float resolve = 1.-smoothstep(.1,.36,width);
-  float crag = mix(.5,crack.x,resolve);
-  float grit = .25*seam.x + .43*fine + .32*crag;
+  // The ridges are fixed to the sky. Parameterize their faces by azimuth
+  // and elevation so even near-vertical walls retain both texture axes.
+  vec2 wall = vec2(atan(p.x,-p.z),atan(p.y,length(p.xz))) + layer*2.7;
+  vec2 fold = wall * vec2(22.,13.);
+  float warp = fb3(fold*.39);
+  fold += vec2(1.5,-.9)*(warp-.5);
+  float seam = valueNoise(fold);
+  vec2 fault = wall + vec2(.014,.007)*(warp-.5)+vec2(.003,-.002)*(seam-.5);
+  vec4 shelf = texture2D(strata,mat2(2.7,-3.6,1.1,7.4)*fault);
+  vec4 cleft = texture2D(strata,mat2(8.,2.4,-3.,4.)*fault);
+  // Broken strata cut across the folds. Tilt their strike between massifs.
+  vec2 strataUV = mat2(6., -5.+layer*3., 1.1, 11.) * fault;
+  strataUV.y += .025 * (shelf.x-.5) + .056*(seam-.5);
+  vec4 beds = texture2D(strata,strataUV);
+  float fine = shelf.x;
+  float crag = cleft.x;
+  float grit = .17*seam + .32*fine + .29*crag + .22*beds.x;
   float basin = relief.x-.5;
   float height = p.y + 394.;
   float line = smoothstep(8.,298.,height + 118.*basin + 158.*(warp-.52));
-  float hold = .71*normal.y + .39*line + .34*basin + .85*(grit-.5)+.09*normal.x;
-  float snow = smoothstep(.59,.69,hold) * smoothstep(3.,83.,height+32.*basin);
+  float hold = .69*normal.y + .38*line + .36*basin + .72*(grit-.48)+.08*normal.x-.19*(shelf.z-.5)-.26*(beds.z-.5);
+  float snow = smoothstep(.57,.642,hold) * smoothstep(3.,83.,height+32.*basin);
   // Wind-packed crest and shadowed ice lip (terrain 28). Only the
   // exposed high divide carries a continuous cap, never the shoreline.
   float cap = (1.-smoothstep(.008,.054,relief.y+.019*(warp-.5)))*smoothstep(195.,370.,height);
   snow = max(snow,cap);
-  vec3 facets = vec3(seam.y,-.35*seam.x,seam.z) * (.29-.22*snow);
-  facets += vec3(crack.y,crack.z,-.4*crack.y)*(.29-.19*snow)*resolve;
+  vec2 reliefSlope = shelf.yz + cleft.yz + .8*beds.yz - 1.4;
+  vec3 tangent = normalize(vec3(-view.z,0.,view.x));
+  vec3 facets = (tangent*reliefSlope.x+vec3(0.,reliefSlope.y,0.))*(1.48-1.07*snow);
   vec3 n = normalize(normal + facets);
   float sun = smoothstep(-.08,.44,dot(n,daylight)-.52*basin+.12*(fine-.5));
   float face = clamp(.50+.43*n.y-.37*basin+.39*(grit-.5),.15,1.);
@@ -47,14 +51,16 @@ void main() {
   tree *= smoothstep(.32,.63,warp+.29*(fine-.5)+.35*(crag-.5))*smoothstep(1.,13.,height);
   stone = mix(stone,vec3(.044,.097,.111)*(.54+.9*crag),tree);
   vec3 col = mix(stone,frost,snow)*(.86+.18*face);
-  float ledge = valueNoise(uv*.186+warp*3.);
-  col *= 1.+(.25+.40*(1.-snow))*(ledge-.5)*(1.-smoothstep(.08,.26,width));
+  float ledge = .34*crag+.24*fine+.26*beds.x+.16*shelf.w;
+  float occlusion = smoothstep(.14,.50,beds.x+.23*(shelf.x-.5));
+  col *= mix(.77+.23*occlusion,1.,snow*.9);
+  col *= 1.+(1.04-.68*snow)*(ledge-.48);
   col *= .69+.31*smoothstep(0.,18.,height);
   col *= mix(vec3(1.),vec3(1.26,.79,.66),max(weather.y,0.)*sun);
   if(night>.5) col *= mix(vec3(.12,.19,.34),vec3(.36,.51,.75),sun);
   // Light over the fjord gets progressively cooler through each layer.
   float fog = heightFog(view,length(p),.00015,.0036);
-  col = mix(col,airColor(view),min(.94,fog + .029*(2.-layer)));
+  col = mix(col,airColor(view),min(.94,fog + .041*(2.-layer)));
   col = valleyMist(col,p,seconds);
   col = mix(col,vec3(.771,.829,.895),weather.x*(.49+.46*weather.z));
   col *= mix(vec3(1.),vec3(.56,.55,.8),max(-weather.y,0.));

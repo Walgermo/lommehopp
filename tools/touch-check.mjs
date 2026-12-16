@@ -112,6 +112,7 @@ try {
     if (q.includes('fri')) {
       assert.equal(await frame(62, 100), 'run')
       await tap('#stop')
+      await tap('#pauseVisual')
       await tap('#bank')
     } else {
       for (let i = 0; i < 24 && (await frame(10)) !== 'result'; i++) {}

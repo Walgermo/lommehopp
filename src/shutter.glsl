@@ -34,10 +34,10 @@ void main(){
   vec2 path=mix(travel*feather,movement*.57,mask)*resolution*exposure;
   float pixels=length(path);
   // CoC radius = projected lens radius * disparity, simulation units.
-  float coc=quality<.5?0.:min(.009*resolution.y,aperture*focal*resolution.y*abs(1./d-1./focusDepth));
+  float coc=min(.009*resolution.y,aperture*focal*resolution.y*abs(1./d-1./focusDepth));
   coc*=1.-mask*.72;
   if(pixels>.46||coc>.47){
-    int count=quality>1.5?14:(quality>.5?8:4);
+    int count=quality>1.5?14:(aperture>0.?8:4);
     vec2 motion=path*min(1.,min(15.,resolution.y*.016)/max(.01,pixels));
     float total=1.;
     for(int i=1;i<=14;i++){
