@@ -10,11 +10,12 @@ import { nickname } from './nickname.js'
 import { highlights } from './cuts.js'
 import { playFilm } from './film.js'
 import { createArchivedDescent } from './archived-descent.js'
-import { createDescent, LIMIT, remaining } from './wild.js'
+import { createDescent, TOUR_VERSION, LIMIT, remaining } from './wild.js'
 import { dailySeed, validSeed, createMountain, startFree, stepFree } from './freeride.js'
 import { winterMenus } from './menu-snow.js'
 import { finishZoom, skateTime, slideAt, runoutTime } from './finish.js'
 import { graphics } from './graphics.js'
+import { setupRideMusic } from './music.js'
 import { makeScene } from './scene.js'
 import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField } from './jump.js'
 import { models } from './models.js'
@@ -47,7 +48,14 @@ const rawSeed = Number(
 )
 const seed = validSeed(rawSeed) ? rawSeed : dailySeed()
 const archive = endless && params.has('review') && params.has('archive')
-const mountain = archive ? createArchivedDescent(seed) : endless ? createDescent(seed) : free ? createMountain(seed) : undefined
+const version = !endless ? 1 : archive ? Number(params.get('archive')) : TOUR_VERSION
+const mountain = endless
+  ? version === 1
+    ? createArchivedDescent(seed)
+    : createDescent(seed, version)
+  : free
+    ? createMountain(seed)
+    : undefined
 const LENGTH = mountain?.LENGTH ?? raceLength
 const competition = endless
   ? '?sport=tur&seed=' + seed
@@ -62,7 +70,7 @@ const legacyDuel = jump && /^\/hopp\/\d+$/.test(location.pathname)
 const createRun = free ? (x) => startFree(x, mountain) : jump ? createJump : race,
   step = free ? (r, d) => stepFree(r, d, mountain) : jump ? stepJump : ski
 const bestKey = endless
-  ? 'frikjoring-v2-' + seed
+  ? 'frikjoring-v' + version + '-' + seed
   : free
     ? 'fjell-v1-' + seed
     : jump
@@ -75,6 +83,7 @@ let scene
 all('#sports a')[free ? 2 : +jump].setAttribute('aria-current', 'page')
 if (free) {
   document.body.classList.add('freeride')
+  setupRideMusic($('rideMusic'))
   document.querySelector('.meta').innerHTML = '<b>' + mountain.name + '</b> <i></i> 67,2 m'
   $('route').hidden = false
   $('rid').textContent = (seed === dailySeed() ? 'Dagens fjell' : 'Fjell') + ' · ' + seed
@@ -99,8 +108,6 @@ if (endless) {
   document.querySelector('#info ol').innerHTML =
     '<li><b>Velg linje.</b> Bruk ← og → for å svinge. Trykk mellomrom for et lite hopp når skien har snøkontakt.</li><li><b>Samle poeng.</b> Veksle mellom svinger, kjør tett på steiner og land mykt. ↑ senker tuppen og ↓ løfter den. Kombiner trekk for inntil doble poeng.</li><li><b>Behold poengene.</b> Turen avsluttes ved fall, når tiden er ute eller når du velger Avslutt tur i pausen. Du kan dele alle turer med poeng.</li>'
 }
-$('music').hidden = !free
-$('musicKey').hidden = !free
 $('hopKey').hidden = jump
 $('pop').hidden = jump
 if (jump) {
@@ -186,11 +193,37 @@ function setSound() {
   $('audio').ariaLabel = sound.enabled ? 'Slå av lyd' : 'Slå på lyd'
 }
 setSound()
-// Browsers may suspend Web Audio until a trusted pointer or key event.
-function startAudio(event) {
-  if (mode === 'ready' && !document.hidden && !params.has('review')) sound.unlock(!!event?.isTrusted)
+// One activation on entry. A same-tab mode link replaces the document,
+// so carry a single-use destination across the navigation.
+const welcome = $('welcome')
+let continued = false
+try {
+  continued = sessionStorage.getItem('next-mode') === location.href
+  sessionStorage.removeItem('next-mode')
+} catch {}
+for (const link of all('#sports a')) {
+  link.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    try {
+      sessionStorage.setItem('next-mode', link.href)
+    } catch {}
+  })
 }
-startAudio()
+const reviewing = params.has('review')
+let pullback = 0
+welcome.hidden = reviewing || continued
+function startAudio(event) {
+  if (welcome.hidden && mode === 'ready' && !document.hidden && !reviewing) sound.unlock(!!event?.isTrusted)
+}
+function enterGame() {
+  if (welcome.hidden) return
+  sound.unlock()
+  welcome.hidden = true
+  pullback = quietMotion.matches ? 0 : 0.62
+  resized = true
+}
+welcome.onclick = enterGame
+if (continued && !reviewing) sound.unlock()
 for (const event of ['pointerdown', 'pointerup', 'keydown']) {
   addEventListener(event, startAudio, { capture: true, once: true })
 }
@@ -268,14 +301,16 @@ function place(v) {
 }
 place(0)
 $('slider').oninput = (e) => place(+e.target.value)
-$('music').onclick = () => {
+$('lobbyMusic').onclick = $('music').onclick = () => {
   sound.toggleMusic()
   updateOptions()
 }
 $('chase').hidden = jump
 function updateOptions() {
-  $('music').textContent = 'Musikk · ' + (sound.music ? 'På' : 'Av')
-  $('music').setAttribute('aria-pressed', String(sound.music))
+  for (const toggle of [$('music'), $('lobbyMusic')]) {
+    toggle.textContent = 'Musikk · ' + (sound.music ? 'På' : 'Av')
+    toggle.setAttribute('aria-pressed', String(sound.music))
+  }
   $('chase').textContent = 'Kamera · ' + (scene.settings.near ? 'Nært' : 'Oversikt')
   $('voices').textContent = 'Rop ved fall · ' + (sound.voices ? 'På' : 'Av')
   $('voices').setAttribute('aria-pressed', String(sound.voices))
@@ -302,7 +337,8 @@ if (touch.matches) {
     ? '<b>Velg startbom.</b> Dra i snøen eller bruk pilene. Høyere bom gir mer fart. Trykk på Slipp hopperen.'
     : '<b>Velg linje.</b> Dra sidelengs i snøen eller bruk pilene. Trykk på Slipp hopperen.'
   if (jump) {
-    steps[1].innerHTML = '<b>Ta sats.</b> Trykk én gang på Sats eller i bakken like før kanten. Etterpå ser du hvor godt du traff.'
+    steps[1].innerHTML =
+      '<b>Ta sats.</b> Trykk én gang på Sats eller i bakken like før kanten. Etterpå ser du hvor godt du traff.'
     steps[2].innerHTML =
       '<b>Fly i balanse.</b> Hold venstre side for å løfte tuppen og høyre for å senke den. Sikt mot 15° og slipp.'
   } else {
@@ -347,6 +383,8 @@ function showWind(s) {
   el.querySelector('svg').style.transform = 'rotate(' + Math.atan2(cross, along).toFixed(2) + 'rad)'
 }
 function change(next) {
+  sound.setLobby(next === 'ready' || next === 'result')
+  pullback = 0
   $('wind').hidden = !jump || !['ready', 'run'].includes(next)
   if (jump && next === 'ready') showWind(EDGE)
   $('steer').classList.remove('learnt')
@@ -381,7 +419,8 @@ function setReplayCamera(choice) {
   cameraButton.ariaLabel = 'Bytt reprisekamera, nå ' + label
   cameraButton.title = 'Bytt kamera (C)'
 }
-cameraButton.onclick = () => setReplayCamera(cameraNames[(cameraNames.indexOf(cameraChoice) + 1) % cameraNames.length])
+cameraButton.onclick = () =>
+  setReplayCamera(cameraNames[(cameraNames.indexOf(cameraChoice) + 1) % cameraNames.length])
 function currentShot() {
   if (!replay || mode !== 'run') return ''
   return replayShot(cameraChoice, r, frames, cuts, quietMotion.matches)
@@ -397,6 +436,7 @@ function exitMovie() {
   cancelFilm?.()
   cancelFilm = null
   $('cinema').close()
+  sound.setLobby(true)
   resized = true
   last = performance.now()
 }
@@ -411,6 +451,7 @@ document.addEventListener('visibilitychange', () => {
 $('movie').onclick = () => {
   if (!cuts.length || cancelFilm) return
   clearMovie()
+  sound.setLobby(false)
   $('cinema').showModal()
   cancelFilm = playFilm({
     scene,
@@ -489,6 +530,7 @@ function drop(again = false, name = playerName) {
   }
   sound.hush()
   document.activeElement?.blur()
+  sound.setLobby(false, !again)
   sound.unlock()
   sound.leaveGate()
   clear()
@@ -732,6 +774,7 @@ document.querySelector('[data-board=normal]').textContent = jump
     ? 'Frikjøring'
     : 'Fjellside'
 document.querySelector('[data-board=legacy]').hidden = !jump
+document.querySelector('[data-board=distance]').hidden = !endless
 function setBoard(type, period = 'day') {
   boardMode = type
   for (const el of all('[data-board]')) el.setAttribute('aria-pressed', String(el.dataset.board === type))
@@ -746,7 +789,9 @@ function setBoard(type, period = 'day') {
       ? 'Beste fall per kallenavn · Norsk tid'
       : type === 'legacy'
         ? 'Tidligere hopp mangler stil- og vinddata.'
-        : normalNote
+        : type === 'distance'
+          ? 'Lengste landede hopp per kallenavn · Norsk tid'
+          : normalNote
   loadBoard(period)
 }
 for (const el of all('[data-board]'))
@@ -811,7 +856,14 @@ async function loadBoard(period) {
   const token = ++request,
     box = $('rows')
   all('[data-tab]').forEach((el) => el.setAttribute('aria-pressed', el.dataset.tab === period))
-  const query = boardMode === 'fall' ? fallQuery : boardMode === 'legacy' ? competition : rankingQuery
+  const query =
+    boardMode === 'distance'
+      ? competition + '&scoring=distance'
+      : boardMode === 'fall'
+        ? fallQuery
+        : boardMode === 'legacy'
+          ? competition
+          : rankingQuery
   box.textContent = 'Henter resultater …'
   try {
     const res = await fetch('/api/scores?period=' + period + query.replace('?', '&'), {
@@ -827,7 +879,7 @@ async function loadBoard(period) {
         ? 'Ingen fall ennå.'
         : boardMode === 'legacy'
           ? 'Ingen tidligere hopp i denne perioden.'
-          : jump
+          : jump || boardMode === 'distance'
             ? 'Ingen hopp ennå. Sett den første rekorden!'
             : free
               ? 'Sett den første poengrekorden!'
@@ -846,7 +898,11 @@ async function loadBoard(period) {
         row.children[1].title = 'Ditt kallenavn'
       }
       row.lastChild.textContent =
-        boardMode === 'legacy' ? metres(ms) : boardMode === 'fall' ? ms + ' p' : clock(ms)
+        boardMode === 'legacy' || boardMode === 'distance'
+          ? metres(ms)
+          : boardMode === 'fall'
+            ? ms + ' p'
+            : clock(ms)
       if (details) boardLine(row, details, boardMode === 'fall')
       box.append(row)
     })
@@ -902,7 +958,7 @@ async function sendScore(score) {
   const id = attempt
   const key = osloDay.format() + '/' + runName.toLowerCase()
   const unchanged = 'Dagens beste for ' + runName + ' står fortsatt.'
-  if (!isBetter(score, confirmed.get(key))) {
+  if (!endless && !isBetter(score, confirmed.get(key))) {
     $('message').textContent = unchanged
     return
   }
@@ -932,7 +988,9 @@ async function sendScore(score) {
     if (id === attempt)
       $('message').textContent =
         data.improved === false
-          ? unchanged
+          ? data.jumpImproved
+            ? 'Nytt lengste hopp i dag · Lagret'
+            : unchanged
           : 'Lagret · ' + data.name + ' · Nr. ' + data.rank + ' gjennom tidene'
   } catch (error) {
     if (id !== attempt) return
@@ -970,6 +1028,13 @@ function press(key, d) {
 addEventListener('keydown', (e) => {
   if (e.isComposing || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey) return
   const code = e.code
+  if (!welcome.hidden) {
+    if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter') {
+      e.preventDefault()
+      if (!e.repeat) enterGame()
+    }
+    return
+  }
   const dialog = document.activeElement?.closest('dialog[open]') || document.querySelector('dialog[open]')
   const editing =
     e.target instanceof HTMLElement &&
@@ -983,6 +1048,11 @@ addEventListener('keydown', (e) => {
     return
   }
   if (dialog) {
+    if (code === 'KeyB' && !e.repeat && (dialog === $('results') || dialog === $('graphics'))) {
+      e.preventDefault()
+      $('music').click()
+      return
+    }
     if (code === 'Escape') {
       if (e.repeat) e.preventDefault()
       return
@@ -1039,7 +1109,7 @@ addEventListener('keydown', (e) => {
     if (!cameraButton.hidden) cameraButton.click()
     else if (!jump && !replay) $('chase').click()
   }
-  if (free && !e.repeat && code === 'KeyB') $('music').click()
+  if (!e.repeat && code === 'KeyB') $('music').click()
   if (!e.repeat && code === 'KeyM') $('motion').click()
   if (['ArrowUp', 'ArrowDown', 'KeyW', 'KeyS'].includes(code)) {
     e.preventDefault()
@@ -1143,7 +1213,9 @@ function updateHud() {
   $('pace').textContent = Math.round(Math.hypot(r.vx, r.v, r.vy) * KPH)
   const progress = jump
     ? clamp(r.took ? r.flight / (110 * HILL) : r.s / EDGE)
-    : endless ? 1 - r.tick / LIMIT : clamp(r.s / LENGTH)
+    : endless
+      ? 1 - r.tick / LIMIT
+      : clamp(r.s / LENGTH)
   $('fraction').style.transform = 'scaleX(' + progress + ')'
   if (endless) {
     const left = remaining(r.tick)
@@ -1197,7 +1269,10 @@ function updateHud() {
     else if (trim > 21) cue = 'For høyt'
     else if (trim < 5) cue = 'Løft tuppen'
     else cue = trim >= 14 && trim <= 16 ? 'Godt løft' : '← Løft · Senk →'
-    $('cue').classList.toggle('ok', r.took && !feedback ? trim >= 14 && trim <= 16 : locked && timingPhase(cm) === 'hit')
+    $('cue').classList.toggle(
+      'ok',
+      r.took && !feedback ? trim >= 14 && trim <= 16 : locked && timingPhase(cm) === 'hit',
+    )
   }
   if (free && !cue && !r.chain && r.s < 25) cue = 'Sving og land mykt for poeng'
   if (free && r.chain && r.tick - r.lastMove <= 325 && !cue) {
@@ -1284,7 +1359,8 @@ function loop(now) {
   }
   if (mode !== 'result' && (!touch.matches || mode === 'run')) scene.adapt(dt)
   if (mode === 'ready') {
-    sound.gateWind(jump, free, start)
+    if (welcome.hidden) sound.gateWind(jump, free, start)
+    pullback = Math.max(0, pullback - dt)
     const d = steer()
     if (jump) {
       repeatWait = d ? repeatWait + dt : 0
@@ -1297,11 +1373,7 @@ function loop(now) {
     $('plus').classList.toggle('held', d > 0)
   } else if (mode === 'run') {
     const macroCut = currentShot() === 'macro'
-    const slow =
-      macroCut ||
-      (jump
-        ? r.took && r.flight > 10 * HILL && r.air < 3 * HILL
-        : r.s >= LENGTH - 11)
+    const slow = macroCut || (jump ? r.took && r.flight > 10 * HILL && r.air < 3 * HILL : r.s >= LENGTH - 11)
     // Score in actual SI time. Keep the inrun rate through takeoff. Only slow the landing.
     const rate = macroCut ? 0.075 : jump ? (slow ? 0.1 : 0.24) : slow ? 0.125 : 0.5
     acc += (dt * rate) / SECOND
@@ -1397,6 +1469,7 @@ function loop(now) {
     frames,
     shot,
     mode === 'result' ? orbitTime : 0,
+    welcome.hidden ? pullback / 0.62 : 1,
   )
   if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
   sound.avalanche(snowMix, mode === 'coast' || shot === 'macro')
@@ -1474,7 +1547,7 @@ async function review() {
   if (!response.ok) throw Error(record.error)
   if (
     mode !== 'ready' ||
-    record.version !== (endless && !archive ? 2 : 1) ||
+    record.version !== version ||
     record.sport !== (endless ? 'tur' : free ? 'fri' : jump ? 'jump' : 'race') ||
     (free && record.seed !== seed)
   )

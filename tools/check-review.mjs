@@ -53,6 +53,7 @@ try {
     timeout: 8000,
   })
   await frame(page, 2)
+  await page.click('#welcome')
   await page.click('#drop')
   for (let i = 0; i < 40; i++) if ((await frame(page, 5))[0] === 'result') break
   await page.waitForSelector('#message:not(:empty)', { timeout: 6000 })
@@ -73,7 +74,7 @@ try {
   }
   assert.deepEqual([...seen], ['jumpcam', 'snowcam'])
   assert.equal(await page.evaluate(() => window.notes.length), 9)
-  assert.deepEqual(await page.evaluate(() => window.startPulses), [])
+  assert.deepEqual(await page.evaluate(() => window.startPulses), [1000])
   assert.equal(scores, 1)
   const admin = await ctx.newPage()
   await admin.goto(base + '/admin.html')
@@ -97,6 +98,7 @@ try {
     polling: 50,
   })
   await frame(page, 2)
+  await page.click('#welcome')
   await page.click('#drop')
   for (let i = 0; i < 62; i++) if ((await frame(page, 5))[0] === 'result') break
   await page.getByText(/Lagret · Kontroll/).waitFor({ timeout: 6000 })

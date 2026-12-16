@@ -18,22 +18,25 @@ function equal(a, b) {
 }
 const player = (name) => name.normalize('NFKC').toLowerCase()
 const order = (kind) => (kind === 'race' ? 1 : -1)
-function best(rows, kind, from = '', to = '9999-12-31') {
+function best(rows, kind, from = '', to = '9999-12-31', field = 'ms') {
   const players = new Map()
   for (const row of rows) {
     if (row.status !== 'live' || row.day < from || row.day > to) continue
+    if (field === 'jumpCm' && !(row.jumpCm > 0)) continue
     const key = player(row.name)
     const old = players.get(key)
-    if (!old || order(kind) * (row.ms - old.ms) < 0) players.set(key, row)
+    if (!old || order(kind) * (row[field] - old[field]) < 0) players.set(key, row)
   }
   return [...players.values()].sort(
     (a, b) =>
-      order(kind) * (a.ms - b.ms) || Buffer.compare(Buffer.from(player(a.name)), Buffer.from(player(b.name))),
+      order(kind) * (a[field] - b[field]) ||
+      Buffer.compare(Buffer.from(player(a.name)), Buffer.from(player(b.name))),
   )
 }
 function compact(rows, kind, day) {
   const cutoff = new Date(Date.parse(day) - 7 * 86400000).toISOString().slice(0, 10)
   const keep = new Set(best(rows, kind, '', cutoff))
+  if (kind.startsWith('tur3-')) for (const row of best(rows, kind, '', cutoff, 'jumpCm')) keep.add(row)
   // Preserve reviewed decisions. Recent daily results still affect the Oslo week.
   return rows.filter((r) => r.day > cutoff || keep.has(r) || r.status !== 'live' || r.reviewed)
 }
@@ -54,7 +57,13 @@ function flags({ ticks }, inputs, sport, age) {
   return reasons
 }
 
-export function protection(boards, now, adminHash) {
+export function protection(boards, now, adminHash, season = '') {
+  // Scope only rankings and run signatures. Player identity and challenge
+  // links must keep working across a season change or rollback.
+  if (season && !/^[a-zA-Z0-9_-]{1,64}$/.test(season)) throw Error('Invalid LOMMEHOPP_SEASON')
+  const prefix = season ? 'seasons/' + season + '/' : ''
+  const mountainIndex = prefix + 'mountains'
+  const boardKey = (kind) => prefix + 'boards/' + kind
   const { vault } = boards
   let secret
   async function sign(text) {
@@ -79,7 +88,7 @@ export function protection(boards, now, adminHash) {
       !Object.hasOwn(models, model)
     )
       throw new Rejection(400, 'Kontroller kallenavn, hopper og startposisjon.')
-    const scope = JSON.stringify([owner, name, start, model, sport === 'tur' ? 'alp' : sport, seed])
+    const scope = prefix + JSON.stringify([owner, name, start, model, sport === 'tur' ? 'tur3' : sport, seed])
     return { scope, owner, name, start, model, nameKey: 'names/' + hash(player(name)) }
   }
   function checkOwner(old, owner) {
@@ -98,9 +107,9 @@ export function protection(boards, now, adminHash) {
   // Older versions stored only results, with no identity or controller data.
   // Import a board atomically the first time it changes, including legacy ranks.
   async function snapshot(kind, board) {
-    const rows = await vault.read('boards/' + kind)
+    const rows = await vault.read(boardKey(kind))
     if (rows) return rows
-    if (kind.startsWith('alp-')) return [] // Never seed an alpine board from valley results.
+    if (season || /^(alp|tur3)-/.test(kind)) return [] // Never seed an alpine board from valley results.
     return (await board.history()).map(([day, name, ms, details]) => ({
       id: hash(JSON.stringify([kind, day, name, ms])),
       day,
@@ -111,10 +120,10 @@ export function protection(boards, now, adminHash) {
       reasons: [],
     }))
   }
-  async function list(kind, board, from, to) {
-    return best(await snapshot(kind, board), kind, from, to)
+  async function list(kind, board, from, to, distance = false) {
+    return best(await snapshot(kind, board), kind, from, to, distance ? 'jumpCm' : 'ms')
       .slice(0, 20)
-      .map(({ name, ms, details }) => ({ name, ms, details }))
+      .map(({ name, ms, details, jumpCm }) => ({ name, ms: distance ? jumpCm : ms, details }))
   }
   async function submit(req, data, { sport, seed, kind, board, day }, validate) {
     const { scope, owner, nameKey, model, start } = await bind(req, data, sport, seed)
@@ -166,19 +175,25 @@ export function protection(boards, now, adminHash) {
         start,
         model,
         ticks,
-        version: sport === 'tur' ? 2 : 1,
+        jumpCm: verified.jumpCm,
+        version: sport === 'tur' ? 3 : 1,
         log: deflateRawSync(JSON.stringify(data.inputs)).toString('base64'),
       }
       if (seed && kind !== 'fall')
-        await vault.update('mountains', (old) => [...new Set([kind, ...(old || [])])])
-      const rows = await vault.update('boards/' + kind, (current) => {
+        await vault.update(mountainIndex, (old) => [...new Set([kind, ...(old || [])])])
+      const rows = await vault.update(boardKey(kind), (current) => {
         const rows = current || initial
         if (rows.some((r) => r.id === id)) return rows
-        const prev = best(rows, kind, day, day).find((r) => player(r.name) === player(name))
-        if (!reasons.length && prev && order(kind) * (ms - prev.ms) >= 0) return rows
-        if (prev && !reasons.length && !prev.reviewed) rows.splice(rows.indexOf(prev), 1)
-        rows.push(record)
-        return compact(rows, kind, day)
+        // One verified replay may win points, distance, or both. Keep the
+        // daily winners independently without consuming another run ticket.
+        if (reasons.length) return compact([...rows, record], kind, day)
+        const mine = (r) => r.day === day && r.status === 'live' && player(r.name) === player(name)
+        const today = [...rows.filter(mine), record]
+        const score = best(today, kind)[0]
+        const jump = record.jumpCm !== undefined ? best(today, kind, day, day, 'jumpCm')[0] : null
+        if (score !== record && jump !== record) return rows
+        const kept = rows.filter((r) => !mine(r) || r.reviewed || r === score || r === jump)
+        return compact([...kept, record], kind, day)
       })
       if (reasons.length) return { name, ms, details, pending: true, improved: false }
       const all = best(rows, kind)
@@ -189,7 +204,11 @@ export function protection(boards, now, adminHash) {
         ms,
         details,
         rank,
-        improved: rows.some((r) => r.id === id),
+        improved: best(rows, kind, day, day).find((r) => player(r.name) === player(name))?.id === id,
+        jumpImproved:
+          verified.jumpCm === undefined
+            ? undefined
+            : best(rows, kind, day, day, 'jumpCm').some((r) => r.id === id),
         podium: personal.id === id && rank <= 3 ? rank : undefined,
       }
     } catch (error) {
@@ -234,11 +253,11 @@ export function protection(boards, now, adminHash) {
     if (!until || Number(until) <= now() || !equal(sig, await sign('admin:' + adminHash + until)))
       throw denied()
     if (action === 'boards')
-      return { boards: ['race', 'points', 'fall', 'jump', ...((await vault.read('mountains')) || [])] }
+      return { boards: ['race', 'points', 'fall', 'jump', ...((await vault.read(mountainIndex)) || [])] }
     const { kind, id } = data
-    if (typeof kind !== 'string' || !/^(race|jump|points|fall|(tur|fri|alp)-[1-9]\d{5})$/.test(kind))
+    if (typeof kind !== 'string' || !/^(race|jump|points|fall|(tur|fri|alp|tur3)-[1-9]\d{5})$/.test(kind))
       throw new Rejection(400, 'Ukjent liste.')
-    const board = boards[kind] ?? boards.free((kind.startsWith('fri') ? 1 : -1) * Number(kind.slice(4)))
+    const board = boards[kind] ?? boards.free((kind.startsWith('fri') ? 1 : -1) * Number(kind.split('-')[1]))
     const initial = await snapshot(kind, board)
     function find(rows) {
       const row = rows.find((r) => r.id === id)
@@ -251,7 +270,7 @@ export function protection(boards, now, adminHash) {
       return { ...row, inputs: JSON.parse(inflateRawSync(Buffer.from(log, 'base64'))) }
     }
     if (action === 'approve' || action === 'hide') {
-      await vault.update('boards/' + kind, (current) => {
+      await vault.update(boardKey(kind), (current) => {
         const rows = current || initial
         const row = find(rows)
         row.status = action === 'approve' ? 'live' : 'hidden'
@@ -262,8 +281,9 @@ export function protection(boards, now, adminHash) {
     }
     if (action !== 'list') throw new Rejection(400, 'Ukjent handling.')
     const visible = initial.filter((row) => !data.filter || row.status === data.filter)
-    visible.sort((a, b) =>
-      Number(b.status === 'pending') - Number(a.status === 'pending') || order(kind) * (a.ms - b.ms),
+    visible.sort(
+      (a, b) =>
+        Number(b.status === 'pending') - Number(a.status === 'pending') || order(kind) * (a.ms - b.ms),
     )
     const size = 50
     const pages = Math.max(1, Math.ceil(visible.length / size))

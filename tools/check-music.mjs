@@ -1,0 +1,117 @@
+import { chromium } from 'playwright'
+import { createApp } from '../server.mjs'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+const app = createApp({ dbPath: ':memory:' })
+app.listen(0, '127.0.0.1')
+await once(app, 'listening')
+const base = 'http://127.0.0.1:' + app.address().port
+const browser = await chromium.launch({ channel: 'chrome' })
+try {
+  for (const mobile of [false, true]) {
+    const p = await browser.newPage({
+      viewport: mobile ? { width: 375, height: 812 } : { width: 1180, height: 740 },
+      isMobile: mobile,
+      hasTouch: mobile,
+    })
+    p.setDefaultTimeout(7000)
+    const errors = [],
+      req = []
+    p.on('request', (r) => {
+      if (r.url().includes('/music/')) req.push(r.url().split('/').at(-1))
+    })
+    p.on('pageerror', (e) => {
+      console.log(e)
+      errors.push(e.message)
+    })
+    await p.addInitScript(() => {
+      localStorage.nick = 'Prøvehopp'
+      window.tracks = []
+      const connect = AudioContext.prototype.createMediaElementSource
+      AudioContext.prototype.createMediaElementSource = function (t) {
+        window.tracks.push(t)
+        return connect.call(this, t)
+      }
+    })
+    const hit = (s) => (mobile ? p.tap(s) : p.click(s))
+    async function check(song) {
+      await p.waitForFunction(
+        (song) => {
+          const live = window.tracks.filter((t) => !t.paused)
+          return (
+            live.length === 1 &&
+            live[0].loop &&
+            live[0].currentTime > 0 &&
+            live[0].readyState >= 2 &&
+            live[0].src.endsWith('/' + song + '.mp3')
+          )
+        },
+        song,
+        { polling: 80 },
+      )
+    }
+    await p.goto(base + '/?fri=123456')
+    await p.waitForSelector('#welcome')
+    assert.deepEqual(req, [])
+    await hit('#welcome')
+    await check('fjorden-at-dusk')
+    await hit('#visual')
+    assert.equal(await p.inputValue('#rideMusic'), 'auto')
+    const opts = await p.locator('#rideMusic option').evaluateAll((opts) => opts.map((o) => o.value))
+    assert.equal(opts.length, 4)
+    await p.selectOption('#rideMusic', opts.at(-1))
+    console.log(
+      mobile,
+      opts,
+      await p
+        .locator('#graphics')
+        .evaluate((d) => [d.offsetHeight, d.scrollHeight, d.offsetWidth, d.scrollWidth]),
+    )
+    await p.selectOption('#rideMusic', 'auto')
+    await hit('#graphics .dismiss')
+    assert.ok(req.every((n) => n === 'fjorden-at-dusk.mp3'))
+    const hist = []
+    for (let i = 0; i < 4; i++) {
+      await hit('#drop')
+      const name = await p.evaluate(() => localStorage['ride-history'].split(',').at(-1))
+      hist.push(name)
+      await check(name)
+      console.log('played', name)
+      if (i === 0) {
+        await hit('#stop')
+        await p.waitForFunction(() => window.tracks.every((t) => t.paused))
+        await hit('#pauseMenu .dismiss')
+        await check(name)
+      }
+      if (i < 3) await hit('#retry')
+    }
+    assert.equal(new Set(hist.slice(0, 3)).size, 3)
+    assert.equal(hist[0], hist[3])
+    const fixed = opts.slice(1).find((o) => o !== hist.at(-1))
+    await hit('#stop')
+    await hit('#pauseVisual')
+    await p.selectOption('#rideMusic', fixed)
+    await hit('#graphics .dismiss')
+    await hit('#pauseMenu .dismiss')
+    await check(fixed)
+    await hit('#retry')
+    await check('fjorden-at-dusk')
+    await p.reload()
+    await hit('#welcome')
+    await hit('#visual')
+    assert.equal(await p.inputValue('#rideMusic'), fixed)
+    await hit('#graphics .dismiss')
+    await hit('#drop')
+    await check(fixed)
+    await p.goto(base + '/?hopp')
+    await hit('#welcome')
+    await hit('#visual')
+    assert.equal(await p.isHidden('#rideMusic'), true)
+    assert.deepEqual(errors, [])
+    console.log('passed', mobile ? 'mobile' : 'desktop', hist, fixed)
+    await p.close()
+  }
+} finally {
+  await browser.close()
+  app.close()
+}

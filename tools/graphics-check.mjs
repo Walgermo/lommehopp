@@ -24,6 +24,7 @@ try {
     const base = process.env.GAME_URL || 'http://127.0.0.1:4173/'
     await p.goto(base + (mobile ? '?hopp' : ''))
     await p.waitForSelector('#loading', { state: 'hidden' })
+    await p.click('#welcome')
     const click = (selector) => p.locator(selector).click()
     const frames = () =>
       p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))
@@ -63,6 +64,7 @@ try {
     await click('#retry')
     await p.goto(base + (mobile ? '' : '?hopp'))
     await p.waitForSelector('#loading', { state: 'hidden' })
+    await p.click('#welcome')
     await click('#visual')
     assert.equal(await p.getAttribute('[data-sky=sno]', 'aria-pressed'), 'true')
     assert.equal(await p.getAttribute('[data-tier=ytelse]', 'aria-pressed'), 'true')

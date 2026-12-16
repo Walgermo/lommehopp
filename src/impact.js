@@ -1,24 +1,41 @@
-// Local height field for a tumble. The origin follows the initial hit,
+// Local height field for a tumble. The origin starts at the initial hit,
 // leaving more room downhill. Coordinates are world X/Z, cell size 3.75 mm.
 import { clamp } from './physics.js'
 const N = 512,
   cell = 24 / N,
   { min, max, abs, hypot, floor, ceil } = Math
 
-export function impactBed(terrain) {
-  const bed = new Float32Array(N * N),
-    loose = new Float32Array(N * N)
-  const pixels = new Uint8Array(N * N * 2)
-  let x0 = 0,
-    z0 = 0,
+// Scroll by whole texels so the overlapping trail stays fixed to the ground.
+function scroll(data, dx, dz, channels) {
+  const stride = channels * N
+  if (abs(dx) >= N || abs(dz) >= N) return data.fill(0)
+  if (dz > 0) data.copyWithin(0, dz * stride).fill(0, (N - dz) * stride)
+  if (dz < 0) data.copyWithin(-dz * stride, 0).fill(0, 0, -dz * stride)
+  if (!dx) return
+  const shift = dx * channels
+  for (let start = 0; start < data.length; start += stride) {
+    const end = start + stride
+    if (dx > 0) data.copyWithin(start, start + shift, end).fill(0, end - shift, end)
+    else data.copyWithin(start - shift, start, end + shift).fill(0, start, start - shift)
+  }
+}
+
+export function impactBed(terrain, snapshot) {
+  const bed = snapshot?.bed ?? new Float32Array(N * N),
+    loose = snapshot?.loose ?? new Float32Array(N * N)
+  const pixels = snapshot ? null : new Uint8Array(N * N * 2)
+  let fixed = null,
+    x0 = snapshot?.x0 ?? 0,
+    z0 = snapshot?.z0 ?? 0,
     changed = false,
-    active = false
+    active = !!snapshot
   function reset(x, z) {
     if (active) {
       bed.fill(0)
       loose.fill(0)
-      pixels.fill(0)
+      pixels?.fill(0)
     }
+    fixed = null
     active = x !== undefined
     changed = active
     if (active) {
@@ -26,7 +43,23 @@ export function impactBed(terrain) {
       z0 = z - 18
     }
   }
+  function follow({ x, z }) {
+    const shift = (d) => (abs(d) > 8 ? Math.round(d / cell) : 0)
+    const dx = shift(x - x0 - 12),
+      dz = shift(z - z0 - 12)
+    if (!active || !pixels || (!dx && !dz)) return
+    // Preserve the fixed collision field used by server scoring. Only long
+    // slides need a second field, and only the rendered one follows the body.
+    fixed ??= impactBed(terrain, { bed: bed.slice(), loose: loose.slice(), x0, z0 })
+    scroll(bed, dx, dz, 1)
+    scroll(loose, dx, dz, 1)
+    scroll(pixels, dx, dz, 2)
+    x0 += dx * cell
+    z0 += dz * cell
+    changed = true
+  }
   function level(x, z) {
+    if (fixed) return fixed.level(x, z)
     const i = (x - x0) / cell,
       j = (z - z0) / cell
     if (!active || i < 1 || i > N - 2 || j < 1 || j > N - 2) return 0
@@ -37,6 +70,7 @@ export function impactBed(terrain) {
     return (1 - b) * ((1 - a) * at(k) + a * at(k + 1)) + b * ((1 - a) * at(k + N) + a * at(k + N + 1))
   }
   function mark(k) {
+    if (!pixels) return
     pixels[k * 2] = Math.round(min(255, bed[k] * 2000))
     pixels[k * 2 + 1] = Math.round(min(255, loose[k] * 2000))
     changed = true
@@ -87,11 +121,15 @@ export function impactBed(terrain) {
     }
     return removed * cell * cell
   }
+  function outside(x, z) {
+    return x < x0 || z < z0 || x >= x0 + N * cell || z >= z0 + N * cell
+  }
   function press(p) {
     const { pos, n, metal, v, impact, radius, inv } = p
     // Project the sphere to the actual tangent point on sloped snow.
     const x = pos.x - n.x * radius,
       z = pos.z - n.z * radius
+    if (outside(x, z)) return 0
     const powder = terrain.powder(x, -z),
       hard = terrain.ice(x, -z)
     const slip = hypot(v.x, v.z)
@@ -102,6 +140,7 @@ export function impactBed(terrain) {
     return volume
   }
   function step(by, emit) {
+    fixed?.step(by)
     for (const p of Object.values(by)) {
       if (!p.contact) continue
       const volume = press(p)
@@ -133,6 +172,7 @@ export function impactBed(terrain) {
         const f = i / count
         const x = p.pos.x + (q.pos.x - p.pos.x) * f,
           z = p.pos.z + (q.pos.z - p.pos.z) * f
+        if (outside(x, z)) continue
         if (p.pos.y + (q.pos.y - p.pos.y) * f - terrain.height(x, -z) > max(p.radius, q.radius) * 1.5 + 0.035)
           continue
         const depth = (0.029 + 0.092 * terrain.powder(x, -z)) * (1 - 0.85 * terrain.ice(x, -z))
@@ -145,6 +185,7 @@ export function impactBed(terrain) {
     N,
     cell,
     level,
+    follow,
     reset,
     step,
     get active() {

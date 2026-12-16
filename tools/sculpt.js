@@ -271,7 +271,7 @@ function twin(add, metal) {
   }
 }
 
-function ski(add, steel, rubber, boot) {
+function ski(add, steel, rubber, boot, tread) {
   if (style === 'retro') twin(add, steel)
   if (style !== 'retro') {
     const points = [
@@ -375,6 +375,44 @@ function ski(add, steel, rubber, boot) {
         [0.2, 0, 0, -0.006, 0.43],
       ]),
     )
+    // Close the exact lower rim of the shell. The soles become visible
+    // when the bindings release, so keep them on the boot, not the ski.
+    add(
+      tread,
+      fit([
+        [0.019, 0, 0, -0.063, 0.42],
+        [0.019, 0.073, 0.163, -0.063, 0.42],
+        [0.022, 0.077, 0.167, -0.063, 0.83],
+        [0.026, 0.079, 0.169, -0.063, 0.7],
+      ]),
+    )
+    // Opposing grip chevrons, with a flex gap under the arch.
+    for (const [z, width] of [
+      [-0.19, 0.041],
+      [-0.15, 0.057],
+      [-0.11, 0.062],
+      [-0.07, 0.063],
+      [0.007, 0.059],
+      [0.047, 0.049],
+    ]) {
+      const lug = cast(
+        [
+          [0.013, 0, 0, z, x],
+          [0.013, width - 0.004, 0.009, z, x],
+          [0.016, width, 0.013, z, x, 0.88],
+          [0.021, width, 0.013, z, x, 0.48],
+        ],
+        12,
+        0.4,
+      )
+      const pos = lug.attributes.position
+      for (let i = 0; i < pos.count; i++) {
+        const bend = Math.abs(pos.getX(i) - x) * (z < 0 ? 0.32 : -0.32)
+        pos.setZ(i, pos.getZ(i) + bend)
+      }
+      lug.computeVertexNormals()
+      add(tread, lug)
+    }
     part = 'ski'
     add(
       steel,
@@ -646,10 +684,11 @@ export async function generate(variant = 'modern') {
     dark = surface('Navy', '#101c36', 0.38)
   const steel =
       style === 'retro' ? surface('Twin', '#ffbb09', 0.31, 0.31) : surface('Steel', '#d2e3f5', 0.22, 0.71),
-    boot = surface('Boot', '#152039', 0.31)
+    boot = surface('Boot', '#152039', 0.31),
+    tread = surface('Tread', '#3e4755', 0.66)
   const add = (mat, g) => {
     if (style === 'retro' && mat.map) return
-    if (style === 'retro' && part !== 'ski') {
+    if (style === 'retro' && part !== 'ski' && mat !== tread) {
       if (
         (part.startsWith('arm') || part.startsWith('forearm')) &&
         mat !== rubber &&
@@ -666,7 +705,7 @@ export async function generate(variant = 'modern') {
     scene.add(mesh)
   }
   part = 'ski'
-  ski(add, steel, rubber, boot)
+  ski(add, steel, rubber, boot, tread)
   part = 'torso'
   casting(add, rubber, trim, dark)
   part = 'head'

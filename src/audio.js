@@ -1,6 +1,6 @@
 import { storage } from './storage.js'
 import { scoreBus, setScore, duckScore, muteScore } from './music.js'
-export { music, toggleMusic, pauseMusic } from './music.js'
+export { music, toggleMusic, pauseMusic, setLobby } from './music.js'
 import { snowMixer } from './sluff-sound.js'
 import { reaction } from './impact-sound.js'
 // Close stereo snow and steel, with short, damped outdoor reflections.

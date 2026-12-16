@@ -22,7 +22,7 @@ The game is in Norwegian. Use a WebGL 2 browser with a keyboard or touch control
 
 In Fjellside and Frikjøring, tap **Hopp** beside the right arrow to jump. Hold it to lift the ski tip in the air, slide up to lower it and release to stop adjusting. You can keep steering with your other thumb. In **Hoppbakke**, the arrow shows where the wind blows. All players face the same wind at the same point on the hill. The leaderboard adds distance, the three counting judges’ marks and wind compensation. The red 3 m line is worth 60 points. Earlier distance-only records are under **Lengdearkiv**.
 
-All modes share a separate **Beste fall** leaderboard. The server replays the impact and scores tumble distance, rotation and impact speed. A flight bonus rewards peak clearance and horizontal distance in the air after the crash. Landing headfirst multiplies the fall score by 1.5. Freeride points stay separate.
+All modes share a separate **Beste fall** leaderboard. The server replays the impact and scores tumble distance, rotation and impact speed. A flight bonus rewards peak clearance and horizontal distance in the air after the crash. Landing headfirst multiplies the fall score by 1.5. In Frikjøring, **Lengste hopp** ranks the longest landed jump per player on each mountain for the day, week and all time. The server derives centimetres from the same verified run as the points. A lower-scoring run can set a distance record. Updated terrain uses a separate leaderboard so competitors ski the same obstacles. Earlier runs retain their original terrain for review.
 
 ### Keyboard controls
 
@@ -34,11 +34,15 @@ All modes share a separate **Beste fall** leaderboard. The server replays the im
 | **Esc** | Pause, or skip a replay or crash sequence. |
 | **R** | Return to the start and reposition the jumper. |
 | **H / G / T** | At the start, open help, graphics and weather, or the leaderboard. |
-| **B** | Toggle the freeride soundtrack. |
+| **B** | Toggle both menu and freeride music. |
 | **P / F / K** | After a run, watch the replay, crash or highlights. |
 | **D** | Share a valid result as a challenge. |
 
-Try [Ravnhøa](https://lommehopp.com/?fri=123456) with headphones. Hold a long turn in deep snow and listen for loose snow behind you. As it closes in, the looping “Fjord Breakbeat” track fades down. Press **B** to toggle music separately from sound effects. Release the turn when **Løssnø · Rett opp** appears to give the jumper a chance to recover.
+Tap, click or press Enter or Space to enter the start area and enable audio. “Fjorden at Dusk” starts at one of eight musical phrases before a run and on the results screen. A second press of Space releases the jumper after you choose a starting position.
+
+Try [Ravnhøa](https://lommehopp.com/?fri=123456) with headphones. Hold a long turn in deep snow and listen for loose snow behind you. As it closes in, the music fades down. Release the turn when **Løssnø · Rett opp** appears to give the jumper a chance to recover.
+
+In Frikjøring, open **Vær og grafikk → Låt i bakken** before a run or while paused. **Automatisk** rotates through “Fjord Breakbeat” and both versions of “Half-Down the Slope” between runs. Pick a specific track to keep it for every run. Your browser remembers the choice. Each track loops during the run. Press **B** to toggle music separately from sound effects.
 
 ## Run locally
 

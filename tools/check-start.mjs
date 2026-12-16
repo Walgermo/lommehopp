@@ -45,6 +45,7 @@ try {
         [n, dt],
       )
     await frame(1)
+    await page.keyboard.press('Enter')
     await page.keyboard.press('ArrowRight')
     await frame(4)
     await page.waitForTimeout(600)

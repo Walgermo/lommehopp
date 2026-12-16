@@ -13,7 +13,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path'
 import { isIP } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
 import { blobBoards } from './blob-boards.mjs'
-import { createRun, step } from './src/physics.js'
+import { createRun, step, METRE } from './src/physics.js'
 import { createJump, stepJump } from './src/jump.js'
 
 const here = import.meta.dirname
@@ -185,7 +185,13 @@ function validate(data, jump, seed, endless, scoring) {
     if (jump) throw new Rejection(422, 'Hoppet kunne ikke bekreftes. Prøv et nytt hopp.')
     throw new Rejection(422, 'Løpet kunne ikke bekreftes. Prøv et nytt løp.')
   }
-  return { name, ms, details, ticks: run.tick }
+  return {
+    name,
+    ms,
+    details,
+    ticks: run.tick,
+    jumpCm: endless ? Math.round(run.longest * METRE * 100) : undefined,
+  }
 }
 
 async function readJSON(req, endless) {
@@ -318,6 +324,7 @@ export function createApp(options) {
 export function createHandler({
   storage,
   adminHash = process.env.LOMMEHOPP_ADMIN_HASH,
+  season = process.env.LOMMEHOPP_SEASON,
   dbPath = process.env.DB_PATH,
   dist = join(here, 'dist'),
   readIndex = () => readFile(join(dist, 'index.html'), 'utf8'),
@@ -338,7 +345,7 @@ export function createHandler({
   const onVercel = process.env.VERCEL === '1' && !dbPath
   const blob = !dbPath && (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID)
   const boards = storage ?? (blob ? blobBoards() : onVercel ? null : leaderboard(path))
-  const guard = boards && protection(boards, attemptNow, adminHash)
+  const guard = boards && protection(boards, attemptNow, adminHash, season)
   const limit = rateLimit(trustProxy, now)
   const handler = async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -381,19 +388,22 @@ export function createHandler({
       if (!boards && route.startsWith('/api/'))
         throw new Rejection(503, 'Topplisten er midlertidig utilgjengelig.')
       const scoring = route.startsWith('/api/') ? url.searchParams.get('scoring') : null
+      const distance = scoring === 'distance' && endless && route === '/api/scores' && req.method === 'GET'
       if (
         scoring !== null &&
+        !distance &&
         !(jump && scoring === 'points') &&
         !(scoring === 'fall' && route === '/api/scores')
       )
         throw new Rejection(400, 'Ukjent poengberegning.')
-      const board = scoring
-        ? boards?.[scoring]
-        : seed
-          ? boards?.free(endless ? -seed : seed)
-          : jump
-            ? boards?.jump
-            : boards?.race
+      const board =
+        scoring && !distance
+          ? boards?.[scoring]
+          : seed
+            ? boards?.free(endless ? -seed : seed)
+            : jump
+              ? boards?.jump
+              : boards?.race
       if (route === '/api/ticket' || route === '/api/admin') {
         if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
         limit(req)
@@ -477,12 +487,12 @@ export function createHandler({
       if (!['GET', 'POST'].includes(req.method)) throw new Rejection(405, 'Metoden støttes ikke.')
       limit(req)
       // The high-alpine tour has a different height field and collision set.
-      const kind = scoring || (endless ? 'alp-' + seed : seed ? sport + '-' + seed : sport)
+      const kind = (!distance && scoring) || (endless ? 'tur3-' + seed : seed ? sport + '-' + seed : sport)
       if (req.method === 'GET') {
         const period = url.searchParams.get('period') ?? 'day'
         const from = dates(now())
         if (!Object.hasOwn(from, period)) throw new Rejection(400, 'Ugyldig periode.')
-        return send(200, { scores: await guard.list(kind, board, from[period], from.day) })
+        return send(200, { scores: await guard.list(kind, board, from[period], from.day, distance) })
       }
       const data = await readJSON(req, endless)
       const result = await guard.submit(req, data, { sport, seed, kind, board, day: dates(now()).day }, () =>

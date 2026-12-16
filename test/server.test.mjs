@@ -399,10 +399,10 @@ test('Serveren verifiserer turen etter oppretting og avviser videre kjøring ett
           [211, 1],
           [until, 0],
         ],
-        ticks: 2050,
+        ticks: 3366,
       }),
     })
-  assert.equal((await (await post(300)).json()).ms, 165)
+  assert.equal((await (await post(300)).json()).ms, 967)
   assert.equal((await post(410)).status, 422)
 })
 
@@ -481,7 +481,7 @@ test('Alle grener deler en falliste. Serveren måler hodestups og avviser oppdik
   const jump = { name: 'Hopp', start: 9, inputs: [[404, 2]] }
   assert.equal((await ranked(base, 'sport=jump&scoring=points', jump)).status, 422)
   assert.equal((await ranked(base, 'sport=jump&scoring=fall', jump)).status, 200)
-  const ski = { name: 'Fri', start: 0, inputs: [], ticks: 1761 }
+  const ski = { name: 'Fri', start: 0, inputs: [], ticks: 3071 }
   assert.equal((await ranked(base, 'sport=tur&seed=123456&scoring=fall', ski)).status, 200)
   for (const period of ['day', 'week', 'all']) {
     const { scores } = await (await fetch(api + '?scoring=fall&period=' + period)).json()
@@ -530,4 +530,29 @@ test('Strømming av musikk støtter nettleserens byteforespørsler og retur til 
     if (status === 206) assert.equal(res.headers.get('accept-ranges'), 'bytes')
     assert.equal(await res.text(), content)
   }
+})
+
+test('Frikjøring keeps verified jump length independently of points for each mountain', async (t) => {
+  const { base } = await launch(t)
+  const query = 'sport=tur&seed=123456'
+  const api = base + '/api/scores?' + query
+  const post = async (start, ticks) =>
+    (await ranked(base, query, { name: 'Snø', start, ticks, inputs: [], jumpCm: 999999 })).json()
+  const first = await post(-2, 3094)
+  const second = await post(0, 3071)
+  assert.ok(first.ms > second.ms && first.improved && !second.improved && second.jumpImproved)
+  for (const period of ['day', 'week', 'all']) {
+    const list = async (extra) => (await (await fetch(api + '&period=' + period + extra)).json()).scores
+    assert.deepEqual(await list(''), [{ name: 'Snø', ms: first.ms }])
+    assert.deepEqual(await list('&scoring=distance'), [{ name: 'Snø', ms: 395 }])
+  }
+  assert.equal(
+    (await ranked(base, query + '&scoring=distance', { name: 'Snø', start: 0, inputs: [], ticks: 3071 }))
+      .status,
+    400,
+  )
+  assert.deepEqual(
+    (await (await fetch(api.replace('123456', '123457') + '&scoring=distance')).json()).scores,
+    [],
+  )
 })

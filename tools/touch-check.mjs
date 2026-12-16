@@ -42,6 +42,7 @@ try {
       polling: 50,
     })
     await frame(2)
+    await p.locator('#welcome').tap()
   }
   const tap = (sel) => p.locator(sel).tap()
   await open('')

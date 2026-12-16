@@ -2703,6 +2703,10 @@ body:not([data-mode='ready']) #credits {
   border-radius: 0;
   border-bottom: 3px solid transparent;
 }
+@media (max-width: 480px) {
+  #boardTypes { gap: 6px; justify-content: space-between }
+  #boardTypes button { font-size: 15px }
+}
 #boardTypes [aria-pressed='true'] {
   border-color: #ee371e;
   color: var(--ink);
@@ -3257,3 +3261,90 @@ body:not([data-mode='ready']) #credits {
 @media (max-width: 510px) {
   #replayCamera:not([hidden]) ~ #exitReplay { left: auto; right: 0; transform: none; }
 }
+
+/* One full-screen touch target above the live snow. Keep inactive controls
+   out of both hit testing and keyboard navigation until the first gesture. */
+body:has(#welcome:not([hidden])) > :not(#welcome, #loading, #view, #shade) {
+  visibility: hidden;
+}
+#welcome {
+  position: fixed;
+  z-index: 12;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  border-radius: 0;
+  color: #fff;
+  background: linear-gradient(#061e40a1, #112c5530 33%, transparent 53%, #0929500a 70%, #0d284e80);
+  cursor: pointer;
+  filter: none;
+}
+#welcome:active { transform: none !important; }
+#welcome:focus-visible { outline: none; }
+#welcome:focus-visible .primary { outline: 3px solid white; outline-offset: 7px; }
+#welcome .wordmark {
+  position: absolute;
+  top: max(calc(env(safe-area-inset-top) + 18px), 13%);
+  display: flex;
+  align-items: center;
+  font: 400 min(11.5vw, 15vh, 156px)/.87 'Racing Sans One', sans-serif;
+  letter-spacing: -.045em;
+  transform: skewX(-5deg);
+  text-shadow: 0 .055em #112d51, 0 .09em .21em #071d40a6;
+}
+#welcome .wordmark img {
+  width: 1.28em;
+  margin-right: .12em;
+  filter: drop-shadow(0 .055em #112d51) drop-shadow(0 .07em .08em #071d4070);
+}
+#welcome .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  position: absolute;
+  bottom: max(calc(env(safe-area-inset-bottom) + 24px), 11%);
+  width: fit-content;
+  padding-inline: clamp(20px, 6vw, 42px);
+  font-size: clamp(23px, 3.3vw, 32px);
+  height: clamp(52px, 8vh, 74px);
+  transition: transform .15s, filter .15s;
+}
+#welcome .primary svg { width: .86em; height: .86em; }
+#welcome:active .primary { transform: translateY(3px) scale(.97); }
+@media (hover: hover) and (pointer: fine) {
+  #welcome:hover .primary { filter: brightness(1.06); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #welcome .primary svg { animation: beckon 2s ease-in-out infinite; }
+  @keyframes beckon {
+    0%, 45%, 100% { transform: none; }
+    23% { transform: translateX(4px); }
+  }
+}
+.rideChoice {
+  display: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+.freeride .rideChoice {
+  display: flex;
+}
+#rideMusic {
+  flex: 1 0 auto;
+  max-width: 100%;
+  min-height: 44px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  background: #d7e5f5;
+  font: 700 16px Barlow, sans-serif;
+  cursor: pointer;
+}
+#graphics .preferences { display: flex; align-items: center; gap: 10px; }
+#graphics .preferences button { flex: 1; padding-inline: 6px; height: 48px; margin: 0; }

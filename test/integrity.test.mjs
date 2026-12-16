@@ -57,7 +57,7 @@ test('A guest keeps a name across sessions and the downhill and crash boards sha
   assert.equal((await post('ticket', restore, { Authorization: 'Bearer ' + owner })).status, 200)
   assert.deepEqual(Object.keys((await list())[0]).sort(), ['ms', 'name'])
   const path = '?sport=tur&seed=123456'
-  const ski = { ...skier, ticks: 1761 }
+  const ski = { ...skier, ticks: 3071 }
   const run = await issue(ski, path)
   advance(22000)
   assert.equal((await submit(run, ski, path + '&scoring=fall')).status, 200)
@@ -65,9 +65,12 @@ test('A guest keeps a name across sessions and the downhill and crash boards sha
   assert.equal((await submit(run, ski, path)).status, 200)
   const auth = await post('admin', { action: 'login', key })
   const cookie = auth.headers.get('set-cookie').split(';')[0]
-  for (const kind of ['alp-123456', 'fall', 'tur-123456']) {
+  for (const kind of ['tur3-123456', 'fall', 'tur-123456']) {
     const { rows } = await (await post('admin', { action: 'list', kind }, { cookie })).json()
-    assert.deepEqual(rows.map((row) => row.version), kind === 'tur-123456' ? [] : [2])
+    assert.deepEqual(
+      rows.map((row) => row.version),
+      kind === 'tur-123456' ? [] : [3],
+    )
   }
 })
 test('Unrealistically fast results stay private until a moderator approves. Access expires.', async (t) => {
@@ -94,4 +97,31 @@ test('Unrealistically fast results stay private until a moderator approves. Acce
   assert.deepEqual(await list(), [])
   advance(3601000)
   assert.equal((await admin('approve', row.id)).status, 401)
+})
+
+test('Moderator can review both daily records and hiding one preserves the other', async (t) => {
+  const { post, issue, advance, submit } = await fixture(t)
+  const query = '?sport=tur&seed=123456'
+  for (const [start, ticks] of [
+    [-2, 3094],
+    [0, 3071],
+  ]) {
+    const run = { ...skier, start, ticks }
+    const ticket = await issue(run, query)
+    advance(25000)
+    const response = await submit(ticket, run, query)
+    assert.equal(response.status, 200)
+  }
+  const auth = await post('admin', { action: 'login', key })
+  const cookie = auth.headers.get('set-cookie').split(';')[0]
+  const kind = 'tur3-123456'
+  const { rows } = await (await post('admin', { action: 'list', kind }, { cookie })).json()
+  assert.deepEqual(
+    rows.map((r) => r.jumpCm),
+    [376, 395],
+  )
+  const res = await post('admin', { action: 'hide', kind, id: rows[1].id }, { cookie })
+  assert.equal(res.status, 200)
+  const list = await (await fetch(new URL('/api/scores' + query + '&scoring=distance', res.url))).json()
+  assert.deepEqual(list.scores, [{ name: skier.name, ms: 376 }])
 })

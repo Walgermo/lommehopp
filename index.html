@@ -59,6 +59,10 @@
         <path d="M8 5v14M16 5v14" stroke-width="4" />
       </symbol>
     </svg>
+    <button id="welcome" hidden aria-label="Lommehopp. Trykk for å starte" aria-keyshortcuts="Enter Space">
+      <span class="wordmark"><img src="/peak.svg" alt="" />LOMMEHOPP</span>
+      <span class="primary"><svg aria-hidden="true"><use href="#go" /></svg>Trykk for å starte</span>
+    </button>
     <header>
       <div class="brand">
         <h1><img src="/peak.svg" alt="" />LOMMEHOPP</h1>
@@ -288,6 +292,7 @@
       </h2>
       <div id="boardTypes" role="group" aria-label="Konkurranse">
         <button data-board="normal" aria-pressed="true">Fjellside</button>
+        <button data-board="distance" aria-pressed="false" hidden>Lengste hopp</button>
         <button data-board="fall" aria-pressed="false">Beste fall</button>
         <button data-board="legacy" aria-pressed="false" hidden>Lengdearkiv</button>
       </div>
@@ -351,7 +356,15 @@
         ><button data-tier="ultra">Ultra</button>
       </div>
       <p id="qualityHint" aria-live="polite"></p>
-      <button class="primary dismiss">Ferdig</button>
+      <label class="rideChoice">Låt i bakken
+        <select id="rideMusic">
+          <option value="auto">Automatisk</option>
+        </select>
+      </label>
+      <div class="preferences">
+        <button id="lobbyMusic" aria-keyshortcuts="b"></button>
+        <button class="primary dismiss">Ferdig</button>
+      </div>
     </dialog>
     <dialog id="pauseMenu" aria-labelledby="pauseMenuTitle">
       <h2 id="pauseMenuTitle">Pause</h2>

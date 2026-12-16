@@ -25,7 +25,7 @@ These recordings were released under [CC0 1.0](https://creativecommons.org/publi
 | `fall/snow*.mp3` | [IgnasD, Walking on snow sound](https://opengameart.org/content/walking-on-snow-sound) |
 | `fall/puff*.mp3`, `fall/cry*.mp3`, `fall/yell*.mp3` | [HaelDB, Male Grunt/Yelling sounds](https://opengameart.org/content/male-gruntyelling-sounds) |
 
-“Fjord Breakbeat” (`public/music/fjord-breakbeat.mp3`) was supplied for use in Lommehopp. The MIT license for the code does not grant rights to reuse this recording.
+“Fjord Breakbeat” (`public/music/fjord-breakbeat.mp3`), both versions of “Half-Down the Slope” (`public/music/half-down-the-slope.mp3` and `public/music/half-down-the-slope-2.mp3`) and “Fjorden at Dusk” (`public/music/fjorden-at-dusk.mp3`) were supplied for use in Lommehopp. The MIT license for the code does not grant rights to reuse these recordings.
 
 The previous `egga.mp3` and `puls.mp3` stems are synthesized by [Ryggvind.py](tools/Ryggvind.py) without external music samples.
 

@@ -78,3 +78,7 @@ Deling av et resultat oppretter en anonym utfordring. Serveren beregner resultat
 - `POST /api/challenge?sport=tur&seed=123456` krever også `ticks` og returnerer lenke til `/tur/<fjellkode>/<poeng>`. Gamle kort under `/fri/` støttes med `sport=fri`. I databasen skiller negative fjellkoder de åpne turene fra eldre turer. Legg til `.png` for kortet. Standardbildet er `/fri.png`.
 - `cards/template.deflate`, `cards/fri.deflate` og `cards/jump.deflate` inneholder motiv og tegnmasker fra spillet. Ved grafikkendringer kan de bygges med `node tools/render-card.mjs` mens Vite kjører på port 5184, etterfulgt av `npm run build`. Verktøyet bruker lokal Chrome. Oppgi en annen Vite-adresse med `BASE`.
 - Bevar alle utfordringstabellene når gamle lenker skal virke videre. Ved ny konkurranse med annen fysikk bør en ny versjon ha egen adresse.
+
+## Ny sesong
+
+Sett servervariabelen `LOMMEHOPP_SEASON` til et nytt navn med 1–64 bokstaver (a–z, A–Z), tall, bindestrek eller understrek og rull ut på nytt. Alle grener, fjell, perioder og moderatorlister starter tomme. Et forsøk som ble startet før byttet må startes på nytt. Spillerkoder, kallenavn, delingslenker og lokale personlige rekorder beholdes. Nye sesonger importerer ikke gamle resultater. Gjenbruk forrige verdi for å vise den forrige sesongen, eller fjern variabelen og rull ut for å hente fram de opprinnelige listene.

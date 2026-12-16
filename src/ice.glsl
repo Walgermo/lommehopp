@@ -34,3 +34,7 @@ if(quality>1.5&&detail>.01){
   spark*=pow(abs(sin(fleck*138.+dot(V,vec3(12.,23.,17.)))),16.);
   outgoingLight+=vec3(.85,.96,1.)*spark*detail*(.28+sunlit*1.7)*(1.-.48*night);
 }
+
+// The sunlit snow is almost white after the highlight rolloff. Apply the
+// cavity shadow here so packed snow retains its relief even in full sun.
+outgoingLight*=1.-vec3(.56,.42,.28)*compact-.48*wall*sunlit+.12*rim;

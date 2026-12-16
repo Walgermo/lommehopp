@@ -94,10 +94,10 @@ if style in ['vintage','alpine']:
             o.location.z+=.009
             if style=='vintage':
                 o.scale.y=1.2
-                o.active_material=bpy.data.materials['Obsidian']
+                if o.active_material.name!='Tread':o.active_material=bpy.data.materials['Obsidian']
             else:
                 o.scale.z=1.19
-                o.active_material=bpy.data.materials['Alabaster']
+                if o.active_material.name!='Tread':o.active_material=bpy.data.materials['Alabaster']
         if o.name.startswith('ski_Steel') and len(o.data.vertices)>60 and len(o.data.vertices)<100:
             o.location.z+=.009
             if style=='vintage':o.scale.y=1.2
@@ -115,7 +115,7 @@ if style in ['vintage','alpine']:
             pad('forearm'+side,'Finger','Navy',(.199*sign,.588,.027+j*.025),(.022,.040+j*.003,.015),.14)
         pad('forearm'+side,'Thumb','Navy',(.172*sign,.614,.009),(.023,.042,.021),-.38)
         if style=='vintage':
-            pad('boot'+side,'Red outsole','Sole',(x,.048,-.077),(.088,.020,.211))
+            pad('boot'+side,'Red outsole','Sole',(x,.048,-.077),(.088,.016,.211))
             for j in range(3):
                 a=-.214+j*.035
                 y=.139+j*.012
@@ -141,7 +141,7 @@ if style=='classic':
     for o in list(bpy.data.objects):
         if o.name.startswith('boot'):
             o.location.z+=.009
-            o.active_material=bpy.data.materials['Obsidian']
+            if o.active_material.name!='Tread':o.active_material=bpy.data.materials['Obsidian']
         elif o.name.startswith(('arm','forearm')) and o.active_material.name!='Rubber':
             if len(o.data.vertices)>65:
                 o.active_material=bpy.data.materials['Rubber']

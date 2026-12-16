@@ -337,7 +337,8 @@ export function step(r, dir = 0, terrain = course) {
     r.load = impulse / (g * t)
     // Compaction/ploughing resistance rises with penetration, edge and speed.
     const plough = r.resistance
-    const mu = 0.042 + 0.14 * deep - 0.027 * hard + 0.032 * abs(r.lean) + plough
+    const tilt = abs(r.lean)
+    const mu = 0.042 + 0.14 * deep - 0.027 * hard + 0.032 * (terrain.alpine ? tilt * tilt : tilt) + plough
     const loss = min(1, (mu * impulse) / max(speed, 0.05))
     r.vx *= 1 - loss
     r.v *= 1 - loss
@@ -351,14 +352,31 @@ export function step(r, dir = 0, terrain = course) {
       t *
       grip *
       min(1, speed * 0.4)
-    const f = r.v
+    const f = r.v,
+      lateral = r.vx
     r.v = f * cos(angle) - r.vx * sin(angle)
     r.vx = (r.vx * cos(angle) + f * sin(angle)) * (1 - t * ((1.02 - 0.32 * abs(r.lean)) * grip + 0.26))
-    if (impulse > 0) r.vy = hx * r.vx + hs * r.v
+    if (impulse > 0) {
+      const tangent = hx * r.vx + hs * r.v
+      if (terrain.alpine && tilt > 0.01 && tilt < 0.82) {
+        // A shallow carved arc redirects momentum tangentially. Limit loss
+        // from projection onto the new slope, never add energy or change yaw.
+        const before = hypot(f, r.vy, lateral)
+        const after = hypot(r.v, r.vx, tangent)
+        const keep = smooth(tilt / 0.16) * (1 - smooth((tilt - 0.4) / 0.42))
+        const scale = 1 + keep * clamp(before / max(0.1, after) - 1, 0, 0.003)
+        r.v *= scale
+        r.vx *= scale
+      }
+      r.vy = hx * r.vx + hs * r.v
+    }
   }
   r.vx *= 1 - drag * t
   r.v *= 1 - drag * t
   r.vy *= 1 - drag * t
+  // Capture the travelling speed before touchdown can absorb the normal
+  // component in the same tick. The UI uses the same SI conversion.
+  r.top = max(r.top, speed, hypot(r.vx, r.v, r.vy))
   r.x += r.vx * t
   r.s += r.v * t
   r.y += r.vy * t
@@ -390,11 +408,10 @@ export function step(r, dir = 0, terrain = course) {
     r.flight = 0
   } else if (r.s > 1) {
     r.flight += r.s - oldS
-    r.longest = max(r.longest, r.flight)
+    if (!terrain.alpine) r.longest = max(r.longest, r.flight)
   }
   brush(r, oldS, shoots)
   snowContact(r, speed)
-  r.top = max(r.top, speed)
   r.yaw += (Math.atan2(r.vx, max(3, r.v)) - r.yaw) * 0.15
   const target =
     r.air > 0.03 && r.s > 1

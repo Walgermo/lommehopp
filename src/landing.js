@@ -4,7 +4,9 @@ import { clamp } from './physics.js'
 // Replace only the rows around the fall. Matching both boundary rows
 // exactly avoids cracks at tile edges or on the previously cut ski track.
 export function landingMesh(scene, parts, nx, ny, terrain, mobile) {
-  let inset = null
+  let inset = null,
+    centreX,
+    centreS
   const removed = []
   const step = 42 / ny
   function row(k) {
@@ -18,6 +20,7 @@ export function landingMesh(scene, parts, nx, ny, terrain, mobile) {
     inset = null
     for (const [index, offset, old] of removed) {
       index.array.set(old, offset)
+      index.addUpdateRange(offset, old.length)
       index.needsUpdate = true
     }
     removed.length = 0
@@ -47,6 +50,7 @@ export function landingMesh(scene, parts, nx, ny, terrain, mobile) {
       const offset = (first / (nx + 1)) * nx * 6
       removed.push([g.index, offset, g.index.array.slice(offset, offset + nx * 6)])
       g.index.array.fill(0, offset, offset + nx * 6)
+      g.index.addUpdateRange(offset, nx * 6)
       g.index.needsUpdate = true
     }
     const transfer = (line, u, weight) => {
@@ -95,9 +99,14 @@ export function landingMesh(scene, parts, nx, ny, terrain, mobile) {
     inset = new T.Mesh(geometry, parts[1 + Math.floor(begin / ny)].material)
     inset.receiveShadow = true
     scene.add(inset)
+    centreX = x
+    centreS = s
   }
   return (r, crash) => {
     if (!crash) clear()
-    else if (!inset) insert(r.x, r.s)
+    else if (!inset || Math.abs(r.x - centreX) > 3.5 || r.s - centreS > 8 || r.s - centreS < -2) {
+      clear()
+      insert(r.x, r.s)
+    }
   }
 }

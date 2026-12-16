@@ -13,7 +13,9 @@ function mix(a, b, c) {
   x = imul(x ^ (x >>> 15), 0x846ca68b)
   return (x ^ (x >>> 16)) >>> 0
 }
-export function createDescent(seed) {
+export const TOUR_VERSION = 3
+export function createDescent(seed, version = TOUR_VERSION) {
+  const alpine = version >= 3
   if (!validSeed(seed)) throw new RangeError('Ugyldig fjellkode')
   const a = mix(seed, 1, 1) * 1.46e-9,
     b = mix(seed, 2, 1) * 1.46e-9,
@@ -27,13 +29,22 @@ export function createDescent(seed) {
   const strike = 0.27 * sin(a) + 0.16
   function shelf(x, s) {
     const along = s + x * strike + 5 * sin(x * 0.069 + b + s * 0.012) + 2 * sin(x * 0.19 + 0.043 * s + c)
-    const k = floor((along + 12) / 126)
-    const d = along - 126 * k - 69 - 17 * sin(k * 3.41 + c)
+    // Retain the opening shoulder. Below it, closer-spaced shelves have
+    // the same height and takeoff profile, with room to skirt either end.
+    const spacing = alpine ? 101 : 126
+    const k = floor((along + (alpine ? 0 : 12)) / spacing)
+    const d = along - spacing * k - 69 - 17 * sin(k * 3.41 + c)
     const face = sin(0.059 * x + 3.9 * k + b) + 0.43 * sin(0.115 * x + 1.85 * k + c)
     const cliff = smooth((face + 0.55) / 1.38)
     const height = 1.72 + (6.5 + 2.8 * sin(k * 4.31 + a)) * cliff
     const u = d + 0.42 * cliff * sin(1.1 * x + c)
-    return height * (0.5 - 0.5 * tanh(u / (6.4 - 5.33 * cliff))) * smooth((d + 61) / 56)
+    const fade = alpine ? smooth((spacing * (k + 1) - along) / 6) : 1
+    return (
+      fade *
+      height *
+      (0.5 - 0.5 * tanh(u / (6.4 - 5.33 * cliff))) *
+      smooth((d + (alpine ? 49 : 61)) / (alpine ? 44 : 56))
+    )
   }
   // Snow deposited on the lee side of each oblique rib forms a rounded
   // cushion. Use the same drift map for ski contact and surface shading.
@@ -110,7 +121,15 @@ export function createDescent(seed) {
         obstacles.push([x, s, 'rock', rad, rad * (ridge ? 1.1 + random() * 0.63 : 0.63 + random() * 0.43)])
       }
     }
-    const block = { key, i, j, obstacles, shoots: [] }
+    // Bury isolated scree first. Thin entire clusters in sheltered pockets.
+    // Filtering after placement keeps the surviving rocks fixed across LOD.
+    const exposed = alpine
+      ? obstacles.filter(
+          ([x, s, , radius]) =>
+            radius > 1.24 && sin(0.048 * x + 0.09 * s + a) + 0.6 * cos(0.035 * s + b) > -0.71,
+        )
+      : obstacles
+    const block = { key, i, j, obstacles: exposed, shoots: [] }
     if (cache.size >= 32) cache.delete(cache.keys().next().value)
     cache.set(key, block)
     return block
@@ -118,6 +137,7 @@ export function createDescent(seed) {
   let ix, iz
   const m = {
     free: true,
+    alpine,
     endless: true,
     limit: LIMIT,
     LENGTH: Infinity,

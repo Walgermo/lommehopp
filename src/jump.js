@@ -114,7 +114,7 @@ export function stepJump(r, input = 0) {
     r.pitch = atan(grade(min(EDGE, r.s))) + atan(r.rise * 0.93)
     r.sink = 0.008
     r.throwL = r.throwR = 0.0025
-    r.top = max(speed, r.top)
+    r.top = max(hypot(r.v, r.vy, r.vx), r.top)
     if (r.s >= EDGE) {
       r.took = true
       r.sink = r.throwL = r.throwR = 0

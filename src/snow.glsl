@@ -29,14 +29,16 @@ float along=dot(ski,vec2(-sin(contactPoint.z),cos(contactPoint.z)));
 float occlusion=1.-.42*exp(-across*across*18.-along*along*1.9)*contactPoint.w;
 dust*=occlusion;
 
+float compact=0.,rim=0.,wall=0.;
 if(bedOrigin.z>0.){
   vec2 h=imprintAt(p);
   vec2 e=vec2(.046875,0.);
   vec2 gradientBed=vec2(bedRise(p+e.xy)-bedRise(p-e.xy),bedRise(p+e.yx)-bedRise(p-e.yx))/(2.*e.x);
-  float compact=1.-exp(-36.*h.x);
-  float rim=1.-exp(-54.*h.y);
+  compact=1.-exp(-58.*h.x);
+  rim=1.-exp(-78.*h.y);
+  wall=clamp(dot(gradientBed,daylight.xz),-.5,.5);
   gradient=gradient*(1.-.68*compact+.67*rim)+gradientBed*1.3;
-  albedo*=1.-vec3(.81,.67,.53)*compact+.2*rim;
+  albedo*=1.-vec3(.27,.20,.15)*compact+.15*rim;
   dust*=1.+.29*rim*(grain.x-.5);
 }
 

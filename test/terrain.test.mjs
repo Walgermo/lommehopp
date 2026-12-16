@@ -63,3 +63,43 @@ test('Air controls change attitude and touchdown without a lateral teleport', ()
   }
   assert.notEqual(high.touchdown, low.touchdown)
 })
+test('Airborne falls beyond the first impact map leave a continuous replayable trail without altering scoring', () => {
+  const terrain = { ice: () => 0, powder: () => 0.65, height: (x, s) => -s }
+  const field = impactBed(terrain)
+  const fixed = impactBed(terrain)
+  const depth = (x, z) => {
+    const i = Math.round((x - field.x0) / field.cell)
+    const j = Math.round((z - field.z0) / field.cell)
+    return field.pixels[2 * (j * field.N + i)]
+  }
+  function replay() {
+    const n = { x: 0, y: Math.SQRT1_2, z: -Math.SQRT1_2 }
+    field.reset(400, -12345)
+    fixed.reset(400, -12345)
+    function move(x, z, contact) {
+      // The sphere touches uphill of its centre on a 45 degree slope.
+      const pos = { x, y: z + n.y * 0.19 + (contact ? 0 : 1), z: z + n.z * 0.19 }
+      const belly = { pos, n, radius: 0.19, v: { x: 0, z: -8 }, inv: 0.5, impact: 3, contact }
+      field.follow(pos)
+      field.step({ belly })
+      fixed.step({ belly })
+      assert.equal(field.level(x, z), fixed.level(x, z))
+    }
+    move(400, -12345, true)
+    const first = depth(400, -12345)
+    assert.ok(first > 0)
+    move(409, -12349, false)
+    assert.equal(depth(400, -12345), first)
+    move(410, -12375, false)
+    assert.ok(field.pixels.every((v) => !v))
+    move(410, -12376, true)
+    const hit = depth(410, -12376)
+    assert.ok(hit > 0)
+    move(401, -12384, true)
+    assert.equal(depth(410, -12376), hit)
+    assert.ok(depth(401, -12384) > 0)
+    assert.equal(field.level(400, -12345), fixed.level(400, -12345))
+    return field.pixels.slice()
+  }
+  assert.deepEqual(replay(), replay())
+})

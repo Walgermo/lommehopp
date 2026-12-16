@@ -150,13 +150,25 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
       az = cos(f.yaw)
     const [sx, ss] = terrain.slope(f.x, f.s)
     const n = [-sx, 1, ss]
-    const ratio = f.throwL + f.throwR > 0 ? f.throwL / (f.throwL + f.throwR) : 0.5
+    // The loaded edge throws a sheet of loose snow to the outside of
+    // the turn. Fine powder rises above the heavier ballistic grains.
+    const carve =
+      terrain.alpine && !hit
+        ? clamp((abs(f.lean) - 0.27) / 0.6) *
+          clamp(f.load * 1.2) *
+          speed *
+          (1 - f.hard) *
+          (0.38 + 0.62 * f.deep)
+        : 0
+    const split = f.throwL + f.throwR > 0 ? f.throwL / (f.throwL + f.throwR) : 0.5
+    const ratio = split + ((f.lean > 0 ? 1 : 0) - split) * 0.68 * carve
     for (let j = 0; j < count; j++) {
       const side = rand() < ratio ? -1 : 1
       const vol = (side < 0 ? f.throwL : f.throwR) ?? f.sink * 0.45
       const energy = power * (0.44 + min(0.78, vol * 57)) * (1 - 0.32 * f.hard) + hit * 0.89
-      const dust = rand() < 0.162 + skid * 0.105
-      const eject = side * (0.32 + rand() ** 2 * 3.38) * energy * (1 + skid * 0.28)
+      const sheet = side * f.lean < 0 ? carve : 0
+      const dust = rand() < 0.162 + skid * 0.105 + 0.14 * sheet
+      const eject = side * (0.32 + rand() ** 2 * 3.38) * energy * (1 + skid * 0.28 + sheet * 0.72)
       let along = hit ? (rand() - 0.52) * 1.65 : -0.21 - rand() * 0.65
       if (f.bed) {
         const i = side < 0 ? 0 : 1
@@ -170,7 +182,8 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
       const dx = ax * along + cross * az,
         ds = az * along - cross * ax
       const follow = crash ? 0.1 : rand() * 0.42 + (dust ? 0.1 : 0.28)
-      const lift = (0.45 + rand() ** 2 * 3.31) * energy
+      const lift = (0.45 + rand() ** 2 * 3.31 + sheet * (dust ? 1.45 : 0.48)) * energy
+      const slopeLift = clamp((sx * az - ss * ax) * eject, -1, 1.5) * sheet
       const dv = (rand() - 0.5) * hit * 5
       const size = dust ? 0.2 + rand() * 0.39 : 0.008 + rand() ** 3 * (0.029 + energy * 0.011)
       emit(
@@ -178,11 +191,11 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
         f.y + 0.04 + sx * dx + ss * ds,
         -f.s - ds,
         f.vx * follow + eject * az + dv * ax,
-        f.vy * follow * (crash ? 0 : 1) + lift,
+        f.vy * follow * (crash ? 0 : 1) + lift + slopeLift,
         -f.v * follow + eject * ax - dv * az,
         time,
-        (dust ? 0.5 : 0.26) + rand() * 0.43 + hit * 0.29,
-        size,
+        (dust ? 0.5 : 0.26) + rand() * 0.43 + hit * 0.29 + (dust ? 0.21 * sheet : 0),
+        size * (dust ? 1 + 0.43 * sheet : 1),
         rand(),
         n,
       )

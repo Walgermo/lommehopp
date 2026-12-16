@@ -180,7 +180,7 @@ export function makeScene(canvas, jump = false, mountain) {
   }
   addEventListener('resize', resize)
   resize()
-  const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0) => {
+  const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0, intro = 0) => {
     camera.clearViewOffset()
     const result = mode === 'result'
     terrain.focus?.(r.x, r.s)
@@ -190,6 +190,7 @@ export function makeScene(canvas, jump = false, mountain) {
     if (tumble && (tumble.source.tick !== r.tick || tumble.source.x !== r.x || post < tumble.last)) {
       caps.reset()
       tumble.restore()
+      landing(r, false)
       tumble = null
     }
     if (!crash && bed.active) bed.reset()
@@ -260,6 +261,7 @@ export function makeScene(canvas, jump = false, mountain) {
       tumble.impact = 0
       while (!p.settled && p.time + 1 / 120 <= post / 3) {
         p.step(tumble.strike)
+        bed.follow(p.by.belly.pos)
         bed.step(p.by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + p.time))
         if (p.knock > tumble.impact) {
           tumble.impact = p.knock
@@ -301,7 +303,11 @@ export function makeScene(canvas, jump = false, mountain) {
       bed.step(by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + post))
     }
     spray.drawCrumbs()
-    if (crash) landing(r, true)
+    // Wait until touchdown to refine the mesh under a long airborne fall.
+    if (tumble) {
+      if (Object.values(tumble.physics.by).some((joint) => !joint.metal && joint.contact))
+        landing({ x: focus.x, s: -focus.z }, true)
+    } else if (crash) landing(r, true)
     syncBed()
     // Fit the full 1.44 m release line at any aspect ratio. The eye
     // stays on the centreline until the zoom into the chosen chute.
@@ -326,7 +332,8 @@ export function makeScene(canvas, jump = false, mountain) {
     const fast = ease((velocity - 3) / 24)
     const back = close ? (portrait ? 5.18 : 4.45) + 0.65 * fast : 6.22 + fast
     const playZ = back * cos(heading * 0.61)
-    const followX = x - back * sin(heading * 0.61)
+    const carveOffset = terrain.alpine && !reduced.matches ? bank * fast * 0.33 : 0
+    const followX = x - back * sin(heading * 0.61) - carveOffset
     const uphill =
       0.5 * height(followX, s - playZ) +
       0.25 * (height(followX, s - playZ - 1.6) + height(followX, s - playZ + 1.6))
@@ -449,7 +456,8 @@ export function makeScene(canvas, jump = false, mountain) {
     }
     if (!jump && !tumble && !crash && !portrait) target.y += (1 - cut) * (0.64 + 0.93 * f)
     camera.lookAt(target)
-    if (!reduced.matches) camera.rotateZ((close ? 0.059 : 0.024) * bank * f * (1 - cut))
+    if (!reduced.matches)
+      camera.rotateZ(((close ? 0.059 : 0.024) * bank + 0.05 * carveOffset) * f * (1 - cut))
     const macro = shot === 'macro' && !crash && !r.air
     crystals(frames, r, macro, 1)
     const mounted = shot === 'action' || shot === 'drone'
@@ -538,6 +546,20 @@ export function makeScene(canvas, jump = false, mountain) {
       focus = centre.clone()
       focus.y -= 0.58
     }
+    if (intro > 0 && ready) {
+      // A slow shoulder-level opening shot that pulls back to the real gate.
+      const weight = ease(intro)
+      const drift = reduced.matches ? 0 : 0.18 * sin(0.31 * time)
+      const distance = portrait ? 5.45 : 4.65
+      const angle = (jump ? 0.21 : alpine ? 0.14 : -0.55) + drift
+      const hero = new T.Vector3(x + distance * sin(angle), ground + 2.19, -s + distance * cos(angle))
+      hero.y = max(hero.y, height(hero.x, -hero.z) + 1.03)
+      camera.position.lerp(hero, weight)
+      target.lerp(new T.Vector3(x, ground + 0.94, -s - 0.3), weight)
+      camera.lookAt(target)
+      camera.fov += ((portrait ? 50 : 44) - camera.fov) * weight
+      camera.updateProjectionMatrix()
+    }
     dome.position.copy(camera.position)
     const weatherTime = reduced.matches
       ? 0
@@ -595,21 +617,23 @@ export function makeScene(canvas, jump = false, mountain) {
         sky: skyUniforms,
         windTime: weatherTime,
         clock: tick / 120 + post,
-        macro: mounted ? 0.004 : macro
-          ? 0.018
-          : result
-            ? 0.025
-            : reduced.matches
-              ? 0.009
-              : tumble
-                ? 0.047
-                : replay || won
-                  ? 0.043
-                  : ready
-                    ? jump
-                      ? 0.039
-                      : 0.017
-                    : 0.015 + 0.013 * cut,
+        macro: mounted
+          ? 0.004
+          : macro
+            ? 0.018
+            : result
+              ? 0.025
+              : reduced.matches
+                ? 0.009
+                : tumble
+                  ? 0.047
+                  : replay || won
+                    ? 0.043
+                    : ready
+                      ? jump
+                        ? 0.039
+                        : 0.017
+                      : 0.015 + 0.013 * cut,
         splash:
           snowcam && won
             ? Math.min(1, post * 12) * Math.exp(-1.85 * post)

@@ -18,7 +18,10 @@ function store() {
       assert.equal(opts.useCache, false)
       const current = objects.get(key)
       if (!current) return null
-      return { blob: { etag: current.value.length > 1000 ? 'W/' + current.etag : current.etag }, stream: new Response(current.value).body }
+      return {
+        blob: { etag: current.value.length > 1000 ? 'W/' + current.etag : current.etag },
+        stream: new Response(current.value).body,
+      }
     },
     async put(key, value, opts) {
       assert.equal(opts.access, 'private')
@@ -155,6 +158,45 @@ test('Komprimerte svar beholder versjonskontrollen ved samtidig oppdatering', as
   const a = open().vault
   const b = open().vault
   await a.update('large', () => ['x'.repeat(1600)])
-  await Promise.all([a.update('large', (rows) => [...rows, 'run']), b.update('large', (rows) => [...rows, 'fall'])])
+  await Promise.all([
+    a.update('large', (rows) => [...rows, 'run']),
+    b.update('large', (rows) => [...rows, 'fall']),
+  ])
   assert.deepEqual((await a.read('large')).slice(1).sort(), ['fall', 'run'])
+})
+
+test('New season isolates historical and verified ranks while retaining names and challenge links', async (t) => {
+  const open = store()
+  const attemptNow = gameClock()
+  const site = async (season) => {
+    const server = createServer(createHandler({ storage: open(), season, attemptNow }))
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => server.close())
+    return 'http://127.0.0.1:' + server.address().port + '/api/'
+  }
+  const old = await site('')
+  const fresh = await site('launch')
+  const body = JSON.stringify({ name: 'Prøve', start: 0, inputs: [] })
+  const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }
+  const ranks = async (base) => (await (await fetch(base + 'scores?period=all')).json()).scores
+  await open().race.save('2025-01-01', 'Eldre', 6400)
+  await open().race.remember(6400)
+  assert.equal((await gameFetch(old + 'scores', options)).status, 200)
+  const original = await ranks(old)
+  assert.equal(original.length, 2)
+  assert.deepEqual(await ranks(fresh), [])
+  assert.equal(
+    (
+      await fetch(fresh + 'ticket', {
+        ...options,
+        headers: { ...options.headers, Authorization: 'Bearer ' + 'b'.repeat(64) },
+      })
+    ).status,
+    409,
+  )
+  assert.equal((await gameFetch(fresh + 'scores', options)).status, 200)
+  assert.equal((await ranks(fresh)).length, 1)
+  assert.deepEqual(await ranks(old), original)
+  assert.ok(await open().race.known(6400))
 })
