@@ -3367,13 +3367,29 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   background: linear-gradient(#081e3fd9, #0c26499c 60%, #061b3ac7);
   backdrop-filter: blur(8px);
 }
+.modeBar {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  margin-bottom: clamp(20px, 4.5dvh, 44px);
+}
+.modeBar button {
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  background: #0b2443d9;
+  border: 1px solid #c4e1ff59;
+}
+.modeBar button:focus-visible {
+  outline-color: white;
+}
 #modeTitle {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: .23em;
-  margin: 0 0 clamp(20px, 4.5dvh, 44px);
-  font-size: clamp(42px, min(7vw, 11dvh), 82px);
+  margin: 0;
+  font-size: clamp(30px, min(10.2vw, 11dvh), 82px);
   text-shadow: 0 .055em #112d51, 0 .09em .21em #071d40a6;
 }
 #modeTitle img {
@@ -3400,7 +3416,7 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   border-radius: clamp(14px, 1.6vw, 21px);
   overflow: hidden;
   touch-action: manipulation;
-  transition: transform .18s, border-color .18s;
+  transition: transform .18s, border-color .18s, filter .18s;
 }
 .modes video {
   display: block;
@@ -3442,12 +3458,40 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   outline-offset: 4px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .modes button:hover {
+  .modes:not(:has([aria-busy])):has(button:hover) button:not(:hover) {
+    filter: brightness(.76) saturate(.75);
+  }
+  .modes button:not([aria-disabled]):hover {
     border-color: white;
     transform: translateY(-5px);
   }
 }
-@media (max-width: 760px) and (orientation: portrait), (max-width: 550px) {
+#modeStatus {
+  position: absolute;
+  inset: auto 0 0;
+  font-size: 16px;
+  text-align: center;
+  text-shadow: 0 2px 4px #071d40;
+}
+.modes button[aria-busy] {
+  border-color: white;
+  cursor: progress;
+}
+.modes button[aria-busy] > svg {
+  border: 3px solid #ffffff59;
+  border-top-color: white;
+  border-radius: 50%;
+}
+.modes button[aria-busy] > svg use { display: none; }
+.modes button[aria-disabled]:not([aria-busy]), #modeBack[aria-disabled] {
+  filter: brightness(.66);
+  cursor: wait;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .modes button[aria-busy] > svg { animation: modeWait .75s linear infinite; }
+  @keyframes modeWait { to { transform: rotate(1turn); } }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-width: 439px) {
   #modePicker { width: min(100%, 570px); }
   .modes { grid-template-columns: 1fr; }
   .modes button { grid-template-columns: 40% 1fr auto; grid-template-rows: auto; }
@@ -3461,14 +3505,21 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   .modes span { font-size: clamp(14px, 3.7vw, 17px); }
   .modes button > svg { margin: 0 9px 0 3px; width: 17px; }
 }
-@media (max-height: 480px) and (min-width: 551px) {
-  #modePicker { padding-block: 12px; }
-  #modeTitle { font-size: 36px; margin-bottom: 14px; }
+@media (orientation: landscape) and (min-width: 440px) and (max-width: 659px) {
+  #modePicker { --gutter: 8px; }
+  .modes button { grid-template-columns: minmax(0, 1fr); }
+  .modes button > svg { display: none; }
+  .modes span { padding-inline: 8px; font-size: 13px; }
+  .modes strong { font-size: clamp(18px, 3.7vw, 23px); }
+}
+@media (max-height: 480px) and (min-width: 440px) {
+  #modePicker { padding-block: max(8px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-bottom)); }
+  .modeBar { margin-bottom: 10px; }
+  #modeTitle { font-size: 36px; }
   .modes video { height: min(43dvh, 16vw); }
   .modes span { padding-block: 9px; }
-  .modes strong { font-size: clamp(20px, 3.5vw, 25px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .modes button { transition: none; }
-  .modes button:hover { transform: none; }
+  .modes button:not([aria-disabled]):hover { transform: none; }
 }

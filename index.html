@@ -64,9 +64,17 @@
       <span class="primary"><svg aria-hidden="true"><use href="#go" /></svg>Trykk for å starte</span>
     </button>
     <dialog id="modePicker" aria-labelledby="modeTitle">
-      <h2 id="modeTitle"><img src="/peak.svg" alt="" />Velg modus</h2>
+      <div class="modeBar">
+        <button id="modeBack" aria-label="Tilbake til velkomstskjermen" aria-keyshortcuts="Escape">
+          <svg aria-hidden="true"><use href="#left" /></svg>
+        </button>
+        <h2 id="modeTitle"><img src="/peak.svg" alt="" />Velg modus</h2>
+        <button id="modeSound" aria-label="Slå av lyd">
+          <svg aria-hidden="true"><use href="#speaker" /></svg>
+        </button>
+      </div>
       <div class="modes">
-        <button data-preview="fjellside">
+        <button data-preview="fjellside" autofocus>
           <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
           <span><strong>Fjellside</strong>Slå klokka i Granskaret.</span>
           <svg aria-hidden="true"><use href="#go" /></svg>
@@ -82,6 +90,7 @@
           <svg aria-hidden="true"><use href="#go" /></svg>
         </button>
       </div>
+      <div id="modeStatus" role="status"></div>
     </dialog>
     <header>
       <div class="brand">

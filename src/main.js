@@ -1,5 +1,5 @@
 import { cmToEdge, timingPhase, timingResult } from './timing.js'
-import { storage } from './storage.js'
+import { storage, sessionOnly } from './storage.js'
 import { replayShot, cameras } from './replay-camera.js'
 import { jumpReplay } from './jump-replay.js'
 import { openRun, saveRun, transfer } from './ranking.js'
@@ -188,10 +188,10 @@ const bestUI = () => {
 }
 bestUI()
 function setSound() {
-  $('audio')
-    .querySelector('use')
-    .setAttribute('href', sound.enabled ? '#speaker' : '#silent')
-  $('audio').ariaLabel = sound.enabled ? 'Slå av lyd' : 'Slå på lyd'
+  for (const button of [$('audio'), $('modeSound')]) {
+    button.querySelector('use').setAttribute('href', sound.enabled ? '#speaker' : '#silent')
+    button.ariaLabel = sound.enabled ? 'Slå av lyd' : 'Slå på lyd'
+  }
 }
 setSound()
 // One activation on entry. A same-tab mode link replaces the document,
@@ -199,17 +199,35 @@ setSound()
 const welcome = $('welcome')
 const picker = $('modePicker')
 const quietMotion = matchMedia('(prefers-reduced-motion: reduce)')
-let continued = false
+// With storage disabled, a one-use fragment stays in the browser and is
+// removed immediately, so a reload or copied link still opens normally.
+const silentHandoff = location.hash === '#fortsett-stille'
+const handoff = location.hash === '#fortsett' || silentHandoff
+if (handoff) {
+  if (silentHandoff && sound.enabled) {
+    sound.toggle(false)
+    setSound()
+  }
+  history.replaceState(history.state, '', location.pathname + location.search)
+}
+let continued = handoff
 try {
-  continued = sessionStorage.getItem('next-mode') === location.href
+  continued ||= sessionStorage.getItem('next-mode') === location.href
   sessionStorage.removeItem('next-mode')
 } catch {}
 for (const link of all('#sports a')) {
   link.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     try {
-      sessionStorage.setItem('next-mode', link.href)
+      if (!silentHandoff && !sessionOnly('sound')) {
+        sessionStorage.setItem('next-mode', link.href)
+        return
+      }
     } catch {}
+    event.preventDefault()
+    const target = new URL(link.href)
+    target.hash = sound.enabled ? 'fortsett' : 'fortsett-stille'
+    location.assign(target)
   })
 }
 const reviewing = params.has('review')
@@ -222,12 +240,20 @@ function showStart() {
   pullback = quietMotion.matches ? 0 : 0.62
   resized = true
 }
-const chooseMode = modePicker(picker, all('#sports > a'), quietMotion, showStart)
-function enterGame() {
+function showWelcome() {
+  sound.pauseMusic(true)
+  sound.ambience()
+  welcome.hidden = false
+  welcome.focus({ preventScroll: true })
+  resized = true
+}
+const chooseMode = modePicker(picker, all('#sports > a'), quietMotion, showStart, showWelcome)
+function enterGame(event) {
   if (welcome.hidden) return
+  sound.pauseMusic(false)
   sound.unlock()
   welcome.hidden = true
-  if (home && !jump && !free) chooseMode()
+  if (home && !jump && !free) chooseMode(event)
   else showStart()
 }
 welcome.onclick = enterGame
@@ -235,7 +261,7 @@ if (continued && !reviewing) sound.unlock()
 for (const event of ['pointerdown', 'pointerup', 'keydown']) {
   addEventListener(event, startAudio, { capture: true, once: true })
 }
-$('audio').onclick = () => {
+$('modeSound').onclick = $('audio').onclick = () => {
   sound.toggle()
   setSound()
 }

@@ -268,9 +268,9 @@ export function unlock(gesture = true) {
   if (gesture) scoreBus(comp)
 }
 
-export function toggle() {
+export function toggle(persist = true) {
   enabled = !enabled
-  storage.setItem('sound', enabled ? 'on' : 'off')
+  if (persist) storage.setItem('sound', enabled ? 'on' : 'off')
   if (enabled) unlock()
   else {
     muteScore()

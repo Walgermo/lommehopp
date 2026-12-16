@@ -44,7 +44,7 @@ try {
     assert.equal(assets.size, 0)
     if (mobile) await p.tap('#welcome')
     else await p.keyboard.press('Enter')
-    const cards = p.locator('#modePicker button')
+    const cards = p.locator('#modePicker [data-preview]')
     await cards.first().waitFor()
     assert.equal(await cards.count(), 3)
     if (mode === 0) {
@@ -68,10 +68,54 @@ try {
         ),
       )
     }
+    let loading
+    if (mode === 1) {
+      await p.keyboard.press('ArrowRight')
+      await p.keyboard.press('Escape')
+      await p.waitForSelector('#welcome')
+      assert.ok(await p.isHidden('#drop'))
+      await p.keyboard.press('Space')
+      await cards.first().waitFor()
+      await cards.nth(1).hover()
+      await p.waitForFunction(() => {
+        const cards = document.querySelectorAll('[data-preview]')
+        return (
+          getComputedStyle(cards[0]).filter.includes('saturate') &&
+          !getComputedStyle(cards[1]).filter.includes('saturate')
+        )
+      })
+      // Observe the loading UI in the outgoing document. Some browsers queue
+      // subsequent Playwright calls until the new page has committed.
+      await p.exposeFunction('recordLoading', (text, card) => {
+        loading = [text, card]
+      })
+      await p.evaluate(() => {
+        document.querySelector('[data-preview=hoppbakke]').addEventListener('click', () => {
+          requestAnimationFrame(() =>
+            window.recordLoading(
+              document.getElementById('modeStatus').innerText,
+              document.querySelector('[aria-busy="true"]')?.dataset.preview,
+            ),
+          )
+        })
+      })
+      await p.route(
+        '**/?hopp',
+        async (route) => {
+          await p.waitForTimeout(250)
+          await route.continue()
+        },
+        { times: 1 },
+      )
+    }
     if (mobile) {
       for (const [width, height] of [
         [320, 568],
+        [480, 320],
+        [540, 360],
+        [550, 360],
         [568, 320],
+        [600, 500],
         [844, 390],
         [390, 844],
       ]) {
@@ -97,7 +141,10 @@ try {
       if (mode) await p.keyboard.press('ArrowRight')
       await p.keyboard.press(mode ? 'Enter' : 'Space')
     }
+    if (mode) await p.waitForURL(base + (mobile ? '?fri' : '?hopp'))
+    await p.waitForSelector('#loading', { state: 'hidden' })
     await p.waitForSelector('#drop')
+    if (mode === 1) assert.deepEqual(loading, ['Laster Hoppbakke …', 'hoppbakke'])
     assert.equal(await p.locator('#sports [aria-current]').innerText(), label)
     assert.equal(await p.getAttribute('body', 'data-mode'), 'ready')
     assert.equal(await p.getAttribute('[data-sky=' + (mobile ? 'natt' : 'sol') + ']', 'aria-pressed'), 'true')
@@ -121,6 +168,60 @@ try {
     console.log(label, 'passed', assets.size, 'preview assets')
     await p.close()
   }
+  // Reproduce an accidental double tap near the centre on a storage-blocked phone.
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  phone.setDefaultTimeout(12000)
+  const phoneErrors = []
+  phone.on('pageerror', (e) => phoneErrors.push(e.message))
+  await phone.addInitScript(() => {
+    for (const key of ['sessionStorage', 'localStorage']) {
+      Object.defineProperty(window, key, {
+        get() {
+          throw Error('storage disabled')
+        },
+      })
+    }
+  })
+  await phone.goto(base)
+  await phone.waitForSelector('#loading', { state: 'hidden' })
+  await phone.touchscreen.tap(195, 422)
+  await phone.waitForTimeout(110)
+  await phone.touchscreen.tap(195, 422)
+  await phone.waitForTimeout(350)
+  assert.equal(phone.url(), base)
+  assert.equal(await phone.isVisible('#modePicker'), true)
+  await phone.tap('#modeSound')
+  assert.equal(await phone.getAttribute('#modeSound', 'aria-label'), 'Slå på lyd')
+  await phone.tap('#modeBack')
+  await phone.waitForSelector('#welcome')
+  await phone.tap('#welcome .primary')
+  await phone.tap('[data-preview=hoppbakke]')
+  await phone.waitForURL(base + '?hopp')
+  await phone.waitForSelector('#loading', { state: 'hidden' })
+  await phone.waitForSelector('#drop')
+  assert.equal(phone.url(), base + '?hopp')
+  assert.equal(await phone.getAttribute('#audio', 'aria-label'), 'Slå på lyd')
+  await phone.click('#sports a[href="/?fri"]')
+  await phone.waitForURL(base + '?fri')
+  await phone.waitForSelector('#drop')
+  assert.equal(await phone.getAttribute('#audio', 'aria-label'), 'Slå på lyd')
+  await phone.reload()
+  await phone.waitForSelector('#welcome')
+  // With sound untouched, we must also handle a throwing sessionStorage setter.
+  await phone.goto(base)
+  await phone.waitForSelector('#loading', { state: 'hidden' })
+  await phone.tap('#welcome .primary')
+  await phone.tap('[data-preview=fri]')
+  await phone.waitForURL(base + '?fri')
+  await phone.waitForSelector('#drop')
+  assert.ok(await phone.isHidden('#welcome'))
+  assert.deepEqual(phoneErrors, [])
+  await phone.close()
+  console.log('Double tap, back, mute and one-use navigation without storage passed')
 } finally {
   await browser.close()
   app?.close()
