@@ -32,7 +32,7 @@ try {
     p.on('pageerror', (e) => errors.push(e.message))
     p.on('response', (r) => {
       if (r.url().includes('/modus/')) {
-        if (!r.ok()) errors.push(r.url())
+        if (!r.ok() && r.status() !== 304) errors.push([r.status(), r.url()])
       }
     })
     if (mobile)
@@ -48,7 +48,17 @@ try {
     await cards.first().waitFor()
     assert.equal(await cards.count(), 3)
     if (mode === 0) {
-      await p.waitForLoadState('networkidle')
+      // Audio can be streaming. Check each actual poster instead of waiting for network idle.
+      await p.locator('#modePicker video').evaluateAll((clips) =>
+        Promise.all(
+          clips.map((video) => {
+            if (video.hasAttribute('src')) throw Error('Unexpected video request with reduced motion')
+            const image = new Image()
+            image.src = video.poster
+            return image.decode()
+          }),
+        ),
+      )
       assert.equal(assets.size, 3)
       assert.ok([...assets].every((url) => url.endsWith('.webp')))
     } else {
