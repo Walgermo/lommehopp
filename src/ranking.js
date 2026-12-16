@@ -19,7 +19,7 @@ async function ticket(query, key, data) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
     body: JSON.stringify(data),
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(data.restore ? 12000 : 3500),
   })
   const result = await response.json()
   if (!response.ok) {
@@ -27,32 +27,123 @@ async function ticket(query, key, data) {
     error.status = response.status
     throw error
   }
+  if (!result.ticket) throw Error('Mangler startbekreftelse.')
   return result.ticket
 }
-// Capture the credential for this specific run, even if another tab changes it.
+// Retry only temporary failures. A fresh ticket after a run would invalidate its clock.
+const temporary = (e) => !e.status || e.status === 408 || e.status === 429 || e.status >= 500
 export async function openRun(query, name, start, model) {
-  try {
-    const key = player()
-    return { key, ticket: await ticket(query, key, { name, start, model }) }
-  } catch (error) {
-    return { error }
+  const key = player()
+  for (let i = 0; ; i++) {
+    try {
+      return { key, ticket: await ticket(query, key, { name, start, model }), expires: Date.now() + ttl }
+    } catch (error) {
+      if (!temporary(error) || error.status === 429 || i === 2 || !navigator.onLine) throw error
+      await new Promise((resolve) => setTimeout(resolve, 350 * 3 ** i))
+    }
   }
 }
-export async function saveRun(attempt, query, body) {
-  const auth = await attempt
-  if (auth.error) throw auth.error
-  return fetch('/api/scores' + query, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + auth.key,
-      'X-Run-Ticket': auth.ticket,
-    },
-    body,
-    keepalive: body.length < 60000,
-    signal: AbortSignal.timeout(20000),
-  })
+
+const prefix = 'lh-outbox-'
+const pending = new Map()
+const ttl = 30 * 60 * 1000
+
+// A job is immutable and scoped to one signed run and category. The player key
+// stays in its original storage slot, never alongside the queued controls.
+async function deliver(id, job, key, waiting, retry) {
+  const { ticket, query, body, expires } = job
+  let delay = 1200
+  try {
+    while (Date.now() < expires) {
+      try {
+        const res = await fetch('/api/scores' + query, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + key,
+            'X-Run-Ticket': ticket,
+            ...(retry && { 'X-Run-Retry': '1' }),
+          },
+          body,
+          keepalive: body.length < 30000,
+          signal: AbortSignal.timeout(20000),
+        })
+        const data = await res.json()
+        if (!res.ok)
+          throw Object.assign(Error(data.error || 'Kunne ikke lagre resultatet.'), { status: res.status })
+        return data
+      } catch (error) {
+        if (!temporary(error)) throw error
+        retry = true
+        if (error.status === 429) delay = 60000
+        await new Promise((resolve) => {
+          const resume = () => {
+            clearTimeout(timer)
+            window.removeEventListener('online', resume)
+            resolve()
+          }
+          const timer = setTimeout(resume, Math.min(delay, expires - Date.now()))
+          window.addEventListener('online', resume)
+          waiting?.(resume)
+        })
+        delay = Math.min(delay * 2, 60000)
+      }
+    }
+    throw Error('Fristen for å lagre denne runden er utløpt.')
+  } finally {
+    pending.delete(id)
+    try {
+      localStorage.removeItem(id)
+    } catch {
+      /* Session-only storage. */
+    }
+  }
 }
+
+export function saveRun(auth, query, body, waiting) {
+  const id = prefix + auth.ticket.split('.')[1] + (query.includes('scoring=fall') ? '-fall' : '-run')
+  if (pending.has(id)) return pending.get(id)
+  const job = { ticket: auth.ticket, query, body, expires: auth.expires }
+  try {
+    localStorage.setItem(id, JSON.stringify(job))
+  } catch {
+    /* Keep retrying in this tab. */
+  }
+  const task = deliver(id, job, auth.key, waiting, false)
+  pending.set(id, task)
+  return task
+}
+
+function restoreQueue() {
+  const key = storage.getItem(storageKey)
+  if (!key) return
+  for (const id of Object.keys(localStorage).filter((id) => id.startsWith(prefix))) {
+    try {
+      const job = JSON.parse(localStorage.getItem(id))
+      if (
+        !Number.isFinite(job.expires) ||
+        job.expires <= Date.now() ||
+        typeof job.body !== 'string' ||
+        typeof job.query !== 'string' ||
+        (job.query !== '' && !job.query.startsWith('?'))
+      ) {
+        localStorage.removeItem(id)
+        continue
+      }
+      const task = deliver(id, job, key, null, true)
+      pending.set(id, task)
+      task.catch(() => {})
+    } catch {
+      localStorage.removeItem(id)
+    }
+  }
+}
+try {
+  restoreQueue()
+} catch {
+  /* Storage disabled. */
+}
+
 export function transfer(setName) {
   const code = document.getElementById('transferCode')
   const message = document.getElementById('transferInfo')
@@ -103,7 +194,8 @@ export function transfer(setName) {
       nick.setCustomValidity('')
       setName()
     } catch {
-      if (current === revision) message.textContent = 'Kunne ikke hente spilleren. Sjekk nettet, kallenavnet og koden.'
+      if (current === revision)
+        message.textContent = 'Kunne ikke hente spilleren. Sjekk nettet, kallenavnet og koden.'
     } finally {
       if (current === revision) {
         submit.disabled = false

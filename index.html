@@ -178,11 +178,11 @@
           </button>
         </div>
         <button id="drop" class="primary">
-          <svg><use href="#go" /></svg>Slipp hopperen<kbd>Space</kbd>
+          <svg><use href="#go" /></svg><span id="dropText" aria-live="polite">Slipp hopperen</span><kbd>Space</kbd>
         </button>
       </div>
       <div class="record">
-        <label class="cap">Personlig rekord</label
+        <label class="cap">Lokal rekord</label
         ><strong
           ><svg><use href="#timer" /></svg><span id="best">–:––,–––</span></strong
         >
@@ -320,8 +320,13 @@
         <svg><use href="#close" /></svg>
       </button>
       <h2 id="boardTitle">
-        <svg><use href="#trophy" /></svg>Toppliste
+        <svg><use href="#trophy" /></svg>Topp 100
       </h2>
+      <details id="todayStats" hidden>
+        <summary id="todaySummary"></summary>
+        <div><span>Fjellside <b id="raceCount"></b></span><span>Hoppbakke <b id="jumpCount"></b></span><span>Frikjøring <b id="turCount"></b></span></div>
+        <span id="listCount"></span><span id="statsNote"></span>
+      </details>
       <div id="boardTypes" role="group" aria-label="Konkurranse">
         <button data-board="normal" aria-pressed="true">Fjellside</button>
         <button data-board="distance" aria-pressed="false" hidden>Lengste hopp</button>

@@ -62,6 +62,7 @@ try {
   assert.equal(await frame(), 'ready')
   await p.fill('#nick', 'Mobiltest')
   await tap('#submit')
+  await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
   assert.equal(await frame(14), 'run')
   const session = await p.context().newCDPSession(p)
   const send = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
@@ -106,6 +107,7 @@ try {
   for (const q of ['?hopp', '', '?fri=123456']) {
     await open(q)
     await tap('#drop')
+    await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
     assert.equal(await frame(3), 'run')
     if (q.includes('fri')) {
       assert.equal(await frame(62, 100), 'run')
@@ -153,13 +155,14 @@ try {
     assert.equal(await frame(), 'ready')
     if (q === '') {
       await tap('#drop')
+      await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
       for (let i = 0; i < 24 && (await frame(10)) !== 'result'; i++) {}
       await p.getByText(/Dagens beste for Mobiltest står fortsatt/).waitFor()
-      assert.equal(posts.length, 2)
+      assert.equal(posts.length, 3)
     }
     await p.setViewportSize(q === '?hopp' ? { width: 844, height: 390 } : { width: 360, height: 740 })
   }
-  assert.equal(posts.length, 3)
+  assert.equal(posts.length, 4)
   await p.emulateMedia({ reducedMotion: 'reduce' })
   await open('')
   await p.locator('#slider').evaluate((el) => {
@@ -167,6 +170,7 @@ try {
     el.dispatchEvent(new Event('input'))
   })
   await tap('#drop')
+  await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
   for (let i = 0; i < 60 && (await frame()) !== 'coast'; i++) {}
   const first = parseInt(await p.textContent('#liveFall'))
   assert.ok(first > 0 && first < 273)
@@ -195,7 +199,7 @@ try {
   await tap('#fallReplay')
   await frame(3)
   await tap('#exitReplay')
-  assert.equal(posts.length, 4)
+  assert.equal(posts.length, 5)
   assert.deepEqual(errors, [])
   console.log(
     'Touch, multi-touch, cancellation, nickname, jump points, rankings, head-first bonus, reduced motion and replays passed',

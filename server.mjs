@@ -492,8 +492,9 @@ export function createHandler({
       if (req.method === 'GET') {
         const period = url.searchParams.get('period') ?? 'day'
         const from = dates(now())
+        if (url.searchParams.get('stats') === 'today') return send(200, await guard.stats(from.day))
         if (!Object.hasOwn(from, period)) throw new Rejection(400, 'Ugyldig periode.')
-        return send(200, { scores: await guard.list(kind, board, from[period], from.day, distance) })
+        return send(200, await guard.list(kind, board, from[period], from.day, distance))
       }
       const data = await readJSON(req, endless)
       const result = await guard.submit(req, data, { sport, seed, kind, board, day: dates(now()).day }, () =>

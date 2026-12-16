@@ -9,7 +9,7 @@ const skier = { name: 'Siri', start: 0, inputs: [] }
 const owner = 'a'.repeat(64)
 const other = 'b'.repeat(64)
 async function fixture(t) {
-  let now = Date.now()
+  let now = Date.parse('2026-12-16T12:00:00Z')
   const server = createApp({ dbPath: ':memory:', adminHash, now: () => now })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -124,4 +124,36 @@ test('Moderator can review both daily records and hiding one preserves the other
   assert.equal(res.status, 200)
   const list = await (await fetch(new URL('/api/scores' + query + '&scoring=distance', res.url))).json()
   assert.deepEqual(list.scores, [{ name: skier.name, ms: 376 }])
+})
+
+test('Every verified run counts once, including ties, falls and retries after a lost response', async (t) => {
+  const { issue, advance, submit, post, list } = await fixture(t)
+  const ticket = await issue()
+  advance(25000)
+  const result = await submit(ticket)
+  const stats = async () => (await fetch(new URL('/api/scores?stats=today', result.url))).json()
+  const retry = (data) =>
+    post('scores', data, {
+      Authorization: 'Bearer ' + owner,
+      'X-Run-Ticket': ticket,
+      'X-Run-Retry': '1',
+    })
+  assert.deepEqual(await (await retry(skier)).json(), await result.json())
+  assert.equal((await retry({ ...skier, inputs: [[0, 1]] })).status, 409)
+  const second = await issue()
+  advance(24000)
+  assert.equal((await (await submit(second)).json()).improved, false)
+  assert.equal((await list()).length, 1)
+  const path = '?sport=tur&seed=123456'
+  const ski = { ...skier, ticks: 3071 }
+  const tour = await issue(ski, path)
+  advance(22000)
+  assert.equal((await submit(tour, ski, path + '&scoring=fall')).status, 200)
+  assert.equal((await submit(tour, ski, path)).status, 200)
+  const today = await stats()
+  assert.deepEqual(today.rounds, { race: 2, jump: 0, tur: 1 })
+  assert.equal(today.players, 1)
+  assert.equal(today.partial, false)
+  advance(86400000)
+  assert.equal((await stats()).players, 0)
 })

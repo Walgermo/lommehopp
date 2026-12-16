@@ -48,7 +48,7 @@ export function blobBoards({ sdk = () => import('@vercel/blob'), prefix = 'lomme
         const { rows } = await load()
         return [...best(rows, from, to)]
           .sort(([a, x], [b, y]) => order * (x[2] - y[2]) || Buffer.compare(Buffer.from(a), Buffer.from(b)))
-          .slice(0, 20)
+          .slice(0, 100)
           .map(([, [, name, ms, details]]) => (details ? { name, ms, details } : { name, ms }))
       },
       async save(day, name, ms, details) {

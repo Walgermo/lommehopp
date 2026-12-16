@@ -57,6 +57,13 @@ function flags({ ticks }, inputs, sport, age) {
   return reasons
 }
 
+// One private object per completed attempt. Count keys without reading any replays.
+export function resultKey(day, sport, name, id) {
+  const mode = sport === 'fri' ? 'tur' : sport
+  const tag = hash(day + '/' + player(name)).slice(0, 24)
+  return 'results/' + day + '/' + mode + '/' + tag + '-' + id
+}
+
 export function protection(boards, now, adminHash, season = '') {
   // Scope only rankings and run signatures. Player identity and challenge
   // links must keep working across a season change or rollback.
@@ -121,9 +128,17 @@ export function protection(boards, now, adminHash, season = '') {
     }))
   }
   async function list(kind, board, from, to, distance = false) {
-    return best(await snapshot(kind, board), kind, from, to, distance ? 'jumpCm' : 'ms')
-      .slice(0, 20)
-      .map(({ name, ms, details, jumpCm }) => ({ name, ms: distance ? jumpCm : ms, details }))
+    const rows = await snapshot(kind, board)
+    const field = distance ? 'jumpCm' : 'ms'
+    const ranked = best(rows, kind, from, to, field)
+    // Count the whole Oslo day, even on the week/all-time tabs and beyond the visible 100.
+    const playersToday = from === to ? ranked.length : best(rows, kind, to, to, field).length
+    const scores = ranked.slice(0, 100).map(({ name, ms, details, jumpCm }) => ({
+      name,
+      ms: distance ? jumpCm : ms,
+      details,
+    }))
+    return { scores, playersToday }
   }
   async function submit(req, data, { sport, seed, kind, board, day }, validate) {
     const { scope, owner, nameKey, model, start } = await bind(req, data, sport, seed)
@@ -142,27 +157,48 @@ export function protection(boards, now, adminHash, season = '') {
     const usedKey = 'used/' + owner
     const taken = () => new Rejection(409, 'Forsøket er allerede brukt.')
     const claim = token()
+    const id = hash(nonce + category)
     const receipts = await vault.update(usedKey, (old) => {
       const recent = (old || []).filter((r) => r.until >= at)
       const found = recent.find((r) => r.nonce === nonce)
       if (found) {
-        if (found.digest !== digest || found[category] || sport !== 'tur') throw taken()
+        if (found.digest !== digest) throw taken()
+        if (found[category] && req.headers['x-run-retry'] === '1') return recent
+        if (found[category] || sport !== 'tur') throw taken()
         found[category] = claim
-      } else recent.push({ nonce, digest, until: Number(issued) + ttl, [category]: claim })
+        found[category + 'At'] = at
+      } else
+        recent.push({
+          nonce,
+          day,
+          digest,
+          until: Number(issued) + ttl,
+          [category]: claim,
+          [category + 'At']: at,
+        })
       return recent
     })
     const receipt = receipts.find((r) => r.nonce === nonce)
-    if (receipt[category] !== claim) throw taken()
+    day = receipt.day ?? day
+    const archiveKey = prefix + resultKey(day, sport, nickname(data.name), hash(nonce))
+    if (receipt[category] !== claim) {
+      // A dropped HTTP response may follow a committed write. Never score a retry twice.
+      const saved = (await vault.read(archiveKey))?.[category]
+      if (saved?.digest === digest && saved.kind === kind) return saved.result
+      if (!saved && at - receipt[category + 'At'] < 30000)
+        throw new Rejection(503, 'Forsøket behandles fortsatt.')
+      throw taken()
+    }
     let verified
     try {
       verified = validate()
       const { name, ms, details, ticks } = verified
       await vault.update(nameKey, (old) => checkOwner(old, owner))
       const reasons = flags(verified, data.inputs, sport, age)
-      const id = hash(nonce + category)
       const initial = await snapshot(kind, board)
       const record = {
         id,
+        round: hash(nonce),
         name,
         day,
         ms,
@@ -195,22 +231,32 @@ export function protection(boards, now, adminHash, season = '') {
         const kept = rows.filter((r) => !mine(r) || r.reviewed || r === score || r === jump)
         return compact([...kept, record], kind, day)
       })
-      if (reasons.length) return { name, ms, details, pending: true, improved: false }
-      const all = best(rows, kind)
-      const personal = all.find((r) => player(r.name) === player(name))
-      const rank = 1 + all.filter((row) => order(kind) * (row.ms - personal.ms) < 0).length
-      return {
-        name,
-        ms,
-        details,
-        rank,
-        improved: best(rows, kind, day, day).find((r) => player(r.name) === player(name))?.id === id,
-        jumpImproved:
-          verified.jumpCm === undefined
-            ? undefined
-            : best(rows, kind, day, day, 'jumpCm').some((r) => r.id === id),
-        podium: personal.id === id && rank <= 3 ? rank : undefined,
+      let result = { name, ms, details, pending: true, improved: false }
+      if (!reasons.length) {
+        const all = best(rows, kind)
+        const personal = all.find((r) => player(r.name) === player(name))
+        const rank = 1 + all.filter((row) => order(kind) * (row.ms - personal.ms) < 0).length
+        result = {
+          name,
+          ms,
+          details,
+          rank,
+          improved: best(rows, kind, day, day).find((r) => player(r.name) === player(name))?.id === id,
+          jumpImproved:
+            verified.jumpCm === undefined
+              ? undefined
+              : best(rows, kind, day, day, 'jumpCm').some((r) => r.id === id),
+          podium: personal.id === id && rank <= 3 ? rank : undefined,
+        }
       }
+      // The ranking index stays compact. Archive every verified submission separately,
+      // including ties and slower attempts, with its original acknowledgement.
+      const saved = await vault.update(archiveKey, (old) => ({
+        ...old,
+        [category]: old?.[category] ?? { kind, record, digest, result },
+      }))
+      cachedStats = null
+      return saved[category].result
     } catch (error) {
       // A transient storage failure should not burn a valid run. Row IDs are
       // deterministic, so an ambiguous write cannot duplicate a score.
@@ -297,5 +343,23 @@ export function protection(boards, now, adminHash, season = '') {
       index,
     }
   }
-  return { issue, submit, list, admin }
+  let cachedStats
+  async function stats(day) {
+    const at = now()
+    if (cachedStats?.day === day && cachedStats.until > at) return cachedStats.data
+    const players = new Set()
+    const rounds = { race: 0, jump: 0, tur: 0 }
+    let partial = false
+    for await (const key of vault.keys(prefix + 'results/' + day + '/')) {
+      const [mode, tag, id] = key.split(/[\/-]/)
+      if (!Object.hasOwn(rounds, mode) || !tag || !id) continue
+      players.add(tag)
+      rounds[mode]++
+      if (id.startsWith('legacy')) partial = true
+    }
+    const data = { day, players: players.size, rounds, partial }
+    cachedStats = { day, data, until: at + 30000 }
+    return data
+  }
+  return { issue, submit, list, stats, admin }
 }

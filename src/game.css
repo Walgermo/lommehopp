@@ -1978,7 +1978,7 @@ dialog {
   scrollbar-width: thin;
 }
 .row {
-  grid-template-columns: 30px minmax(0, 1fr) auto;
+  grid-template-columns: 4ch minmax(0, 1fr) auto;
   font-variant-numeric: tabular-nums;
   padding: 12px 7px;
 }
@@ -3543,3 +3543,35 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   }
   #loading > span { display: none; }
 }
+
+#todayStats {
+  margin: 0 0 10px;
+  border-radius: 12px;
+  background: #dcebf9;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+#todaySummary {
+  padding: 11px 12px;
+  cursor: pointer;
+  font-weight: 700;
+  user-select: none;
+}
+#todayStats div {
+  display: flex;
+  justify-content: space-around;
+  text-align: center;
+}
+#todayStats b {
+  display: block;
+  font: italic 800 23px var(--sport);
+}
+#listCount, #statsNote {
+  display: block;
+  text-align: center;
+  color: #415a73;
+  font-size: 13px;
+  padding: 4px 7px;
+}
+#drop:disabled { cursor: progress; }
+#dropText { line-height: 1; }

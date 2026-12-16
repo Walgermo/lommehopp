@@ -61,6 +61,7 @@ try {
     assert.ok((await volume()) < 0.0001)
     await page.click('#audio')
     await page.click('#drop')
+    await page.locator('body[data-mode=run]').waitFor({ state: 'attached' })
     assert.equal(await page.locator('#takeoff .timing').count(), 0)
     let cm, approachFrames = 0
     for (let i = 0; i < 180; i++) {

@@ -83,7 +83,7 @@ Open the jumper selector at the start to try all seven designs, from the woolly 
 - [Three.js](src/scene.js) and [GLSL](src/snow.glsl) render snow, tracks and changing light. [Web Audio](src/sluff-sound.js) positions moving snow relative to the jumper.
 - [The server](server.mjs) replays signed attempts from the start position and timed inputs. It calculates scores independently and can hold unusual results for [review](SERVER.md#resultatkontroll).
 
-Press **T** at the start to see daily, weekly and all-time rankings. Your best verified result for each Oslo day is saved automatically. **D** shares a challenge without your nickname. To move your nickname to another browser, open the trophy, edit your nickname and choose **Flytt spiller**. Keep the transfer code private and save it before clearing browser data.
+Press **T** at the start to see daily, weekly and all-time rankings. Every verified result is saved. Each leaderboard shows the best result per nickname for up to 100 players. Expand **Spillere i dag** to see today’s runs by mode, counted in Oslo time. **D** shares a challenge without your nickname. To move your nickname to another browser, open the trophy, edit your nickname and choose **Flytt spiller**. Keep the transfer code private and save it before clearing browser data.
 
 ## Run locally
 
@@ -113,6 +113,7 @@ After building, run these checks with Chrome installed. Each starts its own loca
 | `node tools/check-seo.mjs` | Sitemap, robots, structured data, share images and the JavaScript-free guide |
 | `node tools/check-modes.mjs` | Preview playback, storage restrictions, keyboard and touch navigation |
 | `node tools/touch-check.mjs` | Multi-touch, scoring and replay controls |
+| `node tools/check-recovery.mjs` | Lost connections, automatic resubmission and round counts |
 | `node tools/check-review.mjs` | Moderator replay and duplicate submission checks |
 
 ## Contributing

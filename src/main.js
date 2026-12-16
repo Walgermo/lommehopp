@@ -93,7 +93,7 @@ if (free) {
   $('reroll').href = '/?fri=' + (100000 + ((seed - 100000 + 1 + Math.floor(Math.random() * 899999)) % 900000))
   $('best').textContent = '– p'
   document.querySelector('.record use').setAttribute('href', '#trophy')
-  document.querySelector('.record .cap').textContent = 'Best på fjellet'
+  document.querySelector('.record .cap').textContent = 'Lokal rekord'
   $('share').lastChild.textContent = 'Del tur'
   $('card').alt = 'Delingskort med poengene dine'
   document.querySelector('#board small').textContent = 'Beste poengsum per kallenavn · Norsk tid'
@@ -528,26 +528,40 @@ function reset() {
   place(start)
   sound.ambience()
 }
-function drop(again = false, name = playerName) {
+async function requestStart() {
+  if (mode !== 'ready' || $('drop').disabled) return
+  if (!playerName) return askName(true)
+  const id = attempt, name = playerName, position = start, model = selectedModel
+  clear()
+  $('drop').disabled = true
+  const timer = setTimeout(() => { $('dropText').textContent = 'Kobler til …' }, 250)
+  let label = 'Slipp hopperen'
+  try {
+    const auth = await openRun(competition, name, position, model)
+    if (id !== attempt || document.hidden || document.querySelector('dialog[open]') ||
+        start !== position || model !== selectedModel || name !== playerName) return
+    authorization = auth
+    runName = name
+  } catch (error) {
+    if (error.status === 409) {
+      askName(true)
+      $('nick').setCustomValidity(error.message)
+      $('nick').reportValidity()
+    } else label = error.status === 429 ? 'Vent litt og prøv igjen' : 'Ingen kontakt · prøv igjen'
+    return
+  } finally {
+    clearTimeout(timer)
+    $('dropText').textContent = label
+    $('drop').disabled = false
+  }
+  drop()
+}
+function drop(again = false) {
   runningOut = false
   endReplay = null
   delete $('view').dataset.shot
   podium = 0
   completeAt = 0
-  if (!again) {
-    if (!name) return askName(true)
-    runName = name
-    authorization = openRun(competition, name, start, selectedModel)
-    const expected = attempt + 1
-    authorization.then(({ error }) => {
-      if (error?.status !== 409 || attempt !== expected || runName !== name || replay || mode !== 'run')
-        return
-      reset()
-      askName(true)
-      $('nick').setCustomValidity(error.message)
-      $('nick').reportValidity()
-    })
-  }
   sound.hush()
   document.activeElement?.blur()
   sound.setLobby(false, !again)
@@ -582,7 +596,7 @@ function drop(again = false, name = playerName) {
   if (free) sound.tone(425)
   else if (!replay) sound.raceStart(jump)
 }
-$('drop').onclick = () => drop()
+$('drop').onclick = requestStart
 $('again').onclick = reset
 $('retry').onclick = reset
 $('replay').onclick = () => drop(true)
@@ -645,7 +659,7 @@ function finish() {
   }
   $('resultLabel').textContent = won
     ? personal
-      ? 'Ny personlig rekord'
+      ? 'Ny lokal rekord'
       : jump
         ? 'Stående landing'
         : 'I mål'
@@ -657,7 +671,7 @@ function finish() {
   $('resultTitle').textContent = won ? clock(score) : r.reason
   if (endless) {
     const label = r.status === 'crash' ? r.reason : r.manual ? 'Tur avsluttet' : 'Tiden er ute'
-    $('resultLabel').textContent = (personal ? 'Ny rekord · ' : '') + label
+    $('resultLabel').textContent = (personal ? 'Ny lokal rekord · ' : '') + label
     $('resultTitle').textContent = clock(score)
   }
   $('distance').textContent = metres(Math.round(Math.min(LENGTH, r.s) * METRE * 100))
@@ -729,7 +743,7 @@ function finish() {
             : 'Du var ' + seconds + ' s bak.'
     }
   }
-  if (won && !replay && runName) sendScore(score)
+  if (won && !replay && runName && mode !== 'coast') sendScore()
   if (!replay) cuts = highlights(frames, mountain)
   orbitTime = 0
   completeAt = 0
@@ -859,7 +873,7 @@ $('save').onsubmit = (e) => {
   showPlayer()
   $('nick').blur()
   $('player').close()
-  if (startAfterName) drop()
+  if (startAfterName) requestStart()
   else if ($('board').open) loadBoard(document.querySelector('[data-tab][aria-pressed=true]').dataset.tab)
 }
 function fitKeyboard() {
@@ -884,14 +898,16 @@ async function loadBoard(period) {
         : boardMode === 'legacy'
           ? competition
           : rankingQuery
+  $('listCount').textContent = ''
   box.textContent = 'Henter resultater …'
   try {
     const res = await fetch('/api/scores?period=' + period + query.replace('?', '&'), {
       cache: 'no-store',
     })
     if (!res.ok) throw Error()
-    const { scores } = await res.json()
+    const { scores, playersToday } = await res.json()
     if (token !== request) return
+    $('listCount').textContent = Number.isInteger(playersToday) ? 'På denne listen i dag: ' + playersToday : ''
     box.scrollTop = 0
     box.textContent = scores.length
       ? ''
@@ -935,14 +951,32 @@ all('[data-tab]').forEach((b) => (b.onclick = () => loadBoard(b.dataset.tab)))
 $('leaders').onclick = $('ranking').onclick = () => {
   clear()
   $('board').showModal()
+  showToday()
   $('board').scrollTop = 0
   setBoard(mode === 'result' && !$('crashScore').hidden ? 'fall' : 'normal')
 }
 $('fallRank').onclick = () => $('ranking').click()
-async function registerFall() {
+function refreshBoard() {
+  showToday()
+  loadBoard(document.querySelector('[data-tab][aria-pressed=true]').dataset.tab)
+}
+async function showToday() {
+  const stats = $('todayStats')
+  try {
+    const res = await fetch('/api/scores?stats=today', { cache: 'no-store' })
+    if (!res.ok) throw Error()
+    const { rounds, players, partial } = await res.json()
+    const total = rounds.race + rounds.jump + rounds.tur
+    $('todaySummary').textContent = 'Spillere i dag: ' + players + ' · Runder: ' + total
+    for (const mode of ['race', 'jump', 'tur']) $(mode + 'Count').textContent = rounds[mode]
+    $('statsNote').textContent = 'Alle grener · Norsk tid' + (partial ? ' · Delvis historikk fra før oppdateringen' : '')
+    stats.hidden = false
+  } catch { stats.hidden = true }
+}
+
+function saveResult(query, message, retry) {
   const id = attempt
-  $('retryFall').hidden = true
-  $('fallRank').textContent = 'Beregner fallpoeng …'
+  $(retry).hidden = true
   const body = JSON.stringify({
     name: runName,
     start,
@@ -950,61 +984,51 @@ async function registerFall() {
     model: selectedModel,
     ticks: endless ? frames.length : undefined,
   })
-  try {
-    const res = await saveRun(authorization, fallQuery, body)
-    const data = await res.json()
+  return saveRun(authorization, query, body, (resume) => {
     if (id !== attempt) return
-    if (!res.ok || !data.details) throw Error(data.error || 'Kunne ikke lagre fallet.')
+    $(message).textContent = 'Venter på nett · prøver igjen automatisk'
+    $(retry).hidden = false
+    $(retry).onclick = () => {
+      $(retry).hidden = true
+      $(message).textContent = 'Lagrer …'
+      resume()
+    }
+  }).finally(() => {
+    if (id === attempt) $(retry).hidden = true
+  })
+}
+async function registerFall() {
+  const id = attempt
+  $('fallRank').textContent = 'Beregner fallpoeng …'
+  try {
+    const data = await saveResult(fallQuery, 'fallRank', 'retryFall')
+    if (id !== attempt) return
+    if (!data.details) throw Error('Kunne ikke lagre fallet.')
     if (data.podium && !replay) podium = data.podium
     fallDetails = data.details
     if ($('results').open) showFall(fallDetails, endless)
     $('fallRank').textContent = data.pending
       ? 'Fallet venter på kontroll'
-      : (data.improved ? 'Lagret · ' : '') + 'Beste fall · Nr. ' + data.rank + ' gjennom tidene →'
-    if ($('board').open && boardMode === 'fall')
-      loadBoard(document.querySelector('[data-tab][aria-pressed=true]').dataset.tab)
+      : 'Lagret · Beste fall · Nr. ' + data.rank + ' gjennom tidene →'
+    if ($('board').open) refreshBoard()
   } catch (error) {
     if (id !== attempt) return
     $('fallRank').textContent = error.constructor === Error ? error.message : 'Ikke lagret · Beste fall →'
-    $('retryFall').hidden = false
   }
 }
-$('retryFall').onclick = registerFall
-// One discipline and mountain per page. Skip repeated submissions only
-// after server confirmation, and let a new Oslo day start a fresh board.
-const confirmed = new Map()
-const osloDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' })
-async function sendScore(score) {
+async function sendScore() {
   const id = attempt
-  const key = osloDay.format() + '/' + runName.toLowerCase()
-  const unchanged = 'Dagens beste for ' + runName + ' står fortsatt.'
-  if (!endless && !isBetter(score, confirmed.get(key))) {
-    $('message').textContent = unchanged
-    return
-  }
-  $('retryScore').onclick = () => sendScore(score)
-  $('retryScore').hidden = true
+  const unchanged = 'Lagret · Dagens beste for ' + runName + ' står fortsatt.'
   $('message').textContent = 'Kontrollerer resultatet …'
-  // Capture the run before a retry or replay can change the active inputs.
-  const body = JSON.stringify({
-    name: runName,
-    start,
-    inputs,
-    model: selectedModel,
-    ticks: endless ? frames.length : undefined,
-  })
   try {
-    const res = await saveRun(authorization, rankingQuery, body)
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error || 'Kunne ikke lagre resultatet.')
+    const data = await saveResult(rankingQuery, 'message', 'retryScore')
     if (id === attempt && data.podium && !replay)
       podium = podium ? Math.min(podium, data.podium) : data.podium
     if (data.pending) {
       if (id === attempt) $('message').textContent = 'Resultatet venter på kontroll.'
       return
     }
-    if ($('board').open) loadBoard(document.querySelector('[data-tab][aria-pressed=true]').dataset.tab)
-    if (isBetter(data.ms, confirmed.get(key))) confirmed.set(key, data.ms)
+    if ($('board').open) refreshBoard()
     if (id === attempt)
       $('message').textContent =
         data.improved === false
@@ -1016,7 +1040,6 @@ async function sendScore(score) {
     if (id !== attempt) return
     $('message').textContent =
       error.constructor === Error ? error.message : 'Resultatet ble ikke lagret. Sjekk nettet og prøv igjen.'
-    $('retryScore').hidden = false
   }
 }
 
@@ -1142,7 +1165,7 @@ addEventListener('keydown', (e) => {
     if (e.repeat) return
     if ((code === 'Escape' || code === 'Space') && !$('exitReplay').hidden) $('exitReplay').click()
     else if (code === 'KeyR') reset()
-    else if (mode === 'ready' && code === 'Space') drop()
+    else if (mode === 'ready' && code === 'Space') requestStart()
     else if (code === 'Space') {
       if (jump) takeoff()
       else pop()
@@ -1340,6 +1363,8 @@ function advance() {
   frames.push({ ...r, support: null, windTime: elapsed })
 }
 function coast() {
+  // Persist before the crash camera or finish animation can be skipped or closed.
+  if (!replay && runName && (endless ? r.points > 0 : r.status === 'finished')) sendScore()
   change('coast')
   if (!jump && r.status === 'finished') {
     $('lapLabel').textContent = replay ? 'Reprise · Mål' : free ? 'I dalen · +100' : 'Sluttid'
@@ -1535,8 +1560,8 @@ if (import.meta.env.DEV) {
               crash: 420,
             }[name]
         if (!goal) throw Error(name)
-        drop(false, 'Test')
         runName = ''
+        drop()
         while (r.s < goal && r.status === 'running') {
           if (jump && name === 'fall' && r.took) pressed.set('test', 1)
           advance()

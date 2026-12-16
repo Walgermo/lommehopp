@@ -13,6 +13,12 @@ function store() {
   class BlobPreconditionFailedError extends Error {}
   const sdk = () => ({
     BlobPreconditionFailedError,
+    async list({ prefix, cursor }) {
+      const paths = [...objects.keys()].filter((key) => key.startsWith(prefix)).sort()
+      const i = Number(cursor) || 0
+      const blobs = paths.slice(i, i + 1).map((pathname) => ({ pathname }))
+      return { blobs, hasMore: i + 1 < paths.length, cursor: String(i + 1) }
+    },
     async get(key, opts) {
       assert.equal(opts.access, 'private')
       assert.equal(opts.useCache, false)
@@ -35,6 +41,14 @@ function store() {
   })
   return () => blobBoards({ sdk })
 }
+
+test('Dagens runder leses over alle sider i privat lagring og avgrenses til valgt dato', async () => {
+  const open = store()
+  const folder = 'results/2026-12-16/'
+  for (const key of [folder + 'race/a-1', folder + 'tur/a-2', 'results/2026-12-15/jump/b-3'])
+    await open().vault.update(key, () => ({}))
+  assert.deepEqual(await Array.fromAsync(open().vault.keys(folder)), ['race/a-1', 'tur/a-2'])
+})
 
 test('Samtidige opprettelser og oppdateringer beholder begge spillernes resultater', async () => {
   const open = store()

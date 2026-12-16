@@ -55,6 +55,7 @@ try {
   await frame(page, 2)
   await page.click('#welcome')
   await page.click('#drop')
+  await page.locator('body[data-mode=run]').waitFor({ state: 'attached' })
   for (let i = 0; i < 40; i++) if ((await frame(page, 5))[0] === 'result') break
   await page.waitForSelector('#message:not(:empty)', { timeout: 6000 })
   await page.getByText(/Lagret · Kontroll/).waitFor({ timeout: 6000 })
@@ -101,6 +102,7 @@ try {
   await page.click('#welcome')
   await page.click('[data-preview=fjellside]')
   await page.click('#drop')
+  await page.locator('body[data-mode=run]').waitFor({ state: 'attached' })
   for (let i = 0; i < 62; i++) if ((await frame(page, 5))[0] === 'result') break
   await page.getByText(/Lagret · Kontroll/).waitFor({ timeout: 6000 })
   await frame(page, 12)

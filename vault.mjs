@@ -8,6 +8,10 @@ export function sqliteVault(db) {
   const read = (key) => JSON.parse(find.get(key)?.value ?? 'null')
   return {
     read,
+    async *keys(prefix) {
+      const keys = db.prepare('SELECT id FROM integrity WHERE id GLOB ?')
+      for (const { id } of keys.all(prefix + '*')) yield id.slice(prefix.length)
+    },
     update(key, change) {
       db.exec('BEGIN IMMEDIATE')
       try {
@@ -40,6 +44,16 @@ export function blobVault(sdk, prefix) {
     return { etag: writeTag(object.blob.etag), value: await new Response(object.stream).text() }
   }
   return {
+    async *keys(folder) {
+      const { list } = await sdk()
+      const base = prefix + '/integrity/' + folder
+      let cursor
+      do {
+        const page = await list({ prefix: base, cursor, limit: 1000 })
+        for (const blob of page.blobs) yield blob.pathname.slice(base.length, -5)
+        cursor = page.hasMore ? page.cursor : undefined
+      } while (cursor)
+    },
     async read(key) {
       return JSON.parse((await load(key)).value)
     },

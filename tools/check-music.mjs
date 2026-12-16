@@ -73,6 +73,7 @@ try {
     const hist = []
     for (let i = 0; i < 4; i++) {
       await hit('#drop')
+      await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
       const name = await p.evaluate(() => localStorage['ride-history'].split(',').at(-1))
       hist.push(name)
       await check(name)
@@ -102,6 +103,7 @@ try {
     assert.equal(await p.inputValue('#rideMusic'), fixed)
     await hit('#graphics .dismiss')
     await hit('#drop')
+    await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
     await check(fixed)
     await p.goto(base + '/?hopp')
     await hit('#welcome')

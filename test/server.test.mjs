@@ -146,15 +146,27 @@ test('Ugyldige innspill, krasj og oppdiktede tider avvises', async (t) => {
   assert.deepEqual(await list('all'), [])
 })
 
-test('Forespørselsgrense og maksimalt 20 ulike navn per liste', async (t) => {
+test('Topp 100 teller også spillere utenfor listen og respekterer forespørselsgrensen', async (t) => {
   let time = Date.parse('2026-03-28T12:00:00Z')
-  const { post, list } = await launch(t, { now: () => time })
+  const { post, api } = await launch(t, { now: () => time })
   for (let i = 1; i <= 20; i++)
     assert.equal((await post({ name: 'Test' + i, start: 0, inputs: [] })).status, 200)
   assert.equal((await post({ name: 'Test21', start: 0, inputs: [] })).status, 429)
-  time += 60_000
-  assert.equal((await post({ name: 'Test21', start: 0, inputs: [] })).status, 200)
-  assert.equal((await list('all')).length, 20)
+  for (let i = 21; i <= 101; i++) {
+    if (i % 20 === 1) time += 60_000
+    assert.equal((await post({ name: 'Test' + i, start: 0, inputs: [] })).status, 200)
+  }
+  assert.equal((await post({ name: 'test1', start: 0, inputs: [] })).status, 200)
+  for (const period of ['day', 'week', 'all']) {
+    const { scores, playersToday } = await (await fetch(api + '?period=' + period)).json()
+    assert.equal(playersToday, 101)
+    assert.equal(scores.length, 100)
+    assert.equal(new Set(scores.map((s) => s.name.toLowerCase())).size, 100)
+  }
+  time += 86400000
+  const next = await (await fetch(api + '?period=all')).json()
+  assert.equal(next.playersToday, 0)
+  assert.equal(next.scores.length, 100)
 })
 
 test('Kun filer fra dist er offentlig tilgjengelige', async (t) => {
@@ -243,6 +255,7 @@ test('Lengste verifiserte hopp vinner hver periode, uavhengig av tidsjakten', as
   assert.equal((await save('åSE', short)).improved, false)
   assert.equal((await save('Bob', short)).rank, 2)
   assert.deepEqual(await (await fetch(live.api + '?sport=jump')).json(), {
+    playersToday: 2,
     scores: [
       { name: 'Åse', ms: long.cm },
       { name: 'Bob', ms: short.cm },
@@ -285,7 +298,7 @@ test('Hopp har heltallig avsats, høyst én sats og krever godkjent landing', as
   for (const endpoint of ['scores', 'challenge']) {
     assert.equal((await submitJump(base, { ...good, inputs: [[0, 1]], cm: 10000 }, endpoint)).status, 422)
   }
-  assert.deepEqual(await (await fetch(api + '?sport=jump')).json(), { scores: [] })
+  assert.deepEqual(await (await fetch(api + '?sport=jump')).json(), { scores: [], playersToday: 0 })
 })
 
 test('Lenker og delingskort viser verifisert hopplengde i meter uten å legge inn navn', async (t) => {
@@ -300,7 +313,7 @@ test('Lenker og delingskort viser verifisert hopplengde i meter uten å legge in
   assert.deepEqual(await challenge.json(), { ms: cm, path })
   await live.close()
   const { base, api } = await launch(t, { dbPath, dist })
-  assert.deepEqual(await (await fetch(api + '?sport=jump')).json(), { scores: [] })
+  assert.deepEqual(await (await fetch(api + '?sport=jump')).json(), { scores: [], playersToday: 0 })
   assert.equal((await fetch(base + '/duell/' + cm + '?sport=jump')).status, 404)
   const home = await (await fetch(base + '/?hopp')).text()
   assert.ok(home.includes(base + '/hopp.png'))
@@ -446,7 +459,7 @@ test('Et kortere hopp med bedre stil kan vinne. Gamle lengder og nye poeng holde
     )
     assert.deepEqual(scores[0].details, shorter.details)
   }
-  assert.deepEqual(await (await fetch(api + '?sport=jump')).json(), { scores: [] })
+  assert.deepEqual(await (await fetch(api + '?sport=jump')).json(), { scores: [], playersToday: 0 })
   const card = await (await ranked(base, query, jump('Stil', 414), 'challenge')).json()
   assert.equal(card.path, '/hopp/p/1022')
   const page = await (await fetch(base + card.path)).text()
@@ -492,7 +505,7 @@ test('Alle grener deler en falliste. Serveren måler hodestups og avviser oppdik
     assert.deepEqual(scores.map((r) => r.details.course).sort(), ['Fjellside', 'Frikjøring', 'Hoppbakke'])
     assert.ok(scores.every((row, i) => !i || row.ms <= scores[i - 1].ms))
   }
-  assert.deepEqual(await (await fetch(api)).json(), { scores: [] })
+  assert.deepEqual(await (await fetch(api)).json(), { scores: [], playersToday: 0 })
 })
 
 test('Delingsmetadata følger modus og fjerner visningsvalg fra kanoniske lenker', async (t) => {
