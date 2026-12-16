@@ -70,8 +70,17 @@ try {
     await click('#visual')
     assert.equal(await p.getAttribute('[data-sky=sno]', 'aria-pressed'), 'true')
     assert.equal(await p.getAttribute('[data-tier=ytelse]', 'aria-pressed'), 'true')
+    // The fjord and its reflection use separate materials on the alpine route.
+    await p.goto(base + '?fri=557856')
+    await p.waitForSelector('#loading', { state: 'hidden' })
+    await click('#welcome')
+    await click('#visual')
+    for (const w of Object.keys(skies)) {
+      await click('[data-sky=' + w + ']')
+      await frames()
+    }
     assert.deepEqual([...new Set(errors)], [])
-    console.log(mobile ? 'Touch' : 'Desktop', '18 settings, pause and preference retention passed')
+    console.log(mobile ? 'Touch' : 'Desktop', '18 settings, pause, preference retention and fjord lighting passed')
     await p.close()
   }
 } finally {

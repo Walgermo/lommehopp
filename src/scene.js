@@ -314,7 +314,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const wideFov = 63 + 22 * clamp((1.6 - camera.aspect) / 1.1)
     const radius = max(10.6, 10.85 / (camera.aspect * Math.tan((wideFov * Math.PI) / 360)))
     const startZ = radius * 0.73
-    const startY = radius * (alpine ? 0.55 : 0.684)
+    const startY = radius * (alpine ? (portrait ? 0.55 : 0.47) : 0.684)
     const nearX = -x
     // A finite, exponentially damped history follows the slope, not each bump.
     // Sample simulation time so replay seeks and uneven frame rates agree.
@@ -416,7 +416,7 @@ export function makeScene(canvas, jump = false, mountain) {
       cut * 11 -
       (jump ? 11 * ease((s - EDGE + 12 * HILL) / (28 * HILL)) : 0) -
       (tumble ? ease(post) * 7 : 0)
-    if (alpine) camera.fov += 5 * f
+    if (alpine) camera.fov += portrait ? 5 * f : 5
     camera.updateProjectionMatrix()
     // A short damped spring responds to normal impact, including replay seeks.
     if (!reduced.matches && !tumble && !ready) {
@@ -632,8 +632,10 @@ export function makeScene(canvas, jump = false, mountain) {
                     : ready
                       ? jump
                         ? 0.039
-                        : 0.017
-                      : 0.015 + 0.013 * cut,
+                        : alpine
+                          ? 0.006
+                          : 0.017
+                      : (alpine ? 0.009 : 0.015) + 0.013 * cut,
         splash:
           snowcam && won
             ? Math.min(1, post * 12) * Math.exp(-1.85 * post)
