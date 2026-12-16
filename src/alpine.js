@@ -18,7 +18,7 @@ import { height, ice, powder, center, width, clamp, gate, LENGTH } from './physi
 export function rng(seed = 77) {
   return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 }
-const { sin, cos, floor, abs, max, min, exp } = Math
+const { sin, cos, floor, abs, max, min } = Math
 function grid(nx, ny, fn, floorY = -Infinity) {
   const pos = [],
     idx = [],
@@ -44,61 +44,124 @@ function grid(nx, ny, fn, floorY = -Infinity) {
   return geom
 }
 
-// Bake the local relief into the static mesh. Sheltered gullies gather snow
-// and receive less skylight than the exposed spines on either side.
+// Soften the crest while preserving the long, steep sides of a ridge.
+function rounded(x, width) {
+  return Math.sqrt(x * x + width * width) - width
+}
+
+// A single continuous glacial trough, sampled along the same rays used by
+// the water. x is across the inlet, z is the distance down the valley.
+function fjordPoint(i, j, n, sea) {
+  const a = (i - .5) * 3.6
+  const radius = 200 + 4840 * j * (.39 + .61 * j)
+  const x = sin(a) * radius, z = cos(a) * radius
+  const warp = n(x / 410, z / 500) - .5
+  const strike = z + .26 * x + 105 * warp
+  const bend = clamp((z - 290) / 510)
+  const axis = bend * bend * (3 - 2 * bend) * (64 - .06 * z - 292 * cos((z - 1450) * .0035))
+  const breadth = 311 + 86 * cos((z - 890) * .0045)
+  const bank = abs(x - axis) - breadth
+  // Alternating headlands and recessed coves. The glacier terminates at
+  // the headwall beyond the last bend.
+  const coast = max(bank, (z - 3160) * .86) + 168 * warp + 59 * (n(x / 99, z / 108) - .5)
+  const toe = min(coast, .8 * (radius - 435) + 112 * warp) + 17 * (n(x / 45, z / 39) - .5)
+  if (toe < -65) return [x, sea + .4 * toe, -z]
+
+  // Rock ribs follow the long slope into the inlet, with smaller ridges
+  // branching across them (glsl-studies 01 and shader-skills ridge noise).
+  let u = x / 415 + .4 * warp, v = strike / 230
+  let rock = 0, weight = 1, amp = 113
+  for (let k = 0; k < 4; k++) {
+    const rib = (1 - rounded(2 * n(u, v) - 1, .128)) ** 2
+    rock += amp * (rib - .56) * weight
+    weight = .28 + .72 * min(1, 2 * rib)
+    amp *= .394
+    const next = u * 1.98 + v * .65
+    v = v * 1.98 - u * .65
+    u = next
+  }
+
+  // The snow basins on the two sides meet the main valley at different
+  // elevations. Leave a lower shoulder in front of each high divide.
+  const pass = strike - (x < 0 ? 1450 : 1220)
+  // The near western spur has a broad shelf ending in a steep rock wall.
+  const spur = clamp((axis - x) / 140) * clamp((1460 - z) / 460)
+  const apron = (.38 + .42 * spur) * toe
+  const shoulder = min((.85 + 1.34 * spur) * toe, 108 + .15 * toe + .00086 * pass ** 2)
+  const divide = 49 + 241 * n(x / 885, strike / 975) + .014 * z
+  const massifs = max(
+    457 - .49 * rounded(x + 920, 122) - .31 * rounded(z - 1160, 197),
+    496 - .48 * rounded(x - 944, 133) - .24 * rounded(z - 1890, 171),
+    498 - .63 * rounded(x + 1340, 141) - .15 * rounded(z - 2630, 270),
+    478 - .59 * rounded(x + 242, 218) - .32 * rounded(z - 3890, 225),
+  )
+  const peaks = min(max(massifs, divide, spur * (284 + .065 * toe)), shoulder, 145 + .26 * radius)
+  const rise = clamp(toe / (155 - 57 * spur))
+  const h = apron + rise * (peaks - apron + rock * (.49 + .00095 * peaks))
+  return [x, sea + h, -z]
+}
+
+// Sheltered gullies gather snow and receive less skylight than the exposed
+// spines. Measure curvature both along the slope and across the ridgeline.
 function bakeRelief(geometry, samples) {
   const pos = geometry.attributes.position
   const relief = new Float32Array(pos.count * 2)
   const step = Math.round(samples / 112)
-  for (let k = 0; k < pos.count; k++) {
-    const col = k % (samples + 1)
+  const stride = samples + 1
+  for (let k = stride; k < pos.count - stride; k++) {
+    const col = k % stride
     if (col < step || col > samples - step) continue
-    const rise = (pos.getY(k - step) + pos.getY(k + step)) * 0.5 - pos.getY(k)
+    const rise = (pos.getY(k - step) + pos.getY(k + step) +
+      pos.getY(k - stride) + pos.getY(k + stride)) * .25 - pos.getY(k)
     const span = Math.hypot(pos.getX(k + step) - pos.getX(k - step), pos.getZ(k + step) - pos.getZ(k - step))
-    relief[2 * k] = clamp(0.5 + 1.9 * rise / span)
-    relief[2 * k + 1] = floor(k / (samples + 1)) / (pos.count / (samples + 1) - 1)
+    relief[2 * k] = clamp(.5 + 2.6 * rise / span)
+    relief[2 * k + 1] = clamp(.084 + .4 * rise / span)
   }
   geometry.setAttribute('shelter', new T.BufferAttribute(relief, 2))
 }
 
-// The backdrop moves with the eye. Project each ridge from the mirrored
-// eye once, far to near, into an azimuth/elevation map. Row zero stores
-// the shoreline radius in sixteenths. The other rows store XZ normals,
-// snow coverage and a land mask, so lighting can still change at runtime.
+// The backdrop moves with the eye. Project the terrain from the mirrored
+// eye once. Row zero stores the first shoreline radius in sixteenths. A ray
+// can cross the fjord more than once, so cover each bank, nearest first.
 function bakeReflection(geometry, map, sea) {
   const { position, normal, shelter } = geometry.attributes
   const { width, height, data } = map.image
   for (let i = 0; i < width; i++) {
-    let top = 0,
-      lastY = 0,
-      lastR = 0
-    for (let k = i; k < position.count; k += width) {
+    let top = 0, firstBank = true
+    for (let k = i + width; k < position.count; k += width) {
       const y = position.getY(k)
+      if (y <= sea) {
+        top = 0
+        continue
+      }
       const radius = Math.sqrt(position.getX(k) ** 2 + position.getZ(k) ** 2)
-      const shore = y <= sea
-      if (shore && k === i) break
-      const bottom = shore ? 1 : Math.round((height - 1) * Math.atan((y - 2 * sea) / radius)) + 1
-      const sign = Math.sign(normal.getY(k))
-      const slope = Math.abs(normal.getY(k))
-      const basin = shelter.getX(k) - 0.5
+      if (!top) {
+        const prev = k - width
+        const lastR = Math.hypot(position.getX(prev), position.getZ(prev))
+        const shore = radius + (lastR - radius) * (y - sea) / (y - position.getY(prev))
+        if (firstBank) {
+          const coast = Math.round(16 * shore)
+          data[4 * i] = coast >> 8
+          data[4 * i + 1] = coast & 255
+          firstBank = false
+        }
+        top = 1 + Math.round((height - 1) * Math.atan(-sea / shore))
+      }
+      const end = min(height, 1 + Math.round((height - 1) * Math.atan((y - 2 * sea) / radius)))
+      if (end <= top) continue
+      const slope = normal.getY(k)
+      const basin = shelter.getX(k) - .5
       const line = clamp((y - sea + 118 * basin) / 290)
-      const snow = clamp((0.71 * slope + 0.39 * line + 0.34 * basin - 0.55) * 5) * clamp((y - sea) / 80)
-      for (let row = bottom; row < top; row++) {
+      const snow = clamp((.69 * slope + .38 * line + .36 * basin - .57) * 6) * clamp((y - sea - 19) / 110)
+      for (let row = top; row < end; row++) {
         const index = 4 * (i + width * row)
-        data[index] = 128 + 127 * sign * normal.getX(k)
-        data[index + 1] = 128 + 127 * sign * normal.getZ(k)
+        if (data[index + 3]) continue
+        data[index] = 128 + 127 * normal.getX(k)
+        data[index + 1] = 128 + 127 * normal.getZ(k)
         data[index + 2] = 255 * snow
         data[index + 3] = 255
       }
-      if (shore) {
-        const coast = Math.round(16 * (radius + (lastR - radius) * (sea - y) / (lastY - y)))
-        data[4 * i] = coast >> 8
-        data[4 * i + 1] = coast & 255
-        break
-      }
-      lastR = radius
-      lastY = y
-      top = min(height, bottom)
+      top = end
     }
   }
 }
@@ -184,15 +247,35 @@ export function horizon(scene, mobile, skyUniforms, alpine = false) {
       (values[(k + 256) & 65535] * (1 - a) + values[(k + 257) & 65535] * a) * b
     )
   }
-  // Glacial horns and arêtes above a crooked inlet. Vary both faces of
-  // each horn so the skyline never resolves into repeated symmetric cones.
-  const horns = [
-    [-1.17,.10,.95,.8], [-.89,.12,1.6,.54], [-.72,.072,1.8,1.1],
-    [-.54,.123,1.1,1.58], [-.46,.073,1.24,.88], [-.33,.001,.71,1.34],
-    [-.17,-.026,.74,.69], [-.02,.042,1.2,.68], [.089,.124,1.18,1.65],
-    [.151,.087,.89,1.41], [.253,.059,.85,.5], [.46,.105,1.5,.91],
-    [.55,.165,.75,1.34], [.63,.081,.68,1.74], [.93,.072,1.1,1.14],
-  ]
+  if (alpine) {
+    const [samples, bands, rows] = mobile ? [520, 64, 112] : [1000, 126, 224]
+    const sea = -394
+    const geo = grid(samples, bands, (i, j) => fjordPoint(i, j, n, sea), sea)
+    bakeRelief(geo, samples)
+    const ridge = new T.Mesh(geo, new T.ShaderMaterial({
+      vertexShader: `attribute vec2 shelter; varying vec2 relief; varying vec3 p; varying vec3 nv;
+        void main(){relief=shelter;p=position;nv=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      uniforms: { ...skyUniforms, seconds, strata: { value: granite(values) } },
+      fragmentShader: noise + atmosphere + inversion + coast,
+    }))
+    // Draw the opaque mountains before shading the visible water.
+    ridge.renderOrder = 3
+    dome.add(ridge)
+    const mirrored = new T.DataTexture(new Uint8Array((samples + 1) * rows * 4), samples + 1, rows)
+    bakeReflection(geo, mirrored, sea)
+    mirrored.magFilter = T.LinearFilter
+    mirrored.minFilter = T.LinearMipmapLinearFilter
+    mirrored.generateMipmaps = true
+    mirrored.needsUpdate = true
+    const water = grid(1, 1, (i, j) => [(i - 0.5) * 8300, sea, -60 - j * 3900])
+    const inlet = new T.Mesh(water, new T.ShaderMaterial({
+      vertexShader, fragmentShader: noise + atmosphere + inversion + fjord,
+      uniforms: { ...skyUniforms, seconds, mirrored: { value: mirrored } },
+    }))
+    inlet.renderOrder = 5
+    dome.add(inlet)
+    return dome
+  }
   const peaks = [
     [-1.06, 0.12],
     [-0.82, 0.075],
@@ -204,42 +287,15 @@ export function horizon(scene, mobile, skyUniforms, alpine = false) {
     [0.54, 0.164],
     [0.93, 0.09],
   ]
-  const materialMaps = alpine ? { strata: { value: granite(values) } } : {}
-  const [samples, bands] = alpine
-    ? mobile ? [576, 29] : [1248, 56]
-    : mobile ? [410, 27] : [770, 51]
-  const sea = -394
-  const rows = mobile ? 112 : 224
-  const mirrored = alpine && new T.DataTexture(new Uint8Array((samples + 1) * rows * 4), samples + 1, rows)
+  const [samples, bands] = mobile ? [410, 27] : [770, 51]
   for (let layer = 0; layer < 3; layer++) {
     const geo = grid(samples, bands, (i, j) => {
-      // Concentrate the same mesh budget above sea level on distant peaks.
-      if (alpine) j *= 0.69 + 0.155 * layer
       const a = (i - 0.5) * 3.6,
-        u = a + 0.08 * sin(a * 11 + 2 * layer) * j + (alpine ? 0.048 * sin(8 * j + layer * 2) * j : 0)
+        u = a + 0.08 * sin(a * 11 + 2 * layer) * j
       let profile = -0.05
       for (const [ang, high] of peaks) profile = max(profile, high - abs(ang - u + layer * 0.115) * 0.82)
       if (layer === 1) profile = 0.14 * min(1, abs(a + 0.18) * 1.55) - 0.135 + 0.035 * cos(13 * u)
       if (layer === 2) profile = 0.24 * min(1, abs(a + 0.15) * 1.1) - 0.225 + 0.034 * sin(u * 8)
-      if (alpine) {
-        // Stagger the spurs so the water is visible between overlapping capes.
-        if (layer === 0) {
-          profile = -.046 + .024 * cos(17 * u)
-          for (const [angle, top, left, right] of horns) {
-            const delta = u - angle
-            profile = max(profile, top - (Math.hypot(delta, .013) - .009) * (delta < 0 ? left : right))
-          }
-        }
-        if (layer === 1) {
-          profile += 0.066 * sin(6 * u + 0.66) - 0.046
-          // A low western headland closes part of the sight line at sea level.
-          profile += .091 * exp(-((u + .269) ** 2) * 98) - .045 * exp(-((u + .09) ** 2) * 166)
-        }
-        if (layer === 2) {
-          profile += 0.083 * sin(8 * u - 0.6) - 0.151
-          profile += .072 * exp(-((u + .54) ** 2) * 170) - .05 * exp(-((u - .36) ** 2) * 120)
-        }
-      }
       let rough = 0,
         xx = u * 11 + layer * 67,
         zz = j * 3.6
@@ -249,68 +305,18 @@ export function horizon(scene, mobile, skyUniforms, alpine = false) {
         xx = xx * 1.93 + zz * 0.63
         zz = zz * 1.93 - q * 0.63
       }
-      if (alpine) {
-        // Offset the cirque from the shoulder and taper the relief into
-        // an apron at the water rather than extruding the skyline down.
-        const drainage = u + j * .08 - .024 * sin(j * 9 + layer)
-        profile -= .042 * exp(-((drainage - .276) ** 2) * 166) * sin(j * 5)
-        if (layer === 2) profile += .033 * sin(u * 10 - j * 4)
-        // Fold faults down the strike of each buttress, after Alpine Valley
-        // (glsl-studies) and the weighted ridges in shader-skills/noise.glsl.
-        const bend = n(u * 7 + 31, j * 4 + layer) - .5
-        let x = (u + .064 * bend + j * .046 * cos(u * 17)) * 19 + layer * 43
-        let z = j * 7.1, amp = .021, weight = 1
-        rough *= .71
-        for (let k = 0; k < 4; k++) {
-          const rib = (1 - abs(2 * n(x, z) - 1)) ** 2
-          rough += amp * (rib - .46) * weight
-          weight = .28 + .72 * min(1, 2 * rib)
-          amp *= .49
-          const next = x * 1.98 + z * .45
-          z = z * 1.98 - x * .45
-          x = next
-        }
-        rough += .004 * (n(425 * u, 67 * j) - .5)
-        rough *= (1 - .64 * j) * (layer === 0 ? .89 : .75)
-        // Wind-loaded, rounded caps taper to a short blue lip on the lee face.
-        const drift = .003 + .006 * n(u * 31, layer * 9)
-        profile += drift * exp(-(((j - .018) * 35) ** 2))
-      }
       const dist = [3440, 1940, 1020][layer]
-      const cape = alpine && layer === 1 ? .16 * j * sin(10 * a - 1.58) : 0
-      const y = dist * (profile + rough - j * 0.4 - (alpine ? 0.37 * j ** 4 : 0))
-      // A glacial apron flares into the inlet beneath each steep wall.
-      const foot = alpine ? clamp((sea + 105 - y) / 105) : 0
-      const fan = foot > 0 ? foot * foot * (.032 + .051 * n(u * 21, layer * 9)) : 0
-      const radius = dist * (1 - j * 0.55 + 0.035 * sin(13 * u + layer) + cape - fan)
+      const y = dist * (profile + rough - j * 0.4)
+      const radius = dist * (1 - j * 0.55 + 0.035 * sin(13 * u + layer))
       return [sin(a) * radius, y, -cos(a) * radius]
-    }, alpine ? sea : -Infinity)
-    if (alpine) {
-      bakeRelief(geo, samples)
-      bakeReflection(geo, mirrored, sea)
-    }
+    })
     const mat = new T.ShaderMaterial({
       side: T.DoubleSide,
-      vertexShader: alpine ? `attribute vec2 shelter; varying vec2 relief; varying vec3 p; varying vec3 nv;
-        void main(){relief=shelter;p=position;nv=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}` : vertexShader,
-      uniforms: { ...skyUniforms, layer: { value: layer }, seconds, ...materialMaps },
-      fragmentShader: noise + atmosphere + (alpine ? inversion + coast : summit),
+      vertexShader,
+      uniforms: { ...skyUniforms, layer: { value: layer }, seconds },
+      fragmentShader: noise + atmosphere + summit,
     })
-    const ridge = new T.Mesh(geo, mat)
-    // Draw opaque foreground and near ridges first for early depth rejection.
-    if (alpine) ridge.renderOrder = 4 - layer
-    dome.add(ridge)
-  }
-  if (alpine) {
-    mirrored.magFilter = mirrored.minFilter = T.LinearFilter
-    mirrored.needsUpdate = true
-    const water = grid(1, 1, (i, j) => [(i - 0.5) * 8300, sea, -60 - j * 3900])
-    const inlet = new T.Mesh(water, new T.ShaderMaterial({
-      vertexShader, fragmentShader: noise + atmosphere + inversion + fjord,
-      uniforms: { ...skyUniforms, seconds, mirrored: { value: mirrored } },
-    }))
-    inlet.renderOrder = 5
-    dome.add(inlet)
+    dome.add(new T.Mesh(geo, mat))
   }
   return dome
 }

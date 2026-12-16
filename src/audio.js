@@ -1,5 +1,5 @@
 import { storage } from './storage.js'
-import { scoreBus, setScore, duckScore, muteScore } from './music.js'
+import { scoreBus, duckScore, muteScore } from './music.js'
 export { music, toggleMusic, pauseMusic, setLobby } from './music.js'
 import { snowMixer } from './sluff-sound.js'
 import { reaction } from './impact-sound.js'
@@ -94,7 +94,7 @@ function fieldHit(offset, duration, level, pitch, pan) {
   src.stop(t + duration)
 }
 
-let ctx, master, bus, comp, snow, air, metal, rubber, wood, latch, bell, chime, startBeep
+let ctx, master, bus, ceiling, snow, air, metal, rubber, wood, latch, bell, chime, startBeep
 let lastLanding = -1,
   lastThump = -1,
   previous,
@@ -173,20 +173,20 @@ export function unlock(gesture = true) {
   if (!enabled || !window.AudioContext) return
   if (ctx) {
     if (ctx.state !== 'running') ctx.resume().catch(() => {})
-    if (gesture) scoreBus(comp)
+    if (gesture) scoreBus(ceiling)
     return
   }
   ctx = new AudioContext()
   master = ctx.createGain()
   bus = ctx.createGain()
-  comp = ctx.createDynamicsCompressor()
+  const comp = ctx.createDynamicsCompressor()
   comp.threshold.value = -15
   comp.knee.value = 10
   comp.ratio.value = 5
   comp.attack.value = 0.003
   comp.release.value = 0.15
   // Rounded safety ceiling after the compressor for coincident impacts.
-  const ceiling = ctx.createWaveShaper()
+  ceiling = ctx.createWaveShaper()
   ceiling.curve = Float32Array.from({ length: 1025 }, (_, i) => 0.91 * Math.tanh((i - 512) / 468))
   master.gain.value = 0.78
   bus
@@ -265,7 +265,7 @@ export function unlock(gesture = true) {
   bed(air, 0.88) // wind over the ridge
   bed(air, 1.06) // higher rustling through spruce
   if (field) attachRecording()
-  if (gesture) scoreBus(comp)
+  if (gesture) scoreBus(ceiling)
 }
 
 export function toggle(persist = true) {
@@ -555,7 +555,6 @@ export function gateWind(jump, free, x) {
   const strength = free ? 1.25 : jump ? 0.76 : 1
   beds[9](0.22 * strength * gust, 290 + 124 * gust, 0.63 + 0.15 * gust, pan, 0.32)
   beds[10]((free ? 0.032 : 0.052) * gust, 1040 + 430 * gust, 0.74 + 0.13 * gust, -pan, 0.29)
-  setScore(0, false, 0.82)
   moving = true
 }
 export function leaveGate() {
@@ -567,7 +566,6 @@ export function leaveGate() {
 
 export function stopMotion() {
   if (!ctx) return
-  setScore(0, false, 0.72)
   if (moving) for (const bed of beds) bed(0)
   moving = false
   previous = null
@@ -584,7 +582,6 @@ export function ambience(r, slow = false, mountain) {
   const speed = hypot(r.v, r.vx, r.vy)
   const pitch = slow ? (r.jump ? 0.69 : 0.54) : 1
   const airborne = r.air > 0
-  setScore(speed, airborne, slow ? 0.6 : 1)
   const pressure = airborne ? 0 : min(1.26, sqrt(r.load) + r.shock * 0.21)
   motion(
     speed,
@@ -645,7 +642,6 @@ export function ambience(r, slow = false, mountain) {
 
 export function coast(r, fall, post) {
   if (!enabled || !ctx) return
-  setScore(0, false, r.status === 'crash' ? 0.28 : 0.85)
   if (r.skid !== undefined) {
     const speed = hypot(r.v, r.vx, r.vy)
     const pressure = clamp(speed / 3) * (1 + 1.45 * r.skid)

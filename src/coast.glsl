@@ -4,7 +4,6 @@ varying vec3 p;
 varying vec3 nv;
 varying vec2 relief;
 uniform float seconds;
-uniform float layer;
 uniform sampler2D strata;
 
 void main() {
@@ -12,7 +11,7 @@ void main() {
   vec3 normal = normalize(nv) * sign(nv.y);
   // The ridges are fixed to the sky. Parameterize their faces by azimuth
   // and elevation so even near-vertical walls retain both texture axes.
-  vec2 wall = vec2(atan(p.x,-p.z),atan(p.y,length(p.xz))) + layer*2.7;
+  vec2 wall = vec2(atan(p.x,-p.z),atan(p.y,length(p.xz))) + 2.7;
   vec2 fold = wall * vec2(22.,13.);
   float warp = fb3(fold*.39);
   fold += vec2(1.5,-.9)*(warp-.5);
@@ -21,8 +20,8 @@ void main() {
   vec4 shelf = texture2D(strata,mat2(2.7,-3.6,1.1,7.4)*fault);
   vec4 cleft = texture2D(strata,mat2(8.,2.4,-3.,4.)*fault);
   // Broken strata cut across the folds. Tilt their strike between massifs.
-  vec2 strataUV = mat2(6., -5.+layer*3., 1.1, 11.) * fault;
-  strataUV.y += .025 * (shelf.x-.5) + .056*(seam-.5);
+  vec2 strataUV = mat2(6.,-3.,1.1,11.) * fault;
+  strataUV.y += .24 * sin(7. * wall.x) + .025 * (shelf.x-.5) + .056*(seam-.5);
   vec4 beds = texture2D(strata,strataUV);
   float fine = shelf.x;
   float crag = cleft.x;
@@ -31,7 +30,11 @@ void main() {
   float height = p.y + 394.;
   float line = smoothstep(8.,298.,height + 118.*basin + 158.*(warp-.52));
   float hold = .69*normal.y + .38*line + .36*basin + .72*(grit-.48)+.08*normal.x-.19*(shelf.z-.5)-.26*(beds.z-.5);
-  float snow = smoothstep(.57,.642,hold) * smoothstep(3.,83.,height+32.*basin);
+  // Keep fractured faces on the flanks below the smoother summit caps.
+  float chute = texture2D(strata,mat2(4.6,1.5,-.73,1.5)*fault).x;
+  hold -= smoothstep(110.,245.,height) * (1.-smoothstep(330.,470.,height))
+          * (.067+.16*smoothstep(.4,.69,chute));
+  float snow = smoothstep(.61,.685,hold) * smoothstep(26.,134.,height+52.*basin+145.*(grit-.48));
   // Wind-packed crest and shadowed ice lip (terrain 28). Only the
   // exposed high divide carries a continuous cap, never the shoreline.
   float cap = (1.-smoothstep(.008,.054,relief.y+.019*(warp-.5)))*smoothstep(195.,370.,height);
@@ -59,8 +62,8 @@ void main() {
   col *= mix(vec3(1.),vec3(1.26,.79,.66),max(weather.y,0.)*sun);
   if(night>.5) col *= mix(vec3(.12,.19,.34),vec3(.36,.51,.75),sun);
   // Light over the fjord gets progressively cooler through each layer.
-  float fog = heightFog(view,length(p),.00015,.0036);
-  col = mix(col,airColor(view),min(.94,fog + .041*(2.-layer)));
+  float fog = heightFog(view,length(p),.000149,.0028);
+  col = mix(col,airColor(view),min(.94,fog + .014));
   col = valleyMist(col,p,seconds);
   col = mix(col,vec3(.771,.829,.895),weather.x*(.49+.46*weather.z));
   col *= mix(vec3(1.),vec3(.56,.55,.8),max(-weather.y,0.));

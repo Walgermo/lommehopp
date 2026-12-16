@@ -72,6 +72,18 @@ try {
       await p.locator('.modeFooter a').evaluateAll((links) => links.map((link) => link.href).join(' ')),
       'https://www.linkedin.com/in/walgermo/ https://github.com/Walgermo/lommehopp',
     )
+    const checkFooter = () =>
+      p.locator('.modeFooter').evaluate((footer) => {
+        const picker = footer.closest('dialog')
+        const cards = picker.querySelector('.modes')
+        const bottom = picker.clientHeight - parseFloat(getComputedStyle(picker).paddingBottom)
+        if (
+          Math.abs(footer.offsetTop + footer.offsetHeight - bottom) > 1 ||
+          footer.offsetTop < cards.offsetTop + cards.offsetHeight
+        )
+          throw Error('Mode footer must sit below the cards at the bottom of the viewport')
+      })
+    await checkFooter()
     const rankings = p.locator('#modePicker [data-leaders]')
     assert.equal(await rankings.count(), 3)
     const response = p.waitForResponse((r) => r.url().includes('/api/scores?period=day'))
@@ -141,6 +153,7 @@ try {
         [390, 844],
       ]) {
         await p.setViewportSize({ width, height })
+        await checkFooter()
         assert.ok(
           await cards.evaluateAll((items) =>
             items.every((b) => {

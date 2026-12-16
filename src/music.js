@@ -28,7 +28,6 @@ const rides = [
   { file: 'half-down-the-slope-2', title: 'Half-Down the Slope (2)', trim: 1 },
 ]
 let ride,
-  level = 0.065,
   duck,
   selected = rides.find((song) => song.file === storage.getItem('ride-music'))
 
@@ -44,7 +43,8 @@ function nextRide() {
 
 // Keep the lobby and the avalanche envelope independent of the ride mix.
 let volume = clamp(Number(storage.getItem('ride-volume') ?? 70) || 0, 0, 100)
-const rideGain = (song) => level * song.trim * 3.2 * (volume / 100) ** 2
+// Fixed cruising level, independent of speed, steering and airtime.
+const rideGain = (song) => 0.576 * song.trim * (volume / 100) ** 2
 
 export function setupRideMusic(select, slider, percent) {
   function display() {
@@ -78,10 +78,10 @@ let output,
   paused = false,
   muted = false
 
-// Connect downstream of the outdoor reflections but before the shared
-// compressor, volume switch and movie recorder. Only unlock on user input.
-export function scoreBus(compressor) {
-  output = compressor
+// Join after the effects compressor so carving cannot turn down the music.
+// Both paths still share the safety ceiling, mute switch and recorder.
+export function scoreBus(ceiling) {
+  output = ceiling
   muted = false
   playback()
 }
@@ -157,16 +157,6 @@ export function pauseMusic(value) {
 export function muteScore() {
   muted = true
   playback()
-}
-
-// Follow speed gently and leave room for the quieter wind in flight.
-export function setScore(speed = 0, flying = false, amount = 1) {
-  if (!freeride) return
-  const next = amount * (0.08 + 0.1 * clamp((speed - 3) / 18)) * (flying ? 0.48 : 1)
-  if (Math.abs(next - level) < 0.002) return
-  level = next
-  if (!lobby && ride?.track && !ride.track.paused)
-    ride.fader.gain.setTargetAtTime(rideGain(ride), output.context.currentTime, 0.24)
 }
 
 // The avalanche has an independent envelope, including during slow motion.

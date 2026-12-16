@@ -30,7 +30,18 @@ try {
       const connect = AudioContext.prototype.createMediaElementSource
       AudioContext.prototype.createMediaElementSource = function (t) {
         window.tracks.push(t)
-        return connect.call(this, t)
+        const source = connect.call(this, t)
+        const attach = source.connect.bind(source)
+        source.connect = (fader) => {
+          t.levels = []
+          const target = fader.gain.setTargetAtTime.bind(fader.gain)
+          fader.gain.setTargetAtTime = (level, ...args) => {
+            t.levels.push(level)
+            return target(level, ...args)
+          }
+          return attach(fader)
+        }
+        return source
       }
     })
     const hit = (s) => (mobile ? p.tap(s) : p.click(s))
@@ -84,6 +95,13 @@ try {
       await check(name)
       console.log('played', name)
       if (i === 0) {
+        await p.keyboard.down('ArrowRight')
+        await p.waitForTimeout(350)
+        await p.keyboard.up('ArrowRight')
+        await p.keyboard.press('Space')
+        await p.waitForTimeout(450)
+        const levels = await p.evaluate(() => window.tracks.find((t) => !t.paused).levels)
+        assert.ok(levels[0] > 0 && new Set(levels).size === 1, 'Steering and jumping changed music gain')
         await hit('#stop')
         await p.waitForFunction(() => window.tracks.every((t) => t.paused))
         await hit('#pauseMenu .dismiss')
