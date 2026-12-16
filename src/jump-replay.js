@@ -8,6 +8,7 @@ export function jumpReplay(frames) {
   let cursor = Math.max(0, edge - 96)
   let coast = 0
   return (dt) => {
+    const before = cursor
     if (cursor >= end) {
       coast += dt
       if (coast > 1.55) return null
@@ -17,6 +18,7 @@ export function jumpReplay(frames) {
     cursor = Math.min(end, cursor + (dt * rate) / (SECOND * DT))
     return {
       frame: frames[Math.floor(cursor)],
+      release: before < edge && cursor >= edge,
       post: coast,
       shot: cursor >= end - 37 ? 'snowcam' : 'jumpcam',
     }

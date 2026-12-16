@@ -113,14 +113,15 @@ export function playFilm({ scene, frames, cuts, mountain, canvas, caption, score
     }
     for (let k = prior + 1; k <= i; k++) {
       const f = frames[k]
+      if (f.took && frames[k - 1] && !frames[k - 1].took) sound.releaseSki(f)
       if (f.status === 'crash') sound.hit(f, collision(f, mountain))
       else if (!f.air && frames[k - 1]?.air > 0) sound.land(f, true)
       for (const b of f.brushes) if (b.tick === f.tick) sound.branch(b)
     }
     prior = i
     const snowMix = scene.draw(r, post ? 'coast' : 'run', elapsed, post, true, frames, cut.shot)
-    sound.avalanche(snowMix, cut.shot !== 'start')
-    if (!post) sound.ambience(r, cut.shot !== 'start', mountain)
+    sound.avalanche(snowMix, cut.shot !== 'drone')
+    if (!post) sound.ambience(r, cut.shot !== 'drone', mountain)
     else {
       const f =
         r.status === 'finished' && !r.jump && !mountain?.endless ? slideAt(r, skateTime(post), mountain) : r

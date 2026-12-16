@@ -1,91 +1,91 @@
 import { storage } from './storage.js'
-// Ryggvind. Decode once, keep both stems on the same sample clock between attempts.
 import { slideMusicLevel } from './sluff-sound.js'
 import { clamp } from './physics.js'
+
 const query = new URLSearchParams(location.search),
   route = location.pathname.split('/')[1]
 const freeride =
   ['fri', 'tur'].includes(route) ||
   ((!route || route === 'index.html') && !query.has('hopp') && query.has('fri'))
 export let music = freeride && storage.getItem('music') !== 'off'
-let loading,
-  context,
-  scoreGain,
+
+let output, track, fader, duck
+let level = 0.065,
   target = 1,
-  faders,
-  drive = 0,
-  air = 0,
-  amount = 0.55
-function start() {
-  if (!context || loading || !music) return
-  loading = Promise.all(
-    ['egga', 'puls'].map(async (name) => {
-      const res = await fetch('/music/' + name + '.mp3')
-      if (!res.ok) throw Error('Mangler lydspor')
-      const decode = new OfflineAudioContext(2, 1, 32000)
-      return decode.decodeAudioData(await res.arrayBuffer())
-    }),
-  )
-    .then((buffers) => {
-      const when = context.currentTime + 0.03
-      faders = buffers.map((buffer) => {
-        const source = context.createBufferSource(),
-          gain = context.createGain()
-        gain.gain.value = 0
-        source.buffer = buffer
-        source.loop = true
-        source.loopEnd = Math.min(80, ...buffers.map((b) => b.duration))
-        source.connect(gain).connect(scoreGain)
-        source.start(when)
-        return gain.gain
-      })
-      mix()
-    })
-    .catch(() => {
-      loading = null
-    })
-}
-function mix() {
-  if (!faders) return
-  const t = context.currentTime
-  const gain = music && !document.hidden ? amount : 0
-  faders[0].setTargetAtTime(gain * (0.29 + 0.08 * drive + 0.046 * air), t, gain ? 0.22 : 0.039)
-  faders[1].setTargetAtTime(gain * 0.28 * drive * (1 - 0.74 * air), t, gain ? 0.145 : 0.039)
-}
-export function scoreBus(ctx, bus) {
+  paused = false,
+  muted = false
+
+// Connect once, downstream of the outdoor reflections but before the shared
+// compressor, volume switch and movie recorder. Keep the playhead across runs.
+export function scoreBus(compressor) {
   if (!freeride) return
-  if (!scoreGain) {
-    context = ctx
-    scoreGain = ctx.createGain()
-    scoreGain.connect(bus)
-  }
-  start()
+  output = compressor
+  muted = false
+  playback()
 }
-// Preserve the speed/air mix and playback position of both stems. Audio
-// clock smoothing continues across render frames, even in slow motion.
+
+function playback() {
+  if (!output) return
+  const ctx = output.context
+  if (!music || muted || paused || document.hidden) {
+    track?.pause()
+    fader?.gain.setTargetAtTime(0, ctx.currentTime, 0.015)
+    return
+  }
+  if (!track) {
+    track = new Audio()
+    track.loop = true
+    fader = ctx.createGain()
+    fader.gain.value = 0
+    duck = ctx.createGain()
+    duck.gain.value = target
+    ctx.createMediaElementSource(track).connect(fader).connect(duck).connect(output)
+    track.src = '/music/fjord-breakbeat.mp3'
+  }
+  // WebKit needs play() in the gesture itself, before awaiting resume().
+  // If permission is denied, the next unlock can retry on this same element.
+  if (track.paused) {
+    if (ctx.state !== 'running') ctx.resume().catch(() => {})
+    track.play().catch(() => {})
+  }
+  fader.gain.setTargetAtTime(level, ctx.currentTime, 0.22)
+}
+
+export function pauseMusic(value) {
+  paused = value
+  playback()
+}
+export function muteScore() {
+  muted = true
+  playback()
+}
+
+// At cruising speed this puts the -14.2 LUFS track about 5 LU below the
+// skis. Follow speed gently and leave room for the quieter wind in flight.
+export function setScore(speed = 0, flying = false, amount = 1) {
+  if (!freeride) return
+  const next = amount * (0.08 + 0.1 * clamp((speed - 3) / 18)) * (flying ? 0.48 : 1)
+  if (Math.abs(next - level) < 0.002) return
+  level = next
+  if (track && !track.paused) fader.gain.setTargetAtTime(level, fader.context.currentTime, 0.24)
+}
+
+// The avalanche has an independent envelope, including during slow motion.
 export function duckScore(sides) {
-  if (!scoreGain) return
+  if (!freeride) return
   const next = slideMusicLevel(sides)
   if (next === target) return
   target = next
-  const gain = scoreGain.gain
-  gain.setTargetAtTime(next, context.currentTime, next < gain.value ? 0.14 : 0.7)
+  if (!duck) return
+  const gain = duck.gain
+  gain.setTargetAtTime(next, duck.context.currentTime, next < gain.value ? 0.14 : 0.7)
 }
-export function setScore(speed = 0, flying = false, gain = 0.43) {
-  const pulse = clamp((speed - 3) / 18),
-    lift = Number(flying)
-  if (Math.abs(pulse - drive) < 0.025 && lift === air && amount === gain) return
-  drive = pulse
-  air = lift
-  amount = gain
-  mix()
-}
+
 export function toggleMusic() {
   if (!freeride) return
   music = !music
   storage.setItem('music', music ? 'on' : 'off')
-  start()
-  mix()
+  playback()
 }
 
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', mix)
+if (freeride) document.addEventListener('visibilitychange', playback)

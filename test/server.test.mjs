@@ -399,10 +399,10 @@ test('Serveren verifiserer turen etter oppretting og avviser videre kjøring ett
           [211, 1],
           [until, 0],
         ],
-        ticks: 1886,
+        ticks: 2050,
       }),
     })
-  assert.equal((await (await post(300)).json()).ms, 88)
+  assert.equal((await (await post(300)).json()).ms, 165)
   assert.equal((await post(410)).status, 422)
 })
 
@@ -481,7 +481,7 @@ test('Alle grener deler en falliste. Serveren måler hodestups og avviser oppdik
   const jump = { name: 'Hopp', start: 9, inputs: [[404, 2]] }
   assert.equal((await ranked(base, 'sport=jump&scoring=points', jump)).status, 422)
   assert.equal((await ranked(base, 'sport=jump&scoring=fall', jump)).status, 200)
-  const ski = { name: 'Fri', start: 0, inputs: [], ticks: 1790 }
+  const ski = { name: 'Fri', start: 0, inputs: [], ticks: 1761 }
   assert.equal((await ranked(base, 'sport=tur&seed=123456&scoring=fall', ski)).status, 200)
   for (const period of ['day', 'week', 'all']) {
     const { scores } = await (await fetch(api + '?scoring=fall&period=' + period)).json()
@@ -511,4 +511,23 @@ test('Delingsmetadata følger modus og fjerner visningsvalg fra kanoniske lenker
   const review = await (await fetch(base + '/?review=control')).text()
   assert.ok(review.includes('noindex,nofollow'))
   assert.ok(!review.includes('review=control'))
+})
+
+test('Strømming av musikk støtter nettleserens byteforespørsler og retur til starten', async (t) => {
+  const dist = temporary(t)
+  writeFileSync(join(dist, 'test.mp3'), '0123456789')
+  const { base } = await launch(t, { dist })
+  for (const [range, status, content] of [
+    ['bytes=0-1', 206, '01'],
+    ['bytes=8-', 206, '89'],
+    ['bytes=-3', 206, '789'],
+    ['bytes=0-99', 206, '0123456789'],
+    ['bytes=10-', 416, ''],
+    ['', 200, '0123456789'],
+  ]) {
+    const res = await fetch(base + '/test.mp3', { headers: { range } })
+    assert.equal(res.status, status)
+    if (status === 206) assert.equal(res.headers.get('accept-ranges'), 'bytes')
+    assert.equal(await res.text(), content)
+  }
 })

@@ -3236,3 +3236,24 @@ body:not([data-mode='ready']) #credits {
   border: 1px solid #abc3dd;
   user-select: text;
 }
+
+#replayCamera {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  background: #0b2443ed;
+  color: white;
+  padding: 0 15px;
+  gap: 9px;
+  min-height: 46px;
+  box-shadow: inset 0 1px 1px #ffffff35, 0 3px 8px #0b294425;
+}
+#replayCamera svg { color: #ffdf78; }
+@media (max-width: 740px) {
+  #replayCamera { padding: 0 12px; gap: 6px; }
+  #replayCamera kbd, #replayCamera:not([hidden]) ~ #exitReplay::after { display: none; }
+  #replayCamera:not([hidden]) ~ #exitReplay { padding: 0 12px; font-size: 16px; }
+}
+@media (max-width: 510px) {
+  #replayCamera:not([hidden]) ~ #exitReplay { left: auto; right: 0; transform: none; }
+}

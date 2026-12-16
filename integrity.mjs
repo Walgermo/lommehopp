@@ -79,7 +79,7 @@ export function protection(boards, now, adminHash) {
       !Object.hasOwn(models, model)
     )
       throw new Rejection(400, 'Kontroller kallenavn, hopper og startposisjon.')
-    const scope = JSON.stringify([owner, name, start, model, sport, seed])
+    const scope = JSON.stringify([owner, name, start, model, sport === 'tur' ? 'alp' : sport, seed])
     return { scope, owner, name, start, model, nameKey: 'names/' + hash(player(name)) }
   }
   function checkOwner(old, owner) {
@@ -100,6 +100,7 @@ export function protection(boards, now, adminHash) {
   async function snapshot(kind, board) {
     const rows = await vault.read('boards/' + kind)
     if (rows) return rows
+    if (kind.startsWith('alp-')) return [] // Never seed an alpine board from valley results.
     return (await board.history()).map(([day, name, ms, details]) => ({
       id: hash(JSON.stringify([kind, day, name, ms])),
       day,
@@ -165,7 +166,7 @@ export function protection(boards, now, adminHash) {
         start,
         model,
         ticks,
-        version: 1,
+        version: sport === 'tur' ? 2 : 1,
         log: deflateRawSync(JSON.stringify(data.inputs)).toString('base64'),
       }
       if (seed && kind !== 'fall')
@@ -235,9 +236,9 @@ export function protection(boards, now, adminHash) {
     if (action === 'boards')
       return { boards: ['race', 'points', 'fall', 'jump', ...((await vault.read('mountains')) || [])] }
     const { kind, id } = data
-    if (typeof kind !== 'string' || !/^(race|jump|points|fall|(tur|fri)-[1-9]\d{5})$/.test(kind))
+    if (typeof kind !== 'string' || !/^(race|jump|points|fall|(tur|fri|alp)-[1-9]\d{5})$/.test(kind))
       throw new Rejection(400, 'Ukjent liste.')
-    const board = boards[kind] ?? boards.free((kind.startsWith('tur') ? -1 : 1) * Number(kind.slice(4)))
+    const board = boards[kind] ?? boards.free((kind.startsWith('fri') ? 1 : -1) * Number(kind.slice(4)))
     const initial = await snapshot(kind, board)
     function find(rows) {
       const row = rows.find((r) => r.id === id)

@@ -55,6 +55,7 @@ function entry(row, kind) {
     if (row.sport === 'jump') params.set('hopp', '')
     if (row.seed) params.set('fri', row.seed)
     if (row.sport === 'fri') params.set('legacy', '1')
+    if (row.sport === 'tur' && row.version === 1) params.set('archive', '1')
     a.href = '/?' + params
     a.target = '_blank'
     a.rel = 'noopener'

@@ -7,8 +7,8 @@ import { createDescent, LIMIT } from './src/wild.js'
 import { createMountain, startFree, stepFree, validSeed, dailySeed } from './src/freeride.js'
 import { metadata, poster } from './cards/poster.mjs'
 import { createServer } from 'node:http'
-import { mkdirSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { createReadStream, mkdirSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { isIP } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
@@ -270,6 +270,32 @@ async function serveFile(req, res, root, path) {
   const file = resolve(root, path === '/' ? 'index.html' : path.slice(1))
   const type = mime[extname(file)]
   if (!type || !file.startsWith(root + sep)) throw new Rejection(404, 'Finner ikke filen.')
+  // Production serves music from the CDN. Support the same byte probes,
+  // seeking and loop restarts in standalone WebKit without buffering the song.
+  if (type === 'audio/mpeg') {
+    const info = await stat(file).catch(() => null)
+    if (!info?.isFile() || !info.size) throw new Rejection(404, 'Finner ikke filen.')
+    const { size } = info
+    const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/)
+    const partial = range && (range[1] || range[2]) && req.method === 'GET'
+    const start = !partial ? 0 : range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+    const end = partial && range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1
+    if (start > end) {
+      res.writeHead(416, { 'Content-Range': 'bytes */' + size })
+      return res.end()
+    }
+    res.writeHead(partial ? 206 : 200, {
+      'Content-Type': type,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': end - start + 1,
+      ...(partial && { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size }),
+    })
+    if (req.method === 'HEAD') return res.end()
+    const audio = createReadStream(file, { start, end })
+    res.once('close', () => audio.destroy())
+    audio.on('error', () => res.destroy()).pipe(res)
+    return
+  }
   const content = await readFile(file).catch((err) => {
     if (['ENOENT', 'EISDIR', 'ENOTDIR'].includes(err.code)) throw new Rejection(404, 'Finner ikke filen.')
     throw err
@@ -450,7 +476,8 @@ export function createHandler({
       if (url.pathname !== '/api/scores') return await serveFile(req, res, root, url.pathname)
       if (!['GET', 'POST'].includes(req.method)) throw new Rejection(405, 'Metoden støttes ikke.')
       limit(req)
-      const kind = scoring || (seed ? sport + '-' + seed : sport)
+      // The high-alpine tour has a different height field and collision set.
+      const kind = scoring || (endless ? 'alp-' + seed : seed ? sport + '-' + seed : sport)
       if (req.method === 'GET') {
         const period = url.searchParams.get('period') ?? 'day'
         const from = dates(now())

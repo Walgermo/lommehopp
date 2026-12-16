@@ -4,6 +4,7 @@ import * as T from 'three'
 import disks from './disks.glsl?raw'
 import skyLight from './skylight.glsl?raw'
 import atmosphere from './atmosphere.glsl?raw'
+import fjord from './fjord.glsl?raw'
 import summit from './summit.glsl?raw'
 import surface from './snow.glsl?raw'
 import impactShader from './impact.glsl?raw'
@@ -36,7 +37,7 @@ function grid(nx, ny, fn) {
   return geom
 }
 
-export function horizon(scene, mobile, skyUniforms) {
+export function horizon(scene, mobile, skyUniforms, alpine = false) {
   const dome = new T.Group()
   scene.add(dome)
   const seconds = { value: 0 }
@@ -71,6 +72,15 @@ export function horizon(scene, mobile, skyUniforms) {
       (values[(k + 256) & 65535] * (1 - a) + values[(k + 257) & 65535] * a) * b
     )
   }
+  // Glacial horns and arêtes above a crooked inlet. Vary both faces of
+  // each horn so the skyline never resolves into repeated symmetric cones.
+  const horns = [
+    [-1.17,.10,.95,.8], [-.89,.12,1.6,.54], [-.72,.072,1.8,1.1],
+    [-.54,.123,1.1,1.58], [-.46,.073,1.24,.88], [-.33,.001,.71,1.34],
+    [-.17,-.026,.74,.69], [-.02,.042,1.2,.68], [.089,.124,1.18,1.65],
+    [.151,.087,.89,1.41], [.253,.059,.85,.5], [.46,.105,1.5,.91],
+    [.55,.165,.75,1.34], [.63,.081,.68,1.74], [.93,.072,1.1,1.14],
+  ]
   const peaks = [
     [-1.06, 0.12],
     [-0.82, 0.075],
@@ -82,14 +92,35 @@ export function horizon(scene, mobile, skyUniforms) {
     [0.54, 0.164],
     [0.93, 0.09],
   ]
+  // The dome is camera-centred. Mirror the eye through the water plane
+  // once and store the highest reflected slope of each ridge per azimuth.
+  const samples = mobile ? 410 : 770
+  const sea = -394
+  const skyline = alpine && new Uint8Array((samples + 1) * 4)
   for (let layer = 0; layer < 3; layer++) {
-    const geo = grid(mobile ? 410 : 770, mobile ? 27 : 51, (i, j) => {
+    const geo = grid(samples, mobile ? 27 : 51, (i, j) => {
       const a = (i - 0.5) * 3.6,
         u = a + 0.08 * sin(a * 11 + 2 * layer) * j
       let profile = -0.05
       for (const [ang, high] of peaks) profile = max(profile, high - abs(ang - u + layer * 0.115) * 0.82)
       if (layer === 1) profile = 0.14 * min(1, abs(a + 0.18) * 1.55) - 0.135 + 0.035 * cos(13 * u)
       if (layer === 2) profile = 0.24 * min(1, abs(a + 0.15) * 1.1) - 0.225 + 0.034 * sin(u * 8)
+      if (alpine) {
+        // Stagger the spurs so the water is visible between overlapping capes.
+        if (layer === 0) {
+          profile = -0.107
+          for (const [angle, top, left, right] of horns) {
+            const delta = u - angle
+            profile = max(profile, top - abs(delta) * (delta < 0 ? left : right))
+          }
+        }
+        if (layer === 1) {
+          profile += 0.066 * sin(6 * u + 0.66) - 0.046
+          // A low western headland closes part of the sight line at sea level.
+          profile += .091 * exp(-((u + .269) ** 2) * 98) - .045 * exp(-((u + .09) ** 2) * 166)
+        }
+        if (layer === 2) profile += 0.083 * sin(8 * u - 0.6) - 0.117
+      }
       let rough = 0,
         xx = u * 11 + layer * 67,
         zz = j * 3.6
@@ -100,16 +131,32 @@ export function horizon(scene, mobile, skyUniforms) {
         zz = zz * 1.93 - q * 0.63
       }
       const dist = [3440, 1940, 1020][layer]
-      const radius = dist * (1 - j * 0.55 + 0.035 * sin(13 * u + layer))
-      return [sin(a) * radius, dist * (profile + rough - j * 0.4), -cos(a) * radius]
+      const cape = alpine && layer === 1 ? .16 * j * sin(10 * a - 1.58) : 0
+      const radius = dist * (1 - j * 0.55 + 0.035 * sin(13 * u + layer) + cape)
+      const y = dist * (profile + rough - j * 0.4 - (alpine ? 0.37 * j ** 4 : 0))
+      if (alpine && y > sea) {
+        const index = Math.round(i * samples) * 4 + layer
+        skyline[index] = max(skyline[index], min(255, Math.round(160 * (y - 2 * sea) / radius)))
+      }
+      return [sin(a) * radius, y, -cos(a) * radius]
     })
     const mat = new T.ShaderMaterial({
       side: T.DoubleSide,
       vertexShader,
       uniforms: { ...skyUniforms, layer: { value: layer }, seconds },
-      fragmentShader: noise + atmosphere + summit,
+      fragmentShader: (alpine ? '#define FJORD\n' : '') + noise + atmosphere + summit,
     })
     dome.add(new T.Mesh(geo, mat))
+  }
+  if (alpine) {
+    const mirrored = new T.DataTexture(skyline, samples + 1, 1)
+    mirrored.magFilter = mirrored.minFilter = T.LinearFilter
+    mirrored.needsUpdate = true
+    const water = grid(1, 1, (i, j) => [(i - 0.5) * 8300, sea, -60 - j * 3900])
+    dome.add(new T.Mesh(water, new T.ShaderMaterial({
+      vertexShader, fragmentShader: noise + atmosphere + fjord,
+      uniforms: { ...skyUniforms, seconds, mirrored: { value: mirrored } },
+    })))
   }
   return dome
 }

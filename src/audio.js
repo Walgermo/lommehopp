@@ -1,6 +1,6 @@
 import { storage } from './storage.js'
-import { scoreBus, setScore, duckScore } from './music.js'
-export { music, toggleMusic } from './music.js'
+import { scoreBus, setScore, duckScore, muteScore } from './music.js'
+export { music, toggleMusic, pauseMusic } from './music.js'
 import { snowMixer } from './sluff-sound.js'
 import { reaction } from './impact-sound.js'
 // Close stereo snow and steel, with short, damped outdoor reflections.
@@ -94,7 +94,7 @@ function fieldHit(offset, duration, level, pitch, pan) {
   src.stop(t + duration)
 }
 
-let ctx, master, bus, snow, air, metal, rubber, wood, latch, bell, chime, startBeep
+let ctx, master, bus, comp, snow, air, metal, rubber, wood, latch, bell, chime, startBeep
 let lastLanding = -1,
   lastThump = -1,
   previous,
@@ -169,17 +169,17 @@ function bed(buf, q, type = 'bandpass') {
   })
 }
 
-export function unlock() {
+export function unlock(gesture = true) {
   if (!enabled || !window.AudioContext) return
   if (ctx) {
     if (ctx.state !== 'running') ctx.resume().catch(() => {})
-    scoreBus(ctx, bus)
+    if (gesture) scoreBus(comp)
     return
   }
   ctx = new AudioContext()
   master = ctx.createGain()
   bus = ctx.createGain()
-  const comp = ctx.createDynamicsCompressor()
+  comp = ctx.createDynamicsCompressor()
   comp.threshold.value = -15
   comp.knee.value = 10
   comp.ratio.value = 5
@@ -265,7 +265,7 @@ export function unlock() {
   bed(air, 0.88) // wind over the ridge
   bed(air, 1.06) // higher rustling through spruce
   if (field) attachRecording()
-  scoreBus(ctx, bus)
+  if (gesture) scoreBus(comp)
 }
 
 export function toggle() {
@@ -273,6 +273,7 @@ export function toggle() {
   storage.setItem('sound', enabled ? 'on' : 'off')
   if (enabled) unlock()
   else {
+    muteScore()
     hush()
     ambience()
   }
@@ -310,7 +311,7 @@ function strike(buf, level, rate, pan, delay = 0, hz = 0, seconds = 0.2) {
 
 // The high "go" pulse of an alpine start clock. Short ramps avoid a click
 // at the gate, and the shared outdoor bus supplies the reflection.
-export function raceStart() {
+export function raceStart(jump = false) {
   if (!enabled || !ctx) return
   if (!startBeep) {
     const rate = ctx.sampleRate
@@ -323,6 +324,14 @@ export function raceStart() {
     }
   }
   strike(startBeep, 0.15, 1, 0)
+  if (!jump) return
+  // The clock stays identical on every run. The little wooden gate knocks
+  // back as the toy drops, then the normal ski contact takes over.
+  const grain = 0.94 + 0.12 * random()
+  strike(latch, 0.105, grain * 1.14, -0.15, 0.012)
+  strike(wood, 0.23, grain, 0.12, 0.245)
+  strike(wood, 0.078, grain * 1.28, -0.09, 0.278)
+  strike(snow, 0.41, grain, 0.05, 0.25, 3400, 0.18)
 }
 
 // Retain the original cue IDs. The finish is a distant cowbell with two
@@ -362,6 +371,22 @@ export function reward(event) {
     strike(chime, level * (i === notes.length - 1 ? 1 : 0.77), 2 ** (n / 12), pan, i * gap)
   }
   if (event === 1) strike(chime, 0.078, 1, 0, 4 * gap)
+}
+
+// A brief shear of packed snow, the plate relaxing and a widening rush of
+// air. Cue on the lip crossing, even when no takeoff button was pressed.
+export function releaseSki(r) {
+  if (!enabled || !ctx) return
+  const speed = clamp(hypot(r.v, r.vy) / 15, 0.45, 1.15)
+  const lift = clamp(r.quality)
+  const load = speed * (0.62 + 0.38 * lift)
+  const pitch = 0.73 + 0.28 * speed
+  fieldHit(3.34, 0.18, 1.24 * load, 1.21 * pitch, -0.08)
+  strike(snow, (field ? 0.37 : 0.77) * load, pitch, 0.09, 0, 3850, 0.13)
+  // The rubber-mounted plate damps the high harmonics almost immediately.
+  strike(rubber, 0.15 * load, pitch * 1.26, 0, 0.009)
+  strike(air, 0.67 * speed, pitch, -0.23, 0.018, 1160, 0.26)
+  strike(air, 0.52 * speed, pitch, 0.27, 0.047, 620, 0.38)
 }
 
 export function land(r, slow = false) {
@@ -530,7 +555,7 @@ export function gateWind(jump, free, x) {
   const strength = free ? 1.25 : jump ? 0.76 : 1
   beds[9](0.22 * strength * gust, 290 + 124 * gust, 0.63 + 0.15 * gust, pan, 0.32)
   beds[10]((free ? 0.032 : 0.052) * gust, 1040 + 430 * gust, 0.74 + 0.13 * gust, -pan, 0.29)
-  setScore(0, false, 0.22)
+  setScore(0, false, 0.82)
   moving = true
 }
 export function leaveGate() {
@@ -542,7 +567,7 @@ export function leaveGate() {
 
 export function stopMotion() {
   if (!ctx) return
-  setScore(0, false, 0.28)
+  setScore(0, false, 0.72)
   if (moving) for (const bed of beds) bed(0)
   moving = false
   previous = null
@@ -573,9 +598,8 @@ export function ambience(r, slow = false, mountain) {
     undefined,
     r.jump ? 0.54 : (mountain?.exposure ?? exposure)(r.s, r.x),
   )
-  if (previous === false && r.air > 0 && speed > 6) {
+  if (!r.jump && previous === false && r.air > 0 && speed > 6) {
     strike(snow, 0.32, pitch, r.lean * 0.6, 0, 3100 * pitch, 0.19)
-    if (r.jump) strike(metal, 0.19, pitch, r.lean * 0.3)
   }
   previous = airborne
   let level = 0,
@@ -621,7 +645,7 @@ export function ambience(r, slow = false, mountain) {
 
 export function coast(r, fall, post) {
   if (!enabled || !ctx) return
-  setScore(0, false, r.status === 'crash' ? 0.1 : 0.5)
+  setScore(0, false, r.status === 'crash' ? 0.28 : 0.85)
   if (r.skid !== undefined) {
     const speed = hypot(r.v, r.vx, r.vy)
     const pressure = clamp(speed / 3) * (1 + 1.45 * r.skid)

@@ -7,8 +7,8 @@ The [MIT license](LICENSE) covers the original Lommehopp code and assets, includ
 | Source | Contribution | License |
 | --- | --- | --- |
 | [Three.js](https://github.com/mrdoob/three.js) | Scene rendering, loaders and geometry utilities | MIT |
-| [shader-skills](https://github.com/gokayfem/shader-skills) by gokayfem | GLSL adaptations for atmospheric scattering, noise, light shafts and camera effects | MIT |
-| [glsl-studies](https://github.com/gokayfem/glsl-studies) by Gökay Aydoğan | Terrain, ice, wind, foliage and material studies | MIT |
+| [shader-skills](https://github.com/gokayfem/shader-skills) by gokayfem | GLSL adaptations for atmospheric scattering, noise, light shafts, [water optics and wave filtering](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/water.glsl) and camera effects | MIT |
+| [glsl-studies](https://github.com/gokayfem/glsl-studies) by Gökay Aydoğan | Terrain, ice, wind, foliage, [Alpine Valley ripples and height fog](https://github.com/gokayfem/glsl-studies/blob/main/showcases/examples/example-alpine-valley.glsl) and material studies | MIT |
 | [Barlow and Barlow Condensed](https://github.com/jpt/barlow) by the Barlow Project Authors | Interface typefaces, packaged by Fontsource | SIL Open Font License 1.1 |
 | [Racing Sans One](https://fonts.google.com/specimen/Racing+Sans+One) by Pablo Impallari and Rodrigo Fuenzalida | Display typeface, packaged by Fontsource | SIL Open Font License 1.1 |
 
@@ -25,7 +25,9 @@ These recordings were released under [CC0 1.0](https://creativecommons.org/publi
 | `fall/snow*.mp3` | [IgnasD, Walking on snow sound](https://opengameart.org/content/walking-on-snow-sound) |
 | `fall/puff*.mp3`, `fall/cry*.mp3`, `fall/yell*.mp3` | [HaelDB, Male Grunt/Yelling sounds](https://opengameart.org/content/male-gruntyelling-sounds) |
 
-The music stems in `public/music/` are synthesized by [Ryggvind.py](tools/Ryggvind.py) without external music samples.
+“Fjord Breakbeat” (`public/music/fjord-breakbeat.mp3`) was supplied for use in Lommehopp. The MIT license for the code does not grant rights to reuse this recording.
+
+The previous `egga.mp3` and `puls.mp3` stems are synthesized by [Ryggvind.py](tools/Ryggvind.py) without external music samples.
 
 ## Server and tools
 

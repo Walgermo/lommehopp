@@ -14,7 +14,7 @@ test('Åpen fjellside gjenskapes ved retur og slutter etter ti aktive minutter',
     first = structuredClone(m.chunk(-1, 4))
   for (let j = 2; j < 57; j++) m.focus(172 * j, 194 * j)
   assert.deepEqual(first, m.chunk(-1, 4))
-  assert.ok(first.shoots.every((b) => Number.isSafeInteger(b.id)))
+  assert.deepEqual(first.shoots, [])
   assert.equal(m.width(1450), Infinity)
   assert.equal(remaining(0), 600)
   assert.equal(remaining(LIMIT - 1), 1)
@@ -26,6 +26,26 @@ test('Åpen fjellside gjenskapes ved retur og slutter etter ti aktive minutter',
   assert.equal(r.tick, LIMIT)
   assert.equal(r.status, 'finished')
   assert.ok(r.s > 10000 && Number.isFinite(r.y))
+})
+test('Turen holder seg over tregrensen og byr på åpne skuldre og bratte stup', () => {
+  for (const seed of [123456, 100000, 999999]) {
+    const m = createDescent(seed)
+    let rocks = 0
+    for (let j = 0; j < 200; j += 3) {
+      m.focus(77 * j - 20, 168 * j)
+      assert.ok(m.obstacles.every((o) => o[2] === 'rock'))
+      assert.equal(m.trees.length + m.shoots.length, 0)
+      rocks += m.obstacles.length
+    }
+    assert.ok(rocks > 0)
+    for (const x of [-150, 0, 150]) {
+      const grade = (m.height(x, 100) - m.height(x, 2000)) / 1900
+      assert.ok(grade > 0.59 && grade < 0.73)
+      const angles = Array.from({ length: 2000 }, (_, s) => -m.slope(x, s)[1])
+      assert.ok(angles.some((slope) => slope < 0.4))
+      assert.ok(angles.some((slope) => slope > 1.4))
+    }
+  }
 })
 test('Liten sats krever kontakt, og gir ikke ny impuls i lufta', () => {
   const a = createRun()

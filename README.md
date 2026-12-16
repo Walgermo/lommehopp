@@ -12,7 +12,7 @@ A Norwegian browser game about a rubber ski jumper on a single 21 cm metal ski. 
 | --- | --- |
 | [**Fjellside** · Downhill](https://lommehopp.com/) | Race the clock down Granskaret. Try a straight run from the middle, then move 32 cm left to catch the icy channel. |
 | [**Hoppbakke** · Ski jumping](https://lommehopp.com/?hopp) | Pick one of 19 start gates. Tap **Sats** or press Space once just before the edge. Adjust the ski in flight and land upright. The red line marks 3 metres. |
-| [**Frikjøring** · Freeride](https://lommehopp.com/?fri) | Link turns, near misses and landings for up to ten minutes. A new mountain appears each day at midnight in Oslo. Share the six-digit mountain code to ride the same terrain again. |
+| [**Frikjøring** · Freeride](https://lommehopp.com/?fri) | Choose your own line above the tree line on a steep Norwegian mountainside. Link turns, near misses and landings for up to ten minutes. A new mountain appears each day at midnight in Oslo. Share the six-digit mountain code to ride the same terrain again. |
 
 | [Hagehoppet · in flight](https://lommehopp.com/?hopp) | [Ravnhøa · night run](https://lommehopp.com/?fri=123456&natt) |
 | --- | --- |
@@ -38,7 +38,7 @@ All modes share a separate **Beste fall** leaderboard. The server replays the im
 | **P / F / K** | After a run, watch the replay, crash or highlights. |
 | **D** | Share a valid result as a challenge. |
 
-Try [Ravnhøa](https://lommehopp.com/?fri=123456) with headphones. Hold a long turn in deep snow and listen for loose snow behind you. As it closes in, the music fades. Release the turn when **Løssnø · Rett opp** appears to give the jumper a chance to recover.
+Try [Ravnhøa](https://lommehopp.com/?fri=123456) with headphones. Hold a long turn in deep snow and listen for loose snow behind you. As it closes in, the looping “Fjord Breakbeat” track fades down. Press **B** to toggle music separately from sound effects. Release the turn when **Løssnø · Rett opp** appears to give the jumper a chance to recover.
 
 ## Run locally
 
@@ -77,6 +77,8 @@ Run `node tools/touch-check.mjs` after building to test touch controls and autom
 Play without an account. A private guest code protects your nickname after your first verified run. To move to another device, open the trophy, edit your nickname and choose **Flytt spiller**. Save the code before clearing browser storage. Anyone with the code can use your nickname.
 
 The server checks signed attempts and replays the steering inputs. Unusual results wait for review. See [moderation and data retention](SERVER.md#resultatkontroll). To exercise the private review flow, run `node tools/check-review.mjs` after building. The test uses an isolated local database.
+
+During replay, press **C** or tap the camera button to cycle between automatic cuts, drone, ski-mounted action and follow views. Reduced motion disables automatic cuts.
 
 After a successful jump, the results stay open while a side camera and a low snow camera replay the flight and landing. The replay respects reduced motion and never submits another score.
 

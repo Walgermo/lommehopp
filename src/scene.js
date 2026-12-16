@@ -1,3 +1,4 @@
+import { positionReplay } from './replay-camera.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
@@ -144,7 +145,8 @@ export function makeScene(canvas, jump = false, mountain) {
     jumper.band.visible = n
   }
   scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
-  const dome = horizon(scene, mobile, skyUniforms),
+  const alpine = terrain.endless && terrain.treeline === Infinity
+  const dome = horizon(scene, mobile, skyUniforms, alpine),
     { parts, nx, ny, contactPoint, bed, syncBed, stream } = piste(scene, mobile, terrain, skyUniforms),
     caps = rockSnow(terrain),
     forest = scenery(scene, mobile, terrain, caps),
@@ -154,7 +156,7 @@ export function makeScene(canvas, jump = false, mountain) {
   const drift = powderClouds(scene, terrain, skyUniforms)
   const jumper = createJumper(skyUniforms, terrain)
   scene.add(jumper.root)
-  const shoots = jump ? null : lowBranches(scene, mobile, terrain)
+  const shoots = jump || alpine ? null : lowBranches(scene, mobile, terrain)
   const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
   const imprint = tracks(parts, nx, ny, terrain),
     spray = powderFX(
@@ -306,7 +308,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const wideFov = 63 + 22 * clamp((1.6 - camera.aspect) / 1.1)
     const radius = max(10.6, 10.85 / (camera.aspect * Math.tan((wideFov * Math.PI) / 360)))
     const startZ = radius * 0.73
-    const startY = radius * 0.684
+    const startY = radius * (alpine ? 0.55 : 0.684)
     const nearX = -x
     // A finite, exponentially damped history follows the slope, not each bump.
     // Sample simulation time so replay seeks and uneven frame rates agree.
@@ -334,7 +336,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const side = replay ? 1.45 * sin(s * 0.051) : 0
     camera.position.set(
       x + nearX * (1 - f) + f * (side + followX - x),
-      (ground + startY) * (1 - f) + playY * f,
+      (ground + startY) * (1 - f) + (playY + (alpine ? 1.62 : 0)) * f,
       s * -1 + startZ * (1 - f) + playZ * f,
     )
     const look = close ? 6 + fast * 3.1 : 7
@@ -345,6 +347,10 @@ export function makeScene(canvas, jump = false, mountain) {
       ? max(y - 4.7, min(y + 0.22, fallLine + 1.42 + air * 0.52))
       : max(ground + air * 0.5 - 1.45, fallLine + 0.94)
     target.set(ahead * f, (ground + 1.42) * (1 - f) + aim * f, -s - 2.12 * (1 - f) - look * f)
+    if (alpine) {
+      // Read the landing zone over the lip without tilting the horizon with each bump.
+      target.y -= (portrait ? 1.7 : 1.3) * f + (1 - f) * 0.12
+    }
     // Tie the camera side to a recorded frame so seeks and replays match.
     const finishSide = cut > 0 && frames.find((sample) => sample.s >= LENGTH - 17)?.x > 0 ? -1 : 1
     if (cut > 0) {
@@ -403,6 +409,7 @@ export function makeScene(canvas, jump = false, mountain) {
       cut * 11 -
       (jump ? 11 * ease((s - EDGE + 12 * HILL) / (28 * HILL)) : 0) -
       (tumble ? ease(post) * 7 : 0)
+    if (alpine) camera.fov += 5 * f
     camera.updateProjectionMatrix()
     // A short damped spring responds to normal impact, including replay seeks.
     if (!reduced.matches && !tumble && !ready) {
@@ -445,7 +452,10 @@ export function makeScene(canvas, jump = false, mountain) {
     if (!reduced.matches) camera.rotateZ((close ? 0.059 : 0.024) * bank * f * (1 - cut))
     const macro = shot === 'macro' && !crash && !r.air
     crystals(frames, r, macro, 1)
-    if (macro) {
+    const mounted = shot === 'action' || shot === 'drone'
+    if (mounted && !tumble) {
+      positionReplay(camera, r, height, shot, heading, bank, reduced.matches)
+    } else if (macro) {
       const mark = jumper.root.localToWorld(new T.Vector3(0.19, 0.051, -0.02))
       camera.position.copy(
         jumper.root.localToWorld(new T.Vector3(jump ? 0.84 : 1.21, jump ? 0.48 : 0.33, 0.86)),
@@ -557,7 +567,7 @@ export function makeScene(canvas, jump = false, mountain) {
     )
     forest(
       s,
-      tumble || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
+      tumble || mounted || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
       weatherTime,
       tier,
       x,
@@ -585,7 +595,7 @@ export function makeScene(canvas, jump = false, mountain) {
         sky: skyUniforms,
         windTime: weatherTime,
         clock: tick / 120 + post,
-        macro: macro
+        macro: mounted ? 0.004 : macro
           ? 0.018
           : result
             ? 0.025

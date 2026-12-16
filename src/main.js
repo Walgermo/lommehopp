@@ -1,5 +1,6 @@
 import { cmToEdge, timingPhase, timingResult } from './timing.js'
 import { storage } from './storage.js'
+import { replayShot, cameras } from './replay-camera.js'
 import { jumpReplay } from './jump-replay.js'
 import { openRun, saveRun, transfer } from './ranking.js'
 import { hopPad } from './hop-pad.js'
@@ -8,6 +9,7 @@ import { showJump, updateTally, showFall, boardLine } from './results.js'
 import { nickname } from './nickname.js'
 import { highlights } from './cuts.js'
 import { playFilm } from './film.js'
+import { createArchivedDescent } from './archived-descent.js'
 import { createDescent, LIMIT, remaining } from './wild.js'
 import { dailySeed, validSeed, createMountain, startFree, stepFree } from './freeride.js'
 import { winterMenus } from './menu-snow.js'
@@ -44,7 +46,8 @@ const rawSeed = Number(
   route === 'tur' || route === 'fri' ? location.pathname.split('/')[2] : params.get('fri'),
 )
 const seed = validSeed(rawSeed) ? rawSeed : dailySeed()
-const mountain = endless ? createDescent(seed) : free ? createMountain(seed) : undefined
+const archive = endless && params.has('review') && params.has('archive')
+const mountain = archive ? createArchivedDescent(seed) : endless ? createDescent(seed) : free ? createMountain(seed) : undefined
 const LENGTH = mountain?.LENGTH ?? raceLength
 const competition = endless
   ? '?sport=tur&seed=' + seed
@@ -59,7 +62,7 @@ const legacyDuel = jump && /^\/hopp\/\d+$/.test(location.pathname)
 const createRun = free ? (x) => startFree(x, mountain) : jump ? createJump : race,
   step = free ? (r, d) => stepFree(r, d, mountain) : jump ? stepJump : ski
 const bestKey = endless
-  ? 'frikjoring-' + seed
+  ? 'frikjoring-v2-' + seed
   : free
     ? 'fjell-v1-' + seed
     : jump
@@ -92,9 +95,9 @@ if (free) {
 if (endless) {
   document.querySelector('.meta').innerHTML = '<b>' + mountain.name + '</b> <i></i> 10 min'
   document.querySelector('#info p').textContent =
-    'Du har ti minutter på en åpen fjellside. Velg selv om du vil hoppe utfor skrentene eller kjøre rundt dem.'
+    'Du har ti minutter i høyfjellet over tregrensen. Velg en bratt linje over skavlene eller sving rundt skrentene.'
   document.querySelector('#info ol').innerHTML =
-    '<li><b>Velg linje.</b> Bruk ← og → for å svinge. Trykk mellomrom for et lite hopp når skien har snøkontakt.</li><li><b>Samle poeng.</b> Veksle mellom svinger, kjør tett på steiner og trær og land mykt. ↑ senker tuppen og ↓ løfter den. Kombiner trekk for inntil doble poeng.</li><li><b>Behold poengene.</b> Turen avsluttes ved fall, når tiden er ute eller når du velger Avslutt tur i pausen. Du kan dele alle turer med poeng.</li>'
+    '<li><b>Velg linje.</b> Bruk ← og → for å svinge. Trykk mellomrom for et lite hopp når skien har snøkontakt.</li><li><b>Samle poeng.</b> Veksle mellom svinger, kjør tett på steiner og land mykt. ↑ senker tuppen og ↓ løfter den. Kombiner trekk for inntil doble poeng.</li><li><b>Behold poengene.</b> Turen avsluttes ved fall, når tiden er ute eller når du velger Avslutt tur i pausen. Du kan dele alle turer med poeng.</li>'
 }
 $('music').hidden = !free
 $('musicKey').hidden = !free
@@ -184,8 +187,8 @@ function setSound() {
 }
 setSound()
 // Browsers may suspend Web Audio until a trusted pointer or key event.
-function startAudio() {
-  if (mode === 'ready' && !document.hidden && !params.has('review')) sound.unlock()
+function startAudio(event) {
+  if (mode === 'ready' && !document.hidden && !params.has('review')) sound.unlock(!!event?.isTrusted)
 }
 startAudio()
 for (const event of ['pointerdown', 'pointerup', 'keydown']) {
@@ -359,6 +362,7 @@ function change(next) {
   $('liveSpin').dataset.turn = ''
   $('steer').hidden = replay || mode !== 'run' || (jump && !r.took)
   $('takeoff').hidden = !jump || mode !== 'run' || replay || r.took
+  $('replayCamera').hidden = !replay || mode !== 'run'
   $('exitReplay').textContent = 'Avslutt reprise'
   $('exitReplay').hidden = !replay || mode === 'result'
   $('lapLabel').textContent = replay ? 'Reprise' : jump ? 'Til kanten' : free ? 'Poeng' : 'Tid'
@@ -367,9 +371,20 @@ let cuts = [],
   cancelFilm,
   movieFile
 const quietMotion = matchMedia('(prefers-reduced-motion: reduce)')
-function edgeReplay() {
-  if (jump || !replay || quietMotion.matches) return false
-  return cuts.some((c) => c.shot === 'macro' && r.tick > c.from && r.tick <= c.to + 1)
+const cameraButton = $('replayCamera')
+const cameraNames = Object.keys(cameras)
+let cameraChoice = 'auto'
+function setReplayCamera(choice) {
+  cameraChoice = choice
+  const label = cameras[choice]
+  cameraButton.querySelector('span').textContent = label
+  cameraButton.ariaLabel = 'Bytt reprisekamera, nå ' + label
+  cameraButton.title = 'Bytt kamera (C)'
+}
+cameraButton.onclick = () => setReplayCamera(cameraNames[(cameraNames.indexOf(cameraChoice) + 1) % cameraNames.length])
+function currentShot() {
+  if (!replay || mode !== 'run') return ''
+  return replayShot(cameraChoice, r, frames, cuts, quietMotion.matches)
 }
 function clearMovie() {
   movieFile = null
@@ -479,6 +494,7 @@ function drop(again = false, name = playerName) {
   clear()
   $('results').close()
   replay = again
+  if (replay) setReplayCamera('auto')
   if (!replay) {
     attempt++
     frames = []
@@ -501,8 +517,8 @@ function drop(again = false, name = playerName) {
     $('pushLabel').textContent = 'Sats · ett trykk'
   }
   change('run')
-  if (jump || free) sound.tone(425)
-  else if (!replay) sound.raceStart()
+  if (free) sound.tone(425)
+  else if (!replay) sound.raceStart(jump)
 }
 $('drop').onclick = () => drop()
 $('again').onclick = reset
@@ -669,6 +685,7 @@ function finish() {
 function pause() {
   if (!['run', 'coast'].includes(mode) || paused) return
   paused = true
+  sound.pauseMusic(true)
   sound.hush()
   clear()
   sound.ambience()
@@ -688,6 +705,7 @@ $('graphics').addEventListener('graphicschange', () => {
   if (paused) scene.draw(r, mode, elapsed, post, replay, frames)
 })
 $('pauseMenu').onclose = () => {
+  sound.pauseMusic(false)
   paused = false
   last = performance.now()
 }
@@ -1011,12 +1029,16 @@ addEventListener('keydown', (e) => {
     code === 'Space' &&
     e.target instanceof HTMLButtonElement &&
     e.target.matches(':focus-visible') &&
+    e.target !== cameraButton &&
     e.target !== $('drop')
   ) {
     if (e.repeat) e.preventDefault()
     return
   }
-  if (!jump && !e.repeat && code === 'KeyC') $('chase').click()
+  if (code === 'KeyC' && !e.repeat) {
+    if (!cameraButton.hidden) cameraButton.click()
+    else if (!jump && !replay) $('chase').click()
+  }
   if (free && !e.repeat && code === 'KeyB') $('music').click()
   if (!e.repeat && code === 'KeyM') $('motion').click()
   if (['ArrowUp', 'ArrowDown', 'KeyW', 'KeyS'].includes(code)) {
@@ -1274,7 +1296,7 @@ function loop(now) {
     $('minus').classList.toggle('held', d < 0)
     $('plus').classList.toggle('held', d > 0)
   } else if (mode === 'run') {
-    const macroCut = edgeReplay()
+    const macroCut = currentShot() === 'macro'
     const slow =
       macroCut ||
       (jump
@@ -1286,7 +1308,9 @@ function loop(now) {
     if (!jump && !replay) $('lapLabel').textContent = free ? 'Poeng' : 'Tid'
     while (acc >= DT && r.status === 'running') {
       const airborne = r.air > 0
+      const onTable = jump && !r.took
       advance()
+      if (onTable && r.took) sound.releaseSki(r)
       for (const e of r.brushes) if (e.tick === r.tick) sound.branch(e)
       // Detect touchdown in the 120 Hz loop. Several steps can be batched
       // into one animation frame and the last jump step ends the run.
@@ -1352,6 +1376,7 @@ function loop(now) {
       } else sound.coast(glide, null, post)
     } else if (endReplay && !quietMotion.matches) {
       broadcast = endReplay(dt)
+      if (broadcast?.release) sound.releaseSki(broadcast.frame)
       if (!broadcast) {
         endReplay = null
         delete $('view').dataset.shot
@@ -1361,7 +1386,7 @@ function loop(now) {
     lastOrbit = now
   }
   resized = false
-  const macro = mode === 'run' && edgeReplay()
+  const shot = broadcast?.shot ?? currentShot()
   const lift = mode === 'run' && acc < 0
   const snowMix = scene.draw(
     broadcast ? broadcast.frame : lift ? { ...r, y: r.y - 0.48 * (acc / 0.21) ** 2 } : r,
@@ -1370,11 +1395,11 @@ function loop(now) {
     broadcast ? broadcast.post : post,
     replay || !!broadcast,
     frames,
-    broadcast ? broadcast.shot : macro ? 'macro' : '',
+    shot,
     mode === 'result' ? orbitTime : 0,
   )
   if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
-  sound.avalanche(snowMix, mode === 'coast' || macro)
+  sound.avalanche(snowMix, mode === 'coast' || shot === 'macro')
   $('loading').hidden = true
 }
 if (import.meta.env.DEV) {
@@ -1388,6 +1413,7 @@ if (import.meta.env.DEV) {
         mode,
         paused,
         replay,
+        shot: currentShot(),
         settled: scene.fall?.settled,
         fallSpeed: scene.fall?.speed,
       }
@@ -1448,7 +1474,7 @@ async function review() {
   if (!response.ok) throw Error(record.error)
   if (
     mode !== 'ready' ||
-    record.version !== 1 ||
+    record.version !== (endless && !archive ? 2 : 1) ||
     record.sport !== (endless ? 'tur' : free ? 'fri' : jump ? 'jump' : 'race') ||
     (free && record.seed !== seed)
   )

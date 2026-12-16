@@ -57,12 +57,18 @@ test('A guest keeps a name across sessions and the downhill and crash boards sha
   assert.equal((await post('ticket', restore, { Authorization: 'Bearer ' + owner })).status, 200)
   assert.deepEqual(Object.keys((await list())[0]).sort(), ['ms', 'name'])
   const path = '?sport=tur&seed=123456'
-  const ski = { ...skier, ticks: 1790 }
+  const ski = { ...skier, ticks: 1761 }
   const run = await issue(ski, path)
   advance(22000)
   assert.equal((await submit(run, ski, path + '&scoring=fall')).status, 200)
   assert.equal((await submit(run, { ...ski, ticks: 300 }, path)).status, 409)
   assert.equal((await submit(run, ski, path)).status, 200)
+  const auth = await post('admin', { action: 'login', key })
+  const cookie = auth.headers.get('set-cookie').split(';')[0]
+  for (const kind of ['alp-123456', 'fall', 'tur-123456']) {
+    const { rows } = await (await post('admin', { action: 'list', kind }, { cookie })).json()
+    assert.deepEqual(rows.map((row) => row.version), kind === 'tur-123456' ? [] : [2])
+  }
 })
 test('Unrealistically fast results stay private until a moderator approves. Access expires.', async (t) => {
   const { post, issue, submit, list, advance } = await fixture(t)

@@ -19,6 +19,7 @@ Du trenger en nettleser med WebGL 2. Bruk en av lenkene til spillet eller [kjør
 | Len hopperen | ← og → eller A og D | Trykk på venstre eller høyre halvdel av skjermen |
 | Skitupp i svev | ↑ senker og ↓ løfter | Hold Hopp for å løfte, dra opp for å senke. I Hoppbakken bruker du Løft og Senk. |
 | Lys og grafikk | Åpne Vær og grafikk før start eller i pausen | Trykk på skyvebryterne |
+| Bytt mellom Auto, Drone, Action og Følge i reprise | C | Kameraknappen |
 | Kameravstand i fjellsiden | C | Kamera i pausemenyen |
 | Fartsuskarphet | M | Fartsuskarphet i pausemenyen |
 | Pause | Esc | Pauseknappen |
@@ -48,18 +49,18 @@ Starten heller omtrent 38°. Begge flaggene er synlige før slipp. Prøv å slip
 
 Velg [dagens fjell](https://lommehopp.com/?fri) eller prøv [Ravnhøa](https://lommehopp.com/?fri=123456). **Nytt fjell** bytter fjellkode. Mellomrom etter turen lar deg plassere hopperen på samme fjell igjen. Når du deler et resultat, får vennene dine samme fjell og poengsummen å slå.
 
-Fjellsiden bygges fortløpende i alle retninger. Det er ingen målport. Fjellkoden bestemmer snøforhold, steiner, skoggrense, helling og bratte fjellhyller. Du kan styre rundt klippene eller hoppe fra dem. Tidsgrensen er ti minutter aktiv kjøring ved halv fart. Pause, film og reprise bruker ingen tid. «Avslutt tur» i pausemenyen beholder poengene.
+Fjellsiden bygges fortløpende i alle retninger. Det er ingen målport. Hele turen går over tregrensen. Fjellkoden bestemmer snøforhold, steiner, helling og bratte fjellhyller. Du kan styre rundt klippene eller hoppe fra dem. Tidsgrensen er ti minutter aktiv kjøring ved halv fart. Pause, film og reprise bruker ingen tid. «Avslutt tur» i pausemenyen beholder poengene.
 
 - Skjær vekselvis mot venstre og høyre. En sving med tilstrekkelig belastning og sideveis forflytning gir 50 grunnpoeng.
-- Kjør tett på trær eller steiner for opptil 95 grunnpoeng. Jo lenger du hopper og jo bedre skien treffer helningen, desto mer får du for landingen.
+- Kjør tett på steiner for opptil 95 grunnpoeng. Jo lenger du hopper og jo bedre skien treffer helningen, desto mer får du for landingen.
 - Du har omtrent 1,53 sekunder på skjermen til å følge opp med et nytt trekk. Bonusen stiger med 25 prosentpoeng per trekk til du får dobbelt. Turer med poeng registreres automatisk etter fall, frivillig stopp eller ved tidsgrensen. Tidligere utfordringer under `/fri/` beholder den gamle løypa, målbonusen og en egen toppliste.
-- Hver fjellkode har egen toppliste. Dagens fjell skifter ved midnatt i Oslo. Gamle fjell er tilgjengelige gjennom lenkene.
+- Hver fjellkode har egen toppliste. Høyfjellsversjonen har egne rekorder fordi terrenget er endret. Dagens fjell skifter ved midnatt i Oslo. Gamle fjell er tilgjengelige gjennom lenkene.
 
 **Løssnø.** Med hodetelefoner kan du høre skredet komme bakfra eller fra siden. Når snøen nærmer seg, blir rumlingen kraftigere og kornene tydeligere. Slipp styretasten når «Løssnø · Rett opp» vises. På Ravnhøa (123456) kan du starte midt på, vente omtrent ett sekund og holde høyre for å kjenne hvordan en lang sving belaster skikanten.
 
 **Høydepunkter.** Etter hvert forsøk velges utsnitt fra den faktiske kjøringen, blant annet svev, passeringer, nærbilder av skikanten, løssnø og avslutningen. Trykk K eller velg Høydepunkter. Når filmen er ferdig, kan du lagre den som MP4 eller WebM i nettlesere med støtte for opptak. «Del film» vises ved støtte for fildeling. Opptaket bruker spillets lydmiks og gjøres lokalt uten mikrofon eller opplasting. Lagring fungerer også med spillet dempet, da uten lyd.
 
-**Musikk i Frikjøring.** «Ryggvind» er et originalt instrumentalt spor på 80 sekunder. Etter første slipp går melodien og rytmesporet på én lydklokke. Trommer og bass kommer inn med farten og dempes i svev og ved fall. Når et løssnøskred nærmer seg, dempes begge musikksporene gradvis med opptil 15 dB. Musikken kommer rolig tilbake i samme takt når snøen stanser eller du kjører fra den. B eller pausemenyen slår musikken av og på uavhengig av effektene. Hovedlyden styrer begge. Kjør `python3 tools/Ryggvind.py` med NumPy, SciPy og ffmpeg for å gjenskape sporene og en samlet lytteversjon.
+**Musikk i Frikjøring.** «Fjord Breakbeat» spilles i løkke. Når et løssnøskred nærmer seg, dempes musikken gradvis med opptil 15 dB. Den kommer rolig tilbake når snøen stanser eller du kjører fra den. B eller pausemenyen slår musikken av og på uavhengig av effektene. Hovedlyden styrer begge.
 
 ### Dagslys og måneskinn
 
@@ -81,6 +82,7 @@ Grafikken påvirker sikt og lesbarhet. Konkurransefysikken og serverens kontroll
 
 #### Fra kildene til spillet
 
+- [Vannoptikk](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/water.glsl) og [Alpine Valley](https://github.com/gokayfem/glsl-studies/blob/main/showcases/examples/example-alpine-valley.glsl) ligger til grunn for fjorden i `src/fjord.glsl`. Kameraets vinkel styrer hvor mye himmellys vannet reflekterer. En speilet høydeprofil av fjellene gir mørkere vann ved nesene. Små krusninger tones ned med avstanden.
 - [Kamera og tynn linse](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/camera.glsl) gir grunnlaget for blender og fokus i `src/shutter.glsl`. Kameraet fokuserer på figuren, åpner blenderen ved fall og i reprise og skiller figurens bevegelse fra terrengets. `src/meter.glsl` tilpasser eksponeringen med 35 lysmålinger og en tidsforsinkelse.
 - [Lys i volum](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/volume.glsl) er tilpasset i `src/shafts.glsl`. Solstråler og lyktekjeglen bruker spillets skyggekart. Et høydekart samler dis i søkk. Kontrast ved kontakt beregnes fra dybdebildet, og draktfargen gir et lokalt fargestikk i snøen.
 - [Nordlys](https://github.com/gokayfem/glsl-studies/blob/main/volumes/lib/13_auroral_curtain.glsl) er forenklet til to bevegelige folder på himmelkulen. [Bark](https://github.com/gokayfem/glsl-studies/blob/main/plants/lib/13_pine_bark_plates.glsl), [nåler](https://github.com/gokayfem/glsl-studies/blob/main/leaves/lib/09_pine_fascicle.glsl) og [kongler](https://github.com/gokayfem/glsl-studies/blob/main/plants/lib/03_pine_cone_opening_with_scale_angle.glsl) ligger til grunn for tekstur og geometri i `forest.js` og `undergrowth.js`. Småstein, gras, døde greiner, istapper og harespor er visuelle detaljer.

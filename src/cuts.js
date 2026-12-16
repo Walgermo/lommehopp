@@ -35,7 +35,10 @@ export function highlights(frames, mountain) {
     const from = Math.max(0, to - length)
     cuts.push({ shot, title, from, to, seconds, post })
   }
-  if (last > 180) add('start', 'Fra start', 70, 140, 1.12)
+  if (last > 180) add('drone', 'Fra start', 70, 140, 1.12)
+  const edge = end.jump ? frames.findIndex((f) => f.took) : -1
+  if (edge > 105) add('action', 'På kanten', edge - 24, 110, 1.24)
+  else if (!end.jump && last > 320) add('action', 'På skien', Math.min(350, Math.floor(last / 2)), 148, 1.25)
   if (macro) add('macro', 'Stålkant', macro.i, 48, 1.65)
   if (flight) add('flight', end.jump ? 'Svevet' : 'Luft under skiene', flight.i, Math.min(152, last), 1.85)
   if (near && Math.abs(near.i - (flight?.i ?? -300)) > 95) add('close', 'Hårfin margin', near.i, 120, 1.15)

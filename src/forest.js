@@ -19,11 +19,18 @@ const navy = 0x152c45,
 // Adapted from glsl-studies' 03_snow_sliding_off_a_pine_bough (MIT).
 // Bake the shoot silhouettes and merged snow fields once. Only the bending,
 // lighting and snow tint run on the GPU, even on the distant forest.
-let atlas
-function branches() {
-  if (atlas) return atlas
+let atlas, reliefAtlas
+function branches(mobile) {
+  if (atlas && (mobile || reliefAtlas)) return atlas
   const random = rng(74)
   const n = 320
+  // Reuse the cap height field for a tangent-space relief map. Needles
+  // and transparent texels keep a flat normal, including the mip gutters.
+  const relief = mobile ? null : new Uint8Array(4 * n * n * 4)
+  for (let i = 0; relief && i < relief.length; i += 4) {
+    relief[i] = relief[i + 1] = 128
+    relief[i + 2] = relief[i + 3] = 255
+  }
   atlas = texture(
     n * 2,
     n * 2,
@@ -37,7 +44,7 @@ function branches() {
         c.rect(5, 4, n - 10, n - 8)
         c.clip()
         const field = new Float32Array(n * n)
-        const load = [0.94, 0.64, 1.23, 0.79][index]
+        const load = [0.97, 0.56, 1.12, 0.86][index]
         // Positive height is above the needles. Small overlapping lobes settle
         // into a single rounded cap, with narrower ridges over the new shoots.
         function cap(x, y, w, h, weight) {
@@ -132,10 +139,17 @@ function branches() {
             }
             const dx = (field[i - 1] - field[i + 1]) * 11
             const dy = (field[i - n] - field[i + n]) * 11
+            if (relief) {
+              const texel = ((oy + y) * n * 2 + ox + x) * 4
+              const scale = 127 / Math.sqrt(1 + dx * dx + dy * dy)
+              relief[texel] = 128 + dx * scale
+              relief[texel + 1] = 128 - dy * scale
+              relief[texel + 2] = 128 + scale
+            }
             const slope = (0.42 + dx * 0.35 - dy * 0.71) / Math.sqrt(0.36 + dx * dx + dy * dy)
             const light = Math.max(
               0,
-              Math.min(1, 0.37 + 0.62 * slope + 0.23 * Math.min(1, mass) + 0.08 * grit),
+              Math.min(1, 0.41 + 0.29 * slope + 0.36 * Math.min(1, mass) + 0.11 * grit),
             )
             data[k] = 102 + 151 * light
             data[k + 1] = 137 + 116 * light
@@ -148,11 +162,21 @@ function branches() {
     true,
   )
   atlas.anisotropy = 2
+  if (relief) {
+    reliefAtlas = new T.DataTexture(relief, n * 2, n * 2)
+    reliefAtlas.flipY = true
+    reliefAtlas.generateMipmaps = true
+    reliefAtlas.minFilter = T.LinearMipmapLinearFilter
+    reliefAtlas.magFilter = T.LinearFilter
+    reliefAtlas.needsUpdate = true
+  }
   return atlas
 }
-function bough(clearance, time) {
+function bough(clearance, time, mobile) {
   const mat = new T.MeshLambertMaterial({
-    map: branches(),
+    map: branches(mobile),
+    normalMap: mobile ? null : reliefAtlas,
+    normalScale: new T.Vector2(0.47, 0.47),
     alphaTest: 0.34,
     side: T.DoubleSide,
     vertexColors: true,
@@ -237,8 +261,9 @@ function fir(far, mobile = false, jump = false) {
     const sag = (0.079 + 0.045 * random()) * (1 - 0.76 * u) + 0.012
     const spread = far ? 0.98 : (mobile ? 0.65 : 0.49) + 0.18 * random()
     const tile = Math.floor(random() * 4)
+    const load = [1, 0.9, 1.13, 0.96][tile]
     const curve = (random() - 0.5) * radius * 0.32
-    const roll = (random() - 0.5) * 0.5
+    const roll = (random() - 0.5) * 0.34
     const occlusion = 0.7 + 0.29 * random()
     const columns = far || mobile || i % 3 !== 0 ? 1 : 2,
       stride = 2 * columns + 1
@@ -249,13 +274,15 @@ function fir(far, mobile = false, jump = false) {
         const dx = k * radius * spread * (0.43 + 0.72 * t) + curve * t * t
         const r = radius * t
         const drape = radius * (0.21 + 0.074 * sin(i * 6.8))
-        const cushion = 0.067 * radius * (1 - k * k) * sin(t * 3.14)
-        const curl = radius * 0.058 * t * t * t
+        const cushion = 0.095 * radius * (1 - k * k) * sin(t * 3.14)
+        // Loaded boughs hang lower, with the last shoots growing back
+        // toward the sky. The central ridge catches light under a low sun.
+        const curl = radius * (0.088 + 0.035 * sin(i)) * t * t * t
         const y =
           base +
           cushion +
           curl -
-          sag * t * (0.45 + 0.55 * t) -
+          sag * t * (0.7 + 0.3 * t) * load -
           Math.abs(k) ** 1.5 * drape * (0.36 + 0.77 * t) +
           dx * roll
         flex.push(t, [0.78, 1, 0.52, 0.92][tile])
@@ -263,7 +290,7 @@ function fir(far, mobile = false, jump = false) {
         pts.push(cos(a) * r - sin(a) * dx, y, sin(a) * r + cos(a) * dx)
         branch.push(cos(a) * radius * 0.64, base - sag * 0.63, sin(a) * radius * 0.64)
         uv.push(((k + 1) / 2 + (tile % 2)) / 2, 1 - (t + Math.floor(tile / 2)) / 2)
-        const light = occlusion * (0.47 + 0.62 * t + 0.17 * u + 0.13 * (1 - k * k))
+        const light = occlusion * (0.31 + 0.8 * t + 0.21 * u + 0.18 * (1 - k * k))
         colors.push(light * 0.93, light, light * 1.04)
         if (j > 0 && col > -columns) idx.push(q - stride - 1, q - 1, q, q - stride - 1, q, q - stride)
       }
@@ -277,8 +304,8 @@ function fir(far, mobile = false, jump = false) {
   g.computeVertexNormals()
   return g
 }
-function rock() {
-  const g = new T.IcosahedronGeometry(1, 4)
+function rock(mobile) {
+  const g = new T.IcosahedronGeometry(1, mobile ? 4 : 5)
   const a = g.attributes.position
   g.setAttribute('capDir', a.clone())
   for (let i = 0; i < a.count; i++) {
@@ -286,8 +313,9 @@ function rock() {
       y = a.getY(i),
       z = a.getZ(i)
     // Keep the snow crown close to the collision ellipsoid.
-    const rough = (sin(x * 7 + z * 4 + y) * 0.155 + 0.082 * cos(z * 9 + y * 13)) * (1 - 0.74 * Math.max(0, y))
-    a.setXYZ(i, x * (1 + rough), Math.min(0.92, y * (0.92 + rough) + 0.055 * x), z * (1 + rough))
+    const cap = meadow.clamp((y - 0.16) * 1.9)
+    const rough = (sin(x * 7 + z * 4 + y) * 0.155 + 0.082 * cos(z * 9 + y * 13)) * (1 - 0.9 * cap)
+    a.setXYZ(i, x * (1 + rough), Math.min(0.92, y * (0.92 + rough) + 0.055 * x * (1 - cap)), z * (1 + rough))
   }
   g.computeVertexNormals()
   return g
@@ -380,7 +408,8 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
   }
   const clearance = { value: 0 }
   const time = { value: 0 }
-  const { leaves, depth } = bough(clearance, time)
+  const alpine = terrain.endless && terrain.treeline === Infinity
+  const { leaves, depth } = alpine ? {} : bough(clearance, time, mobile)
   const wood = new T.MeshLambertMaterial()
   wood.customProgramCacheKey = () => 'fir-bark'
   wood.onBeforeCompile = (shader) => {
@@ -400,7 +429,7 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
-     if(vViewPosition.z<clearance)discard;
+     if(vViewPosition.z<clearance && length(vViewPosition.xy)<.14*vViewPosition.z+.48)discard;
      #include <color_fragment>
      float flakes=valueNoise(barkUv*vec2(13.,62.));
      vec2 grain=vec2(barkUv.x*44.+1.13*flakes,barkUv.y*19.+1.26*flakes);
@@ -408,12 +437,19 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
      vec3 bark=mix(vec3(.027,.019,.017),vec3(.21,.117,.064),grooves*grooves+.26*flakes);
      // Raised, flaking plates separated by deep longitudinal cracks.
      vec2 plate=grain*vec2(.57,1.15)+vec2(.25*grooves,flakes*.64);
+     // Offset the plates and weather their edges with a fine lichen fleck.
+     float fleck = valueNoise(plate*5.);
+     plate += vec2(.22,.38)*(fleck-.5);
      plate.y+=hash12(vec2(0.,floor(plate.x)));
      vec2 split=.5-abs(fract(plate)-.5);
      float relief=smoothstep(.009,.148,min(split.x,split.y*3.7)+.12*(flakes-.5));
-     bark*=.43+.63*relief+.21*valueNoise(plate*5.);
+     bark*=.42+.62*relief+.22*fleck;
+     bark=mix(bark,vec3(.14,.15,.105),.63*smoothstep(.64,.89,.5*fleck+.5*flakes)*relief);
      float coating=1.-smoothstep(.0,.026,barkUv.y-.018*flakes-.008*grooves+.01);
-     coating=max(coating,smoothstep(.78,.97,flakes+.14*grooves)*(.48+.52*relief));
+     // Wind deposits rime in discontinuous patches on the exposed face.
+     float windward = smoothstep(-.72,.86,inverseTransformDirection(normalize(vNormal),viewMatrix).x);
+     float rime = .74*flakes + .18*grooves + .08*fleck + .21*windward;
+     coating=max(coating,smoothstep(.77,.99,rime)*(.39+.61*relief));
      diffuseColor.rgb=mix(bark*mix(1.,.53,smoothstep(.1,.24,barkUv.y)),vec3(.69,.81,.95),coating*.86);
     `,
       )
@@ -428,10 +464,12 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
     mobile ? 7 : 10,
   )
   const distantTrunk = new T.CylinderGeometry(0.01, 0.029, 0.98, 5, 1, true).translate(0, 0.425, 0)
-  batch(list, fir(false, mobile, terrain.jump), leaves)
-  batch(list, trunk, wood)
-  batch(far, fir(true, mobile), leaves, false)
-  batch(far, distantTrunk, wood, false)
+  if (!terrain.endless) {
+    batch(list, fir(false, mobile, terrain.jump), leaves)
+    batch(list, trunk, wood)
+    batch(far, fir(true, mobile), leaves, false)
+    batch(far, distantTrunk, wood, false)
+  }
   const granite = new T.MeshLambertMaterial({ side: T.DoubleSide })
   const map = new T.DataTexture(caps.pixels, caps.N, caps.N * caps.slots, T.RGFormat)
   map.magFilter = map.minFilter = T.LinearFilter
@@ -444,13 +482,20 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
       attribute vec3 capDir;
       uniform vec4 caps[${caps.slots}];
       uniform sampler2D capMap;
-      varying vec3 local, capUV;
+      varying vec3 local, capUV, capNormal;
+      varying vec2 mineralOffset;
     ` +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
       local = position;
+      // Smooth the snow independently of the rock's fractured face normals.
+      vec3 axes = vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),
+                       dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),
+                       dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz));
+      capNormal = normalMatrix * mat3(instanceMatrix) * (capDir / axes);
+      mineralOffset = instanceMatrix[3].xz * .79;
       capUV = vec3(0.);
       if (caps[0].w > 0. && capDir.y > .05) {
         for(int i=0; i<${caps.slots}; i++){
@@ -475,25 +520,48 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
     capVertex(shader)
     shader.fragmentShader =
       noise +
-      '\nuniform float clearance; uniform sampler2D capMap; varying vec3 local, capUV;\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-    if(vViewPosition.z<clearance-(capUV.z>.5?1.2:0.))discard;
-    vec2 uv=(local.xy+local.zy*.67)*8.;
-    float veins=fb(uv+vec2(1.,.3)*fb3(uv*2.6));
-    float coat=smoothstep(.27,.32,local.y+.49*(veins-.48));
-    vec3 cliff=mix(vec3(.027,.036,.05),vec3(.22,.26,.29),veins*veins+fb3(uv*6.)*.16);
-    vec2 cut=vec2(0.);
+      '\nuniform float clearance; uniform sampler2D capMap; varying vec3 local, capUV, capNormal; varying vec2 mineralOffset;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `
+    if(vViewPosition.z<clearance-(capUV.z>.5?1.2:0.) && length(vViewPosition.xy)<.14*vViewPosition.z+.48)discard;
+    // Offset each stone's strata in a stable object-space chart. Broad
+    // folding and fine quartz lines share the same warped coordinates.
+    vec2 uv = vec2(local.x + .54*local.z, local.y + .22*local.z - .18*local.x) * 6. + mineralOffset;
+    float fold = fb3(uv * .78);
+    vec2 band = uv * vec2(.72,2.1) + vec2(.38,1.18)*fold;
+    float veins = fb(band);
+    float grain = fb3(uv * 9.4);
+    float seam = abs(fract(band.y * .49 + .32*veins + .1*grain)-.5);
+    float detail = 1.-smoothstep(.12,.55,fwidth(band.y));
+    float quartz = (1.-smoothstep(.004,.049,seam))*detail*smoothstep(.32,.71,fold);
+    vec3 cliff = mix(vec3(.023,.029,.038),vec3(.23,.216,.20),veins*veins+.22*grain);
+    cliff += vec3(.16,.172,.185)*quartz;
+    float snowline = local.y - .33 + .39*(fold-.5) + .19*(veins-.5) + .088*(grain-.5);
+    float coat = smoothstep(-.027,.031,snowline);
+    vec2 cut = vec2(0.);
     if(capUV.z>.99) cut=texture2D(capMap,capUV.xy).rg;
     float scrape = smoothstep(.52,.82,cut.r + (veins-.48)*.82);
     coat *= 1.-scrape;
-    vec3 snow = mix(vec3(.83,.92,1.),vec3(.44,.63,.82),cut.r);
-    diffuseColor.rgb=mix(cliff*(1.-.28*scrape),snow*(.8+veins*.24+.12*cut.g),coat);
+    // Blue occlusion under the snow shelf, a sunlit roll over its lip,
+    // and a cooler denser layer wherever the rider compressed the cap.
+    cliff *= .65 + .35*smoothstep(.0,.12,abs(snowline));
+    vec3 snow = mix(vec3(.54,.70,.88),vec3(.9,.95,1.),smoothstep(0.,.21,snowline));
+    snow *= 1. + .12*(grain-.5) + .08*(fold-.5) + .12*cut.g;
+    snow = mix(snow,vec3(.39,.59,.79),cut.r);
+    diffuseColor.rgb = mix(cliff*(1.-.28*scrape),snow,coat);
   `,
-      )
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `
+    #include <normal_fragment_begin>
+    normal = normalize(mix(normal,normalize(capNormal),coat * .89));
+  `,
+        )
   }
-  batch(rocks, rock(), granite)
+  if (!terrain.endless) batch(rocks, rock(mobile), granite)
   if (terrain.endless) {
     // Share materials and geometry across streamed patches. Per-instance
     // transforms are replaced only when a new 21-unit cell comes into view.
@@ -506,13 +574,11 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
       scene.add(mesh)
       return mesh
     }
-    const firs = pool(fir(false, mobile), leaves, 320),
-      trunks = pool(trunk, wood, 320),
-      crags = pool(rock(), granite, 480)
-    const distant = pool(fir(true, mobile), leaves, 520),
-      woodland = pool(distantTrunk, wood, 520)
-    woodland.castShadow = distant.castShadow = false
-    const groups = [firs, trunks, crags, distant, woodland]
+    const crags = [pool(rock(mobile), granite, 480)]
+    const firs = alpine ? [] : [pool(fir(false, mobile), leaves, 320), pool(trunk, wood, 320)]
+    const distant = alpine ? [] : [pool(fir(true, mobile), leaves, 520), pool(distantTrunk, wood, 520)]
+    for (const mesh of distant) mesh.castShadow = false
+    const groups = [...crags, ...firs, ...distant]
     let last
     return (s, cut, seconds, tier, x) => {
       time.value = seconds
@@ -534,7 +600,7 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
             if (type === 'rock') tmp.scale.set(r, h, r)
             else tmp.scale.set(r / 0.042, h * 3.4, r / 0.042)
             tmp.updateMatrix()
-            const pair = type === 'rock' ? [crags] : d < 70 ? [firs, trunks] : [distant, woodland]
+            const pair = type === 'rock' ? crags : d < 70 ? firs : distant
             for (const mesh of pair)
               if (mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++, tmp.matrix)
           }
