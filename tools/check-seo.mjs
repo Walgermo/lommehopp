@@ -73,6 +73,7 @@ try {
       const data = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent())
       if (park) {
         assert.equal(data['@type'], 'VideoGame')
+        assert.equal(await page.isVisible('#sound'), false)
         assert.equal(data.url, canonical)
         assert.equal(await page.locator('noscript a').getAttribute('href'), '/spillguide.html')
         continue

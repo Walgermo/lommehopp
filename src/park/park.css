@@ -160,6 +160,10 @@ header {
   justify-content: space-between;
   align-items: flex-start;
 }
+/* Reserve the button's space until the initial sound preference is known. */
+#sound:disabled {
+  visibility: hidden;
+}
 #brand {
   font: 400 clamp(24px, 3vw, 44px)/1 'Racing Sans One';
   gap: 0.2em;
