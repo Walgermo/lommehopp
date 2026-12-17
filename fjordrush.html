@@ -42,8 +42,8 @@
         <button id="mute" aria-label="Lyd">
           <svg><use href="#on" /></svg>
         </button>
-        <button id="menu" aria-label="Meny" title="Meny (Esc)" hidden>
-          <svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18" /></svg>
+        <button id="menu" aria-label="Meny" aria-keyshortcuts="Escape" hidden>
+          Meny <kbd>Esc</kbd>
         </button>
       </div>
     </header>
@@ -71,6 +71,8 @@
         <button class="primary" id="public">
           <svg><use href="#go" /></svg><span>Dagens fjord · Åpent løp</span>
         </button>
+        <p id="profileHint"></p>
+        <button type="button" id="rushRegister" hidden>Opprett profil og bli med</button>
         <div class="line roomOptions">
           <button type="button" id="private">
             <svg><use href="#people" /></svg>Lag privat rom

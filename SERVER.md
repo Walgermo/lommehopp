@@ -38,6 +38,16 @@ Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig p
 
 Én Node-prosess eier alle rommene. Serveren oppdaterer løpet 60 ganger i sekundet og sender løpstilstanden 15 ganger i sekundet. Hver oppdatering kjører to fysikksteg på 1/120 sekund med samme skimotor som i Frikjøring. Serveren beregner målpasseringen mellom stegene. Rom og seiersrekker ligger i minnet, separat fra topplistene for solospill. Ved brudd har samme fane fem sekunder på å koble til igjen. En omstart avslutter løpene.
 
+Åpne løp krever spillerprofil, også ved invitasjon med romkode. Bruk to separate nettleserprofiler til testen. Privatrom og delt skjerm tillater gjester. Etter et lokalt bygg tester `node tools/check-rush-profile.mjs` registrering og felles start med to nettlesere.
+
+Ved innmelding sender rommet en tilfeldig utfordring. Spilleren bruker sin vanlige spillerkode kun mot spillets eget `POST /api/profile`. Tjenesten leser profilen og signerer utfordringen, en avledet ID og profilnavnet med Ed25519. Rommet godtar svaret én gang på samme forbindelse innen 15 sekunder. Romserveren henter offentlig nøkkel fra `/api/profile?rush=key` på første adresse i `RUSH_ORIGINS`. Den private nøkkelen ligger i spillets private lager. Start romserveren på nytt ved nøkkelbytte.
+
+### Lukket test på Vercel
+
+Bruk en tilgangsbeskyttet Preview med Fluid Compute. Sett `RUSH_PREVIEW=1` både ved bygg og kjøring for å teste spillklienten mot `/api/rush`. Bruk eget testlager for profiler og sett `RUSH_PUBLIC_KEY` til testmiljøets offentlige PEM-nøkkel kodet som base64 hvis nøkkeladressen krever tilgang. Bruk aldri produksjonshemmeligheter i forhåndsvisninger. Vercels unike utrullingsadresse er tillatt som opphav. Ved test med ekstern klient må du angi dens eksakte opphav i `RUSH_ORIGINS`. Funksjonen er stengt i produksjon.
+
+[WebSocket-forbindelser på Vercel](https://vercel.com/docs/functions/websockets) kan havne på ulike instanser. Et rom lever foreløpig i én instans og forbindelsen varer maksimalt 300 sekunder. Før åpen lansering må spillere i samme rom alltid nå samme simulering, også ved gjenoppkobling. Kontroller overføringsmengde og kostnadsgrenser før åpning.
+
 ### Egen romserver
 
 Bruk én vedvarende Node.js 24-prosess når selve spillet ligger på en statisk vert eller Vercel. [Romserveren](rush-server.mjs) trenger bare spillkoden og pakkene `three` og `ws`. Den bruker ingen database, Blob-nøkkel eller spillerkoder. Bygg klient og romserver fra samme revisjon.

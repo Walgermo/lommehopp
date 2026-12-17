@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
+import { verifyRush } from './rush-auth.mjs'
 import { nickname } from './src/nickname.js'
 import { dailySeed } from './src/freeride.js'
 import { createCourse } from './src/rush/course.js'
@@ -71,7 +72,7 @@ class Room {
     this.nextUpdate = 0
   }
 
-  join(peer, data, now) {
+  join(peer, data, now, profile) {
     let player = [...this.players.values()].find((p) => p.token === data.token)
     if (player && player.until <= now) player = null
     if (data.resume && !player) return 'Tiden for å koble til igjen er ute. Bli med på nytt.'
@@ -81,8 +82,9 @@ class Room {
       player.until = Infinity
       previous?.close(1000, 'Ny tilkobling')
     } else {
+      if (this.isPublic && !profile) return 'Åpent løp krever spillerprofil.'
       if (this.players.size >= CAPACITY) return 'Rommet er fullt.'
-      const base = nickname(data.name)
+      const base = nickname(profile?.name ?? data.name)
       if (!base) return 'Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.'
       let name = base
       for (
@@ -96,6 +98,7 @@ class Room {
         typeof data.color === 'string' && /^#[a-f\d]{6}$/i.test(data.color) ? data.color : '#ef3720'
       player = {
         id: randomBytes(8).toString('hex'),
+        profile: profile?.id,
         token: randomBytes(24).toString('base64url'),
         name,
         color,
@@ -243,12 +246,21 @@ class Room {
 }
 
 // Keep this endpoint independent of the solo score store and Vite's HMR socket.
-export function attachRush(server, { now = () => performance.now(), wallTime = Date.now, origins } = {}) {
+export function attachRush(
+  server,
+  {
+    now = () => performance.now(),
+    wallTime = Date.now,
+    origins,
+    rushKey = server.rushKey,
+    path = '/ws/rush',
+  } = {},
+) {
   const ws = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false })
   const rooms = new Map()
   const extraOrigins = (process.env.RUSH_ORIGINS ?? '').split(',').map((s) => s.trim())
   function upgrade(req, socket, head) {
-    if (req.url.split('?')[0] !== '/ws/rush' || req.headers['sec-websocket-protocol'] === 'vite-hmr') {
+    if (req.url.split('?')[0] !== path || req.headers['sec-websocket-protocol'] === 'vite-hmr') {
       if (server.listenerCount('upgrade') === 1) socket.destroy()
       return
     }
@@ -256,7 +268,10 @@ export function attachRush(server, { now = () => performance.now(), wallTime = D
     const host = req.headers.host
     const allowed = origins
       ? origins.includes(origin)
-      : !origin || origin === 'https://' + host || origin === 'http://' + host || extraOrigins.includes(origin)
+      : !origin ||
+        origin === 'https://' + host ||
+        origin === 'http://' + host ||
+        extraOrigins.includes(origin)
     if (!allowed) {
       return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
     }
@@ -287,11 +302,18 @@ export function attachRush(server, { now = () => performance.now(), wallTime = D
     return room
   }
   function connect(peer) {
+    let challenge,
+      pendingJoin,
+      verifying = false
+    function reject(message) {
+      peer.send(JSON.stringify({ type: 'error', message }))
+      peer.close(1008)
+    }
     let room,
       player,
       received = 0,
       windowStart = now()
-    const deadline = setTimeout(() => peer.terminate(), 10000).unref()
+    const deadline = setTimeout(() => peer.terminate(), 15000).unref()
     peer.alive = true
     peer.on('pong', () => {
       peer.alive = true
@@ -305,7 +327,7 @@ export function attachRush(server, { now = () => performance.now(), wallTime = D
       room.inputs.delete(player.id)
       room.nextUpdate = 0
     })
-    peer.on('message', (raw, binary) => {
+    peer.on('message', async (raw, binary) => {
       const time = now()
       if (time - windowStart >= 1000) {
         windowStart = time
@@ -323,13 +345,40 @@ export function attachRush(server, { now = () => performance.now(), wallTime = D
         if (player.peer === peer) room.receive(player, msg)
         return
       }
-      if (msg.type !== 'join' || typeof msg.room !== 'string') return peer.close(1008)
-      room = choose(msg.room)
-      const result = room?.join(peer, msg, time) ?? 'Fant ikke ledig rom. Kontroller romkoden.'
-      if (typeof result === 'string') {
-        peer.send(JSON.stringify({ type: 'error', message: result }))
-        return peer.close(1008)
+      let profile
+      if (pendingJoin) {
+        if (verifying || msg.type !== 'profile') return peer.close(1008)
+        verifying = true
+        try {
+          profile = verifyRush(await rushKey(), challenge, msg.ticket)
+        } catch {
+          if (open(peer)) reject('Kunne ikke bekrefte profilen. Prøv igjen eller lag et privat rom.')
+          return
+        }
+        if (!open(peer)) return
+        if (!profile) return reject('Ugyldig profilbekreftelse. Prøv på nytt.')
+        for (const active of rooms.values()) {
+          for (const p of active.players.values()) {
+            if (p.profile === profile.id && p.until > now())
+              return reject(
+                'Profilen er allerede i et løp. Vent fem sekunder etter at du har forlatt rommet.',
+              )
+          }
+        }
+        msg = pendingJoin
+      } else {
+        if (msg.type !== 'join' || typeof msg.room !== 'string') return peer.close(1008)
+        if (msg.resume && (msg.room === 'new' || msg.room === 'public')) return peer.close(1008)
+        if (!msg.resume && (msg.room === 'public' || rooms.get(msg.room.toUpperCase())?.isPublic)) {
+          if (!rushKey) return reject('Åpent løp krever spillerprofil.')
+          pendingJoin = msg
+          challenge = randomBytes(24).toString('hex')
+          return peer.send(JSON.stringify({ type: 'profile', challenge }))
+        }
       }
+      room = choose(msg.room)
+      const result = room?.join(peer, msg, now(), profile) ?? 'Fant ikke ledig rom. Kontroller romkoden.'
+      if (typeof result === 'string') return reject(result)
       player = result
       clearTimeout(deadline)
     })

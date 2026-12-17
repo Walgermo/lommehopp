@@ -4,6 +4,7 @@
   "buildCommand": "npm run build -- --mode public",
   "regions": ["arn1"],
   "functions": {
+    "api/rush.mjs": { "maxDuration": 300 },
     "api/game.mjs": {
       "includeFiles": "{dist/index.html,cards/**}",
       "maxDuration": 30

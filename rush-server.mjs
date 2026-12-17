@@ -3,7 +3,7 @@ import { attachRush } from './rooms.mjs'
 
 // The standalone host serves no files, scores or credentials. Require the
 // web app's exact origins here, even when the proxy rewrites the Host header.
-export function createRushHost(allow = process.env.RUSH_ORIGINS) {
+export function createRushHost(allow = process.env.RUSH_ORIGINS, path = '/ws/rush', pinnedKey) {
   const origins = (allow ?? '').split(',').map((value) => value.trim())
   for (const origin of origins) {
     const url = URL.parse(origin)
@@ -21,7 +21,22 @@ export function createRushHost(allow = process.env.RUSH_ORIGINS) {
     res.writeHead(healthy ? 200 : 404, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain' })
     res.end(healthy ? 'ok\n' : '')
   })
-  const stop = attachRush(server, { origins })
+  // Trust only the configured game server, never a URL from a join packet.
+  let pending
+  async function getKey() {
+    const url = new URL('/api/profile?rush=key', origins[0])
+    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(4500) })
+    if (!response.ok) throw Error('Profile service unavailable')
+    return (await response.json()).key
+  }
+  function rushKey() {
+    if (pinnedKey) return pinnedKey
+    return (pending ??= getKey().catch((error) => {
+      pending = null
+      throw error
+    }))
+  }
+  const stop = attachRush(server, { origins, path, rushKey })
   return {
     server,
     shutdown() {

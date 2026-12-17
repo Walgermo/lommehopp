@@ -71,7 +71,7 @@ Race 2–12 jumpers down 1,050 m of mountain in the same browser-based heat. Dra
 
 Fjordrush and solo Frikjøring share a 120 Hz ski simulation for carving, takeoff, air control, landing, six-point snow contact and articulated falls. Fjordrush adds drafting, bumps between racers and a two-second recovery on snow. A hard landing compresses the snow under the loaded edge. If you tumble, each body part leaves a mark when it touches down. At speed, a shallow entry lets you skim the surface. Raise the tip with ↓ to stay up or dip it with ↑ for an earlier splash. Once you splash into the fjord, the jumper resurfaces and the loose metal ski sinks. The server times every finish at the same water level.
 
-Run the [local server](#run-locally) and open **Meny → Fjordrush** or `/fjordrush.html`. Create a private room and copy its link, or join a public race. Everyone picks a nickname and a start position. The countdown begins when two are ready. The gondola drops you onto the snow before the start signal. You can practice alone while you wait.
+Run the [local server](#run-locally) and open **Meny → Fjordrush** or `/fjordrush.html`. Create a private room and copy its link, or join a public race with a player profile. Open races use the registered name. Private rooms and split screen welcome guests. The countdown begins when two are ready. The gondola drops you onto the snow before the start signal. You can practice alone while you wait.
 
 **Two players on one keyboard** choose **Delt skjerm** for a side-by-side race. Each player gets a separate camera on the same mountain. Local races run in the browser without a room code. Esc pauses both players. On a rematch, you swap starting lanes and keep your own side of the screen.
 
@@ -148,6 +148,7 @@ After building, run these checks with Chrome installed. Each starts its own loca
 | `node tools/touch-check.mjs` | Multi-touch, scoring and replay controls |
 | `node tools/check-recovery.mjs` | Lost connections, automatic resubmission and round counts |
 | `node tools/check-review.mjs` | Moderator replay and duplicate submission checks |
+| `node tools/check-rush-profile.mjs` | Registration and a shared race on desktop and touch with a local build |
 | `node tools/check-profile.mjs` | Guest play, registration, cross-device outfits and profile deletion |
 | `node tools/check-park.mjs` | Trick series, verified scoring and rankings in an isolated database |
 | `node tools/check-mobile.mjs` | Touch layouts, safe areas, multi-touch controls and rendering on emulated screens |

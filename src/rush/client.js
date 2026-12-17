@@ -1,6 +1,6 @@
 import { blendContact, sampleFinish } from './joints.js'
 // Reconnect only this tab, never copy the bearer token into an invitation.
-export function connect(join, { welcome, update, retry, error }) {
+export function connect(join, { welcome, update, retry, error, authorize }) {
   const url = new URL(import.meta.env?.VITE_RUSH_URL || '/ws/rush', location.href)
   if (url.protocol === 'http:') url.protocol = 'ws:'
   if (url.protocol === 'https:') url.protocol = 'wss:'
@@ -50,6 +50,19 @@ export function connect(join, { welcome, update, retry, error }) {
       const m = JSON.parse(e.data)
       if (m.type === 'error') return fail(m.message)
       clearTimeout(deadline)
+      if (m.type === 'profile') {
+        if (!authorize || join.token) return fail('Åpent løp krever spillerprofil.')
+        const socket = ws
+        deadline = setTimeout(disconnect, 13500)
+        authorize(m.challenge)
+          .then((ticket) => {
+            if (!closed && ws === socket) send({ type: 'profile', ticket })
+          })
+          .catch((err) => {
+            if (!closed && ws === socket) fail(err.message)
+          })
+        return
+      }
       deadline = setTimeout(disconnect, 2200)
       if (m.type === 'welcome') {
         attempt = 0

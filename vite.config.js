@@ -6,24 +6,35 @@ import { createApp } from './server.mjs'
 export default defineConfig(({ mode }) => {
   const local = mode !== 'public' && !process.env.VERCEL && !process.env.VERCEL_ENV
   const remote = rushOrigin(loadEnv(mode, process.cwd()).VITE_RUSH_URL)
-  const rush = local || Boolean(remote)
+  const preview = !remote && process.env.VERCEL_ENV === 'preview' && process.env.RUSH_PREVIEW === '1'
+  const rush = local || preview || Boolean(remote)
   const input = ['index.html', 'spillguide.html', 'triksparken.html']
   if (rush) input.push('fjordrush.html')
   return {
-    define: { __RUSH_ENABLED__: JSON.stringify(rush) },
+    define: {
+      __RUSH_ENABLED__: JSON.stringify(rush),
+      ...(preview && { 'import.meta.env.VITE_RUSH_URL': JSON.stringify('/api/rush') }),
+    },
     build: { rolldownOptions: { input } },
     plugins: [
       {
         name: 'local-scores',
         configurePreviewServer(dev) {
-          if (local && !remote && dev.httpServer) attachRush(dev.httpServer)
+          if (!local || remote || !dev.httpServer) return
+          const api = createApp({ dbPath: ':memory:' })
+          attachRush(dev.httpServer, { rushKey: api.rushKey })
+          dev.middlewares.use('/api/profile', (req, res) => {
+            req.url = req.originalUrl
+            api.emit('request', req, res)
+          })
+          dev.httpServer.once('close', () => api.emit('close'))
         },
         configureServer(dev) {
-          if (local && !remote && dev.httpServer) attachRush(dev.httpServer)
           const api = createApp({
             dbPath: ':memory:',
             readIndex: () => readFile(new URL('./index.html', import.meta.url), 'utf8'),
           })
+          if (local && !remote && dev.httpServer) attachRush(dev.httpServer, { rushKey: api.rushKey })
           dev.middlewares.use((req, res, next) =>
             req.url.startsWith('/api/') ||
             req.url.startsWith('/duell/') ||

@@ -1,3 +1,4 @@
+import { rushIssuer } from './rush-auth.mjs'
 import { profileRequest, profileStore, award } from './profiles.mjs'
 import { sqliteVault } from './vault.mjs'
 import { protection, Rejection } from './integrity.mjs'
@@ -351,6 +352,7 @@ async function serveFile(req, res, root, path) {
 export function createApp(options) {
   const handler = createHandler(options)
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, handler)
+  server.rushKey = handler.rushKey
   server.once('close', handler.close)
   return server
 }
@@ -383,6 +385,7 @@ export function createHandler({
   const boards = storage ?? (blob ? blobBoards() : onVercel ? null : leaderboard(path))
   const guard = boards && protection(boards, attemptNow, adminHash, season)
   const limit = rateLimit(trustProxy, now)
+  const issuer = boards && rushIssuer(boards.vault)
   const profileLimit = rateLimit(trustProxy, now)
   const accounts = profiles ?? (boards && profileStore(boards.vault,
     !dbPath && process.env.LH_SUPABASE_URL, !dbPath && process.env.LH_SUPABASE_SECRET))
@@ -434,12 +437,20 @@ export function createHandler({
       if (!boards && route.startsWith('/api/'))
         throw new Rejection(503, 'Topplisten er midlertidig utilgjengelig.')
       if (route === '/api/profile') {
+        if (req.method === 'GET' && url.searchParams.get('rush') === 'key')
+          return send(200, { key: await issuer.publicKey() })
         if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
         profileLimit(req)
         const owner = await guard.profileKey(req)
         const data = await readJSON(req, false)
         if (!data?.action) throw new Rejection(400, 'Mangler profilvalg.')
         try {
+          if (data.action === 'rush') {
+            if (typeof data.challenge !== 'string' || !/^[a-f0-9]{48}$/.test(data.challenge))
+              throw new Rejection(400, 'Ugyldig romforespørsel.')
+            const profile = await profileRequest(accounts, owner, { action: 'read' })
+            return send(200, { ticket: await issuer.issue(profile, data.challenge) })
+          }
           if (data.action === 'register' || data.action === 'save')
             await guard.issue(req, {name:data.name, start:0}, 'race')
           const profile = await profileRequest(accounts, owner, data, attemptNow())
@@ -584,6 +595,7 @@ export function createHandler({
       send(500, { error: 'Topplisten er midlertidig utilgjengelig.' })
     }
   }
+  handler.rushKey = issuer?.publicKey
   handler.close = () => boards?.close()
   return handler
 }

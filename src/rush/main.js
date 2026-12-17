@@ -1,3 +1,5 @@
+import { profileRequest, initialWardrobe } from '../profile-api.js'
+import { currentProfile, cacheProfile } from '../rewards.js'
 import { storage } from '../storage.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { wardrobeKey } from '../wardrobe.js'
@@ -389,7 +391,21 @@ function muteUI() {
 function formDisabled(value) {
   for (const el of $('join').elements) el.disabled = value
 }
-function enter(room) {
+let registerRoom
+function profileHint() {
+  const profile = currentProfile()
+  $('profileHint').textContent = profile
+    ? 'Åpent løp som ' + profile.name + ' · Valgfritt navn i privat rom.'
+    : 'Åpent løp krever profil. Spill som gjest i privat rom eller på delt skjerm.'
+  $('rushRegister').hidden = true
+}
+function offerRegistration(room) {
+  registerRoom = room
+  $('profileHint').textContent = 'Lagre navn, utstyr og fremgang i en spillerprofil. Har du en spillerkode, kan du hente profilen i hovedmenyen.'
+  $('rushRegister').hidden = false
+  $('rushRegister').focus()
+}
+async function enter(room, register = false) {
   const name = nickname($('nick').value)
   if (!name) {
     $('message').textContent = 'Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.'
@@ -401,14 +417,36 @@ function enter(room) {
     $('code').focus()
     return
   }
-  storage.setItem('nick', name)
+  profileHint()
+  if (room === 'public' && !register && !currentProfile()) return offerRegistration(room)
+  if (!currentProfile()) storage.setItem('nick', name)
   storage.setItem('rush-color', color)
   sound.unlock()
   formDisabled(true)
+  if (register) {
+    $('message').textContent = 'Oppretter profil …'
+    try {
+      const profile = await profileRequest('register', { name, wardrobe: initialWardrobe() })
+      cacheProfile(profile)
+      profileHint()
+    } catch (err) {
+      formDisabled(false)
+      $('message').textContent = err.status ? err.message : 'Kunne ikke opprette profil. Prøv på nytt.'
+      return
+    }
+  }
   $('message').textContent = 'Kobler til …'
   link = connect(
     { type: 'join', name, color, room, start: 0 },
     {
+      async authorize(challenge) {
+        try {
+          return await profileRequest('rush', { challenge })
+        } catch (err) {
+          if (err.status === 404) throw Error('Åpent løp krever spillerprofil.')
+          throw Error(err.status ? err.message : 'Kunne ikke bekrefte profilen. Prøv på nytt.')
+        }
+      },
       retry: () => toast('Prøver å koble til igjen …', 0),
       welcome(m) {
         myId = m.id
@@ -429,6 +467,7 @@ function enter(room) {
         lineup()
         $('settings').close()
         $('message').textContent = message
+        if (message === 'Åpent løp krever spillerprofil.') offerRegistration(room)
         toast('')
       },
     },
@@ -446,7 +485,8 @@ function setup() {
   split = bindSplit({
     view, sound, mode, raceCue, launchFrame, getCourse: () => course, getColor: () => color,
   })
-  $('nick').value = nickname(storage.getItem('nick'))
+  $('nick').value = currentProfile()?.name || nickname(storage.getItem('nick'))
+  $('rushRegister').onclick = () => enter(registerRoom, true)
   if (invited) $('code').value = invited.slice(0, 6)
   const labels = ['Rød', 'Blå', 'Grønn', 'Oransje', 'Lilla', 'Marineblå']
   if (useWardrobe) {
@@ -474,6 +514,7 @@ function setup() {
   })
   $('nick').oninput = () => { $('message').textContent = '' }
   $('code').oninput = () => {
+    profileHint()
     const code = $('code').value.trim().toUpperCase()
     $('public').querySelector('span').textContent = code ? 'Bli med i rommet' : 'Dagens fjord · Åpent løp'
     $('enter').hidden = !code

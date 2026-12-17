@@ -1,0 +1,40 @@
+// Muted, isolated browser sessions and a disposable local database only.
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { chromium } from 'playwright'
+import { createApp } from '../server.mjs'
+import { attachRush } from '../rooms.mjs'
+const app = createApp({ dbPath: ':memory:', dist: process.env.GAME_DIST })
+const stop = attachRush(app)
+app.listen(0, '127.0.0.1')
+await once(app, 'listening')
+const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
+const errors = []
+try {
+  async function player(name, width, height) {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: width < 600 })
+    page.setDefaultTimeout(12000)
+    page.on('pageerror', (e) => errors.push(e.message))
+    await page.addInitScript(() => localStorage.setItem('sound', 'off'))
+    await page.goto('http://127.0.0.1:' + app.address().port + '/fjordrush.html')
+    await page.fill('#nick', name)
+    await page.click('#public')
+    await page.waitForSelector('#rushRegister')
+    assert.equal(await page.evaluate(() => localStorage.getItem('lh-profile-v1')), null)
+    await page.click('#rushRegister')
+    await page.waitForSelector('#ready')
+    return page
+  }
+  const a = await player('Siri', 1280, 800)
+  const b = await player('Ola', 390, 844)
+  assert.equal(a.url(), b.url())
+  await a.waitForSelector('#roster div:nth-child(2)')
+  await Promise.all([a, b].map((p) => p.click('#ready')))
+  await Promise.all([a, b].map((p) => p.waitForSelector('body[data-view=race] #hud')))
+  assert.deepEqual(errors, [])
+  console.log('Desktop and touch profiles registered, same WebSocket room and race.')
+} finally {
+  await browser.close()
+  stop()
+  app.close()
+}

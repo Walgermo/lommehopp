@@ -4,12 +4,18 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { WebSocket } from 'ws'
 import { dailySeed } from '../src/freeride.js'
+import { rushIssuer } from '../rush-auth.mjs'
 import { attachRush } from '../rooms.mjs'
 
 async function fixture(t, wallTime) {
   let offset = 0
   const server = createServer()
-  const stop = attachRush(server, { wallTime, now: () => performance.now() + offset })
+  const issuer = rushIssuer({ update: (_, fn) => fn(null) })
+  const stop = attachRush(server, {
+    rushKey: issuer.publicKey,
+    wallTime,
+    now: () => performance.now() + offset,
+  })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => {
@@ -18,7 +24,7 @@ async function fixture(t, wallTime) {
   })
   const host = '127.0.0.1:' + server.address().port
   const url = 'ws://' + host + '/ws/rush'
-  async function join(name, room = 'new', token) {
+  async function join(name, room = 'new', token, resume = false) {
     const peer = new WebSocket(url, { origin: 'http://' + host })
     const send = (msg) => peer.send(JSON.stringify(msg))
     const next = async (match) => {
@@ -30,9 +36,14 @@ async function fixture(t, wallTime) {
       }
     }
     await once(peer, 'open')
-    send({ type: 'join', room, name, color: '#aabbcc', token })
-    const welcome = await next((m) => m.type === 'welcome' || m.type === 'error')
-    return { ...welcome, peer, send, state: (match) => next((m) => m.type === 'state' && match(m)) }
+    send({ type: 'join', room, name, color: '#aabbcc', token, resume })
+    let response = await next(() => true)
+    if (response.type === 'profile') {
+      const ticket = await issuer.issue({ id: name, name }, response.challenge)
+      send({ type: 'profile', ticket })
+      response = await next(() => true)
+    }
+    return { ...response, peer, send, state: (match) => next((m) => m.type === 'state' && match(m)) }
   }
   return { url, join, advance: (ms) => (offset += ms) }
 }
@@ -90,7 +101,7 @@ test('Reconnect preserves the rider for five seconds and late joiners only spect
   b.peer.close()
   await a.state((m) => m.players.some((p) => p.id === b.id && !p.connected))
   advance(2000)
-  const resumed = await join('Other', a.room, b.token)
+  const resumed = await join('Other', a.room, b.token, true)
   assert.equal(resumed.id, b.id)
   const late = await join('Ada', a.room)
   const state = await late.state((m) => m.phase === 'race')

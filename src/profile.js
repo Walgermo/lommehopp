@@ -1,5 +1,5 @@
 import './profile.css'
-import { playableWardrobe, playable } from './wardrobe-play.js'
+import { profileRequest as request, initialWardrobe } from './profile-api.js'
 import { storage, sessionOnly } from './storage.js'
 import { player } from './ranking.js'
 import { currentProfile, cacheProfile, forgetProfile } from './rewards.js'
@@ -15,25 +15,6 @@ const playerKey = 'lh-player-v1'
 const dirty = 'lh-outfit-dirty'
 const oslo = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' })
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-
-async function request(action, body = {}, key = player()) {
-  const response = await fetch('/api/profile', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...body }),
-    signal: AbortSignal.timeout(8500),
-  })
-  const data = await response.json()
-  if (!response.ok) throw Object.assign(Error(data.error), { status: response.status })
-  return data.profile
-}
-
-// After deletion, keep local designs but only register colors available to a new player.
-function initialWardrobe() {
-  const wardrobe = playableWardrobe()
-  wardrobe.slots = wardrobe.slots.map((item) => item && playable(item))
-  return wardrobe
-}
 
 function render() {
   const profile = currentProfile()

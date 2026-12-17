@@ -164,6 +164,21 @@ header > * {
   padding: 0;
   box-shadow: inset 0 0 0 1px #ffffff45;
 }
+#tools #menu {
+  width: auto;
+  padding: 0 10px;
+  gap: 8px;
+}
+#menu kbd {
+  font: 700 14px Barlow, sans-serif;
+  border: 1px solid #ffffff85;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 2px 5px;
+}
+@media (pointer: coarse), (max-width: 560px) {
+  #menu kbd { display: none; }
+}
 #tools [aria-expanded='true'] {
   background: white;
   color: var(--ink);
@@ -313,6 +328,13 @@ fieldset {
   align-items: center;
   margin: 9px 0;
   justify-content: space-between;
+}
+#profileHint {
+  font-size: 15px;
+  color: #395878;
+}
+#rushRegister {
+  width: 100%;
 }
 #message:not(:empty) {
   font-weight: 700;
