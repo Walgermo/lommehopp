@@ -1,3 +1,4 @@
+import { translatePage, t as tr } from './i18n.js'
 import controls from './photo.html?raw'
 import './photo.css'
 import { clamp } from './physics.js'
@@ -7,6 +8,7 @@ export function photoMode(canvas, invalidate, draw) {
   const $ = (id) => document.getElementById(id)
   document.body.insertAdjacentHTML('beforeend', controls)
   const dialog = $('photo')
+  translatePage(dialog)
   dialog.querySelector('.dismiss').onclick = () => dialog.close()
   const hint = $('photoHint')
   const pointers = new Map()
@@ -14,8 +16,8 @@ export function photoMode(canvas, invalidate, draw) {
   function reset() {
     view = { azimuth: 0, elevation: 0.16, zoom: 1 }
     hint.textContent = matchMedia('(pointer: coarse)').matches
-      ? 'Dra for å rotere · Klyp for å zoome'
-      : 'Dra eller bruk piltastene · Rull for å zoome'
+      ? tr('Dra for å rotere · Klyp for å zoome')
+      : tr('Dra eller bruk piltastene · Rull for å zoome')
     invalidate()
   }
   function adjust(x, y, zoom = 1) {
@@ -98,7 +100,7 @@ export function photoMode(canvas, invalidate, draw) {
     draw()
     canvas.toBlob((blob) => {
       if (!blob) {
-        hint.textContent = 'Kunne ikke lagre bildet. Prøv igjen.'
+        hint.textContent = tr('Kunne ikke lagre bildet. Prøv igjen.')
         return
       }
       const link = document.createElement('a')
@@ -106,7 +108,7 @@ export function photoMode(canvas, invalidate, draw) {
       link.download = 'Lommehopp-' + Date.now() + '.png'
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 30000)
-      hint.textContent = 'Nedlasting startet'
+      hint.textContent = tr('Nedlasting startet')
     })
   }
   return () => (dialog.open ? view : null)

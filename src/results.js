@@ -1,7 +1,9 @@
-import { formatPoints } from './jump-score.js'
+import { decimal, t as tr } from './i18n.js'
+import { formatPoints as score } from './jump-score.js'
+const formatPoints = (value) => score(value, decimal)
 
 const el = (id) => document.getElementById(id)
-const distance = (cm) => (cm / 100).toFixed(2).replace('.', ',') + ' m'
+const distance = (cm) => (cm / 100).toFixed(2).replace('.', decimal) + ' m'
 const signed = (n) => (n > 0 ? '+' : '') + formatPoints(n).replace('-', '−')
 const stat = (label, text) => {
   const cell = document.createElement('div')
@@ -45,9 +47,9 @@ export function showJump(score, reduced) {
     tally = { total: score.total }
   }
   el('pointsSplit').replaceChildren(
-    stat('Lengde', formatPoints(score.distance)),
-    stat('Stil', formatPoints(score.style)),
-    stat('Vind', signed(score.wind)),
+    stat(tr('Lengde'), formatPoints(score.distance)),
+    stat(tr('Stil'), formatPoints(score.style)),
+    stat(tr('Vind'), signed(score.wind)),
   )
   const judges = score.marks.map((mark, i) => {
     const dropped = score.dropped.includes(i)
@@ -55,7 +57,7 @@ export function showJump(score, reduced) {
     cell.textContent = formatPoints(mark)
     cell.setAttribute(
       'aria-label',
-      'Dommer ' + (i + 1) + ', ' + cell.textContent + (dropped ? ', strøket' : ''),
+      tr('Dommer ') + (i + 1) + ', ' + cell.textContent + (dropped ? tr(', strøket') : ''),
     )
     cell.style.setProperty('--i', i)
     return cell
@@ -67,30 +69,30 @@ export function showFall(score, free) {
   el('fallAir').hidden = score?.airBonus == null
   el('headBonus').hidden = !score?.headFirst
   if (!score) {
-    el('fallTitle').textContent = 'Fallpoeng'
+    el('fallTitle').textContent = tr('Fallpoeng')
     el('fallData').replaceChildren()
     return
   }
   if (!free) {
-    el('resultTitle').textContent = score.total + ' fallpoeng'
+    el('resultTitle').textContent = score.total + tr(' fallpoeng')
   }
   el('fallTitle').textContent = free
-    ? score.total + ' fallpoeng'
+    ? score.total + tr(' fallpoeng')
     : score.headFirst
-      ? score.base + ' grunnpoeng'
+      ? score.base + tr(' grunnpoeng')
       : score.degrees >= 360
-        ? 'Rundkast!'
-        : 'Fallet i tall'
+        ? tr('Rundkast!')
+        : tr('Fallet i tall')
   if (score.airBonus != null)
     el('fallAir').replaceChildren(
-      stat('Maks høyde', score.heightCm + ' cm'),
-      stat('I lufta', score.airCm + ' cm'),
-      stat('Luftbonus', '+' + score.airBonus + ' p'),
+      stat(tr('Maks høyde'), score.heightCm + ' cm'),
+      stat(tr('I lufta'), score.airCm + ' cm'),
+      stat(tr('Luftbonus'), '+' + score.airBonus + ' p'),
     )
   el('fallData').replaceChildren(
-    stat('Fallengde', distance(score.cm)),
-    stat('Støt', (score.speed / 10).toFixed(1).replace('.', ',') + ' km/t'),
-    stat('Rotasjon', score.degrees + '°'),
+    stat(tr('Fallengde'), distance(score.cm)),
+    stat(tr('Støt'), (score.speed / 10).toFixed(1).replace('.', decimal) + tr(' km/t')),
+    stat(tr('Rotasjon'), score.degrees + '°'),
   )
 }
 
@@ -99,20 +101,22 @@ export function boardLine(row, details, fall) {
   line.className = 'breakdown'
   line.textContent = fall
     ? [
-        details.course,
+        tr(details.course),
         distance(details.cm),
         details.degrees + '°',
         ...(details.airBonus
           ? [
-              'Høyde ' + details.heightCm + ' cm',
-              'I lufta ' + details.airCm + ' cm',
+              tr('Høyde ') + details.heightCm + ' cm',
+              tr('I lufta ') + details.airCm + ' cm',
               '+' + details.airBonus + ' p',
             ]
           : []),
-        ...(details.headFirst ? ['Hodestups ×1,5'] : []),
+        ...(details.headFirst ? [tr('Hodestups ×1,5')] : []),
       ].join(' · ')
-    : [distance(details.cm), 'Stil ' + formatPoints(details.style), 'Vind ' + signed(details.wind)].join(
-        ' · ',
-      )
+    : [
+        distance(details.cm),
+        tr('Stil ') + formatPoints(details.style),
+        tr('Vind ') + signed(details.wind),
+      ].join(' · ')
   row.append(line)
 }

@@ -1,3 +1,4 @@
+import { language, decimal, translatePage, t as tr } from './i18n.js'
 import './drop.css'
 import { setupProfile } from './profile.js'
 import { modeHelp } from './mode-help.js'
@@ -74,8 +75,8 @@ function boardFor(sport, seed) {
     competition,
     rankingQuery: sport === 'jump' ? competition + '&scoring=points' : competition,
     fallQuery: (competition || '?sport=race') + '&scoring=fall',
-    course: seeded ? 'Frikjøring · ' + mountainName(seed) + ' · ' + seed
-      : sport === 'jump' ? 'Hoppbakke · Hagehoppet' : 'Fjellside · Granskaret',
+    course: seeded ? tr('Frikjøring · ') + mountainName(seed) + ' · ' + seed
+      : sport === 'jump' ? tr('Hoppbakke · Hagehoppet') : tr('Fjellside · Granskaret'),
   }
 }
 const currentBoard = boardFor(sport, seed)
@@ -98,6 +99,10 @@ const modes = all('#sports > a[data-sport]')
 if (__RUSH_ENABLED__) {
   const link = $('rushLink')
   link.href = '/fjordrush.html'
+  const picker = $('pickerRush')
+  picker.dataset.href = link.getAttribute('href')
+  picker.prepend(link.querySelector('svg').cloneNode(true))
+  picker.hidden = false
   link.removeAttribute('aria-disabled')
   link.querySelector('.coming').textContent = 'Beta'
 }
@@ -106,15 +111,15 @@ if (free || jump) $('modeHelp').innerHTML = modeHelp(jump, free && !endless)
 if (free) {
   document.body.classList.add('freeride')
   setupRideMusic($('rideMusic'), $('rideVolume'), $('ridePercent'))
-  document.querySelector('.meta').innerHTML = '<b>' + mountain.name + '</b> <i></i> 67,2 m'
+  document.querySelector('.meta').innerHTML = '<b>' + mountain.name + '</b> <i></i> ' + tr('67,2 m')
   $('route').hidden = false
-  $('rid').textContent = (seed === dailySeed() ? 'Dagens fjell' : 'Fjell') + ' · ' + seed
+  $('rid').textContent = (seed === dailySeed() ? tr('Dagens fjell') : tr('Fjell')) + ' · ' + seed
   $('reroll').href = '/?fri=' + (100000 + ((seed - 100000 + 1 + Math.floor(Math.random() * 899999)) % 900000))
   $('best').textContent = '– p'
   document.querySelector('.record use').setAttribute('href', '#trophy')
-  document.querySelector('.record .cap').textContent = 'Lokal rekord'
-  $('share').lastChild.textContent = 'Del tur'
-  $('card').alt = 'Delingskort med poengene dine'
+  document.querySelector('.record .cap').textContent = tr('Lokal rekord')
+  $('share').lastChild.textContent = tr('Del tur')
+  $('card').alt = tr('Delingskort med poengene dine')
 }
 if (endless) {
   document.querySelector('.meta').innerHTML = '<b>' + mountain.name + '</b> <i></i> 10 min'
@@ -124,18 +129,18 @@ $('pop').hidden = jump
 if (jump) {
   document.querySelector('.meta').innerHTML = '<b>Hagehoppet</b> <i></i> 3 m'
   $('slider').step = 1
-  $('minus').ariaLabel = 'Lavere startbom'
-  $('plus').ariaLabel = 'Høyere startbom'
-  $('turnL').textContent = '↓ Løft'
-  $('turnR').textContent = '↑ Senk'
-  $('turnL').ariaLabel = 'Løft skituppen'
-  $('turnR').ariaLabel = 'Senk skituppen'
+  $('minus').ariaLabel = tr('Lavere startbom')
+  $('plus').ariaLabel = tr('Høyere startbom')
+  $('turnL').textContent = tr('↓ Løft')
+  $('turnR').textContent = tr('↑ Senk')
+  $('turnL').ariaLabel = tr('Løft skituppen')
+  $('turnR').ariaLabel = tr('Senk skituppen')
   $('wind').hidden = false
   showWind(EDGE)
   $('best').textContent = '– p'
-  $('share').lastChild.textContent = 'Del hopp'
+  $('share').lastChild.textContent = tr('Del hopp')
   $('resultTitle').style.textTransform = 'none'
-  $('card').alt = 'Delingskort med hoppoengene dine'
+  $('card').alt = tr('Delingskort med hoppoengene dine')
   document.querySelector('.stats').innerHTML =
     '<div>Toppfart<b id="top"></b></div><div>Sats<b id="jump"></b></div><div>Lengde<b id="distance"></b></div>'
 }
@@ -149,19 +154,19 @@ try {
   scene = makeScene($('view'), jump, mountain)
   graphics(scene)
 } catch (e) {
-  $('loading').textContent = 'Spillet trenger WebGL 2. Prøv å slå på maskinvareakselerasjon i nettleseren.'
+  $('loading').textContent = tr('Spillet trenger WebGL 2. Prøv å slå på maskinvareakselerasjon i nettleseren.')
   throw e
 }
-const metres = (cm) => (cm / 100).toFixed(2).replace('.', ',') + ' m'
+const metres = (cm) => (cm / 100).toFixed(2).replace('.', decimal) + ' m'
 const clock = (ms, discipline = sport) =>
   discipline === 'tur' || discipline === 'fri'
-    ? ms.toLocaleString('nb-NO') + ' p'
+    ? ms.toLocaleString(language) + ' p'
     : discipline === 'jump'
-      ? formatPoints(ms) + ' p'
+      ? formatPoints(ms, decimal) + ' p'
       : Math.floor(ms / 60000) +
         ':' +
         String(Math.floor(ms / 1000) % 60).padStart(2, '0') +
-        ',' +
+        decimal +
         String(ms % 1000).padStart(3, '0')
 let resized = true,
   orbitTime = 0,
@@ -201,7 +206,7 @@ function setSound() {
   $('audio').dataset.enabled = String(sound.enabled)
   for (const button of [$('audio'), $('modeSound')]) {
     button.querySelector('use').setAttribute('href', sound.enabled ? '#speaker' : '#silent')
-    button.ariaLabel = sound.enabled ? 'Slå av lyd' : 'Slå på lyd'
+    button.ariaLabel = sound.enabled ? tr('Slå av lyd') : tr('Slå på lyd')
   }
 }
 setSound()
@@ -320,7 +325,7 @@ function select({ model, color, outfit }) {
   scene.setColor(color)
   $('modelIcon').src = '/models/' + model + '.png'
   $('choose').style.setProperty('--suit', color)
-  $('choose').title = 'Skistua · ' + (outfit ? 'Min hopper' : models[model][0])
+  $('choose').title = tr('Skistua · ') + (outfit ? tr('Min hopper') : tr(models[model][0]))
   resized = true
 }
 function refreshSkier() {
@@ -343,7 +348,7 @@ $('pickerBuilder').onclick = $('menuBuilder').onclick = $('choose').onclick = as
     if (collection.open && !workshop) workshop = createWorkshop(collection, sound.workshopBus)
   } catch (error) {
     console.error(error)
-    collection.querySelector('span').textContent = 'Kunne ikke åpne Skistua. Lukk og prøv igjen.'
+    collection.querySelector('span').textContent = tr('Kunne ikke åpne Skistua. Lukk og prøv igjen.')
   }
 }
 refreshSkier()
@@ -354,14 +359,14 @@ function place(v) {
   $('slider').value = start
   $('slider').ariaValueText =
     start === 0
-      ? 'Midten'
-      : Math.round(Math.abs(start) * METRE * 100) + ' cm til ' + (start < 0 ? 'venstre' : 'høyre')
+      ? tr('Midten')
+      : Math.round(Math.abs(start) * METRE * 100) + tr(' cm til ') + (start < 0 ? tr('venstre') : tr('høyre'))
   if (!jump)
     document.querySelector('.aim label').textContent =
-      start === 0 ? 'Velg startposisjon' : $('slider').ariaValueText
+      start === 0 ? tr('Velg startposisjon') : $('slider').ariaValueText
   if (jump) {
     document.querySelector('.aim label').textContent = $('slider').ariaValueText =
-      'Startbom ' + (10 + start) + ' av 19'
+      tr('Startbom ') + (10 + start) + tr(' av 19')
   }
   r = createRun(start)
 }
@@ -373,13 +378,13 @@ $('music').onclick = () => {
 }
 $('chase').hidden = jump
 function updateOptions() {
-  $('music').querySelector('span').textContent = 'Musikk · ' + (sound.music ? 'På' : 'Av')
+  $('music').querySelector('span').textContent = tr('Musikk · ') + (sound.music ? tr('På') : tr('Av'))
   $('music').setAttribute('aria-pressed', String(sound.music))
   $('rideVolume').disabled = !sound.music
-  $('chase').querySelector('span').textContent = 'Kamera · ' + (scene.settings.near ? 'Nært' : 'Oversikt')
-  $('voices').querySelector('span').textContent = 'Rop ved fall · ' + (sound.voices ? 'På' : 'Av')
+  $('chase').querySelector('span').textContent = tr('Kamera · ') + (scene.settings.near ? tr('Nært') : tr('Oversikt'))
+  $('voices').querySelector('span').textContent = tr('Rop ved fall · ') + (sound.voices ? tr('På') : tr('Av'))
   $('voices').setAttribute('aria-pressed', String(sound.voices))
-  $('motion').querySelector('span').textContent = 'Fartsuskarphet · ' + (scene.settings.blur ? 'På' : 'Av')
+  $('motion').querySelector('span').textContent = tr('Fartsuskarphet · ') + (scene.settings.blur ? tr('På') : tr('Av'))
   $('motion').setAttribute('aria-pressed', String(scene.settings.blur))
 }
 $('voices').onclick = () => {
@@ -424,7 +429,7 @@ if (touch.matches) {
   }
   if (!free)
     document.querySelector('#info ol+p').textContent =
-      'Trykk på pause for flere valg. Den runde pilen tar deg tilbake til start.'
+      tr('Trykk på pause for flere valg. Den runde pilen tar deg tilbake til start.')
 }
 if (jump) {
   document
@@ -440,10 +445,12 @@ document
     'beforeend',
     '<li><b>Beste fall.</b> Alle grener deler én toppliste for fall. Du får poeng for støt, fallengde og rotasjon. Høyde og lengde i lufta etter krasjet gir bonus. Lander du på hodet først, får du 1,5 ganger fallpoengene.</li>',
   )
+translatePage($('info'))
+translatePage(document.querySelector('.stats'))
 function showWind(s) {
   const { along, cross } = jumpWind(s)
-  const direction = Math.abs(along) < 0.1 ? 'Sidevind' : along < 0 ? 'Motvind' : 'Medvind'
-  const label = direction + ' · ' + Math.hypot(along, cross).toFixed(1).replace('.', ',') + ' m/s'
+  const direction = Math.abs(along) < 0.1 ? tr('Sidevind') : along < 0 ? tr('Motvind') : tr('Medvind')
+  const label = direction + ' · ' + Math.hypot(along, cross).toFixed(1).replace('.', decimal) + ' m/s'
   const el = $('wind')
   if (el.querySelector('span').textContent !== label) el.querySelector('span').textContent = label
   el.querySelector('svg').style.transform = 'rotate(' + Math.atan2(cross, along).toFixed(2) + 'rad)'
@@ -467,9 +474,9 @@ function change(next) {
   $('steer').hidden = replay || mode !== 'run' || (jump && !r.took)
   $('takeoff').hidden = !jump || mode !== 'run' || replay || r.took
   $('replayCamera').hidden = !replay || mode !== 'run'
-  $('exitReplay').textContent = 'Avslutt reprise'
+  $('exitReplay').textContent = tr('Avslutt reprise')
   $('exitReplay').hidden = !replay || mode === 'result'
-  $('lapLabel').textContent = replay ? 'Reprise' : jump ? 'Til kanten' : free ? 'Poeng' : 'Tid'
+  $('lapLabel').textContent = replay ? tr('Reprise') : jump ? tr('Til kanten') : free ? tr('Poeng') : tr('Tid')
 }
 let cuts = [],
   cancelFilm,
@@ -481,8 +488,8 @@ function setReplayCamera(choice) {
   cameraChoice = choice
   const label = cameras[choice]
   cameraButton.querySelector('span').textContent = label
-  cameraButton.ariaLabel = 'Bytt reprisekamera, nå ' + label
-  cameraButton.title = 'Bytt kamera (C)'
+  cameraButton.ariaLabel = tr('Bytt reprisekamera, nå ') + label
+  cameraButton.title = tr('Bytt kamera (C)')
 }
 cameraButton.onclick = () =>
   setReplayCamera(cameraNames[(cameraNames.indexOf(cameraChoice) + 1) % cameraNames.length])
@@ -531,7 +538,7 @@ $('movie').onclick = () => {
       exitMovie()
       if (!blob) {
         $('movieNote').hidden = false
-        $('movieNote').textContent = 'Du kan se filmen her, men nettleseren støtter ikke lagring.'
+        $('movieNote').textContent = tr('Du kan se filmen her, men nettleseren støtter ikke lagring.')
         return
       }
       const filename =
@@ -581,8 +588,8 @@ async function requestStart() {
   const id = attempt, name = playerName, position = start, model = selectedModel
   clear()
   $('drop').disabled = true
-  const timer = setTimeout(() => { $('dropText').textContent = 'Kobler til …' }, 250)
-  let label = 'Slipp hopperen'
+  const timer = setTimeout(() => { $('dropText').textContent = tr('Kobler til …') }, 250)
+  let label = tr('Slipp hopperen')
   try {
     const auth = await openRun(competition, name, position, model)
     if (id !== attempt || document.hidden || document.querySelector('dialog[open]') ||
@@ -594,7 +601,7 @@ async function requestStart() {
       askName(true)
       $('nick').setCustomValidity(error.message)
       $('nick').reportValidity()
-    } else label = error.status === 429 ? 'Vent litt og prøv igjen' : 'Ingen kontakt · prøv igjen'
+    } else label = error.status === 429 ? tr('Vent litt og prøv igjen') : tr('Ingen kontakt · prøv igjen')
     return
   } finally {
     clearTimeout(timer)
@@ -638,7 +645,7 @@ function drop(again = false, staged = false) {
   paused = false
   if (jump) {
     $('push').disabled = false
-    $('pushLabel').textContent = 'Sats · ett trykk'
+    $('pushLabel').textContent = tr('Sats · ett trykk')
   }
   if (staged) {
     duration = played || quietMotion.matches ? 2 : 2.65
@@ -666,7 +673,7 @@ function pop() {
 // One thumb owns the pad through takeoff. The other can still steer.
 const hopButton = $('pop')
 if (touch.matches)
-  hopButton.setAttribute('aria-description', 'Hold for å løfte skituppen. Dra opp for å senke den.')
+  hopButton.setAttribute('aria-description', tr('Hold for å løfte skituppen. Dra opp for å senke den.'))
 hopButton.onpointerdown = (e) => {
   if (!touch.matches) return pop()
   if (jump || mode !== 'run' || paused || replay) return
@@ -714,23 +721,23 @@ function finish() {
   }
   $('resultLabel').textContent = won
     ? personal
-      ? 'Ny lokal rekord'
+      ? tr('Ny lokal rekord')
       : jump
-        ? 'Stående landing'
-        : 'I mål'
+        ? tr('Stående landing')
+        : tr('I mål')
     : jump
-      ? 'Fall · hoppet teller ikke'
+      ? tr('Fall · hoppet teller ikke')
       : free
-        ? 'Brutt · ' + clock(r.points) + ' før fallet'
-        : 'Brutt etter ' + clock(r.ms)
-  $('resultTitle').textContent = won ? clock(score) : r.reason
+        ? tr('Brutt · ') + clock(r.points) + tr(' før fallet')
+        : tr('Brutt etter ') + clock(r.ms)
+  $('resultTitle').textContent = won ? clock(score) : tr(r.reason)
   if (endless) {
-    const label = r.status === 'crash' ? r.reason : r.manual ? 'Tur avsluttet' : 'Tiden er ute'
-    $('resultLabel').textContent = (personal ? 'Ny lokal rekord · ' : '') + label
+    const label = r.status === 'crash' ? tr(r.reason) : r.manual ? tr('Tur avsluttet') : tr('Tiden er ute')
+    $('resultLabel').textContent = (personal ? tr('Ny lokal rekord · ') : '') + label
     $('resultTitle').textContent = clock(score)
   }
   $('distance').textContent = metres(Math.round(Math.min(LENGTH, r.s) * METRE * 100))
-  $('top').textContent = Math.round(r.top * KPH) + ' km/t'
+  $('top').textContent = Math.round(r.top * KPH) + tr(' km/t')
   $('jump').textContent = metres(Math.round(r.longest * METRE * 100))
   if (jump) {
     $('distance').textContent = metres(r.cm)
@@ -739,36 +746,36 @@ function finish() {
     const angle = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
     const cue =
       gap === null
-        ? 'Prøv å satse 10 cm før kanten.'
+        ? tr('Prøv å satse 10 cm før kanten.')
         : timingPhase(cmToEdge(r.trigger)) === 'early'
-          ? 'Sats litt senere, rundt 10 cm før kanten.'
+          ? tr('Sats litt senere, rundt 10 cm før kanten.')
           : timingPhase(cmToEdge(r.trigger)) === 'late'
-            ? 'Sats litt tidligere, rundt 10 cm før kanten.'
+            ? tr('Sats litt tidligere, rundt 10 cm før kanten.')
             : angle < 14
-              ? 'Løft tuppen mot 15° tidligere i svevet.'
+              ? tr('Løft tuppen mot 15° tidligere i svevet.')
               : angle > 16
-                ? 'Prøv litt lavere vinkel i svevet.'
+                ? tr('Prøv litt lavere vinkel i svevet.')
                 : !won
-                  ? 'Prøv én bom lavere for en mykere landing.'
+                  ? tr('Prøv én bom lavere for en mykere landing.')
                   : r.gate < 19
-                    ? 'Prøv én bom høyere med samme timing.'
-                    : 'Fin balanse. Prøv å finne 15° enda tidligere.'
+                    ? tr('Prøv én bom høyere med samme timing.')
+                    : tr('Fin balanse. Prøv å finne 15° enda tidligere.')
     $('technique').hidden = false
     $('technique').textContent =
-      'Bom ' +
+      tr('Bom ') +
       r.gate +
       ' · ' +
-      (gap === null ? 'Uten sats' : 'Sats ' + gap + ' cm før kanten') +
+      (gap === null ? tr('Uten sats') : tr('Sats ') + gap + tr(' cm før kanten')) +
       ' · ' +
       angle +
-      '° ved landing. ' +
+      tr('° ved landing. ') +
       cue
-    $('jump').textContent = r.trigger === null ? 'Ingen' : Math.round(r.quality * 100) + ' %'
+    $('jump').textContent = r.trigger === null ? tr('Ingen') : Math.round(r.quality * 100) + ' %'
   }
   $('share').hidden = !won
   if (violent) {
     $('crashScore').hidden = false
-    if (!endless) $('resultLabel').textContent = r.reason
+    if (!endless) $('resultLabel').textContent = tr(r.reason)
     if (!fallDetails && scene.fall?.settled) fallDetails = scene.fall.score()
     showFall(fallDetails, endless)
   }
@@ -777,29 +784,29 @@ function finish() {
     if (free || (jump && !legacyDuel))
       $('duelResult').textContent =
         score === targetMs
-          ? 'Uavgjort!'
+          ? tr('Uavgjort!')
           : score > targetMs
-            ? 'Du vant med ' + clock(score - targetMs) + '!'
-            : 'Du manglet ' + clock(targetMs - score) + '.'
+            ? tr('Du vant med ') + clock(score - targetMs) + '!'
+            : tr('Du manglet ') + clock(targetMs - score) + '.'
     else if (jump) {
       $('duelResult').textContent =
         r.cm === targetMs
-          ? 'Dødt løp!'
+          ? tr('Dødt løp!')
           : r.cm > targetMs
-            ? 'Du hoppet ' + metres(r.cm - targetMs) + ' lenger!'
-            : 'Du manglet ' + metres(targetMs - r.cm) + '.'
+            ? tr('Du hoppet ') + metres(r.cm - targetMs) + tr(' lenger!')
+            : tr('Du manglet ') + metres(targetMs - r.cm) + '.'
     } else {
-      const seconds = (Math.abs(targetMs - r.ms) / 1000).toFixed(3).replace('.', ',')
+      const seconds = (Math.abs(targetMs - r.ms) / 1000).toFixed(3).replace('.', decimal)
       $('duelResult').textContent =
         r.ms === targetMs
-          ? 'Dødt løp!'
+          ? tr('Dødt løp!')
           : r.ms < targetMs
-            ? 'Du slo tiden med ' + seconds + ' s!'
-            : 'Du var ' + seconds + ' s bak.'
+            ? tr('Du slo tiden med ') + seconds + ' s!'
+            : tr('Du var ') + seconds + tr(' s bak.')
     }
   }
   if (won && !replay && runName && mode !== 'coast') sendScore()
-  if (!replay) cuts = highlights(frames, mountain)
+  if (!replay) cuts = highlights(frames, mountain).map(cut => ({ ...cut, title: tr(cut.title) }))
   orbitTime = 0
   completeAt = 0
   if (!replay && (!points || quietMotion.matches)) completeScore()
@@ -868,12 +875,12 @@ function setBoard(type, period = 'day') {
   for (const el of all('[data-board]')) el.setAttribute('aria-pressed', String(el.dataset.board === type))
   document.querySelector('#board small').textContent =
     type === 'fall'
-      ? 'Beste fall per navn · Norsk tid'
+      ? tr('Beste fall per navn · Norsk tid')
       : type === 'legacy'
-        ? 'Tidligere hopp mangler stil- og vinddata.'
+        ? tr('Tidligere hopp mangler stil- og vinddata.')
         : type === 'distance'
-          ? 'Lengste landede hopp per navn · Norsk tid'
-          : activeBoard.sport === 'race' ? 'Beste tid per navn · Norsk tid' : 'Beste poengsum per navn · Norsk tid'
+          ? tr('Lengste landede hopp per navn · Norsk tid')
+          : activeBoard.sport === 'race' ? tr('Beste tid per navn · Norsk tid') : tr('Beste poengsum per navn · Norsk tid')
   loadBoard(period)
 }
 for (const el of all('[data-board]'))
@@ -888,7 +895,7 @@ transfer(() => $('save').requestSubmit())
 let playerName = nickname(storage.getItem('nick'))
 let startAfterName = false
 function showPlayer() {
-  $('editPlayer').textContent = playerName ? playerName + ' · Endre navn' : 'Velg navn'
+  $('editPlayer').textContent = playerName ? playerName + tr(' · Endre navn') : tr('Velg navn')
 }
 showPlayer()
 setupProfile(value => { playerName = value; showPlayer() })
@@ -898,7 +905,7 @@ function askName(startNow) {
   const field = $('nick')
   field.value = playerName
   field.setCustomValidity('')
-  $('submit').textContent = startNow ? 'Start runden' : 'Bruk navnet'
+  $('submit').textContent = startNow ? tr('Start runden') : tr('Bruk navnet')
   $('player').showModal()
   if (!touch.matches) {
     field.focus()
@@ -912,7 +919,7 @@ $('save').onsubmit = (e) => {
   const name = nickname($('nick').value)
   if (!name) {
     $('nick').setCustomValidity(
-      'Bruk 1–16 tegn med minst én bokstav eller ett tall. Mellomrom, punktum, bindestrek og understrek er tillatt.',
+      tr('Bruk 1–16 tegn med minst én bokstav eller ett tall. Mellomrom, punktum, bindestrek og understrek er tillatt.'),
     )
     $('nick').reportValidity()
     return
@@ -949,16 +956,16 @@ async function loadBoard(period) {
   const combined = !mountainScope.hidden && mountainScope.value === 'all'
   $('boardCourse').textContent =
     boardMode === 'fall'
-      ? 'Beste fall · Alle grener'
+      ? tr('Beste fall · Alle grener')
       : boardMode === 'legacy'
-        ? 'Hagehoppet · Tidligere lengderekorder'
-        : combined ? 'Frikjøring' : activeBoard.course
+        ? tr('Hagehoppet · Tidligere lengderekorder')
+        : combined ? tr('Frikjøring') : activeBoard.course
   let query = combined ? '?sport=tur&scope=all' : rankingQuery
   if (boardMode === 'distance') query = (combined ? query : competition) + '&scoring=distance'
   else if (boardMode === 'fall') query = fallQuery
   else if (boardMode === 'legacy') query = competition
   $('listCount').textContent = ''
-  box.textContent = 'Henter resultater …'
+  box.textContent = tr('Henter resultater …')
   try {
     const res = await fetch('/api/scores?period=' + period + query.replace('?', '&'), {
       cache: 'no-store',
@@ -967,20 +974,20 @@ async function loadBoard(period) {
     const { scores, playersToday, players } = await res.json()
     if (token !== request) return
     if (combined && Number.isInteger(players))
-      $('boardCourse').textContent = 'Frikjøring · ' + players + (players === 1 ? ' spiller' : ' spillere')
-    $('listCount').textContent = Number.isInteger(playersToday) ? 'På denne listen i dag: ' + playersToday : ''
+      $('boardCourse').textContent = tr('Frikjøring · ') + players + (players === 1 ? tr(' spiller') : tr(' spillere'))
+    $('listCount').textContent = Number.isInteger(playersToday) ? tr('På denne listen i dag: ') + playersToday : ''
     box.scrollTop = 0
     box.textContent = scores.length
       ? ''
       : boardMode === 'fall'
-        ? 'Ingen fall ennå.'
+        ? tr('Ingen fall ennå.')
         : boardMode === 'legacy'
-          ? 'Ingen tidligere hopp i denne perioden.'
+          ? tr('Ingen tidligere hopp i denne perioden.')
           : sport === 'jump' || boardMode === 'distance'
-            ? 'Ingen hopp ennå. Sett den første rekorden!'
+            ? tr('Ingen hopp ennå. Sett den første rekorden!')
             : sport !== 'race'
-              ? 'Sett den første poengrekorden!'
-              : 'Ingen tider ennå. Bli den første i mål!'
+              ? tr('Sett den første poengrekorden!')
+              : tr('Ingen tider ennå. Bli den første i mål!')
     const nick = playerName.toLowerCase()
     let rank = 0
     scores.forEach(({ name, ms, details, seed }, i) => {
@@ -992,7 +999,7 @@ async function loadBoard(period) {
       row.children[1].textContent = name
       if (nick === name.toLowerCase()) {
         row.classList.add('mine')
-        row.children[1].title = 'Din skiløper'
+        row.children[1].title = tr('Din skiløper')
       }
       row.lastChild.textContent =
         boardMode === 'legacy' || boardMode === 'distance'
@@ -1011,7 +1018,7 @@ async function loadBoard(period) {
     })
   } catch {
     if (request === token)
-      box.textContent = 'Fikk ikke kontakt med topplisten. Velg en periode for å prøve igjen.'
+      box.textContent = tr('Fikk ikke kontakt med topplisten. Velg en periode for å prøve igjen.')
   }
 }
 all('[data-tab]').forEach((b) => (b.onclick = () => loadBoard(b.dataset.tab)))
@@ -1021,7 +1028,7 @@ function openBoard(board) {
   selectedPeriod = undefined
   const { sport } = board
   document.querySelector('[data-board=normal]').textContent =
-    sport === 'jump' ? 'Hoppoeng' : sport === 'race' ? 'Fjellside' : 'Frikjøring'
+    sport === 'jump' ? tr('Hoppoeng') : sport === 'race' ? tr('Fjellside') : tr('Frikjøring')
   document.querySelector('[data-board=legacy]').hidden = sport !== 'jump'
   document.querySelector('[data-board=distance]').hidden = sport !== 'tur'
   $('board').showModal()
@@ -1044,9 +1051,9 @@ async function showToday() {
     if (!res.ok) throw Error()
     const { rounds, players, partial } = await res.json()
     const total = rounds.race + rounds.jump + rounds.tur + (rounds.park ?? 0)
-    $('todaySummary').textContent = 'Hele spillet i dag · ' + players + (players === 1 ? ' spiller' : ' spillere') + ' · ' + total + (total === 1 ? ' runde' : ' runder')
+    $('todaySummary').textContent = tr('Hele spillet i dag · ') + players + (players === 1 ? tr(' spiller') : tr(' spillere')) + ' · ' + total + (total === 1 ? tr(' runde') : tr(' runder'))
     for (const mode of ['race', 'jump', 'tur', 'park']) $(mode + 'Count').textContent = rounds[mode] ?? 0
-    $('statsNote').textContent = 'Alle grener · Norsk tid' + (partial ? ' · Delvis historikk fra før oppdateringen' : '')
+    $('statsNote').textContent = tr('Alle grener · Norsk tid') + (partial ? tr(' · Delvis historikk fra før oppdateringen') : '')
     stats.hidden = false
   } catch { stats.hidden = true }
 }
@@ -1063,11 +1070,11 @@ function saveResult(query, message, retry) {
   })
   return saveRun(authorization, query, body, (resume) => {
     if (id !== attempt) return
-    $(message).textContent = 'Venter på nett · prøver igjen automatisk'
+    $(message).textContent = tr('Venter på nett · prøver igjen automatisk')
     $(retry).hidden = false
     $(retry).onclick = () => {
       $(retry).hidden = true
-      $(message).textContent = 'Lagrer …'
+      $(message).textContent = tr('Lagrer …')
       resume()
     }
   }).finally(() => {
@@ -1076,33 +1083,33 @@ function saveResult(query, message, retry) {
 }
 async function registerFall() {
   const id = attempt
-  $('fallRank').textContent = 'Beregner fallpoeng …'
+  $('fallRank').textContent = tr('Beregner fallpoeng …')
   try {
     const data = await saveResult(fallQuery, 'fallRank', 'retryFall')
     if (id !== attempt) return
-    if (!data.details) throw Error('Kunne ikke lagre fallet.')
+    if (!data.details) throw Error(tr('Kunne ikke lagre fallet.'))
     if (data.podium && !replay) podium = data.podium
     fallDetails = data.details
     if ($('results').open) showFall(fallDetails, endless)
     $('fallRank').textContent = data.pending
-      ? 'Fallet venter på kontroll'
-      : 'Lagret · Beste fall · Nr. ' + data.rank + ' gjennom tidene →'
+      ? tr('Fallet venter på kontroll')
+      : tr('Lagret · Beste fall · Nr. ') + data.rank + tr(' gjennom tidene →')
     if ($('board').open) refreshBoard()
   } catch (error) {
     if (id !== attempt) return
-    $('fallRank').textContent = error.constructor === Error ? error.message : 'Ikke lagret · Beste fall →'
+    $('fallRank').textContent = error.constructor === Error ? error.message : tr('Ikke lagret · Beste fall →')
   }
 }
 async function sendScore() {
   const id = attempt
-  const unchanged = 'Lagret · Dagens beste for ' + runName + ' står fortsatt.'
-  $('message').textContent = 'Kontrollerer resultatet …'
+  const unchanged = tr('Lagret · Dagens beste for ') + runName + tr(' står fortsatt.')
+  $('message').textContent = tr('Kontrollerer resultatet …')
   try {
     const data = await saveResult(rankingQuery, 'message', 'retryScore')
     if (id === attempt && data.podium && !replay)
       podium = podium ? Math.min(podium, data.podium) : data.podium
     if (data.pending) {
-      if (id === attempt) $('message').textContent = 'Resultatet venter på kontroll.'
+      if (id === attempt) $('message').textContent = tr('Resultatet venter på kontroll.')
       return
     }
     if ($('board').open) refreshBoard()
@@ -1110,13 +1117,13 @@ async function sendScore() {
       $('message').textContent =
         data.improved === false
           ? data.jumpImproved
-            ? 'Nytt lengste hopp i dag · Lagret'
+            ? tr('Nytt lengste hopp i dag · Lagret')
             : unchanged
-          : 'Lagret · ' + data.name + ' · Nr. ' + data.rank + ' gjennom tidene'
+          : tr('Lagret · ') + data.name + tr(' · Nr. ') + data.rank + tr(' gjennom tidene')
   } catch (error) {
     if (id !== attempt) return
     $('message').textContent =
-      error.constructor === Error ? error.message : 'Resultatet ble ikke lagret. Sjekk nettet og prøv igjen.'
+      error.constructor === Error ? error.message : tr('Resultatet ble ikke lagret. Sjekk nettet og prøv igjen.')
   }
 }
 
@@ -1317,13 +1324,13 @@ function liveCrash(fall) {
   const { total, speed, cm, degrees, headFirst, airCm, heightCm, airBonus } = fall.score()
   $('fallCombo').hidden = false
   $('cue').hidden = true
-  $('liveFall').textContent = total + ' fallpoeng'
+  $('liveFall').textContent = total + tr(' fallpoeng')
   $('liveBonus').hidden = !headFirst
-  $('liveImpact').textContent = 'Støt ' + (speed / 10).toFixed(1).replace('.', ',') + ' km/t'
+  $('liveImpact').textContent = tr('Støt ') + (speed / 10).toFixed(1).replace('.', decimal) + tr(' km/t')
   $('liveSlide').textContent = metres(cm)
   $('liveAir').hidden = !airBonus
   if (airBonus)
-    $('liveAir').textContent = 'Høyde ' + heightCm + ' cm · I lufta ' + airCm + ' cm · +' + airBonus + ' p'
+    $('liveAir').textContent = tr('Høyde ') + heightCm + tr(' cm · I lufta ') + airCm + ' cm · +' + airBonus + ' p'
   const spin = $('liveSpin')
   const turn = String(Math.floor(degrees / 180))
   if (spin.dataset.turn !== turn) {
@@ -1346,7 +1353,7 @@ function updateHud() {
   if (endless) {
     const left = remaining(r.tick)
     $('lapLabel').textContent =
-      (replay ? 'Reprise' : 'Poeng') +
+      (replay ? tr('Reprise') : tr('Poeng')) +
       ' · ' +
       Math.floor(left / 60) +
       ':' +
@@ -1367,12 +1374,12 @@ function updateHud() {
   $('cue').classList.remove('ok')
   if (!jump && !endless) {
     $('hud').style.setProperty('--zoom', finishZoom(r.s - LENGTH + raceLength))
-    if (r.s >= LENGTH - 11) $('lapLabel').textContent = replay ? 'Reprise · ⅛×' : 'Saktefilm · ⅛×'
+    if (r.s >= LENGTH - 11) $('lapLabel').textContent = replay ? tr('Reprise · ⅛×') : tr('Saktefilm · ⅛×')
   }
-  let cue = r.air > 0.38 && r.s > 3 ? 'Hopp · ' + metres(Math.round(r.flight * METRE * 100)) : ''
+  let cue = r.air > 0.38 && r.s > 3 ? tr('Hopp · ') + metres(Math.round(r.flight * METRE * 100)) : ''
   if (jump) {
     showWind(r.s)
-    $('lapLabel').textContent = (replay ? 'Reprise · ' : '') + (r.took ? 'Lengde' : 'Til kanten')
+    $('lapLabel').textContent = (replay ? tr('Reprise · ') : '') + (r.took ? tr('Lengde') : tr('Til kanten'))
     $('clock').textContent = r.took
       ? metres(r.cm || Math.round(r.flight * METRE * 100))
       : Math.round(cmToEdge(r.s)) + ' cm'
@@ -1383,35 +1390,35 @@ function updateHud() {
     if (!r.took && !replay) {
       if ($('push').disabled !== locked) {
         $('push').disabled = locked
-        $('pushLabel').textContent = locked ? 'Sats registrert' : 'Sats · ett trykk'
+        $('pushLabel').textContent = locked ? tr('Sats registrert') : tr('Sats · ett trykk')
       }
     }
     const trim = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
-    document.querySelector('#steer .cap').textContent = 'Vinkel ' + trim + '° / 15°'
+    document.querySelector('#steer .cap').textContent = tr('Vinkel ') + trim + '° / 15°'
     const feedback = r.took && r.airSteps < 30
     if (feedback || (!r.took && locked)) cue = timingResult(r.trigger)
     else if (!r.took) cue = ''
-    else if (r.air < 3 * HILL && r.flight > 10 * HILL) cue = 'Landing · ⅒×'
-    else if (trim > 21) cue = 'For høyt'
-    else if (trim < 5) cue = 'Løft tuppen'
-    else cue = trim >= 14 && trim <= 16 ? 'Godt løft' : '← Løft · Senk →'
+    else if (r.air < 3 * HILL && r.flight > 10 * HILL) cue = tr('Landing · ⅒×')
+    else if (trim > 21) cue = tr('For høyt')
+    else if (trim < 5) cue = tr('Løft tuppen')
+    else cue = trim >= 14 && trim <= 16 ? tr('Godt løft') : tr('← Løft · Senk →')
     $('cue').classList.toggle(
       'ok',
       r.took && !feedback ? trim >= 14 && trim <= 16 : locked && timingPhase(cm) === 'hit',
     )
   }
-  if (free && !cue && !r.chain && r.s < 25) cue = 'Sving og land mykt for poeng'
+  if (free && !cue && !r.chain && r.s < 25) cue = tr('Sving og land mykt for poeng')
   if (free && r.chain && r.tick - r.lastMove <= 325 && !cue) {
     cue =
-      r.trick +
+      tr(r.trick) +
       ' +' +
       r.award +
-      (r.chain > 1 ? ' · ×' + (1 + (r.chain - 1) * 0.25).toLocaleString('nb-NO') : '')
+      (r.chain > 1 ? ' · ×' + (1 + (r.chain - 1) * 0.25).toLocaleString(language) : '')
     $('cue').classList.add('ok')
   }
   if (mode === 'run' && r.snowLoad > 0.38 && !r.air) {
     $('cue').classList.remove('ok')
-    cue = Math.abs(r.lean) > 0.45 ? 'Løssnø · Rett opp' : 'Løssnøskred'
+    cue = Math.abs(r.lean) > 0.45 ? tr('Løssnø · Rett opp') : tr('Løssnøskred')
   }
   $('cue').hidden = !cue
   $('cue').textContent = cue
@@ -1450,16 +1457,16 @@ function coast() {
   if (!replay && runName && (endless ? r.points > 0 : r.status === 'finished')) sendScore()
   change('coast')
   if (!jump && r.status === 'finished') {
-    $('lapLabel').textContent = replay ? 'Reprise · Mål' : free ? 'I dalen · +100' : 'Sluttid'
+    $('lapLabel').textContent = replay ? tr('Reprise · Mål') : free ? tr('I dalen · +100') : tr('Sluttid')
     $('hud').classList.add('timed')
     $('cue').hidden = true
   }
   if (collision(r, mountain)?.dynamic) {
-    $('lapLabel').textContent = replay ? 'Reprise' : r.swept ? 'Løssnøskred' : 'Krasjkamera'
+    $('lapLabel').textContent = replay ? tr('Reprise') : r.swept ? tr('Løssnøskred') : tr('Krasjkamera')
     if (replay) return
     if (runName) registerFall()
     $('exitReplay').hidden = false
-    $('exitReplay').textContent = 'Hopp over'
+    $('exitReplay').textContent = tr('Hopp over')
   }
 }
 let runningOut = false,
@@ -1520,9 +1527,9 @@ function loop(now) {
   if (starting) {
     countdown += dt
     launch = dropFrame(countdown, duration, quietMotion.matches, true)
-    if (launch.label !== count.textContent) {
+    if (tr(launch.label) !== count.textContent) {
       const number = document.createElement('span')
-      number.textContent = launch.label
+      number.textContent = tr(launch.label)
       count.replaceChildren(number)
       count.dataset.go = String(launch.left <= 0)
       if (launch.left > 0) sound.countBeep()
@@ -1557,7 +1564,7 @@ function loop(now) {
     // Score in actual SI time. Keep the inrun rate through takeoff. Only slow the landing.
     const rate = macroCut ? 0.075 : jump ? (slow ? 0.1 : 0.24) : slow ? 0.125 : 0.5
     acc += (dt * rate) / SECOND
-    if (!jump && !replay) $('lapLabel').textContent = free ? 'Poeng' : 'Tid'
+    if (!jump && !replay) $('lapLabel').textContent = free ? tr('Poeng') : tr('Tid')
     while (acc >= DT && r.status === 'running') {
       const airborne = r.air > 0
       const onTable = jump && !r.took
@@ -1754,7 +1761,7 @@ async function review() {
     record.sport !== (endless ? 'tur' : free ? 'fri' : jump ? 'jump' : 'race') ||
     (free && record.seed !== seed)
   )
-    throw Error('Reprisen passer ikke til denne bakken.')
+    throw Error(tr('Reprisen passer ikke til denne bakken.'))
   place(record.start)
   select({ model: record.model, color: models[record.model][2] })
   inputs = record.inputs
@@ -1763,7 +1770,7 @@ async function review() {
     control = 0
   frames = []
   for (let tick = 0; tick < record.ticks; tick++) {
-    if (run.status !== 'running') throw Error('Spillversjonen er endret.')
+    if (run.status !== 'running') throw Error(tr('Spillversjonen er endret.'))
     if (inputs[cursor]?.[0] === tick) control = inputs[cursor++][1]
     step(run, control)
     if (control >= 11) control -= 16
@@ -1771,16 +1778,21 @@ async function review() {
     frames.push({ ...run, support: null, windTime: tick * DT * SECOND * 2 })
   }
   if (endless && run.status === 'running') Object.assign(frames.at(-1), { status: 'finished', manual: true })
-  if (frames.at(-1).status === 'running') throw Error('Spillversjonen er endret.')
-  $('message').textContent = 'Kontroll av ' + record.name
+  if (frames.at(-1).status === 'running') throw Error(tr('Spillversjonen er endret.'))
+  $('message').textContent = tr('Kontroll av ') + record.name
   if (kind === 'fall') fallDetails = record.details
   drop(true)
 }
 if (params.has('review')) review().catch((error) => alert(error.message))
 
 const targetMs = Number(document.body.dataset.target)
+if (language === 'en' && (free || jump || targetMs)) {
+  const course = free ? tr('Frikjøring · ') + mountain.name : currentBoard.course
+  document.title = (targetMs ? tr('Slå ') + (legacyDuel ? metres(targetMs) : clock(targetMs)) + ' · ' : '') +
+    course + ' | Lommehopp'
+}
 if (targetMs) {
-  $('target').textContent = 'Slå ' + (legacyDuel ? metres(targetMs) : clock(targetMs))
+  $('target').textContent = tr('Slå ') + (legacyDuel ? metres(targetMs) : clock(targetMs))
   $('target').hidden = false
 }
 let challenge
@@ -1790,8 +1802,8 @@ $('share').onclick = async () => {
     card = $('card')
   const token = attempt
   card.hidden = $('shareActions').hidden = $('linkBox').hidden = true
-  $('copyLink').textContent = 'Kopier lenke'
-  note.textContent = 'Kontrollerer resultatet og lager kortet …'
+  $('copyLink').textContent = tr('Kopier lenke')
+  note.textContent = tr('Kontrollerer resultatet og lager kortet …')
   menu.showModal()
   try {
     const response = await fetch('/api/challenge' + rankingQuery, {
@@ -1802,19 +1814,20 @@ $('share').onclick = async () => {
     const data = await response.json()
     if (token !== attempt) return
     if (!response.ok) {
-      note.textContent = data.error
+      note.textContent = tr(data.error)
       return
     }
+    const locale = language === 'en' ? '?lang=en' : ''
     challenge = {
-      url: location.origin + data.path,
+      url: location.origin + data.path + locale,
       title: 'Lommehopp',
       text: free
-        ? 'Jeg fikk ' + clock(data.ms) + ' på ' + mountain.name + '. Slår du meg i frikjøring?'
+        ? tr('Jeg fikk ') + clock(data.ms) + tr(' på ') + mountain.name + tr('. Slår du meg i frikjøring?')
         : jump
-          ? 'Jeg fikk ' + clock(data.ms) + ' i Hagehoppet. Slår du meg?'
-          : 'Jeg kjørte Granskaret på ' + clock(data.ms) + '. Slår du tiden min?',
+          ? tr('Jeg fikk ') + clock(data.ms) + tr(' i Hagehoppet. Slår du meg?')
+          : tr('Jeg kjørte Granskaret på ') + clock(data.ms) + tr('. Slår du tiden min?'),
     }
-    card.src = data.path + '.png'
+    card.src = data.path + '.png' + locale
     await card.decode()
     if (token !== attempt) return
     card.hidden = $('shareActions').hidden = false
@@ -1823,16 +1836,16 @@ $('share').onclick = async () => {
     $('download').href = card.src
     $('download').download = 'Lommehopp-' + data.ms + '.png'
     note.textContent = /^(localhost|127[.]|0[.]0[.]0[.]0)/.test(location.hostname)
-      ? 'Lenken virker bare på denne maskinen. Du kan dele bildet nå.'
-      : 'Lenken åpner bakken med resultatet ditt som mål. Navnet følger ikke med.'
+      ? tr('Lenken virker bare på denne maskinen. Du kan dele bildet nå.')
+      : tr('Lenken åpner bakken med resultatet ditt som mål. Navnet følger ikke med.')
   } catch {
-    note.textContent = 'Klarte ikke å lage kortet. Lukk og prøv igjen.'
+    note.textContent = tr('Klarte ikke å lage kortet. Lukk og prøv igjen.')
   }
 }
 $('copyLink').onclick = async () => {
   try {
     await navigator.clipboard.writeText(challenge.url)
-    $('copyLink').textContent = 'Lenke kopiert'
+    $('copyLink').textContent = tr('Lenke kopiert')
   } catch {
     $('linkBox').hidden = false
     $('linkBox').select()
@@ -1842,6 +1855,6 @@ $('nativeShare').onclick = async () => {
   try {
     await navigator.share(challenge)
   } catch (err) {
-    if (err.name !== 'AbortError') $('shareNote').textContent = 'Kopier lenken for å dele.'
+    if (err.name !== 'AbortError') $('shareNote').textContent = tr('Kopier lenken for å dele.')
   }
 }

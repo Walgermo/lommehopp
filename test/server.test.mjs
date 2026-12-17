@@ -212,6 +212,14 @@ test('Utfordringer krever et bekreftet løp og røper ingen profilopplysninger',
   const png = Buffer.from(await res.arrayBuffer())
   assert.equal(png.readUInt32BE(16), 1200)
   assert.equal(png.readUInt32BE(20), 630)
+  const en = await (await fetch(next.base + path + '?lang=en')).text()
+  assert.ok(en.includes('Can you beat my time'))
+  assert.ok(en.includes(next.base + path + '.png?lang=en'))
+  const image = await fetch(next.base + path + '.png?lang=en')
+  assert.equal(image.headers.get('content-type'), 'image/png')
+  const english = Buffer.from(await image.arrayBuffer())
+  assert.ok(!english.equals(png))
+  assert.ok(png.equals(Buffer.from(await (await fetch(next.base + path + '.png')).arrayBuffer())))
 })
 
 function jumpResult(start, takeOff = false) {

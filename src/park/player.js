@@ -1,8 +1,9 @@
+import { language, trickLabel, t as tr } from '../i18n.js'
 import { cameras, replay } from './replay.js'
 
 const $ = (id) => document.getElementById(id)
 const choices = Object.keys(cameras)
-const num = new Intl.NumberFormat('nb-NO').format
+const num = new Intl.NumberFormat(language).format
 const clock = (seconds) => '0:' + String(Math.floor(seconds)).padStart(2, '0')
 
 export function player(audio, reduced, exit) {
@@ -20,11 +21,11 @@ export function player(audio, reduced, exit) {
     const info = $('filmTitle').querySelector('span')
     const label = cameras[shot.camera] + (shot.speed < 1 ? ' · ' + num(shot.speed) + '×' : '')
     if (info.textContent !== label) info.textContent = label
-    const title = 'Hopp ' + (jump.i + 1) + (feature && jump.result.points ? ' · Beste hopp' : '')
+    const title = tr('Hopp ') + (jump.i + 1) + (feature && jump.result.points ? tr(' · Beste hopp') : '')
     if ($('jumpNumber').textContent !== title) {
       $('jumpNumber').textContent = title
       $('jumpTitle').textContent =
-        jump.result.label + ' · ' + (jump.result.crash ? 'Fall' : num(jump.result.points) + ' p')
+        trickLabel(jump.result.label) + ' · ' + (jump.result.crash ? tr('Fall') : num(jump.result.points) + ' p')
     }
     const position = clock(at) + ' / ' + clock(movie.duration)
     if ($('clock').textContent !== position) {
@@ -39,7 +40,7 @@ export function player(audio, reduced, exit) {
   function setPaused(value) {
     paused = value
     pause.querySelector('use').setAttribute('href', paused ? '#play' : '#bars')
-    pause.title = pause.ariaLabel = paused ? 'Fortsett reprise' : 'Sett reprise på pause'
+    pause.title = pause.ariaLabel = paused ? tr('Fortsett reprise') : tr('Sett reprise på pause')
     if (paused) audio.update(movie.frame, 'pause')
     else {
       audio.unlock()
@@ -52,7 +53,7 @@ export function player(audio, reduced, exit) {
     choice = choices[index]
     const label = cameras[choice]
     camera.querySelector('span').textContent = label
-    camera.title = camera.ariaLabel = 'Bytt kamera (C) · ' + label
+    camera.title = camera.ariaLabel = tr('Bytt kamera (C) · ') + label
   }
 
   function setRate(value) {
@@ -95,7 +96,7 @@ export function player(audio, reduced, exit) {
       dragging = false
       $('jumpNumber').textContent = ''
       timeline.max = movie.duration
-      $('filmTitle').querySelector('b').textContent = highlights ? 'Høydepunkter' : 'Reprise'
+      $('filmTitle').querySelector('b').textContent = highlights ? tr('Høydepunkter') : tr('Reprise')
       selectCamera(0)
       setRate(1)
       setPaused(false)

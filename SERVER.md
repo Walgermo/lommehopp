@@ -42,9 +42,13 @@ Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig p
 
 Hvert rom tilhører én Node-prosess. Serveren oppdaterer løpet 60 ganger i sekundet og sender løpstilstanden 15 ganger i sekundet. Hver oppdatering kjører to fysikksteg på 1/120 sekund med samme skimotor som i Frikjøring. Serveren beregner målpasseringen mellom stegene. Rom og seiersrekker ligger i minnet, separat fra topplistene for solospill. Ved brudd har samme fane fem sekunder på å koble til igjen. En omstart avslutter løpene.
 
-Åpne løp og private rom krever profil med bekreftet e-post, også med invitasjon. Delt skjerm krever to forskjellige bekreftede profiler. Den andre spilleren kan bruke en spillerkode eller opprette profil og kopiere koden før fanen lukkes. Etter et lokalt bygg tester `node tools/check-rush-profile.mjs` registrering og felles start med to nettlesere.
+Åpne løp og private rom krever profil med bekreftet e-post, også med invitasjon. På delt skjerm trenger bare spiller 1 bekreftet profil. Spiller 2 er en lokal gjest. Etter et lokalt bygg tester `node tools/check-rush-profile.mjs` registrering og felles start med to nettlesere.
 
-Ved innmelding sender rommet en tilfeldig utfordring. Spilleren bruker sin vanlige spillerkode kun mot spillets eget `POST /api/profile`. Tjenesten leser profilen og signerer utfordringen, en avledet ID og profilnavnet med Ed25519. Rommet godtar svaret én gang på samme forbindelse innen 15 sekunder. Romserveren henter offentlig nøkkel fra `/api/profile?rush=key` på første adresse i `RUSH_ORIGINS`. Den private nøkkelen ligger i spillets private lager. Start romserveren på nytt ved nøkkelbytte.
+Åpent løp fyller ventende rom på samme instans med inntil 12 spillere. Verten starter når minst to er klare. Hvis verten kobler fra, overtar neste tilkoblede spiller. Private rom starter automatisk når to er klare.
+
+Pålogget og I løp gjelder tilkoblede spillere på rominstansen. Dags- og uketall teller unike profiler ved løpsstart etter norsk tid. Lagringen bruker én post med ukentlige pseudonymer og siste startdato. Lokalt brukes SQLite, i Vercel-produksjon brukes den eksisterende private Blob-lagringen når den er konfigurert. Frittstående romserver teller i minnet til omstart. Aktiviteten kan ligge opptil 30 sekunder etter på andre instanser. Ingen historiske løp importeres.
+
+Ved innmelding sender rommet en tilfeldig utfordring. Spilleren bruker sin vanlige spillerkode kun mot spillets eget `POST /api/profile`. Tjenesten leser profilen og signerer utfordringen, en avledet ID, profilnavnet og det validerte aktive antrekket med Ed25519. Rommet godtar svaret én gang på samme forbindelse innen 15 sekunder. Romserveren henter offentlig nøkkel fra `/api/profile?rush=key` på første adresse i `RUSH_ORIGINS`. Den private nøkkelen ligger i spillets private lager. Start romserveren på nytt ved nøkkelbytte.
 
 ### Beta på Vercel
 
@@ -103,7 +107,7 @@ I produksjon har Vercel Firewall en felles grense på 60 POST-forespørsler til 
 
 ## Egen server
 
-1. Bygg som over. Kopier `dist/`, `cards/`, `server.mjs`, `rooms.mjs`, `rush-url.mjs`, `blob-boards.mjs`, `vault.mjs`, `integrity.mjs`, `fall-score.mjs`, `rig-data.json`, `package.json` og hele `src/` fra samme bygg til serveren, med mappestrukturen intakt. Hold databasen utenfor byggmappen og utenfor kataloger som erstattes ved ny utrulling.
+1. Bygg som over. Kopier `dist/`, `cards/`, `server.mjs`, `rooms.mjs`, `dates.mjs`, `rush-stats.mjs`, `rush-auth.mjs`, `rush-url.mjs`, `blob-boards.mjs`, `vault.mjs`, `integrity.mjs`, `fall-score.mjs`, `rig-data.json`, `package.json` og hele `src/` fra samme bygg til serveren, med mappestrukturen intakt. Hold databasen utenfor byggmappen og utenfor kataloger som erstattes ved ny utrulling.
 2. La en prosessbehandler starte `node server.mjs` med en egen bruker og automatisk omstart. Gi brukeren skrivetilgang til for eksempel `/var/lib/lommehopp` og sett `DB_PATH=/var/lib/lommehopp/scores.sqlite`. Kontroller at filen overlever omstart og ny utrulling.
 3. Sett opp HTTPS og videresend hele domenet, inkludert `/api/`, `/duell/`, `/hopp/`, `/tur/` og `/fri/`, til serveren på port 4173. La mellomtjeneren komprimere JavaScript og CSS og følge serverens cache-hoder. Unngå mellomlagring av API-svar.
 4. Kontroller at `/api/scores?period=day` og `/api/scores?sport=jump&scoring=points&period=day` returnerer JSON, og at lagrede resultater vises fra en annen nettleser. Ta sikkerhetskopi med SQLite-verktøyets `.backup` og prøv gjenoppretting på en separat kopi.

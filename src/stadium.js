@@ -1,3 +1,4 @@
+import { decimal } from './i18n.js'
 import { flutter } from './cloth.js'
 import * as T from 'three'
 import { profile, grade, EDGE, hill, jumpWind } from './jump.js'
@@ -95,7 +96,7 @@ export function stadium(scene) {
     ctx.font = 'italic bold 92px Arial'
     ctx.textAlign = 'center'
     ctx.fillStyle = n === 300 ? '#fff2df' : '#352418'
-    ctx.fillText((n / 100).toFixed(1).replace('.', ',') + ' m', 0, 30, 221)
+    ctx.fillText((n / 100).toFixed(1).replace('.', decimal) + ' m', 0, 30, 221)
     ctx.restore()
     pin(x, y + 0.5, s, 0.06, 1.8, wood, 0.03 * Math.sin(j * 4))
     beam(x, y + 1.31, s, 1.36, 0.956, 0.09, 0, wood)

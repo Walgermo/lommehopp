@@ -1,27 +1,28 @@
+import { t as tr } from '../i18n.js'
 import { createGear, parts } from './equipment.js'
 import { workshop } from './workshop.js'
 
 import { starter, normalizeOutfit, palette as allColors, tabs } from '../wardrobe.js'
 
 const colors = [
-  'Flammerød',
-  'Solgul',
-  'Kremhvit',
-  'Granskog',
-  'Kobolt',
-  'Fiolett',
-  'Bringebær',
-  'Marineblå',
-  'Nordlys',
-  'Midnatt',
-  'Gull',
+  tr('Flammerød'),
+  tr('Solgul'),
+  tr('Kremhvit'),
+  tr('Granskog'),
+  tr('Kobolt'),
+  tr('Fiolett'),
+  tr('Bringebær'),
+  tr('Marineblå'),
+  tr('Nordlys'),
+  tr('Midnatt'),
+  tr('Gull'),
 ]
 export function mountStudio(scope, { sounds, loadModels, game }) {
   const $ = (id) => scope.getElementById(id)
   const palette = game ? allColors : allColors.slice(0, 8)
   const canvas = $('toy'),
     panel = $('viewport'),
-    bodies = ['Moderne', 'Klassiker', 'Alpinist']
+    bodies = [tr('Moderne'), tr('Klassiker'), tr('Alpinist')]
   const icons = ['shirt', 'helmet', 'eye', 'bulb', 'gloves', 'boots', 'bindings', 'ski']
   let studioRig,
     dirty = true,
@@ -72,14 +73,14 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     }
   }
   function shelf(save) {
-    $('shelfTitle').textContent = save ? 'Velg hylleplass' : 'Mine hoppere'
+    $('shelfTitle').textContent = save ? tr('Velg hylleplass') : tr('Mine hoppere')
     $('shelfDesc').textContent = save
-      ? 'Velg hvilken hopper du vil erstatte.'
+      ? tr('Velg hvilken hopper du vil erstatte.')
       : local
         ? game
-          ? 'Velg en hopper for å bygge videre.'
-          : 'Lagret i denne nettleseren. Velg en hopper for å bygge videre.'
-        : 'Hopperne beholdes til du lukker fanen.'
+          ? tr('Velg en hopper for å bygge videre.')
+          : tr('Lagret i denne nettleseren. Velg en hopper for å bygge videre.')
+        : tr('Hopperne beholdes til du lukker fanen.')
     $('slots').replaceChildren()
     slots.forEach((v, i) => {
       const line = document.createElement('div'),
@@ -98,10 +99,10 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
         }
         if (!save) {
           const del = document.createElement('button')
-          del.textContent = 'Slett'
+          del.textContent = tr('Slett')
           del.onclick = () => {
-            if (del.textContent === 'Slett') {
-              del.textContent = 'Sikker?'
+            if (del.textContent === tr('Slett')) {
+              del.textContent = tr('Sikker?')
               return
             }
             slots[i] = null
@@ -112,7 +113,7 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
           line.append(del)
         }
       } else {
-        b.textContent = 'Plass ' + (i + 1) + ' · Ledig'
+        b.textContent = tr('Plass ') + (i + 1) + tr(' · Ledig')
         b.disabled = true
       }
       line.prepend(b)
@@ -125,12 +126,12 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     slots[i] = structuredClone(current)
     persist()
     refresh()
-    note(local ? 'Lagret på plass ' + (i + 1) : 'Lagret i denne fanen')
+    note(local ? tr('Lagret på plass ') + (i + 1) : tr('Lagret i denne fanen'))
   }
   $('show').onclick = () => shelf(false)
   $('keep').onclick = () => {
     const found = slots.findIndex((v) => v && same(v, current))
-    if (found >= 0) return note('Allerede på plass ' + (found + 1))
+    if (found >= 0) return note(tr('Allerede på plass ') + (found + 1))
     const i = slots.indexOf(null)
     if (i < 0) shelf(true)
     else write(i)
@@ -203,7 +204,7 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     $('count').textContent = slots.filter(Boolean).length + ' / 3'
     $('colors').inert =
       (tab === 'lamp' && !current.lamp) || (tab === 'goggles' && !current.goggles && current.head === 1)
-    if ($('colors').inert) $('colorName').textContent = tab === 'lamp' ? 'Velg en lykt' : 'Velg briller'
+    if ($('colors').inert) $('colorName').textContent = tab === 'lamp' ? tr('Velg en lykt') : tr('Velg briller')
     if (gear) {
       if (prior !== current) {
         gear.apply(current)
@@ -232,7 +233,7 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     spin = on
     const b = $('motor')
     b.toggleAttribute('data-spinning', on)
-    b.title = on ? 'Stopp rotasjonen' : 'Start rotasjonen'
+    b.title = on ? tr('Stopp rotasjonen') : tr('Start rotasjonen')
     b.setAttribute('aria-label', b.title)
     hold = 0
   }
@@ -262,7 +263,7 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     targetZoom = Math.max(1, Math.min(maxZoom, value))
     const b = $('zoom')
     b.toggleAttribute('data-active', targetZoom > 1)
-    b.title = targetZoom > 1 ? 'Nullstill zoom' : 'Zoom inn'
+    b.title = targetZoom > 1 ? tr('Nullstill zoom') : tr('Zoom inn')
     b.setAttribute('aria-label', b.title)
     hold = 2.5
   }
@@ -380,7 +381,7 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     $('fallback').hidden = false
     canvas.hidden = true
     for (const el of scope.querySelectorAll('.spin,#tools,#motor,#zoom')) el.style.display = 'none'
-    note('3D krever WebGL 2. Viser grunnmodell.')
+    note(tr('3D krever WebGL 2. Viser grunnmodell.'))
   })
 
   return {

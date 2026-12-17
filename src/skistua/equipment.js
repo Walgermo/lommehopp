@@ -1,22 +1,23 @@
+import { t as tr } from '../i18n.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 const options = (label, ...choices) => ({ label, choices })
 export const parts = {
-  body: options('Kropp', 'Moderne', 'Klassiker', 'Alpinist'),
-  suit: options('Drakt', 'Original', 'Striper', 'Tofarget'),
-  head: options('Hodeplagg', 'Hjelm', 'Topplue', 'Skilue'),
-  skis: options('Ski', 'Racing', 'Dobbel linje', 'Ensfarget'),
-  boots: options('Skisko', 'Spenner', 'Klassisk', 'Alpint'),
-  goggles: options('Briller', 'Original', 'Speilvisir', 'Snøbriller'),
-  lamp: options('Hodelykt', 'Ingen', 'Kompakt', 'Dobbel'),
-  gloves: options('Hansker', 'Original', 'Votter', 'Racing'),
-  bindings: options('Binding', 'Original', 'Bøyle', 'Fjær'),
+  body: options(tr('Kropp'), tr('Moderne'), tr('Klassiker'), tr('Alpinist')),
+  suit: options(tr('Drakt'), 'Original', tr('Striper'), tr('Tofarget')),
+  head: options(tr('Hodeplagg'), tr('Hjelm'), tr('Topplue'), tr('Skilue')),
+  skis: options('Ski', 'Racing', tr('Dobbel linje'), tr('Ensfarget')),
+  boots: options(tr('Skisko'), tr('Spenner'), tr('Klassisk'), tr('Alpint')),
+  goggles: options(tr('Briller'), 'Original', tr('Speilvisir'), tr('Snøbriller')),
+  lamp: options(tr('Hodelykt'), tr('Ingen'), tr('Kompakt'), tr('Dobbel')),
+  gloves: options(tr('Hansker'), 'Original', tr('Votter'), 'Racing'),
+  bindings: options(tr('Binding'), 'Original', tr('Bøyle'), tr('Fjær')),
 }
 // Illustrative bench parameters only. No competitive advantage.
 export const profiles = [
-  { mass: 84, flex: 'Middels', rebound: 31, stiffness: 19, damping: 0.31 },
-  { mass: 72, flex: 'Myk', rebound: 24, stiffness: 12, damping: 0.37 },
-  { mass: 93, flex: 'Stiv', rebound: 38, stiffness: 29, damping: 0.26 },
+  { mass: 84, flex: tr('Middels'), rebound: 31, stiffness: 19, damping: 0.31 },
+  { mass: 72, flex: tr('Myk'), rebound: 24, stiffness: 12, damping: 0.37 },
+  { mass: 93, flex: tr('Stiv'), rebound: 38, stiffness: 29, damping: 0.26 },
 ]
 function group(parent, x = 0, y = 0, z = 0) {
   const node = new T.Group()

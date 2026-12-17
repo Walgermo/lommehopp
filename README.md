@@ -9,7 +9,7 @@
 
 **Remember the little rubber ski jumper?** You packed a ramp out of snow, lined up the metal ski and let go. Lommehopp brings that Norwegian winter toy to the browser. This time you can lean into a turn, save a landing and watch the whole disaster from a drone.
 
-The game is in Norwegian. Play with a keyboard or touch in a WebGL 2 browser. Pick a public nickname for your first run. All four solo modes work without a profile. [Fjordrush multiplayer](https://lommehopp.com/fjordrush.html) requires a free profile with a verified email address.
+The game uses Norwegian when your browser prefers Norwegian, and English otherwise. Play with a keyboard or touch in a WebGL 2 browser. Pick a public nickname for your first run. All four solo modes work without a profile. [Fjordrush multiplayer](https://lommehopp.com/fjordrush.html) requires a free profile with a verified email address.
 
 ## Pick a line
 
@@ -73,9 +73,13 @@ Race 2–12 jumpers down 1,050 m of mountain in the same browser-based heat. Dra
 
 Fjordrush and solo Frikjøring share a 120 Hz ski simulation for carving, takeoff, air control, landing, six-point snow contact and articulated falls. Fjordrush adds drafting, bumps between racers and a two-second recovery on snow. A hard landing compresses the snow under the loaded edge. If you tumble, each body part leaves a mark when it touches down. At speed, a shallow entry lets you skim the surface. Raise the tip with ↓ to stay up or dip it with ↑ for an earlier splash. Once you splash into the fjord, the jumper resurfaces and the loose metal ski sinks. The server times every finish at the same water level.
 
-Open [Fjordrush](https://lommehopp.com/fjordrush.html) or run the [local server](#run-locally) and choose **Meny → Fjordrush**. Create a private room and copy its link, or join an open race. Both require an email-verified profile. The countdown begins when two are ready. The gondola drops you onto the snow before the start signal. You can practice alone while you wait.
+Select **Fjordrush** in the opening menu or [go straight to multiplayer](https://lommehopp.com/fjordrush.html). Your active Ski Lodge design is visible to other racers. Drag to move the camera or scout the mountain and the fjord before you race.
 
-**Two players on one keyboard** choose **Delt skjerm** for a side-by-side race. Each player gets a separate camera on the same mountain. Both players need separate profiles with different verified email addresses. Player two can enter a private player code or register and copy a new code before leaving the page. The race runs locally after verification. Esc pauses both players. On a rematch, you swap starting lanes and keep your own side of the screen.
+The lobby shows connected players and active racers on this server. **Today** and **This week** count distinct profiles that started an online race, using Oslo time and a Monday week start. Practice and split screen stay out of the totals.
+
+**Online** requires an email-verified profile for each racer. Join a public race to find an open lobby. The first player hosts and starts once at least two are ready. New lobbies open as races start or fill up. You can practice while waiting. In a private room, copy the invite link and ready up. The countdown begins automatically when two are ready.
+
+**Two players on one keyboard** choose **Split screen** for a side-by-side race. Only player one needs a verified profile. Player two can join as a guest, pick a local name and choose a skier saved on this device. The race runs locally after verification. Esc pauses both players. On a rematch, you swap starting lanes and keep your own side of the screen.
 
 | Action | Left player | Right player | Laptop alternative for right player |
 | --- | --- | --- | --- |
@@ -86,6 +90,8 @@ Open [Fjordrush](https://lommehopp.com/fjordrush.html) or run the [local server]
 In online rooms, use ← → to steer, Space to jump, ↑ ↓ to adjust pitch and **M** for the live map. On touchscreens use the on-screen arrows, **Hopp**, **Senk** and **Løft**. After finishing, select a rival on the map to follow them. Public rooms share **Dagens fjord**, which changes between heats at midnight in Oslo. Private rooms vote on the next mountain during the 15-second results screen.
 
 The crown marks the defending champion. Watch the gaps to the riders ahead and behind. A clean close pass earns style points. Water contact still decides the winner. Finish within 600 ms of the winner as runner-up to trigger a two-rider replay. Automatic replay respects reduced motion. Toggle **Filmatisk farge** in the Fjordrush menu.
+
+**Activity** shows connected room players and active racers on the current host. Today and this week count distinct profiles that started online races, using Oslo time and a Monday start. Split screen and practice stay local.
 
 Beta rooms live in memory on a single server instance. An invitation or reconnect can fail if routed to another instance. Room records last for the session. See [hosting and network setup](SERVER.md#fjordrush).
 

@@ -354,28 +354,26 @@ fieldset {
   max-height: 21dvh;
   overflow: auto;
 }
-#roster div {
-  display: flex;
-  align-items: center;
+#roster button {
+  width: 100%;
+  padding: 6px 10px;
+  background: transparent;
+  min-height: 44px;
+  border-radius: 8px;
   gap: 8px;
-  padding: 6px 0;
-  border-bottom: 1px solid #ccdbea;
 }
-#roster div:before {
+#roster button[aria-pressed=true] { background: #2b547a; }
+#roster button:focus-visible { outline-offset: -3px; }
+#roster button:before {
   content: '';
   width: 13px;
   height: 13px;
   border-radius: 50%;
   background: var(--dye);
+  box-shadow: 0 0 0 1px #ffffffb0;
+  flex: none;
 }
-#roster span {
-  margin-left: auto;
-  font-size: 14px;
-  color: #526883;
-}
-#roster [data-ready='true'] span {
-  color: #03735c;
-}
+#roster span { margin-left: auto; font-size: 14px; color: #c5dcf8; }
 #invite {
   font-size: 15px;
 }
@@ -807,3 +805,148 @@ body[data-view='countdown'] #home {
 #view.film-light {
   filter: contrast(1.035) brightness(0.985) saturate(0.97);
 }
+
+/* The start gate keeps the course in view while the player scouts a line. */
+body:is([data-view='entry'], [data-view='lobby']) #view {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+body #view:active { cursor: grabbing; }
+body[data-view='lobby']::after {
+  background: linear-gradient(180deg, #061d3c57, transparent 36%, #08193508 55%, #071c3ae6);
+}
+#intro { pointer-events: none; bottom: 5dvh; }
+#scout {
+  pointer-events: auto;
+  display: inline-flex;
+  margin-top: 18px;
+  padding: 4px;
+  background: #081e3ae6;
+  border: 1px solid #c1def350;
+  border-radius: 15px;
+}
+#scout button {
+  min-height: 44px;
+  padding: 0 clamp(10px, 1vw, 18px);
+  font-size: 16px;
+  background: transparent;
+}
+#scout button[aria-pressed='true'] { color: #0b2543; background: white; }
+#scout [aria-pressed='true'] svg { color: #ed321c; }
+#gate {
+  --pad: clamp(18px, 2vw, 30px);
+  padding: 0 var(--pad) 12px;
+  background: linear-gradient(135deg, #142f51f5, #071c36f5 90%);
+  color: white;
+  border: 1px solid #b8dcff63;
+  box-shadow: inset 0 1px #ffffff30, 0 14px 48px #071a3759;
+  scrollbar-color: #759fc6 transparent;
+}
+#activity {
+  display: grid;
+  grid-template-columns: repeat(4,1fr);
+  text-align: center;
+  padding: 14px 8px;
+  margin: 0 calc(-1 * var(--pad)) 18px;
+  background: #04172e8c;
+  border-bottom: 1px solid #8bb6da45;
+}
+#activity div + div { border-left: 1px solid #ffffff2c; }
+#activity b { font: var(--display); font-size: 29px; }
+#activity.live #online:before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #5ff7bf;
+  box-shadow: 0 0 10px #5ff7bf94;
+  vertical-align: middle;
+  margin-right: 7px;
+}
+#activity span { display: block; font-size: 14px; color: #c6def8; }
+#gate h2 { font-size: clamp(28px, 4dvh, 40px); }
+#gate :is(small, .back, #profileHint, label, legend) { color: #c6def8; }
+#gate label, #gate legend { font-size: 15px; }
+#gate select, #gate input:not([type=range]), #gate button:not(.primary,#colors button,#roster button) {
+  background: #31517599;
+  box-shadow: inset 0 0 0 1px #c8e6ff38;
+  border: 0;
+}
+#gate input::placeholder { color: #bbd4ed; }
+#gate #profileHint:empty { display: none; }
+#gate #message { color: #ffb681; }
+#colors [aria-pressed='true'] { outline-color: #8dccff; transform: translateY(-2px); }
+#colors button { transition: transform 150ms; max-width: 15%; aspect-ratio: 1; height: auto; min-height: 0; }
+#gate button:focus-visible, #gate input:focus-visible { outline-color: #9de6ff; }
+#gate .line { margin: 9px 0; }
+#gate #mountain, .fieldTitle { color: #ffda70; }
+#gate #roomId { letter-spacing: 0.055em; }
+#gate .fieldTitle { margin: 16px 0 2px; }
+#roster b { font-size: 13px; border-radius: 5px; padding: 2px 6px; background: #ffda70; color: var(--ink); }
+#roster [data-ready='true'] span { color: #61f4c5; }
+#gate #ready:disabled { cursor: default; background: #466286; box-shadow: 0 3px #274565; }
+#gate #status { margin: 4px 0 10px; }
+#gate #practice { background: #194b71; }
+#gate small { font-size: 15px; }
+@media (min-width: 1500px) and (min-height: 850px) {
+  #gate { width: clamp(420px, 23vw, 490px); }
+}
+@media (min-width: 821px) and (max-width: 1000px) {
+  #gate { width: 365px; }
+}
+@media (max-height: 800px) {
+  #activity { padding: 9px 4px; margin-bottom: 12px; }
+  #gate label, #gate legend { margin-top: 7px; }
+  #gate fieldset { margin: 8px 0; }
+  #gate #profileHint { margin-block: 6px; }
+  #gate .primary { min-height: 48px; }
+  #intro h1 { font-size: min(9vw, 14vh); }
+}
+@media (orientation: portrait) and (max-width: 820px) {
+  body:is([data-view='entry'],[data-view='lobby']) #gate {
+    --pad: 16px;
+    max-height: min(60dvh, calc(100dvh - var(--top) - var(--bottom) - 110px));
+    padding-bottom: 6px;
+  }
+  #intro {
+    display: flex;
+    justify-content: center;
+    top: auto;
+    bottom: calc(60dvh + var(--bottom) + 6px);
+    left: 0;
+    width: 100%;
+  }
+  #intro > :not(#scout) { display: none; }
+  #scout { margin: 0; padding: 2px; }
+  #scout button { gap: 5px; font-size: 14px; padding: 0 9px; }
+  #scout svg { width: 17px; }
+  #gate #title { font-size: 25px; }
+  #gate #profileHint { font-size: 14px; }
+  #gate fieldset, #gate .line { margin-block: 6px; }
+  #gate label, #gate legend { margin-top: 4px; }
+  #activity { padding-block: 7px; margin-bottom: 10px; }
+  #activity b { font-size: 23px; }
+  #activity span { font-size: 13px; }
+}
+@media (orientation: landscape) and (max-width: 820px), (max-height: 550px) {
+  #intro p, #intro b, #scout svg { display: none; }
+  #scout { margin: 0; }
+  #scout button { font-size: 14px; padding: 0 9px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #roster button { animation: line-in 220ms ease-out; }
+  @keyframes line-in { from { opacity: 0; translate: 0 4px; } }
+}
+#gate select {
+  color: white;
+  border-radius: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+}
+#gate select option { background: var(--ink); }
+#gate:has(#splitSetup:not([hidden])) { padding-top: var(--pad); }
+#gate:has(#splitSetup:not([hidden])) #activity { display: none; }

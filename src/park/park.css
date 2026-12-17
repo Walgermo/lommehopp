@@ -236,6 +236,9 @@ h1 {
   min-height: 44px;
   font-size: 16px;
 }
+#name:lang(en)::after {
+  content: 'Edit';
+}
 #name::after {
   content: 'Endre';
   color: #cae5ff;

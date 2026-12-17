@@ -1,8 +1,8 @@
+import { translatePage, t as tr } from './i18n.js'
 import { profileRequest } from './profile-api.js'
 import { player } from './ranking.js'
 
-// Keep the address and one-time code inside this dialog, including for guest
-// devices used by player two. Only the public game profile leaves the dialog.
+// Keep the address and one-time code inside this dialog. Only the public game profile leaves it.
 export function confirmEmail(action, details, key = player()) {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog')
@@ -26,6 +26,7 @@ export function confirmEmail(action, details, key = player()) {
         <button type="button" id="emailResend" hidden>Send ny kode</button>
         <button type="button" id="emailCancel">Avbryt</button>
       </form>`
+    translatePage(dialog)
     const get = (selector) => dialog.querySelector(selector)
     const form = get('form'),
       email = get('input'),
@@ -36,10 +37,10 @@ export function confirmEmail(action, details, key = player()) {
     const status = get('[role=status]'),
       cancel = get('#emailCancel')
     const deleting = action === 'delete'
-    get('h2').textContent = deleting ? 'Bekreft sletting' : 'Bekreft e-post'
+    get('h2').textContent = deleting ? tr('Bekreft sletting') : tr('Bekreft e-post')
     get('p').textContent = deleting
-      ? 'Skriv inn e-postadressen til profilen du vil slette.'
-      : 'Vi sender deg en engangskode. E-postadressen vises ikke for andre.'
+      ? tr('Skriv inn e-postadressen til profilen du vil slette.')
+      : tr('Vi sender deg en engangskode. E-postadressen vises ikke for andre.')
     let busy = false,
       result,
       timer
@@ -48,15 +49,15 @@ export function confirmEmail(action, details, key = player()) {
       edit.hidden = resend.hidden = token.parentElement.hidden = token.disabled = !sent
       token.value = ''
       token.readOnly = false
-      submit.textContent = !sent ? 'Send kode' : deleting ? 'Slett profil' : 'Bekreft e-post'
-      status.textContent = sent ? 'Koden er gyldig i 10 minutter. Sjekk også søppelpost.' : ''
+      submit.textContent = !sent ? tr('Send kode') : deleting ? tr('Slett profil') : tr('Bekreft e-post')
+      status.textContent = sent ? tr('Koden er gyldig i 10 minutter. Sjekk også søppelpost.') : ''
       ;(sent ? token : email).focus()
     }
     async function run(send) {
       if (busy) return
       busy = submit.disabled = edit.disabled = cancel.disabled = true
       email.readOnly = token.readOnly = true
-      status.textContent = send ? 'Sender kode …' : 'Sjekker koden …'
+      status.textContent = send ? tr('Sender kode …') : tr('Sjekker koden …')
       try {
         const address = email.value.trim()
         if (send) {
@@ -70,7 +71,7 @@ export function confirmEmail(action, details, key = player()) {
           dialog.close()
         }
       } catch (error) {
-        status.textContent = error.status ? error.message : 'Ingen kontakt med serveren. Prøv igjen.'
+        status.textContent = error.status ? error.message : tr('Ingen kontakt med serveren. Prøv igjen.')
         if (!send) token.select()
       } finally {
         busy = submit.disabled = edit.disabled = cancel.disabled = token.readOnly = false

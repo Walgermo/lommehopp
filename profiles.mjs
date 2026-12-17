@@ -84,7 +84,7 @@ export function profileStore(vault, url, key) {
   }
 }
 
-function wardrobe(input, profile) {
+export function wardrobe(input, profile) {
   const result = normalizeWardrobe(input)
   const allowed = colorsFor(profile)
   for (const item of [result.outfit, ...result.slots]) {

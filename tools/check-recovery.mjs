@@ -13,6 +13,7 @@ const base = 'http://127.0.0.1:' + app.address().port
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
 try {
   const page = await browser.newPage({
+    locale: 'nb-NO',
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,

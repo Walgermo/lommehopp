@@ -3,7 +3,7 @@ import { styleMarks } from './jump.js'
 // The K line is the red 300 cm marker. A 10 cm gain earns 3 points.
 export const K_CM = 300
 export const distancePoints = (cm) => 600 + (cm - K_CM) * 3
-export const formatPoints = (value) => (value / 10).toFixed(1).replace('.', ',')
+export const formatPoints = (value, separator = ',') => (value / 10).toFixed(1).replace('.', separator)
 
 // The five virtual judges emphasise different phases of the same jump.
 // Each column triplet sums to 20. There is no random judging noise.

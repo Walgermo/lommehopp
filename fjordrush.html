@@ -34,7 +34,7 @@
     <canvas id="view" aria-label="Frikjøring fra toppen til fjorden"></canvas>
     <div id="tags"></div>
     <header>
-      <a id="home" href="/?fri" title="Tilbake til frikjøring"><img src="/peak.svg" alt="" />LOMMEHOPP</a>
+      <a id="home" href="/#modus" title="Velg modus"><img src="/peak.svg" alt="" />LOMMEHOPP</a>
       <div id="tools">
         <button id="showMap" aria-label="Vis kart" title="Kart (M)" hidden>
           <svg><use href="#map" /></svg>
@@ -51,8 +51,19 @@
       <b>Beta &nbsp; / &nbsp; 2–12 spillere</b>
       <h1>Fjord<span>rush</span></h1>
       <p>Førstemann i fjorden. Uansett hvordan.</p>
+      <div id="scout" role="group" aria-label="Se løypa">
+        <button data-shot="start" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="m2 9 20-6M11 6v5M5 12h13l2 7q0 2-2 2H5q-2 0-2-2zM5 17h14M11 12v5"/></svg>Start</button>
+        <button data-shot="ridge" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m1 19 8-15 5 9 3-5 6 11zM6 11l3 1 2-2"/></svg>Fjellet</button>
+        <button data-shot="finish" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 15V3l12 4-12 4M2 18q2-3 5 0t5 0 5 0 5 0"/></svg>Fjorden</button>
+      </div>
     </section>
     <main id="gate" class="panel">
+      <div id="activity" aria-label="Spillere i Fjordrush" role="group">
+        <div><b id="online">–</b><span>Pålogget</span></div>
+        <div><b id="racing">–</b><span>I løp</span></div>
+        <div><b id="today">–</b><span>I dag</span></div>
+        <div><b id="week">–</b><span>Denne uka</span></div>
+      </div>
       <form id="join">
         <h2 id="title">Bli med i bakken</h2>
         <label for="nick">Navnet på skiløper</label>
@@ -71,8 +82,6 @@
         <button class="primary" id="public">
           <svg><use href="#go" /></svg><span>Dagens fjord · Åpent løp</span>
         </button>
-        <p id="profileHint"></p>
-        <button type="button" id="rushRegister" hidden>Opprett profil og bli med</button>
         <div class="line roomOptions">
           <button type="button" id="private">
             <svg><use href="#people" /></svg>Lag privat rom
@@ -93,6 +102,8 @@
             spellcheck="false"
           /><button id="enter" type="button" hidden>Fjern kode</button>
         </div>
+        <p id="profileHint"></p>
+        <button type="button" id="rushRegister" hidden>Opprett profil og bli med</button>
         <p id="message" role="alert"></p>
         <button type="button" id="retry" hidden>Last inn på nytt</button>
         <a class="back" href="/?fri"
@@ -105,13 +116,14 @@
         <label for="leftName">Venstre · Spiller 1</label>
         <input id="leftName" readonly placeholder="Spiller 1" maxlength="16" autocomplete="off" />
         <small>Styr med A / D, vipp med W / S og hopp med mellomrom.</small>
-        <label for="rightName">Høyre · Spiller 2</label>
-        <input id="rightName" placeholder="Navn på ny spillerprofil" maxlength="16" autocomplete="off" />
-        <button type="button" id="switchProfile">Bruk spillerkode i stedet</button>
-        <p id="splitMessage" role="status"></p>
-        <button type="button" id="copySecond" hidden>Kopier spillerkode for spiller 2</button>
+        <label for="rightName">Høyre · Spiller 2 (valgfritt navn)</label>
+        <input id="rightName" placeholder="Gjest" maxlength="16" autocomplete="off" />
         <small>Styr med 4 / 6, vipp med 8 / 2 og hopp med 0 på talltastaturet. Du kan også bruke piltastene og Enter.</small>
-        <button id="splitStart" class="primary">Opprett profil for spiller 2</button>
+        <div id="guestSkier" hidden>
+          <label for="guestDesign">Spiller 2 · Skiløper fra Skistua</label>
+          <select id="guestDesign"></select>
+        </div>
+        <button id="splitStart" class="primary">Start løpet</button>
         <button id="splitBack" type="button">Tilbake</button>
       </form>
       <section id="lobby" hidden>
@@ -122,12 +134,13 @@
             <svg><use href="#copy" /></svg>Kopier lenke
           </button>
         </div>
+        <div class="line fieldTitle"><b>Startfelt</b><span id="roomCount"></span></div>
         <div id="roster"></div>
         <label for="start">Startposisjon</label
         ><input id="start" type="range" min="-1" max="1" step=".05" value="0" />
         <p id="status" role="status"></p>
         <button id="ready" class="primary">Jeg er klar</button>
-        <button id="practice">Øv mens du venter</button>
+        <button id="practice"><svg><use href="#go" /></svg>Øv mens du venter</button>
         <small
           ><span id="keyboardTip"
             >Styr med ← → og hopp med mellomrom. I lufta løfter ↓ skituppene og ↑ senker dem.</span

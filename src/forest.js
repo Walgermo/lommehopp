@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js'
 import { rockSnow } from './rock-snow.js'
 import { PATCH } from './wild.js'
 import windShader from './wind.glsl?raw'
@@ -692,7 +693,7 @@ export function raceKit(scene) {
     c.fillStyle = 'white'
     c.font = 'italic 900 215px Arial'
     c.textAlign = 'center'
-    c.fillText('MÅL', w / 2, 210)
+    c.fillText(tr('MÅL'), w / 2, 210, 720)
     for (let i = 0; i < 10; i++)
       for (let j = 0; j < 4; j++) {
         c.fillStyle = (i + j) % 2 ? 'white' : '#0a2236'

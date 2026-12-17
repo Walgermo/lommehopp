@@ -140,7 +140,7 @@ Velg **Skistua** nederst til venstre. Trykk på bokmerket for å lagre en av tre
 
 Du kan spille alle fire sologrenene, konkurrere på topplisten og bygge hoppere som gjest. På denne enheten lagres valgene i nettleseren. Hvis lagring er blokkert, varer de bare i fanen.
 
-Velg **Meny → Profil** for å synkronisere utstyr og nye godkjente rekorder. Bekreft e-postadressen med engangskoden før profilen opprettes. Eldre profiler kan bekreftes uten å miste utstyr eller rekorder. I Fjordrush trenger hver spiller en egen bekreftet e-postadresse, også på delt skjerm. Kopier den separate spillerkoden og oppbevar den privat. Velg **Hent profil med spillerkode** på en annen enhet. Vi kan ikke gjenopprette en mistet kode. Under **Administrer profil** kan du logge ut eller slette profilen. Offentlige resultater beholdes.
+Velg **Meny → Profil** for å synkronisere utstyr og nye godkjente rekorder. Bekreft e-postadressen med engangskoden før profilen opprettes. Eldre profiler kan bekreftes uten å miste utstyr eller rekorder. I Fjordrush trenger alle nettspillere en egen bekreftet e-postadresse. På delt skjerm trenger bare spiller 1 en profil. Spiller 2 kan være gjest. Kopier den separate spillerkoden og oppbevar den privat. Velg **Hent profil med spillerkode** på en annen enhet. Vi kan ikke gjenopprette en mistet kode. Under **Administrer profil** kan du logge ut eller slette profilen. Offentlige resultater beholdes.
 
 Den første godkjente poengsummen eller tiden gir Nordlys, tre ulike grener gir Midnatt, og tre fullførte dagsmål gir Gull. Dagsmålet skifter ved midnatt norsk tid. Du kan ta dagene i eget tempo. Fargene endrer bare utseendet.
 

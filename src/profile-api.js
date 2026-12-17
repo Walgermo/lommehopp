@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js'
 import { player } from './ranking.js'
 import { playableWardrobe, playable } from './wardrobe-play.js'
 
@@ -9,7 +10,7 @@ export async function profileRequest(action, body = {}, key = player()) {
     signal: AbortSignal.timeout(body.email ? 20000 : 8500),
   })
   const data = await response.json()
-  if (!response.ok) throw Object.assign(Error(data.error), { status: response.status })
+  if (!response.ok) throw Object.assign(Error(tr(data.error)), { status: response.status })
   return action === 'rush' ? data.ticket : data.profile
 }
 

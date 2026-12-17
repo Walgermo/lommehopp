@@ -1,22 +1,25 @@
+import { decimal, t } from '../i18n.js'
 import './podium.css'
 
-const awards = [
-  ['finish', 'Fjordkongen', 'Først i vannet', duration],
-  ['speed', 'Raketten', 'Toppfart', (n) => n + ' km/t'],
-  ['jump', 'Ørna', 'Lengste stående hopp', (n) => n.toFixed(2).replace('.', ',') + ' m'],
-  ['spin', 'Vaskemaskinen', 'Mest rotasjon', (n) => n + '°'],
-  ['fall', 'Katastrofen', 'Villeste fall', (n) => n + ' p'],
-  ['splash', 'Tsunamien', 'Største plask', (n) => n + ' p'],
-  ['rocks', 'Steinsamleren', 'Flest steintreff', (n) => n + ' treff'],
-  ['style', 'Stilisten', 'Best stil', (n) => n + ' p'],
-]
+function awards() {
+  return [
+  ['finish', t('Fjordkongen'), t('Først i vannet'), duration],
+  ['speed', t('Raketten'), t('Toppfart'), (n) => n + t(' km/t')],
+  ['jump', t('Ørna'), t('Lengste stående hopp'), (n) => n.toFixed(2).replace('.', decimal) + ' m'],
+  ['spin', t('Vaskemaskinen'), t('Mest rotasjon'), (n) => n + '°'],
+  ['fall', t('Katastrofen'), t('Villeste fall'), (n) => n + ' p'],
+  ['splash', t('Tsunamien'), t('Største plask'), (n) => n + ' p'],
+  ['rocks', t('Steinsamleren'), t('Flest steintreff'), (n) => n + t(' treff')],
+  ['style', t('Stilisten'), t('Best stil'), (n) => n + ' p'],
+  ]
+}
 function duration(ms) {
   const n = Math.round(ms)
   return (
     Math.floor(n / 60000) +
     ':' +
     String(Math.floor(n / 1000) % 60).padStart(2, '0') +
-    ',' +
+    decimal +
     String(n % 1000).padStart(3, '0')
   )
 }
@@ -34,7 +37,7 @@ function button(label, click) {
 }
 function showAwards(riders) {
   const list = el('ul', null, 'prizes')
-  for (const [key, name, reason, format] of awards) {
+  for (const [key, name, reason, format] of awards()) {
     const metric = (r) => (key === 'finish' ? -(r.finish ?? Infinity) : r.stats[key])
     const best = Math.max(...riders.map(metric))
     const winners = riders.filter(
@@ -45,7 +48,7 @@ function showAwards(riders) {
     what.append(el('small', reason))
     row.append(
       what,
-      el('strong', winners.map((r) => r.name).join(', ') || 'Ingen'),
+      el('strong', winners.map((r) => r.name).join(', ') || t('Ingen')),
       el('span', winners.length ? format(Math.abs(best)) : '–'),
     )
     list.append(row)
@@ -57,8 +60,8 @@ function showClips(clips, replay, save) {
   for (const clip of clips) {
     const row = el('div')
     const play = button(clip.title, () => replay(clip))
-    const film = button('Lagre film', () => save(clip))
-    film.setAttribute('aria-label', 'Lagre film · ' + clip.title)
+    const film = button(t('Lagre film'), () => save(clip))
+    film.setAttribute('aria-label', t('Lagre film · ') + clip.title)
     row.append(play, film)
     group.append(row)
   }
@@ -82,18 +85,18 @@ export function createPodium(container, { vote, replay, save, ready }) {
     const winner = ranked.find((r) => r.finish != null)
     const header = el('div', null, 'podium-head')
     header.append(
-      el('div', 'Heat ' + state.round + ' · ' + (winner ? 'Først i fjorden' : 'Tiden er ute'), 'overline'),
+      el('div', 'Heat ' + state.round + ' · ' + (winner ? t('Først i fjorden') : t('Tiden er ute')), 'overline'),
     )
     const tied = winner && ranked[1]?.finish === winner.finish
     const title = el(
       'h2',
       tied
-        ? 'Delt seier!'
+        ? t('Delt seier!')
         : winner
           ? winner === me
-            ? 'Du vant!'
-            : winner.name + ' vant!'
-          : 'Ingen i fjorden',
+            ? t('Du vant!')
+            : winner.name + t(' vant!')
+          : t('Ingen i fjorden'),
     )
     if (winner) title.append(el('span', duration(winner.finish)))
     header.append(title)
@@ -104,34 +107,34 @@ export function createPodium(container, { vote, replay, save, ready }) {
       if (runner?.finish != null)
         parts.push(
           (Math.round(runner.finish - winner.finish) || '<1') +
-            ' ms foran ' +
-            (runner === me ? 'deg' : runner.name),
+            t(' ms foran ') +
+            (runner === me ? t('deg') : runner.name),
         )
-      if (streak > 1) parts.push(streak + ' seire på rad')
+      if (streak > 1) parts.push(streak + t(' seire på rad'))
       header.append(el('div', parts.join(' · '), 'margin'))
     }
     const choice = el('div', null, 'ballot')
-    const prompt = el('div', state.daily ? 'Dagens fjord · Neste løp' : 'Stem på fjellet')
+    const prompt = el('div', state.daily ? t('Dagens fjord · Neste løp') : t('Stem på fjellet'))
     if (ready) {
       const next = el('label')
       auto = el('input')
       auto.type = 'checkbox'
       auto.onchange = () => ready(auto.checked)
-      next.append(auto, 'Bli med på neste heat')
+      next.append(auto, t('Bli med på neste heat'))
       choice.append(next)
     }
     countdown = el('span')
     prompt.append(countdown)
     choice.append(prompt)
     choices = state.choices.map((seed) => {
-      const b = button(seed === state.seed ? 'Samme fjell' : 'Nytt fjell', () => vote(seed))
+      const b = button(seed === state.seed ? t('Samme fjell') : t('Nytt fjell'), () => vote(seed))
       b.append(el('span'))
       choice.append(b)
       return [seed, b]
     })
     const nav = el('div', null, 'podium-nav')
     const results = el('ol', null, 'standings')
-    results.setAttribute('aria-label', 'Plassering og innbyrdes seire i dette rommet')
+    results.setAttribute('aria-label', t('Plassering og innbyrdes seire i dette rommet'))
     for (const r of ranked) {
       const row = el('li', null, r === me ? 'mine' : '')
       const position = el(
@@ -139,7 +142,7 @@ export function createPodium(container, { vote, replay, save, ready }) {
         r.finish == null ? '–' : ranked.findIndex((other) => other.finish === r.finish) + 1,
       )
       position.style.borderColor = r.color
-      const name = el('strong', r.name + (r === me ? ' (du)' : ''))
+      const name = el('strong', r.name + (r === me ? t(' (du)') : ''))
       if (r.finish != null && r.finish === winner.finish) name.classList.add('champion')
       row.append(position, name)
       if (me && r !== me && (me.finish != null || r.finish != null)) {
@@ -147,21 +150,21 @@ export function createPodium(container, { vote, replay, save, ready }) {
         if (r.finish !== me.finish) scores[(me.finish ?? Infinity) < (r.finish ?? Infinity) ? 0 : 1]++
         duels.set(r.id, scores)
         const duel = el('small', scores.join('–'))
-        duel.title = 'Seire i rommet · du mot ' + r.name
+        duel.title = t('Seire i rommet · du mot ') + r.name
         row.append(duel)
       }
-      row.append(el('span', r.finish == null ? 'Brutt' : duration(r.finish)))
+      row.append(el('span', r.finish == null ? t('Brutt') : duration(r.finish)))
       results.append(row)
     }
     const table = el('div')
     table.append(results)
     if (me && results.querySelector('small'))
-      table.append(el('p', 'Innbyrdes seire her i rommet · dine står først.'))
+      table.append(el('p', t('Innbyrdes seire her i rommet · dine står først.')))
     const tabs = [
-      ['Resultat', table],
-      ['Kåringer', showAwards(ranked)],
+      [t('Resultat'), table],
+      [t('Kåringer'), showAwards(ranked)],
     ]
-    if (clips.length) tabs.push(['Reprise', showClips(clips, replay, save)])
+    if (clips.length) tabs.push([t('Reprise'), showClips(clips, replay, save)])
     const content = el('div', null, 'podium-content')
     for (const [label, page] of tabs) {
       const b = button(label, () => {
@@ -188,7 +191,7 @@ export function createPodium(container, { vote, replay, save, ready }) {
     const seconds = Math.max(0, Math.ceil(state.remaining))
     if (timer !== seconds) {
       timer = seconds
-      countdown.textContent = (state.daily ? 'Om ' : 'Avgjøres om ') + seconds + ' s'
+      countdown.textContent = (state.daily ? t('Om ') : t('Avgjøres om ')) + seconds + ' s'
     }
     const local = state.players.find((p) => p.id === myId)
     if (auto) auto.checked = !!local?.ready

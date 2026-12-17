@@ -1,7 +1,8 @@
+import { t as tr } from './i18n.js'
 // The downhill start is already loaded behind the picker. Other modes use
 // the game menu links or point directly to a standalone game.
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
-  const cards = [...dialog.querySelectorAll('[data-preview]:enabled')]
+  const cards = [...dialog.querySelectorAll('[data-preview]:enabled, #pickerRush:not([hidden])')]
   const boards = [...dialog.querySelectorAll('[data-leaders]:not([hidden])')]
   const builder = dialog.querySelector('#pickerBuilder')
   const workshop = document.getElementById('collection')
@@ -51,7 +52,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
       for (const button of [...boards, builder]) button.disabled = true
       card.setAttribute('aria-busy', 'true')
       for (const button of [back, ...cards]) button.setAttribute('aria-disabled', 'true')
-      status.textContent = 'Laster ' + title.textContent.trim() + ' …'
+      status.textContent = tr('Laster ') + title.textContent.trim() + ' …'
       // Paint the selected mode before WebKit suspends the outgoing page.
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
@@ -67,7 +68,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
       video: card.querySelector('video'),
       base: '/modus/' + card.dataset.preview,
     }
-  })
+  }).filter(clip => clip.video)
 
   function updateClips() {
     const still = quietMotion.matches || navigator.connection?.saveData
@@ -107,7 +108,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     const dir = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
     if (dir) {
       event.preventDefault()
-      const items = boards.includes(document.activeElement) ? boards : cards
+      const items = boards.includes(document.activeElement) ? boards : [...cards, builder]
       const current = items.indexOf(document.activeElement)
       const twoColumns = cards[0].offsetTop !== cards[2].offsetTop
       const step = twoColumns && ['ArrowUp', 'ArrowDown'].includes(event.key) ? 2 : 1

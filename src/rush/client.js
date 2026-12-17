@@ -1,9 +1,35 @@
 import { blendContact, sampleFinish } from './joints.js'
 // Reconnect only this tab, never copy the bearer token into an invitation.
-export function connect(join, { welcome, update, retry, error, authorize }) {
+function endpoint() {
   const url = new URL(import.meta.env?.VITE_RUSH_URL || '/ws/rush', location.href)
   if (url.protocol === 'http:') url.protocol = 'ws:'
   if (url.protocol === 'https:') url.protocol = 'wss:'
+  return url
+}
+
+// A one-shot query does not join a room or allocate a player slot.
+export function checkActivity(show) {
+  const ws = new WebSocket(endpoint())
+  const timeout = setTimeout(() => ws.close(), 8000)
+  let received = false
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'stats' }))
+  ws.onmessage = ({ data }) => {
+    const stats = JSON.parse(data)
+    if (stats.type === 'stats') {
+      received = true
+      show(stats)
+    }
+  }
+  ws.onclose = () => {
+    clearTimeout(timeout)
+    if (!received) show(null)
+  }
+  return () => { received = true; ws.close() }
+}
+
+export function connect(join, { welcome, update, retry, error, authorize, activity }) {
+  const url = endpoint()
+  let looks
   let ws,
     attempt = 0,
     timer,
@@ -50,6 +76,11 @@ export function connect(join, { welcome, update, retry, error, authorize }) {
       const m = JSON.parse(e.data)
       if (m.type === 'missing') return disconnect({ missing: true })
       if (m.type === 'error') return fail(m.message)
+      if (m.type === 'stats') return activity?.(m)
+      if (m.type === 'looks') {
+        looks = m.looks
+        return
+      }
       clearTimeout(deadline)
       if (m.type === 'profile') {
         if (!authorize || join.token) return fail('Fjordrush krever spillerprofil.')
@@ -70,7 +101,7 @@ export function connect(join, { welcome, update, retry, error, authorize }) {
         join = { ...join, room: m.room, token: m.token, resume: true }
         welcome(m)
       }
-      if (m.type === 'state') update(m)
+      if (m.type === 'state') update({ ...m, looks })
     }
   }
   open()

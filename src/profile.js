@@ -1,3 +1,4 @@
+import { language, decimal, t as tr } from './i18n.js'
 import './email-verify.css'
 import { confirmEmail } from './email-verify.js'
 import './profile.css'
@@ -20,18 +21,18 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 function render() {
   const profile = currentProfile()
-  $('profileLabel').textContent = profile?.name || 'Profil'
-  $('openProfile').title = profile?.name || 'Profil'
-  $('profileTitle').textContent = profile?.name || 'Spillerprofil'
+  $('profileLabel').textContent = profile?.name || tr('Profil')
+  $('openProfile').title = profile?.name || tr('Profil')
+  $('profileTitle').textContent = profile?.name || tr('Spillerprofil')
   $('guestPanel').hidden = !!profile
   $('accountPanel').hidden = !profile
   if (!profile) return
   const day = oslo.format(new Date())
   const mode = dailyGoal(day)
   const done = profile.last === day
-  $('profileDay').textContent = done ? '✓ Dagens utfordring fullført' : 'Dagens utfordring'
+  $('profileDay').textContent = done ? tr('✓ Dagens utfordring fullført') : tr('Dagens utfordring')
   $('profileGoal').textContent =
-    (done ? 'Resultat godkjent i ' : 'Få et godkjent resultat i ') + disciplines[mode]
+    (done ? tr('Resultat godkjent i ') : tr('Få et godkjent resultat i ')) + tr(disciplines[mode])
   const preview = {
     race: 'fjellside',
     jump: 'hoppbakke',
@@ -49,30 +50,30 @@ function render() {
     const score = document.createElement('b')
     score.textContent =
       sport === 'race'
-        ? (value / 1000).toFixed(3).replace('.', ',') + ' s'
-        : (sport === 'jump' ? value / 10 : value).toLocaleString('nb-NO') + ' p'
+        ? (value / 1000).toFixed(3).replace('.', decimal) + ' s'
+        : (sport === 'jump' ? value / 10 : value).toLocaleString(language) + ' p'
     const icon = document.querySelector(
       sport === 'park' ? '#parkLink svg' : '[data-sport="' + sport + '"] svg',
     )
-    row.append(icon.cloneNode(true), name, score)
+    row.append(icon.cloneNode(true), tr(name), score)
     records.append(row)
   }
-  if (!records.childElementCount) records.textContent = 'Her vises det beste resultatet ditt i hver gren.'
+  if (!records.childElementCount) records.textContent = tr('Her vises det beste resultatet ditt i hver gren.')
   const colors = $('profileColors')
   colors.replaceChildren()
   const unlocked = colorsFor(profile)
-  $('colorCount').textContent = unlocked.length + ' av 3 låst opp'
+  $('colorCount').textContent = unlocked.length + tr(' av 3 låst opp')
   const count = Object.keys(profile.best).length
   for (const [id, label, goal] of [
-    [8, 'Nordlys', 'Få ditt første resultat'],
-    [9, 'Midnatt', Math.min(3, count) + ' av 3 grener'],
-    [10, 'Gull', Math.min(3, profile.days) + ' av 3 dagsmål'],
+    [8, tr('Nordlys'), tr('Få ditt første resultat')],
+    [9, tr('Midnatt'), Math.min(3, count) + tr(' av 3 grener')],
+    [10, tr('Gull'), Math.min(3, profile.days) + tr(' av 3 dagsmål')],
   ]) {
     const row = document.createElement('div')
     const swatch = document.createElement('i')
     swatch.style.background = palette[id]
     const text = document.createElement('span')
-    text.textContent = unlocked.includes(id) ? '✓ Låst opp' : goal
+    text.textContent = unlocked.includes(id) ? tr('✓ Låst opp') : goal
     row.append(swatch, label, text)
     colors.append(row)
   }
@@ -115,7 +116,7 @@ export function setupProfile(showName) {
     const active = currentProfile()
     if (!active || syncing || conflict) return
     if (!navigator.onLine) {
-      status('Frakoblet. Endringene beholdes lokalt.')
+      status(tr('Frakoblet. Endringene beholdes lokalt.'))
       return
     }
     syncing = true
@@ -132,7 +133,7 @@ export function setupProfile(showName) {
           })
         : await request('read')
       if (currentProfile()?.id !== active.id) return
-      if (remote.id !== active.id) throw Object.assign(Error('Profilen er erstattet.'), { status: 404 })
+      if (remote.id !== active.id) throw Object.assign(Error(tr('Profilen er erstattet.')), { status: 404 })
       resetStatus()
       if (
         storage.getItem(dirty) === active.id &&
@@ -144,7 +145,7 @@ export function setupProfile(showName) {
       }
       apply(remote)
       if (storage.getItem('lh-sync-error')) {
-        status('En runde ble lagret på topplisten, men kunne ikke synkroniseres med profilen.')
+        status(tr('En runde ble lagret på topplisten, men kunne ikke synkroniseres med profilen.'))
         storage.setItem('lh-sync-error', '')
       }
     } catch (err) {
@@ -152,7 +153,7 @@ export function setupProfile(showName) {
       if (err.status === 404) {
         leave()
         render()
-        status('Profilen ble ikke funnet. Du fortsetter som gjest.')
+        status(tr('Profilen ble ikke funnet. Du fortsetter som gjest.'))
       } else if (err.status === 409 && saving) {
         const remote = await request('read').catch(() => null)
         if (
@@ -162,14 +163,14 @@ export function setupProfile(showName) {
         ) {
           if (same(readWardrobe(), remote.wardrobe) && name() === remote.name) return apply(remote)
           conflict = remote
-          status('To enheter har endret utstyret eller navnet. Velg hvilken versjon du vil beholde.')
+          status(tr('To enheter har endret utstyret eller navnet. Velg hvilken versjon du vil beholde.'))
           $('useCloud').hidden = $('useLocal').hidden = false
         } else {
           status(err.message)
           $('syncAgain').hidden = false
         }
       } else {
-        status(err.status ? err.message : 'Kunne ikke synkronisere. Du kan fortsette lokalt.')
+        status(err.status ? err.message : tr('Kunne ikke synkronisere. Du kan fortsette lokalt.'))
         $('syncAgain').hidden = false
       }
     } finally {
@@ -224,12 +225,12 @@ export function setupProfile(showName) {
     event.preventDefault()
     const run = ++revision
     const key = restore ? $('profileCode').value.trim() : player()
-    if (!/^[0-9a-f]{64}$/.test(key)) return status('Sjekk spillerkoden.')
+    if (!/^[0-9a-f]{64}$/.test(key)) return status(tr('Sjekk spillerkoden.'))
     const given = nickname($('profileName').value)
-    if (!restore && !given) return status('Skriv inn et spillernavn på 1–16 tegn.')
+    if (!restore && !given) return status(tr('Skriv inn et spillernavn på 1–16 tegn.'))
     const buttons = dialog.querySelectorAll('form button')
     buttons.forEach((b) => (b.disabled = true))
-    status('Henter profil …')
+    status(tr('Henter profil …'))
     try {
       const profile = restore
         ? await request('read', {}, key)
@@ -240,7 +241,7 @@ export function setupProfile(showName) {
         restore &&
         key !== storage.getItem(playerKey) &&
         (storage.getItem(playerKey) || readWardrobe().outfit || readWardrobe().slots.some(Boolean)) &&
-        !confirm('Erstatt lokal spiller og utstyr på denne enheten? Ta vare på den gamle spillerkoden først.')
+        !confirm(tr('Erstatt lokal spiller og utstyr på denne enheten? Ta vare på den gamle spillerkoden først.'))
       )
         return status('')
       storage.setItem(playerKey, key)
@@ -248,10 +249,10 @@ export function setupProfile(showName) {
       $('profileCode').value = ''
       status(
         sessionOnly(playerKey)
-          ? 'Kun lagret i fanen. Kopier spillerkoden før du lukker den.'
+          ? tr('Kun lagret i fanen. Kopier spillerkoden før du lukker den.')
           : restore
-            ? 'Profilen er hentet.'
-            : 'Profilen er klar. Kopier spillerkoden nå.',
+            ? tr('Profilen er hentet.')
+            : tr('Profilen er klar. Kopier spillerkoden nå.'),
       )
       const backupNeeded = !restore || sessionOnly(playerKey)
       if (backupNeeded) {
@@ -264,7 +265,7 @@ export function setupProfile(showName) {
       }
     } catch (err) {
       if (run === revision)
-        status(err.status ? err.message : 'Ingen kontakt med profilen. Du kan spille som gjest.')
+        status(err.status ? err.message : tr('Ingen kontakt med profilen. Du kan spille som gjest.'))
     } finally {
       buttons.forEach((b) => (b.disabled = false))
     }
@@ -276,7 +277,7 @@ export function setupProfile(showName) {
     const linked = await confirmEmail('verify', { id: active.id })
     if (!linked || currentProfile()?.id !== active.id) return
     cacheProfile({ ...currentProfile(), emailVerified: true })
-    status('E-posten er bekreftet. Du er klar for Fjordrush!')
+    status(tr('E-posten er bekreftet. Du er klar for Fjordrush!'))
   }
   settings.ontoggle = () => {
     if (!settings.open) {
@@ -289,13 +290,13 @@ export function setupProfile(showName) {
       await navigator.clipboard.writeText(player())
       hideBackup()
       settings.querySelector('summary').focus()
-      status('Koden er kopiert. Oppbevar den privat.')
+      status(tr('Koden er kopiert. Oppbevar den privat.'))
     } catch {
       const output = $('backupText')
       output.hidden = false
       output.value = player()
       output.select()
-      status('Kopier den markerte koden manuelt.')
+      status(tr('Kopier den markerte koden manuelt.'))
     }
   }
   function leave() {
@@ -308,8 +309,8 @@ export function setupProfile(showName) {
     render()
   }
   $('logoutProfile').onclick = () => {
-    if (storage.getItem(dirty)) return status('Synkroniser utstyret før du logger ut.')
-    if (!confirm('Har du tatt vare på spillerkoden? Du trenger den for å logge inn igjen.')) return
+    if (storage.getItem(dirty)) return status(tr('Synkroniser utstyret før du logger ut.'))
+    if (!confirm(tr('Har du tatt vare på spillerkoden? Du trenger den for å logge inn igjen.'))) return
     leave()
     storage.setItem(playerKey, '')
     setName('')
@@ -321,7 +322,7 @@ export function setupProfile(showName) {
     const id = currentProfile().id
     if (
       !confirm(
-        'Slette profilen med utstyr og progresjon permanent? Lokale hoppere og offentlige topplister beholdes.',
+        tr('Slette profilen med utstyr og progresjon permanent? Lokale hoppere og offentlige topplister beholdes.'),
       )
     )
       return
@@ -332,9 +333,9 @@ export function setupProfile(showName) {
       if (currentProfile()?.id !== id) return
       leave()
       $('profileName').value = name()
-      status('Profilen er slettet. Du spiller som gjest.')
+      status(tr('Profilen er slettet. Du spiller som gjest.'))
     } catch {
-      status('Kunne ikke slette profilen. Prøv igjen.')
+      status(tr('Kunne ikke slette profilen. Prøv igjen.'))
     }
   }
   sync()

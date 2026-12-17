@@ -1,3 +1,4 @@
+import { decimal, t, translatePage } from '../i18n.js'
 import './map.css'
 
 // The atlas uses the same coordinates as the simulation. Stretch across the
@@ -103,14 +104,14 @@ function drawTerrain(course, image, w, h, x, y, dpr) {
   c.textAlign = 'center'
   c.fillStyle = 'white'
   c.fillText('START', w / 2, top / 2)
-  c.fillText('FJORDEN', w / 2, h - 10)
+  c.fillText(t('FJORDEN'), w / 2, h - 10)
   c.textAlign = 'left'
   if (h > 310)
     for (const [s, title] of [
-      [80, 'Høyfjell'],
-      [350, 'Skredterreng'],
-      [600, 'Skog'],
-      [800, 'Bygd'],
+      [80, t('Høyfjell')],
+      [350, t('Skredterreng')],
+      [600, t('Skog')],
+      [800, t('Bygd')],
     ]) {
       c.fillStyle = '#102743c9'
       c.fillRect(0, y(s) - 8, c.measureText(title).width + 13, 16)
@@ -121,9 +122,9 @@ function drawTerrain(course, image, w, h, x, y, dpr) {
 }
 
 function spot(r) {
-  if (r.dnf) return 'Brutt'
-  if (r.finish != null) return (r.finish / 1000).toFixed(2).replace('.', ',') + ' s'
-  if (r.fall) return 'Fall'
+  if (r.dnf) return t('Brutt')
+  if (r.finish != null) return (r.finish / 1000).toFixed(2).replace('.', decimal) + ' s'
+  if (r.fall) return t('Fall')
   return Math.round(r.s) + ' m'
 }
 
@@ -138,6 +139,7 @@ export function createMap(container, onSelect) {
   wrap.className = 'rushAtlas'
   wrap.innerHTML =
     '<canvas aria-hidden="true"></canvas><section><strong>Følg løper</strong><div role="group" aria-label="Velg en løper på kartet"></div></section>'
+  translatePage(wrap)
   container.append(wrap)
   const canvas = wrap.querySelector('canvas'),
     list = wrap.querySelector('[role=group]')
@@ -234,7 +236,7 @@ export function createMap(container, onSelect) {
     standings(sorted, focusId)
     if (!sorted.length) {
       targets = []
-      list.textContent = 'Venter på start'
+      list.textContent = t('Venter på start')
       return
     }
     c.lineWidth = 1.5

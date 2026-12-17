@@ -1,3 +1,4 @@
+import { blobBoards } from '../blob-boards.mjs'
 import { createServer } from 'node:http'
 import { createRushHost } from '../rush-server.mjs'
 
@@ -14,7 +15,8 @@ const origins = production
       .filter(Boolean)
       .join(',')
 const server = enabled
-  ? createRushHost(origins, '/api/rush', key && Buffer.from(key, 'base64')).server
+  ? createRushHost(origins, '/api/rush', key && Buffer.from(key, 'base64'),
+      production && (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) ? blobBoards().vault : undefined).server
   : createServer((req, res) => res.writeHead(404).end())
 if (!enabled)
   server.on('upgrade', (_, socket) => socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n'))

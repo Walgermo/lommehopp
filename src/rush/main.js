@@ -1,3 +1,6 @@
+import { decimal, t, translatePage } from '../i18n.js'
+import rushWords from './en.json' with { type: 'json' }
+import { lobbyPreview, showActivity, activityPreview } from './lobby.js'
 import '../email-verify.css'
 import { confirmEmail, rushProfile } from '../email-verify.js'
 import '../drop.css'
@@ -15,12 +18,13 @@ import { createHighlights } from './highlights.js'
 import { createSound } from './sound.js'
 import { createMap } from './map.js'
 import { createPodium } from './podium.js'
-import { ridersReady } from './riders.js'
+import { loadWorkshop, ridersReady } from './riders.js'
 import { makeView } from './view.js'
 import { bindControls } from './controls.js'
 import { bindSplit } from './split.js'
 import { dropFrame } from '../drop.js'
 
+translatePage(document, rushWords)
 const $ = (id) => document.getElementById(id)
 const sound = createSound()
 const highlights = createHighlights()
@@ -30,7 +34,7 @@ const invited = params.get('rom')?.toUpperCase()
 const useWardrobe = Boolean(storage.getItem(wardrobeKey))
 let color = useWardrobe ? playableWardrobe().color : storage.getItem('rush-color') || colors[0]
 let muted = storage.getItem('sound') === 'off'
-let split, state, previous, link, myId, focus, view, course, preview, training
+let previewId, split, state, previous, link, myId, focus, view, course, preview, training
 let received = 0,
   last = 0,
   remaining = 0,
@@ -42,7 +46,7 @@ let received = 0,
   rosterKey = ''
 const map = createMap($('atlas'), (id) => {
   if (!watching()) {
-    toast('Du kan følge andre etter din egen målgang.')
+    toast(t('Du kan følge andre etter din egen målgang.'))
     return
   }
   focus = id
@@ -84,14 +88,17 @@ function lineup() {
 function showMap(open) {
   $('atlas').hidden = !open
   $('showMap').setAttribute('aria-expanded', open)
-  $('showMap').setAttribute('aria-label', open ? 'Lukk kart' : 'Vis kart')
+  $('showMap').setAttribute('aria-label', open ? t('Lukk kart') : t('Vis kart'))
   if (open) map.update(course, state, focus)
 }
 function mode(name) {
   document.body.dataset.view = name
   const racing = name === 'race'
   $('gate').hidden = !['entry', 'lobby'].includes(name)
-  $('intro').hidden = $('join').hidden = name !== 'entry'
+  $('join').hidden = name !== 'entry'
+  $('intro').hidden = $('gate').hidden
+  camera.reset()
+  refreshActivity()
   $('lobby').hidden = name !== 'lobby'
   $('menu').hidden = name === 'entry'
   $('count').hidden = true
@@ -104,32 +111,57 @@ function mode(name) {
 }
 function showLobby() {
   const players = state.players
-  const key = state.seed + '/' + state.round + JSON.stringify(players)
+  const key = state.seed + '/' + state.round + '/' + state.hostId + JSON.stringify(players)
   if (rosterKey !== key) {
     lineup()
     rosterKey = key
+    const host = players.find(p => p.id === state.hostId)
+    const here = players.filter(p => p.connected)
+    const count = here.filter(p => p.ready).length
+    $('roomCount').textContent = here.length + ' / 12'
     $('mountain').textContent =
-      (state.daily ? 'Dagens fjord · ' : '') + mountainName(state.seed) + ' · Løp ' + state.round
+      (state.daily ? t('Dagens fjord · ') : '') + mountainName(state.seed) + t(' · Løp ') + state.round
+    if (!here.some(p => p.id === previewId)) previewId = myId
+    const selected = $('roster').contains(document.activeElement) ? document.activeElement.dataset.id : null
     $('roster').replaceChildren(
       ...players.map((p) => {
-        const item = document.createElement('div'),
+        const item = document.createElement('button'),
           status = document.createElement('span')
         item.style.setProperty('--dye', p.color)
+        item.dataset.id = p.id
+        item.disabled = !p.connected
+        item.title = t('Vis {0} i gondolen', p.name)
+        item.setAttribute('aria-pressed', previewId === p.id)
+        item.onclick = () => {
+          previewId = p.id
+          for (const row of $('roster').children) row.setAttribute('aria-pressed', row === item)
+          camera.reset()
+        }
         const label = document.createElement('strong')
-        label.textContent = p.name + (p.id === myId ? ' (du)' : '')
+        label.textContent = p.name + (p.id === myId ? t(' (du)') : '')
         if (p.streak) label.className = 'champion'
         item.append(label)
-        item.dataset.ready = p.ready
-        status.textContent = p.connected ? (p.ready ? 'Klar' : 'Venter') : 'Frakoblet'
+        if (p === host) {
+          const badge = document.createElement('b')
+          badge.textContent = t('Vert')
+          item.append(badge)
+        }
+        item.dataset.ready = p.connected && p.ready
+        status.textContent = p.connected ? (p.ready ? t('Klar') : t('Venter')) : t('Frakoblet')
         item.append(status)
         return item
       }),
     )
-    $('ready').textContent = me()?.ready ? 'Ikke klar likevel' : 'Jeg er klar'
-    $('status').textContent =
-      players.length === 1
-        ? 'Del lenken med en venn. Dere må være minst to.'
-        : players.length + ' spillere. Nedtellingen starter når to er klare.'
+    if (selected) Array.from($('roster').children).find(el => el.dataset.id === selected)?.focus({ preventScroll: true })
+    const canStart = host?.id === myId && me()?.ready
+    $('ready').disabled = canStart && count < 2
+    $('ready').textContent = canStart ? t('Start løpet') : me()?.ready ? t('Ikke klar likevel') : t('Jeg er klar')
+    $('status').textContent = !host
+      ? t('Nedtellingen starter når to er klare.')
+      : host.id !== myId
+        ? t('{0} starter løpet når minst to er klare.', host.name)
+        : !me().ready ? t('Gjør deg klar for å starte løpet.')
+        : count < 2 ? t('Venter på en motspiller …') : t('Du er vert. Start når dere er klare.')
   }
 }
 function input(action) {
@@ -144,14 +176,17 @@ function practice(on) {
   controls.reset()
   mode(on ? 'race' : 'lobby')
   if (on) ready(false)
-  else showLobby()
+  else {
+    if (state.daily) ready(true)
+    showLobby()
+  }
 }
 function play(clip) {
   if (saving) return
   remaining = 0
   replay = clip ? { clip, at: performance.now() } : null
   $('replay').hidden = !clip
-  if (clip) $('replay').textContent = clip.title + ' · Lukk ×'
+  if (clip) $('replay').textContent = clip.title + t(' · Lukk ×')
 }
 async function save(clip) {
   if (saving) return
@@ -159,20 +194,20 @@ async function save(clip) {
   // it from the next heat, even if the last room packet is stale.
   const left = state.remaining - (performance.now() - received) / 1000
   if (state.phase !== 'results' || left < clip.duration + 0.5) {
-    toast('For kort tid til å lagre filmen før neste løp.')
+    toast(t('For kort tid til å lagre filmen før neste løp.'))
     return
   }
   play(null)
   saving = true
-  toast('Lagrer filmen …', 0)
+  toast(t('Lagrer filmen …'), 0)
   try {
     await highlights.save($('view'), (s) => view.draw(s, clip.focusId, 'results', clip), clip)
-    toast('Filmen er klar')
+    toast(t('Filmen er klar'))
   } catch (err) {
     if (err.name !== 'AbortError') toast(err.message)
     else if (state)
       toast(
-        state.phase === 'results' ? 'Lagringen ble avbrutt.' : 'Nytt løp startet. Filmen ble ikke lagret.',
+        state.phase === 'results' ? t('Lagringen ble avbrutt.') : t('Nytt løp startet. Filmen ble ikke lagret.'),
       )
   } finally {
     saving = false
@@ -181,6 +216,9 @@ async function save(clip) {
 
 function update(next) {
   const changed = next.phase !== state?.phase || next.round !== state?.round
+  // A reduced-motion lobby needs one repaint when a rival's model finishes loading.
+  if (next.looks && next.looks !== state?.looks && Object.keys(next.looks).length)
+    loadWorkshop().then(invalidateEntry).catch(() => {})
   previous = state
   state = next
   received = performance.now()
@@ -188,7 +226,7 @@ function update(next) {
   if (training && training.race.course !== course) practice(false)
   if (changed) {
     training = null
-    focus = myId
+    focus = previewId = myId
     controls.reset()
     mode(state.phase)
     $('settings').close()
@@ -199,7 +237,7 @@ function update(next) {
     if (state.phase === 'countdown' || state.phase === 'lobby') lineup()
     if (state.phase === 'race' && watching()) {
       focus = state.riders[0]?.id
-      toast('Du ser på dette løpet. Bli med i neste!', 3500)
+      toast(t('Du ser på dette løpet. Bli med i neste!'), 3500)
       showMap(true)
     }
     if (state.phase === 'results') {
@@ -212,7 +250,7 @@ function update(next) {
     showLobby()
     if (training) {
       if (previous && state.players.length > previous.players.length)
-        toast('En ny løper venter i rommet!', 3500)
+        toast(t('En ny løper venter i rommet!'), 3500)
       return
     }
   }
@@ -243,24 +281,24 @@ function rival(id, r, other) {
   row.firstElementChild.textContent = other.name
   row.lastElementChild.textContent =
     other.finish != null
-      ? 'I mål'
-      : (id === 'ahead' ? '↑ ' : '↓ ') + distance.toFixed(1).replace('.', ',') + ' m'
+      ? t('I mål')
+      : (id === 'ahead' ? '↑ ' : '↓ ') + distance.toFixed(1).replace('.', decimal) + ' m'
 }
 
 function raceCue(frame, r, rim, leading, watchingOther) {
   if (r.finish != null) {
-    if (watchingOther) return 'I mål'
-    return !training && leading ? 'Først i fjorden!' : 'I fjorden!'
+    if (watchingOther) return t('I mål')
+    return !training && leading ? t('Først i fjorden!') : t('I fjorden!')
   }
-  if (r.skim) return 'På vannski!'
-  if (r.s >= course.length) return r.s < rim && r.air < 0.06 ? 'På fjordisen!' : 'Mot vannet!'
-  if (r.fall) return 'På beina om ' + Math.ceil(r.fall) + ' s'
+  if (r.skim) return t('På vannski!')
+  if (r.s >= course.length) return r.s < rim && r.air < 0.06 ? t('På fjordisen!') : t('Mot vannet!')
+  if (r.fall) return t('På beina om ') + Math.ceil(r.fall) + ' s'
   const slide = frame.slides.some((q) => Math.abs(q.x - r.x) < q.r + 4 && r.s - q.s < 16 && q.s - r.s < 3)
-  if (slide) return 'Skred!'
-  if (r.draft) return 'Dragsug'
-  if (r.air > 1) return 'I lufta · ' + r.air.toFixed(1).replace('.', ',') + ' m'
-  if (frame.remaining < 20) return Math.ceil(frame.remaining) + ' s igjen'
-  if (r.s > course.length - 70) return 'Sikt mot åpent vann!'
+  if (slide) return t('Skred!')
+  if (r.draft) return t('Dragsug')
+  if (r.air > 1) return t('I lufta · ') + r.air.toFixed(1).replace('.', decimal) + ' m'
+  if (frame.remaining < 20) return Math.ceil(frame.remaining) + t(' s igjen')
+  if (r.s > course.length - 70) return t('Sikt mot åpent vann!')
   return ''
 }
 
@@ -272,33 +310,33 @@ function hud(frame, id) {
     .sort((a, b) => (a.finish ?? Infinity) - (b.finish ?? Infinity) || b.s - a.s)
   const pos = order.indexOf(r)
   const watchingOther = id !== myId
-  $('place').textContent = training ? 'Øving' : watchingOther ? r.name : pos + 1 + ' / ' + order.length
+  $('place').textContent = training ? t('Øving') : watchingOther ? r.name : pos + 1 + ' / ' + order.length
   const streak = !training && frame.players.find((p) => p.id === id)?.streak
   $('place').classList.toggle('champion', !!streak)
   $('gap').textContent =
     r.finish != null
-      ? (r.finish / 1000).toFixed(3).replace('.', ',') + ' s'
+      ? (r.finish / 1000).toFixed(3).replace('.', decimal) + ' s'
       : streak
         ? streak === 1
-          ? 'Regjerende mester'
-          : streak + ' seire på rad'
+          ? t('Regjerende mester')
+          : streak + t(' seire på rad')
         : ''
   rival('ahead', r, order[pos - 1])
   rival('behind', r, order[pos + 1])
   $('bonus').hidden = !r.closeBonus || !!r.fall || r.finish != null
-  if (!$('bonus').hidden) $('bonus').textContent = 'Hårfint! +' + r.closeBonus.points + ' stilpoeng'
+  if (!$('bonus').hidden) $('bonus').textContent = t('Hårfint! +') + r.closeBonus.points + t(' stilpoeng')
   $('km').textContent = r.finish != null ? '0' : Math.round(Math.hypot(r.v, r.vx, r.vy) * 3.6)
   const rim = course.iceEdge(r.x)
   $('left').textContent =
     r.finish != null
-      ? 'I mål'
+      ? t('I mål')
       : r.s >= course.length
         ? r.s < rim
-          ? Math.ceil(rim - r.s) + ' m til iskanten'
+          ? Math.ceil(rim - r.s) + t(' m til iskanten')
           : r.skim
-            ? Math.floor(r.s - r.skim) + ' m på vannet'
-            : 'Over vannet'
-        : Math.ceil(course.length - r.s) + ' m til fjorden'
+            ? Math.floor(r.s - r.skim) + t(' m på vannet')
+            : t('Over vannet')
+        : Math.ceil(course.length - r.s) + t(' m til fjorden')
   $('progress').firstElementChild.style.width =
     (r.finish != null ? 100 : Math.min(99, (100 * r.s) / (course.length + 36))) + '%'
   $('cue').textContent = raceCue(frame, r, rim, pos === 0, watchingOther)
@@ -315,9 +353,9 @@ function launchFrame(frame, phase, left) {
   // Interpolate server packets up to the start signal. Only the race phase
   // can show Kjør, so a delayed packet can never give an early start.
   const launch = dropFrame(waiting ? 3 - Math.max(0.001, left) : 3, 3, reduced.matches)
-  if (count.textContent !== launch.label) {
+  if (count.textContent !== t(launch.label)) {
     const value = document.createElement('span')
-    value.textContent = launch.label
+    value.textContent = t(launch.label)
     count.replaceChildren(value)
     count.dataset.go = String(!waiting)
   }
@@ -325,7 +363,9 @@ function launchFrame(frame, phase, left) {
   return waiting ? { ...frame, launch } : frame
 }
 
-// The entry camera and clock are static until the outfit or viewport changes.
+const camera = lobbyPreview($('view'), invalidateEntry)
+const refreshActivity = activityPreview()
+reduced.addEventListener('change', invalidateEntry)
 let drawnEntry
 function invalidateEntry() { drawnEntry = null }
 window.addEventListener('resize', invalidateEntry)
@@ -337,8 +377,14 @@ function draw(now) {
   last = now
   if (saving || document.hidden) return
   if (split.active) return split.draw(dt)
-  if (!state && drawnEntry === preview) return
-  drawnEntry = state ? null : preview
+  if (!training && (!state || state.phase === 'lobby')) {
+    const shot = camera.sample(now, reduced.matches, drawnEntry === preview)
+    if (!shot) return
+    drawnEntry = preview
+    view.draw({ ...preview, ...shot }, previewId ?? myId, state?.phase ?? 'entry')
+    return
+  }
+  drawnEntry = null
   const elapsed = (now - received) / 1000
   let frame = preview,
     active = focus,
@@ -392,7 +438,7 @@ function muteUI() {
   $('mute')
     .querySelector('use')
     .setAttribute('href', muted ? '#off' : '#on')
-  $('mute').setAttribute('aria-label', muted ? 'Slå på lyd' : 'Slå av lyd')
+  $('mute').setAttribute('aria-label', muted ? t('Slå på lyd') : t('Slå av lyd'))
 }
 function formDisabled(value) {
   for (const el of $('join').elements) el.disabled = value
@@ -401,27 +447,27 @@ let registerRoom
 function profileHint() {
   const profile = currentProfile()
   $('profileHint').textContent = profile
-    ? 'Du spiller som ' + profile.name + '. Rom kan forsvinne hvis forbindelsen brytes.'
-    : 'Fjordrush krever en profil med bekreftet e-post. På delt skjerm trenger begge en profil.'
+    ? ''
+    : t('Fjordrush krever en profil med bekreftet e-post. På delt skjerm kan spiller 2 være gjest.')
   $('nick').readOnly = !!profile
   if (profile) $('nick').value = profile.name
   $('rushRegister').hidden = true
 }
 function offerRegistration(room) {
   registerRoom = room
-  $('profileHint').textContent = 'Opprett en gratis profil med bekreftet e-post. Har du en spillerkode, kan du hente profilen i hovedmenyen.'
+  $('profileHint').textContent = t('Opprett en gratis profil med bekreftet e-post. Har du en spillerkode, kan du hente profilen i hovedmenyen.')
   $('rushRegister').hidden = false
   $('rushRegister').focus()
 }
 async function enter(room, register = false) {
   const name = nickname($('nick').value)
   if (!name) {
-    $('message').textContent = 'Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.'
+    $('message').textContent = t('Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.')
     $('nick').focus()
     return
   }
   if (room !== 'public' && room !== 'new' && room !== 'split' && !/^[A-Z0-9]{6}$/.test(room)) {
-    $('message').textContent = 'Skriv inn romkoden på seks tegn.'
+    $('message').textContent = t('Skriv inn romkoden på seks tegn.')
     $('code').focus()
     return
   }
@@ -455,22 +501,24 @@ async function enter(room, register = false) {
       profileHint()
       offerRegistration(room)
     }
-    $('message').textContent = err.status ? err.message : 'Kunne ikke bekrefte profilen.'
+    $('message').textContent = err.status ? t(err.message) : t('Kunne ikke bekrefte profilen.')
     return
   }
-  $('message').textContent = 'Kobler til …'
+  $('message').textContent = t('Kobler til …')
   link = connect(
     { type: 'join', name, color, room, start: 0 },
     {
+      activity: showActivity,
       async authorize(challenge) {
         try {
-          return await profileRequest('rush', { challenge })
+          const { model, outfit } = playableWardrobe()
+          return await profileRequest('rush', { challenge, look: { model, outfit } })
         } catch (err) {
           if (err.status === 404) throw Error('Fjordrush krever spillerprofil.')
-          throw Error(err.status ? err.message : 'Kunne ikke bekrefte profilen. Prøv på nytt.')
+          throw Error(err.status ? t(err.message) : 'Kunne ikke bekrefte profilen. Prøv på nytt.')
         }
       },
-      retry: () => toast('Prøver å koble til igjen …', 0),
+      retry: () => toast(t('Prøver å koble til igjen …'), 0),
       welcome(m) {
         myId = m.id
         $('roomId').textContent = m.room
@@ -480,7 +528,7 @@ async function enter(room, register = false) {
       },
       update,
       error(message) {
-        state = previous = training = focus = myId = null
+        state = previous = training = focus = previewId = myId = null
         rosterKey = ''
         highlights.dispose()
         sound.update({ phase: 'entry', riders: [], round: 0, time: 0 }, null)
@@ -489,7 +537,7 @@ async function enter(room, register = false) {
         mode('entry')
         lineup()
         $('settings').close()
-        $('message').textContent = message
+        $('message').textContent = t(message)
         if (message === 'Fjordrush krever spillerprofil.') {
           forgetProfile()
           profileHint()
@@ -503,9 +551,9 @@ async function enter(room, register = false) {
 async function copy() {
   try {
     await navigator.clipboard.writeText(location.href)
-    toast('Romlenken er kopiert')
+    toast(t('Romlenken er kopiert'))
   } catch {
-    prompt('Kopier romlenken', location.href)
+    prompt(t('Kopier romlenken'), location.href)
   }
 }
 function setup() {
@@ -515,7 +563,7 @@ function setup() {
   $('nick').value = currentProfile()?.name || nickname(storage.getItem('nick'))
   $('rushRegister').onclick = () => enter(registerRoom, true)
   if (invited) $('code').value = invited.slice(0, 6)
-  const labels = ['Rød', 'Blå', 'Grønn', 'Oransje', 'Lilla', 'Marineblå']
+  const labels = [t('Rød'), t('Blå'), t('Grønn'), t('Oransje'), t('Lilla'), t('Marineblå')]
   if (useWardrobe) {
     // Keep six usable targets on phones. Replace the nearest preset.
     const channel = (hex, i) => parseInt(hex.slice(i, i + 2), 16)
@@ -524,7 +572,7 @@ function setup() {
     )
     const nearest = distances.indexOf(Math.min(...distances))
     colors[nearest] = color
-    labels[nearest] = 'Skistua'
+    labels[nearest] = t('Skistua')
   }
   colors.forEach((c, i) => {
     const b = document.createElement('button')
@@ -534,6 +582,7 @@ function setup() {
     b.style.setProperty('--dye', c)
     $('colors').append(b)
     b.onclick = () => {
+      camera.reset()
       color = c
       for (const option of $('colors').children) option.setAttribute('aria-pressed', option === b)
       lineup()
@@ -543,9 +592,9 @@ function setup() {
   $('code').oninput = () => {
     profileHint()
     const code = $('code').value.trim().toUpperCase()
-    $('public').querySelector('span').textContent = code ? 'Bli med i rommet' : 'Dagens fjord · Åpent løp'
+    $('public').querySelector('span').textContent = code ? t('Bli med i rommet') : t('Dagens fjord · Åpent løp')
     $('enter').hidden = !code
-    $('title').textContent = code ? 'Rom ' + code : 'Bli med i bakken'
+    $('title').textContent = code ? t('Rom ') + code : t('Bli med i bakken')
     $('message').textContent = ''
   }
   $('code').oninput()
@@ -564,8 +613,15 @@ function setup() {
     $('code').focus()
   }
   $('joinNow').onclick = () => ready(true)
-  $('ready').onclick = () => ready(!me().ready)
-  $('start').oninput = () => ready(me().ready)
+  $('ready').onclick = () => {
+    if (state.hostId === myId && me().ready) link.send({ type: 'start' })
+    else ready(!me().ready)
+  }
+  $('start').oninput = () => {
+    previewId = myId
+    camera.reset()
+    ready(me().ready)
+  }
   $('practice').onclick = () => practice(true)
   $('endPractice').onclick = () => practice(false)
   $('invite').onclick = copy
@@ -587,7 +643,7 @@ function setup() {
   }
   function filmUI() {
     $('film').setAttribute('aria-pressed', view.film)
-    $('film').textContent = 'Filmatisk farge · ' + (view.film ? 'På' : 'Av')
+    $('film').textContent = t('Filmatisk farge · ') + (view.film ? t('På') : t('Av'))
   }
   filmUI()
   $('film').onclick = () => {
@@ -633,7 +689,7 @@ try {
 } catch (err) {
   console.error(err)
   toast('')
-  $('message').textContent = 'Kunne ikke laste fjellet. Sjekk WebGL og prøv igjen.'
+  $('message').textContent = t('Kunne ikke laste fjellet. Sjekk WebGL og prøv igjen.')
   $('retry').hidden = $('retry').disabled = false
   $('retry').onclick = () => location.reload()
 }

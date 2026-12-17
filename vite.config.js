@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
         configurePreviewServer(dev) {
           if (!local || remote || !dev.httpServer) return
           const api = createApp({ dbPath: ':memory:' })
-          attachRush(dev.httpServer, { rushKey: api.rushKey })
+          attachRush(dev.httpServer, { rushKey: api.rushKey, vault: api.rushVault })
           dev.middlewares.use('/api/profile', (req, res) => {
             req.url = req.originalUrl
             api.emit('request', req, res)
@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => {
             dbPath: ':memory:',
             readIndex: () => readFile(new URL('./index.html', import.meta.url), 'utf8'),
           })
-          if (local && !remote && dev.httpServer) attachRush(dev.httpServer, { rushKey: api.rushKey })
+          if (local && !remote && dev.httpServer) attachRush(dev.httpServer, { rushKey: api.rushKey, vault: api.rushVault })
           dev.middlewares.use((req, res, next) =>
             req.url.startsWith('/api/') ||
             req.url.startsWith('/duell/') ||

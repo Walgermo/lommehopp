@@ -13,6 +13,7 @@ await once(app, 'listening')
 try {
   const base = 'http://127.0.0.1:' + app.address().port + '/'
   const p = await browser.newPage({
+    locale: 'nb-NO',
     isMobile: true,
     hasTouch: true,
     viewport: { width: 390, height: 844 },

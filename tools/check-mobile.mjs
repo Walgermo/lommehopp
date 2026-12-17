@@ -24,6 +24,7 @@ const devices = [
 
 async function exercise(browser, base, { width, height, dpr, top, bottom }) {
   const page = await browser.newPage({
+    locale: 'nb-NO',
     viewport: { width, height },
     deviceScaleFactor: dpr,
     isMobile: true,

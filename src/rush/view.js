@@ -8,7 +8,7 @@ import { waterline } from './buoyancy.js'
 import { drift } from './waves.js'
 import { createIce } from './ice.js'
 import { createWater } from './water.js'
-import { cableway, createDrop, dropFrame } from '../drop.js'
+import { boardingX, cableway, createDrop, dropFrame } from '../drop.js'
 
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -79,7 +79,7 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     world?.dispose()
     for (const view of views) view.previous = -100
     course = next
-    line ??= cableway(scene, course.height, 33, course.length)
+    line ??= cableway(scene, course.height, 44, course.length)
     world = createWorld(scene, course, renderer, tier)
     water = createWater(scene, course)
     ice = createIce(scene, course)
@@ -116,8 +116,10 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     const s = wet ? r.finishS + drift(r, age) : r.s
     const far = ratio < 0.8
     const preview = mode === 'entry' || mode === 'lobby'
-    const launch = preview ? dropFrame(0, 3, reduced.matches) : state.launch
-    line.structure.visible = s < 65
+    const scout = preview && (state.shot === 'ridge' || state.shot === 'finish')
+    const portrait = preview && width <= 820 && ratio <= 1
+    const launch = scout ? null : preview ? dropFrame(0, 3, reduced.matches) : state.launch
+    line.structure.visible = !scout && s < 65
     const fast = r.joints ? 0 : T.MathUtils.smoothstep(r.v, 9, 34)
     const cut = r.id !== lastId || Math.abs(s - previous) > 7 || time < lastTime - 0.12
     const follow = cut ? 1 : 1 - Math.exp(-15 * max(0, time - lastTime))
@@ -131,12 +133,19 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     let bias = 0,
       pitchSea = 0,
       rollSea = 0
+    let area = s
     if (preview) {
-      const side = mode === 'entry' ? 3.3 : 2.3
-      const dist = far ? 7.6 : 5.7
-      cam.position.set(x + side, course.height(x + side, s - dist) + 1.3, -s + dist)
-      target.set(x, y + 1.1, -s)
-      bias = far ? 0 : 0.16
+      bias = portrait ? 0 : min(0.24, max(0.13, 200 / width))
+      if (scout) {
+        // Look down the day's actual route, including its ramps and ice edge.
+        const ice = state.shot === 'finish'
+        area = ice ? course.length - 24 : course.drops[1].s
+        const angle = (state.angle ?? 0) * 0.85
+        const height = course.height(0, area)
+        cam.position.set(45 * sin(angle), height + (ice ? 23 : 42), -area + 26 * cos(angle))
+        target.set(0, ice ? course.iceY : height - 18, -area - (ice ? 34 : 32))
+        cam.fov = portrait ? 68 : 56
+      }
     } else if (rival) {
       // Track the pair through both contacts, even when the room stops
       // sending positions on the exact tick of the second splash.
@@ -236,33 +245,40 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     let cars = 0
     let visible = riders
     if (launch) {
-      const station = y + line.profile(launch.approach)
+      const carX = boardingX(x, launch)
+      const station = line.base + line.rise(carX)
       const shot = reduced.matches ? 1 : 1 - T.MathUtils.smoothstep(launch.t, -0.54, 0.38)
       // View outside lanes in profile. In a packed row, pull in behind
       // the skier so neither the camera nor its sightline hits another car.
       const left = riders.some((p) => p.x < x && p.x > x - 10)
       const right = riders.some((p) => p.x > x && p.x < x + 10)
       const packed = left && right
-      const side = packed ? 1.6 : (right || (!left && x < 0) ? -1 : 1) * (far ? 9.7 : 9)
-      const back = packed ? 4.1 : 3.2
-      const eye = course.height(x + side, s + launch.approach - back) + 0.65
-      cam.fov = T.MathUtils.lerp(cam.fov, packed ? 86 : far ? 56 : 53, shot)
-      cam.position.lerp(subject.set(x + side, eye, -s - launch.approach + back), shot)
-      target.lerp(subject.set(x, station + 3.85, -s - launch.approach), shot)
+      let side = packed ? 1.6 : (right || (!left && x < 0) ? -1 : 1) * (far ? 9.7 : 9)
+      let back = packed ? 4.1 : 3.2
+      if (preview) {
+        const angle = (packed ? 0 : Math.sign(side) * 0.85) + (state.angle ?? 0)
+        const radius = (portrait ? (innerHeight < 650 ? 19 : 17) : 9) + 0.7 * sin(time * 0.39)
+        side = radius * sin(angle)
+        back = radius * cos(angle)
+      }
+      const floor = course.height(carX + side, s - back)
+      const eye = preview ? max(floor + 1.25, station + 5.4 + 0.55 * sin(time * 0.35)) : floor + 0.65
+      cam.fov = T.MathUtils.lerp(cam.fov, preview ? (portrait ? 58 : 49) : packed ? 86 : far ? 56 : 53, shot)
+      cam.position.lerp(subject.set(carX + side, eye, -s + back), shot)
+      target.lerp(subject.set(carX, station + (preview ? (portrait ? 4.65 : 4.26) : 3.85), -s), shot)
       visible = riders.map((other) => {
         const car = (drops[cars++] ??= createDrop(scene))
-        const lift = car.update(launch, other.x, other.y, line, cars - 1)
+        const lift = car.update(launch, other.x, other.y, line)
         return {
           ...other,
           y: other.y + lift,
-          s: other.s + launch.approach,
+          x: boardingX(other.x, launch),
           air: launch.lift,
           shock: launch.shock,
           dropTilt: launch.tilt,
         }
       })
     }
-    if (launch) line.lanes(cars)
     for (let i = cars; i < drops.length; i++) drops[i].update(null)
     Object.assign(views[index], {
       lastId: r.id,
@@ -278,22 +294,24 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     if (pitchSea || rollSea) cam.rotateX(pitchSea).rotateZ(rollSea)
     if (!reduced.matches && !preview && !wet && !clip) cam.rotateZ(bank * 0.068 * fast)
     cam.clearViewOffset()
-    if (far && (preview || shift))
+    if (portrait || (far && shift))
       cam.setViewOffset(
         innerWidth,
         innerHeight,
         0,
-        innerHeight * (shift ? 0.235 : 0.165),
+        innerHeight * (shift ? 0.235 : innerHeight < 650 ? 0.31 : 0.29),
         innerWidth,
         innerHeight,
       )
     else if (bias) cam.setViewOffset(innerWidth, innerHeight, innerWidth * bias, 0, innerWidth, innerHeight)
     cam.updateProjectionMatrix()
-    world.update(s, time, x, y, riders, index)
-    models.update(visible, slides, time, r.id, split ? 'left' : ownId())
+    if (scout) world.update(area, time, 0, course.height(0, area), [], index)
+    else world.update(s, time, x, y, riders, index)
+    models.update(visible, slides, time, r.id, split ? 'left' : ownId(), state.looks)
     water.update(riders, time, renderer, cam)
     const moving = !cut && !reduced.matches && !wet && !preview && !clip && mode === 'race'
-    lens(scene, cam, subject.set(x, launch ? y + launch.lift + line.profile(launch.approach) : y, -s - (launch?.approach ?? 0)), time, !split && blur && moving ? fast : 0, {
+    const focal = launch ? visible[riders.indexOf(r)] : r
+    lens(scene, cam, scout ? subject.copy(target) : subject.set(focal.x, focal.y, -s), time, !split && blur && moving ? fast : 0, {
       tier: split ? 0 : tier,
       tunnelSpeed: moving && !r.fall ? r.v : 0,
       fjordFilm: film && tier > 0,
@@ -306,7 +324,7 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
       splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
     })
     let used = 0
-    if (!clip && mode !== 'entry' && !launch?.lift) {
+    if (!clip && !preview && !launch?.lift) {
       for (const other of riders) {
         if (other === r || other.dnf || Math.abs(other.s - s) > 78 || other.finish != null) continue
         label.set(other.x, other.y + 2.25, -other.s).project(cam)

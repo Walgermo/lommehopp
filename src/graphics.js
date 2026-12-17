@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js'
 import { storage } from './storage.js'
 export const skies = {
   morgen: [2, 0xffa276, 4.35, 0xaab8f2, 0xe1c7e8, 1.86, 0xf3bca7, 0.012, 0, 1, 0],
@@ -29,14 +30,14 @@ export function graphics(scene) {
     scene.environment(weather, profile)
     document.body.classList.toggle('night', n || weather === 'blaatime')
     moon.setAttribute('aria-pressed', String(n))
-    moon.title = n ? 'Tilbake til dagslys' : 'Kjør i måneskinn'
+    moon.title = n ? tr('Tilbake til dagslys') : tr('Kjør i måneskinn')
     if (!n) previous = weather
     for (const b of choices)
       b.setAttribute('aria-pressed', String(b.dataset.sky === weather || b.dataset.tier === profile))
     byId('qualityHint').textContent = [
-      'Lavere oppløsning og enklere lys for jevn kjøring.',
-      'Myke skygger, lysstråler og lett bakgrunnsuskarphet.',
-      'Skarpere detaljer, flere lyssamplinger og fyldigere bokeh.',
+      tr('Lavere oppløsning og enklere lys for jevn kjøring.'),
+      tr('Myke skygger, lysstråler og lett bakgrunnsuskarphet.'),
+      tr('Skarpere detaljer, flere lyssamplinger og fyldigere bokeh.'),
     ][tiers.indexOf(profile)]
     storage.setItem('graphics', profile)
     storage.setItem('light', n ? 'night' : weather)

@@ -21,7 +21,7 @@ export function dropFrame(elapsed, duration, reduced, solo = false) {
   const brake = solo ? 0.72 : 1.08
   const fall = clamp(1 + t / 0.54, 0, 1)
   return {
-    // The countdown includes the last stretch uphill. Brake at the gate
+    // The countdown includes the traverse over the start. Brake at the gate
     // before the supports open, even on the shorter retry countdown.
     approach: reduced ? 0 : 12 * clamp((left - brake) / (duration - brake), 0, 1) ** 1.65,
     label,
@@ -35,6 +35,13 @@ export function dropFrame(elapsed, duration, reduced, solo = false) {
     shock: reduced || t < 0 ? 0 : Math.exp(-11 * t),
     burst: reduced || solo || t <= 0 || t >= 0.38 ? 0 : 1 - t / 0.38,
   }
+}
+
+// Solo starts can slide across the gate. Keep the approach inside the
+// right pylon even at the outside mark. Rush cabins must stay equidistant.
+export function boardingX(x, frame) {
+  const travel = frame.solo ? 5 - x / 3 : 12
+  return x + travel * (frame.approach / 12)
 }
 
 let template, loadedCar
@@ -77,7 +84,6 @@ async function loadCar() {
   }
   const other = arm.clone()
   other.scale.x = -1
-  scene.rotation.y = Math.PI / 2
   frame.add(arm, other, scene)
   loadedCar = frame
   return frame
@@ -132,47 +138,27 @@ export function cableway(scene, height, span, length) {
     add(new T.BoxGeometry(0.88, 0.21, 0.46), steel, x, top - 0.08)
     add(new T.BoxGeometry(0.91, 0.07, 0.49), new T.MeshLambertMaterial({ color: 0xdbeaf5 }), x, top + 0.06)
   }
-  // The hanger runs up the fall line, then rolls onto a level rail over
-  // the start. Each occupied lane shares the same geometry and crossbeam.
-  const grade = clamp((base - height(0, 16)) / 16, 0.3, 1.1)
-  const profile = (s) => {
-    if (s <= 0) return 0
-    if (s < 4) return (-grade * s * s) / 8
-    return -grade * (s - 2)
-  }
-  const points = []
-  for (let s = -3; s <= 16; s += 0.5) points.push(new T.Vector3(0, profile(s), -s))
-  // The remote spans clear the crests, with a shallow catenary between them.
-  for (let start = 16; start < length; start += 56) {
+  // The carrier wheels sit 2.90 above the cabin. All riders share this
+  // transverse cable, leaving the view down the piste free of wires.
+  const points = Array.from({ length: 17 }, (_, i) => {
+    const x = span * (i / 8 - 1)
+    return new T.Vector3(x, base + 7.82 + rise(x), 0)
+  })
+  add(new T.TubeGeometry(new T.CatmullRomCurve3(points), 32, 0.04, 6), steel, 0, 0)
+  // Continue down the flank from the outside pylon towards the finish.
+  // Keep the return line clear of the start lanes, including packed races.
+  const descent = [points.at(-1)]
+  for (let start = 0; start < length; start += 56) {
     const end = Math.min(length, start + 56)
-    const y = points.at(-1).y
-    const far = height(0, end) - base + 6
+    const y = descent.at(-1).y
+    const far = height(span, end) + 13
     for (let i = 1; i <= 8; i++) {
       const t = i / 8
-      points.push(new T.Vector3(0, y + (far - y) * t - 3 * t * (1 - t), -start - (end - start) * t))
+      descent.push(new T.Vector3(span, y + (far - y) * t - 3 * t * (1 - t), -start - (end - start) * t))
     }
   }
-  const rail = new T.TubeGeometry(new T.CatmullRomCurve3(points), Math.ceil(length / 2), 0.029, 5)
-  const rails = []
-  function track(index, x) {
-    if (!rails[index]) {
-      rails[index] = new T.Mesh(rail, steel)
-      structure.add(rails[index])
-    }
-    rails[index].position.set(x, base + 7.82 + rise(x), 0)
-    rails[index].visible = true
-  }
-  function lanes(count) {
-    for (let i = count; i < rails.length; i++) rails[i].visible = false
-  }
-  const crossbar = new T.CatmullRomCurve3(
-    Array.from({ length: 17 }, (_, i) => {
-      const x = span * (i / 8 - 1)
-      return new T.Vector3(x, base + 8.04 + rise(x), 0)
-    }),
-  )
-  add(new T.TubeGeometry(crossbar, 20, 0.085, 6), steel, 0, 0)
-  return { base, rise, structure, track, lanes, profile }
+  add(new T.TubeGeometry(new T.CatmullRomCurve3(descent), Math.ceil(length / 2), 0.029, 5), steel, 0, 0)
+  return { base, rise, structure }
 }
 
 export function createDrop(scene) {
@@ -191,13 +177,13 @@ export function createDrop(scene) {
   const ready = loadedCar ? mount(loadedCar) : template.then(mount)
   return {
     ready,
-    update(f, x, y, line, lane = 0) {
+    update(f, x, y, line) {
       rig.visible = !!frame && !!f
       if (!rig.visible) return f?.lift ?? 0
-      const move = f.reduced ? 0 : 1.25 * smoothstep(f.t, -0.34, 0.65)
-      line.track(lane, x)
-      const offset = line.base + line.rise(x) + line.profile(f.approach) - y
-      rig.position.set(x, y + offset + 4.92, -f.approach)
+      const move = f.reduced ? 0 : -1.25 * smoothstep(f.t, -0.23, 0.65)
+      const carX = boardingX(x, f)
+      const offset = line.base + line.rise(carX) - y
+      rig.position.set(carX, line.base + line.rise(carX + move) + 4.92, 0)
       const open = smoothstep(f.t, -0.64, -0.45)
       const width = 0.35 + 0.4 * open
       frame.children[0].position.x = width
@@ -205,7 +191,7 @@ export function createDrop(scene) {
       frame.scale.x = f.solo ? 1 : 0.84
       const retract = smoothstep(f.t, -0.53, -0.23)
       frame.children[0].scale.y = frame.children[1].scale.y = 1 - 0.98 * retract
-      frame.position.z = move
+      frame.position.x = move
       if (!f.solo) {
         if (!spray) {
           spray = makePuff()

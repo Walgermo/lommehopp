@@ -17,7 +17,7 @@ await once(app, 'listening')
 const base = 'http://127.0.0.1:' + app.address().port
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1190, height: 790 } })
+  const ctx = await browser.newContext({ locale: 'nb-NO', viewport: { width: 1190, height: 790 } })
   await ctx.addInitScript(() => {
     if (!location.href.startsWith('http')) return
     localStorage.nick = 'Kontroll'

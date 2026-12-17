@@ -1,6 +1,7 @@
+import { dates } from './dates.mjs'
 import { emailAuth } from './email-auth.mjs'
 import { rushIssuer } from './rush-auth.mjs'
-import { profileRequest, profileStore, award } from './profiles.mjs'
+import { profileRequest, profileStore, award, wardrobe as raceWardrobe } from './profiles.mjs'
 import { sqliteVault } from './vault.mjs'
 import { protection, Rejection } from './integrity.mjs'
 import { jumpScore } from './src/jump-score.js'
@@ -22,22 +23,6 @@ import { rushOrigin } from './rush-url.mjs'
 import { createRun as createParkRun, step as stepPark, HZ as PARK_HZ } from './src/park/physics.js'
 
 const here = import.meta.dirname
-const oslo = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Europe/Oslo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-
-// Start from the local calendar date. Never subtract 24 h from an Oslo instant
-// since daylight saving changes the length of a day.
-function dates(now) {
-  const day = oslo.format(now)
-  const monday = new Date(day + 'T00:00:00Z')
-  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
-  return { day, week: monday.toISOString().slice(0, 10), all: '' }
-}
-
 function leaderboard(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
@@ -354,6 +339,7 @@ export function createApp(options) {
   const handler = createHandler(options)
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, handler)
   server.rushKey = handler.rushKey
+  server.rushVault = handler.rushVault
   server.once('close', handler.close)
   return server
 }
@@ -459,7 +445,9 @@ export function createHandler({
               throw new Rejection(400, 'Ugyldig romforespørsel.')
             const profile = await profileRequest(accounts, owner, { action: 'read' })
             if (!profile.authId) throw new Rejection(403, 'Bekreft e-posten før du spiller Fjordrush.')
-            return send(200, { ticket: await issuer.issue(profile, data.challenge) })
+            const { model, outfit } = raceWardrobe(data.look ?? profile.wardrobe, profile)
+            const look = outfit || model !== 'modern' ? { model, outfit } : undefined
+            return send(200, { ticket: await issuer.issue(profile, data.challenge, look) })
           }
           if (data.action === 'register' || data.action === 'save')
             await guard.issue(req, {name:data.name, start:0}, 'race')
@@ -522,6 +510,7 @@ export function createHandler({
       const freeMatch = route.match(/^\/(?:fri|tur)\/([1-9]\d{5})\/([1-9]\d{0,5})(\.png)?$/)
       const match = freeMatch || route.match(/^\/(duell|hopp|hopp\/p)\/([1-9]\d{0,4})(\.png)?$/)
       if (route === '/' || route === '/index.html' || match) {
+        const englishCard = !!match && url.searchParams.get('lang') === 'en'
         if (!['GET', 'HEAD'].includes(req.method)) throw new Rejection(405, 'Bruk GET')
         const pointsCard = match ? match[1] === 'hopp/p' : url.searchParams.has('hopp')
         const jumpCard = pointsCard || match?.[1] === 'hopp'
@@ -546,7 +535,7 @@ export function createHandler({
         }
         if (match?.[3]) {
           limit(req)
-          const png = await poster(ms, jumpCard, routeSeed, pointsCard)
+          const png = await poster(ms, jumpCard, routeSeed, pointsCard, englishCard)
           res.writeHead(200, {
             'Content-Type': 'image/png',
             'Content-Length': png.length,
@@ -563,6 +552,7 @@ export function createHandler({
           route.startsWith('/tur/'),
           pointsCard,
           url.searchParams.has('review'),
+          englishCard,
         )
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' })
         return res.end(req.method === 'HEAD' ? undefined : html)
@@ -608,6 +598,7 @@ export function createHandler({
     }
   }
   handler.rushKey = issuer?.publicKey
+  handler.rushVault = boards?.vault
   handler.close = () => boards?.close()
   return handler
 }

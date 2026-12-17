@@ -1558,11 +1558,17 @@ dialog .primary[data-key] {
   .pitch-feedback::after {
     content: 'Løfter';
   }
+  .pitch-feedback:lang(en)::after {
+    content: 'Raising';
+  }
   #pop[data-state='lower'] .pitch-feedback svg {
     rotate: 24deg;
   }
   #pop[data-state='lower'] .pitch-feedback::after {
     content: 'Senker';
+  }
+  #pop[data-state='lower'] .pitch-feedback:lang(en)::after {
+    content: 'Lowering';
   }
 }
 @media (pointer: coarse) and (min-width: 731px) and (min-height: 611px) {
@@ -3169,12 +3175,19 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   grid-template-rows: 1fr auto auto 1fr;
   align-items: end;
 }
-#pickerBuilder {
+.pickerExtras {
   justify-self: center;
-  justify-content: flex-start;
-  width: min(100%, 480px);
-  height: clamp(60px, 9.5dvh, 96px);
+  width: min(100%, 980px);
   margin-top: clamp(12px, 2.8dvh, 38px);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(8px, 1.4vw, 20px);
+}
+.pickerExtras:has(#pickerRush[hidden]) { max-width: 480px; }
+.pickerExtras button {
+  justify-content: flex-start;
+  height: clamp(60px, 9.5dvh, 96px);
   padding: 0 clamp(12px, 2vw, 25px);
   text-align: left;
   font-size: clamp(14px, 1.3vw, 17px);
@@ -3184,40 +3197,50 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
     url('/modus/skistua.webp') right 32% / 62% auto no-repeat;
   box-shadow: 0 6px 18px #04102255;
 }
-#pickerBuilder strong {
+#pickerRush {
+  color: #c2eeff;
+  border-color: #9de8ffad;
+  background: linear-gradient(103deg, #081b36 10%, #114774 49%, #12456700 78%),
+    url('/modus/fjordrush.webp') right center / 62% auto no-repeat;
+}
+.pickerExtras small { display: none; }
+.pickerExtras strong {
   display: block;
   font: italic 800 clamp(23px, 3.2dvh, 34px)/1.1 var(--sport);
   color: white;
   text-transform: uppercase;
 }
-#pickerBuilder svg { width: 1.45em; height: 1.45em; }
-#pickerBuilder:is(:hover, :focus-visible) { border-color: white; outline-color: white; }
-@media (max-width: 459px) {
-  #pickerBuilder { height: 65px; gap: 7px; margin-top: 8px; }
-  #pickerBuilder strong { font-size: 23px; }
+.pickerExtras svg { width: 1.45em; height: 1.45em; }
+.pickerExtras button:is(:hover, :focus-visible) { border-color: white; outline-color: white; }
+@media (max-width: 780px), (max-height: 540px) {
+  .pickerExtras small { display: block; font-size: 12px; line-height: 1.1; }
 }
-@media (max-width: 355px) {
-  #pickerBuilder { height: 46px; }
-  #pickerBuilder span span { display: none; }
+@media (max-width: 780px) {
+  .pickerExtras { margin-top: 8px; }
+  .pickerExtras button { gap: 6px; padding-inline: 9px; }
+  .pickerExtras strong { font-size: 22px; }
+  .pickerExtras span span { display: none; }
+}
+@media (max-width: 420px) {
+  .pickerExtras button { height: 48px; }
+  .pickerExtras svg { display: none; }
 }
 @media (max-height: 540px) and (min-width: 460px) {
   #modePicker[open] { grid-template-rows: 1fr auto 1fr; }
-  .modeBar, #pickerBuilder { grid-area: 1 / 1; }
-  #pickerBuilder {
-    justify-self: end;
-    height: 44px;
-    width: 92px;
-    padding-inline: 9px;
-    margin: 0 52px 10px 0;
-    background: #562f22;
-    justify-content: center;
-  }
-  #pickerBuilder strong { font-size: 19px; }
-  #pickerBuilder svg, #pickerBuilder span span, #modeTitle img { display: none; }
-  .modeBar #modeTitle { margin-right: 100px; }
+  .modeBar, .pickerExtras { grid-area: 1 / 1; }
+  .pickerExtras { justify-self: end; width: 218px; margin: 0 52px 10px 0; }
+  .pickerExtras button { height: 44px; padding-inline: 7px; }
+  .pickerExtras strong { font-size: 18px; }
+  .pickerExtras svg, .pickerExtras span span, #modeTitle img { display: none; }
+  .modeBar #modeTitle { margin-right: 220px; }
+}
+@media (max-height: 540px) and (min-width: 460px) and (max-width: 730px) {
+  .modeBar #modeTitle { position: absolute; clip-path: inset(50%); }
+  .pickerExtras { justify-self: center; margin-right: 0; }
+  .modeBar #modeSound { grid-column: 3; }
 }
 @media (max-height: 365px) and (min-width: 460px) {
-  #pickerBuilder { margin-bottom: 7px; }
+  .pickerExtras { margin-bottom: 7px; }
 }
 #modePicker::backdrop {
   background: linear-gradient(#081e3fd9, #0c26499c 60%, #061b3ac7);

@@ -12,6 +12,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'
 try {
   for (const mobile of [false, true]) {
     const page = await browser.newPage({
+      locale: 'nb-NO',
       viewport: mobile ? { width: 375, height: 812 } : { width: 1180, height: 740 },
       isMobile: mobile,
       hasTouch: mobile,
@@ -93,7 +94,7 @@ try {
     console.log(mobile ? 'Touch' : 'Keyboard', cm, cue, 'ambient wind and mute passed')
     await page.close()
   }
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'nb-NO' })
   await page.addInitScript(() =>
     Object.defineProperty(window, 'localStorage', {
       get() {

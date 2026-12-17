@@ -1,3 +1,4 @@
+import { language, translatePage, trickLabel, t as tr } from '../i18n.js'
 import '../profile.css'
 import { currentProfile } from '../rewards.js'
 import { photoMode } from '../photo.js'
@@ -9,8 +10,9 @@ import { makeAudio } from './audio.js'
 import { leaders, startRun, saveRun } from './board.js'
 import { HZ, createRun, step, height, lips, length, popWindow } from './physics.js'
 
+translatePage(document)
 const $ = (id) => document.getElementById(id)
-const num = new Intl.NumberFormat('nb-NO').format
+const num = new Intl.NumberFormat(language).format
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const audio = makeAudio()
 const silentHandoff = location.hash === '#fortsett-stille' || location.hash === '#toppliste-stille'
@@ -97,7 +99,7 @@ function personalBest() {
 }
 function showBest() {
   const best = personalBest()
-  $('best').textContent = best ? 'Lokal rekord · ' + num(best) + ' p' : 'Tre hopp · Én serie'
+  $('best').textContent = best ? tr('Lokal rekord · ') + num(best) + ' p' : tr('Tre hopp · Én serie')
 }
 function setName(value) {
   name = value
@@ -110,14 +112,14 @@ function edit(start, error = '') {
   $('nameError').textContent = error
   $('nick').value = name
   $('nick').setCustomValidity('')
-  $('confirm').textContent = start ? 'Slipp hopperen' : 'Lagre navn'
+  $('confirm').textContent = start ? tr('Slipp hopperen') : tr('Lagre navn')
   $('player').showModal()
   if (matchMedia('(pointer: fine)').matches) $('nick').select()
   $('identity').onsubmit = (event) => {
     event.preventDefault()
     const value = nickname($('nick').value)
     if (!value) {
-      $('nick').setCustomValidity('Bruk 1–16 tegn med minst én bokstav eller ett tall.')
+      $('nick').setCustomValidity(tr('Bruk 1–16 tegn med minst én bokstav eller ett tall.'))
       $('nick').reportValidity()
       return
     }
@@ -141,10 +143,10 @@ async function begin() {
   if (!name) return edit(true)
   const drop = $('drop')
   drop.disabled = $('name').disabled = true
-  drop.querySelector('span').textContent = 'Gjør klar …'
+  drop.querySelector('span').textContent = tr('Gjør klar …')
   ticket = await startRun(name)
   drop.disabled = $('name').disabled = false
-  drop.querySelector('span').textContent = 'Slipp hopperen'
+  drop.querySelector('span').textContent = tr('Slipp hopperen')
   if (document.hidden || document.querySelector('dialog[open]')) return
   if (ticket.taken) return edit(true, ticket.error)
   inputs = []
@@ -205,7 +207,7 @@ let music = storage.getItem('music') !== 'off'
 function updateMusic() {
   audio.music(music)
   $('music').setAttribute('aria-pressed', String(music))
-  $('music').ariaLabel = $('music').title = music ? 'Slå av musikk' : 'Slå på musikk'
+  $('music').ariaLabel = $('music').title = music ? tr('Slå av musikk') : tr('Slå på musikk')
 }
 $('music').onclick = () => {
   music = !music
@@ -223,7 +225,7 @@ function sound() {
   $('sound')
     .querySelector('use')
     .setAttribute('href', muted ? '#off' : '#on')
-  $('sound').ariaLabel = $('sound').title = muted ? 'Slå på lyd' : 'Slå av lyd'
+  $('sound').ariaLabel = $('sound').title = muted ? tr('Slå på lyd') : tr('Slå av lyd')
 }
 $('sound').onclick = () => {
   muted = !muted
@@ -296,8 +298,8 @@ function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value
 }
 function landingLabel(result) {
-  if (!result.backwards) return result.quality
-  return result.quality + ' · Baklengs' + (result.switchBonus ? ' +' + result.switchBonus + ' %' : '')
+  if (!result.backwards) return tr(result.quality)
+  return tr(result.quality) + tr(' · Baklengs') + (result.switchBonus ? ' +' + result.switchBonus + ' %' : '')
 }
 function hud() {
   position()
@@ -311,16 +313,16 @@ function hud() {
   $('trick').hidden = !r.air && !recent
   if (r.air) {
     $('trick').className = r.ready ? 'good' : ''
-    text('move', r.trick)
+    text('move', trickLabel(r.trick))
     text(
       'reward',
       r.pending
         ? num(r.pending) +
             ' p · ' +
-            (r.ready ? (mask & 15 ? 'Slipp for landing' : 'Klar for landing') : 'I lufta')
+            (r.ready ? (mask & 15 ? tr('Slipp for landing') : tr('Klar for landing')) : tr('I lufta'))
         : r.pop
-          ? 'God sats!'
-          : 'I lufta',
+          ? tr('God sats!')
+          : tr('I lufta'),
     )
   } else if (recent) {
     $('trick').className = landed.crash ? 'miss' : landed.points ? 'good' : ''
@@ -328,14 +330,14 @@ function hud() {
     text(
       'reward',
       landed.crash
-        ? 'Slipp når feltet blir grønt'
+        ? tr('Slipp når feltet blir grønt')
         : landed.points
-          ? '+' + num(landed.points) + ' p' + (landed.variety ? ' · Variasjon' : '')
-          : 'Prøv en salto!',
+          ? '+' + num(landed.points) + ' p' + (landed.variety ? tr(' · Variasjon') : '')
+          : tr('Prøv en salto!'),
     )
   }
   if (ticket?.error && r.tick < HZ * 2.5 && !r.air) {
-    text('hint', 'Øvingsrunde uten lagring · ' + ticket.error)
+    text('hint', tr('Øvingsrunde uten lagring · ') + ticket.error)
     return
   }
   text(
@@ -345,12 +347,12 @@ function hud() {
       : r.air
         ? r.pending
           ? ''
-          : 'Hold en pil for å rotere'
+          : tr('Hold en pil for å rotere')
         : i === 0
-          ? 'Hold Bakover i lufta for en salto'
+          ? tr('Hold Bakover i lufta for en salto')
           : i === 1
-            ? 'Prøv en skru med venstre eller høyre'
-            : 'Kombiner salto og skru',
+            ? tr('Prøv en skru med venstre eller høyre')
+            : tr('Kombiner salto og skru'),
   )
 }
 function row(label, detail, points) {
@@ -376,14 +378,14 @@ function finish() {
     showBest()
   }
   $('verdict').textContent =
-    r.score > best ? 'Ny personlig rekord' : r.results.every((j) => j.points) ? 'Full serie!' : 'Triksparken'
+    r.score > best ? tr('Ny personlig rekord') : r.results.every((j) => j.points) ? tr('Full serie!') : tr('Triksparken')
   $('total').textContent = num(r.score) + ' p'
   $('jumps').replaceChildren(
     ...r.results.map((j) =>
-      row(j.label, landingLabel(j) + ' · ×' + num(j.multiplier) + (j.variety ? ' · Variasjon' : ''), j.points),
+      row(trickLabel(j.label), landingLabel(j) + ' · ×' + num(j.multiplier) + (j.variety ? tr(' · Variasjon') : ''), j.points),
     ),
   )
-  $('status').textContent = 'Lagrer på topplisten …'
+  $('status').textContent = tr('Lagrer på topplisten …')
   $('results').showModal()
   $('again').focus()
   if (!reduced.matches) {
@@ -438,13 +440,13 @@ async function showBoard(period = 'day') {
   if (!$('board').open) $('board').showModal()
   $('board').scrollTop = 0
   $('scores').replaceChildren()
-  $('message').textContent = 'Henter resultater …'
+  $('message').textContent = tr('Henter resultater …')
   for (const b of document.querySelectorAll('[data-period]'))
     b.setAttribute('aria-pressed', String(b.dataset.period === period))
   try {
     const scores = await leaders(period)
     if (request !== boardRequest) return
-    $('message').textContent = scores.length ? '' : 'Ingen resultater ennå. Bli den første!'
+    $('message').textContent = scores.length ? '' : tr('Ingen resultater ennå. Bli den første!')
     $('scores').replaceChildren(
       ...scores.map((entry) => {
         const li = row(entry.name, '', entry.score)
@@ -508,12 +510,12 @@ async function load() {
     draw = await makeView($('view'), snow)
     draw(r, 0, phase)
     window.addEventListener('resize', drawStill)
-    $('drop').querySelector('span').textContent = 'Slipp hopperen'
+    $('drop').querySelector('span').textContent = tr('Slipp hopperen')
     $('drop').disabled = false
     requestAnimationFrame(loop)
   } catch (e) {
     console.error(e)
-    $('drop').querySelector('span').textContent = 'Last inn på nytt'
+    $('drop').querySelector('span').textContent = tr('Last inn på nytt')
     $('drop').disabled = false
     $('drop').onclick = () => location.reload()
   }

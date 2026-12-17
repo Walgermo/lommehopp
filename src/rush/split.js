@@ -1,6 +1,8 @@
-import { newPlayerKey } from '../ranking.js'
+import { playable, playableWardrobe } from '../wardrobe-play.js'
+import { normalizeWardrobe } from '../wardrobe.js'
+import { models } from '../models.js'
+import { decimal, t } from '../i18n.js'
 import { createRace, stepRace } from './race.js'
-import { confirmEmail, rushProfile } from '../email-verify.js'
 import { nickname } from '../nickname.js'
 
 const codes = [
@@ -14,7 +16,7 @@ const codes = [
   ],
 ]
 const bindings = new Set(codes.flat(2))
-const seconds = (ms) => (ms / 1000).toFixed(3).replace('.', ',') + ' s'
+const seconds = (ms) => (ms / 1000).toFixed(3).replace('.', decimal) + ' s'
 
 // Both players step on exactly the same simulation tick. Latch a short jump
 // until that tick, even if its key is released before the next animation frame.
@@ -80,23 +82,34 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
   let game,
     colors,
     round = 0
-  let host, second, useCode = false
+  const right = fields[1]
+  let host, designs, guestLook
+  const design = $('guestDesign')
   function setup(profile) {
-    if (host && host.id !== profile.id) {
-      second = null
-      right.readOnly = toggle.hidden = false
-      copy.hidden = true
-      copy.onclick = null
-      useCode = true
-      toggle.click()
-    }
     host = profile
+    right.setCustomValidity('')
+    right.value = ''
+    right.placeholder = profile.name.toLowerCase() === t('Gjest').toLowerCase() ? t('Spiller 2') : t('Gjest')
     $('join').hidden = true
     $('splitSetup').hidden = false
     fields[0].value = profile.name
     const first = getColor()
-    colors = [first, ['#ed3019', '#f79d00'].includes(first) ? '#1260ea' : '#ed3019']
-    fields.forEach((field, i) => field.labels[0].style.setProperty('--dye', colors[i]))
+    // Contrast with custom Skistua suits as well as the standard race colors.
+    const warm = parseInt(first.slice(1, 3), 16) > parseInt(first.slice(5), 16)
+    colors = [first, warm ? '#1260ea' : '#ed3019']
+    designs = playableWardrobe().slots.map(slot => slot && normalizeWardrobe({ outfit: playable(slot) }))
+    design.replaceChildren(new Option(t('Standard'), ''))
+    designs.forEach((look, i) => {
+      if (look) design.add(new Option((i + 1) + ' · ' + t(models[look.model][0]), String(i)))
+    })
+    $('guestSkier').hidden = design.length === 1
+    const fallback = colors[1]
+    design.onchange = () => {
+      guestLook = designs[design.value]
+      colors[1] = guestLook && guestLook.color !== first ? guestLook.color : fallback
+      fields.forEach((field, i) => field.labels[0].style.setProperty('--dye', colors[i]))
+    }
+    design.onchange()
     $('splitStart').focus()
   }
   $('splitBack').onclick = () => {
@@ -104,83 +117,37 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
     $('join').hidden = false
     $('split').focus()
   }
-  const right = fields[1]
-  const message = $('splitMessage')
-  const submit = $('splitStart')
-  const toggle = $('switchProfile')
-  const copy = $('copySecond')
-  toggle.onclick = () => {
-    useCode = !useCode
-    right.value = message.textContent = ''
-    right.type = useCode ? 'password' : 'text'
-    right.maxLength = useCode ? 64 : 16
-    right.placeholder = useCode ? 'Hemmelig spillerkode' : 'Navn på ny spillerprofil'
-    toggle.textContent = useCode ? 'Opprett ny profil i stedet' : 'Bruk spillerkode i stedet'
-    submit.textContent = useCode ? 'Hent profil for spiller 2' : 'Opprett profil for spiller 2'
-    right.focus()
-  }
   function start() {
-    if (!host || !second || host.id === second) return
-    const players = fields.map((field, i) => ({
+    if (!host?.emailVerified) return
+    // Guest names stay on this page. Only the host has a profile.
+    const guest = nickname(right.value.trim() || right.placeholder)
+    if (!guest || guest.toLowerCase() === host.name.toLowerCase()) {
+      right.setCustomValidity(guest ? t('Velg et annet navn enn spiller 1.') : t('Velg et navn med bokstaver eller tall.'))
+      right.reportValidity()
+      return
+    }
+    const players = [host.name, guest].map((name, i) => ({
       id: i ? 'right' : 'left',
-      name: nickname(field.value) || field.placeholder,
+      name,
       color: colors[i],
       // Alternate the two starting lanes on rematches, but keep screen sides fixed.
       start: (i === round % 2 ? -1 : 1) / 8,
     }))
     game = createSplit(getCourse(), players, ++round)
+    if (guestLook) game.frame.looks = { right: guestLook }
     mode('split')
     $('splitSetup').hidden = $('copyRoom').hidden = $('splitResults').hidden = true
     $('splitHud').hidden = $('restartSplit').hidden = false
-    $('settings').querySelector('p b').textContent = 'Løpet er satt på pause for begge.'
-    $('leave').textContent = 'Tilbake til Fjordrush'
+    $('settings').querySelector('p b').textContent = t('Løpet er satt på pause for begge.')
+    $('leave').textContent = t('Tilbake til Fjordrush')
     panels.forEach((panel, i) => panel.style.setProperty('--dye', colors[i]))
     sound.unlock()
   }
-  // The second skier never replaces the browser owner's key or wardrobe.
-  // Keep a newly issued code only for this page and offer an explicit backup.
-  $('splitSetup').onsubmit = async (e) => {
+  $('splitSetup').onsubmit = (e) => {
     e.preventDefault()
-    if (!host || submit.disabled) return
-    if (second) return start()
-    const name = nickname(right.value)
-    const key = useCode ? right.value.trim() : newPlayerKey()
-    if (useCode ? !/^[a-f0-9]{64}$/.test(key) : !name) {
-      message.textContent = useCode ? 'Sjekk spillerkoden på 64 tegn.' : 'Velg et navn for spiller 2.'
-      return
-    }
-    submit.disabled = toggle.disabled = right.disabled = $('splitBack').disabled = true
-    try {
-      const profile = useCode ? await rushProfile(key) : await confirmEmail('register', { name }, key)
-      if (!profile) return
-      if (profile.id === host.id) {
-        message.textContent = 'Velg en annen profil enn spiller 1.'
-        return
-      }
-      second = profile.id
-      right.value = profile.name
-      right.type = 'text'
-      right.readOnly = toggle.hidden = true
-      submit.textContent = 'Start løpet'
-      message.textContent = useCode ? 'Begge er klare!' : 'Ta vare på koden før du forlater siden.'
-      if (!useCode) {
-        copy.hidden = false
-        copy.onclick = async () => {
-          try {
-            await navigator.clipboard.writeText(key)
-            message.textContent = 'Spillerkode kopiert. Hold den hemmelig.'
-          } catch {
-            prompt('Kopier den hemmelige spillerkoden', key)
-          }
-        }
-      }
-    } catch (err) {
-      message.textContent = err.status ? err.message : 'Kunne ikke bekrefte profilen.'
-    } finally {
-      if (useCode && !second) right.value = ''
-      submit.disabled = toggle.disabled = right.disabled = $('splitBack').disabled = false
-    }
+    start()
   }
+  right.oninput = () => right.setCustomValidity('')
   $('rematch').onclick = start
   $('restartSplit').onclick = () => {
     $('settings').close()
@@ -198,7 +165,7 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
   function results(order) {
     const [a, b] = order
     $('winner').textContent =
-      a.finish == null ? 'Tiden er ute' : a.finish === b.finish ? 'Dødt løp!' : a.name + ' vant!'
+      a.finish == null ? t('Tiden er ute') : a.finish === b.finish ? t('Dødt løp!') : a.name + t(' vant!')
     $('standings').replaceChildren(
       ...order.map((r) => {
         const row = document.createElement('li')
@@ -206,7 +173,7 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
         const name = document.createElement('strong'),
           time = document.createElement('span')
         name.textContent = r.name
-        time.textContent = r.finish == null ? 'Ikke i mål' : seconds(r.finish)
+        time.textContent = r.finish == null ? t('Ikke i mål') : seconds(r.finish)
         row.append(name, time)
         return row
       }),
@@ -243,14 +210,14 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
       pace.hidden = frame.phase === 'results'
       pace.textContent = countdown
         ? i
-          ? '4 / 6 · 8 / 2 · 0 eller piltaster + Enter'
-          : 'A / D · W / S · Mellomrom'
+          ? t('4 / 6 · 8 / 2 · 0 eller piltaster + Enter')
+          : t('A / D · W / S · Mellomrom')
         : r.finish != null
           ? seconds(r.finish)
           : Math.round(Math.hypot(r.v, r.vx, r.vy) * 3.6) +
-            ' km/t  ·  ' +
+            t(' km/t  ·  ') +
             Math.ceil(Math.max(0, rim - r.s)) +
-            ' m igjen'
+            t(' m igjen')
       progress.style.width = (r.finish != null ? 100 : Math.min(99, (100 * r.s) / rim)) + '%'
     })
   }

@@ -1,7 +1,8 @@
+import { t as tr } from './i18n.js'
 import { EDGE } from './jump.js'
 import { clamp, HZ } from './physics.js'
 
-export const cameras = { auto: 'Auto', drone: 'Drone', action: 'Action', follow: 'Følge' }
+export const cameras = { auto: 'Auto', drone: 'Drone', action: 'Action', follow: tr('Følge') }
 
 // Cut on recorded events, never on render time. Leave the final approach to
 // the broadcast camera, including a cut away from the ski before a collision.

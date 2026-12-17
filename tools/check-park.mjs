@@ -12,7 +12,7 @@ const base = 'http://127.0.0.1:' + app.address().port
 let browser
 try {
   browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
-  const page = await browser.newPage({ viewport: { width: 800, height: 670 }, reducedMotion: 'reduce' })
+  const page = await browser.newPage({ locale: 'nb-NO', viewport: { width: 800, height: 670 }, reducedMotion: 'reduce' })
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.route('**/*', (route) =>

@@ -88,7 +88,7 @@
         c.closePath()
         c.fill()
       }
-      function poster(general) {
+      function poster(general, english = false) {
         c.drawImage(renderer.domElement, 0, 0, 1200, 630)
         const fade = c.createLinearGradient(0, 545, 0, 630)
         fade.addColorStop(0, '#06336600')
@@ -131,7 +131,9 @@
         c.font = '700 27px "Barlow Condensed"'
         c.fillStyle = '#bfd9ed'
         c.fillText(
-          free
+          english
+            ? free ? 'FREERIDE    /    POINTS' : points ? 'SKI JUMP    /    SCORE' : jump ? 'SKI JUMP    /    DISTANCE' : 'GRANSKARET    /    33.6 M'
+            : free
             ? 'FRIKJØRING    /    POENG'
             : points
               ? 'SKIHOPP    /    TOTALPOENG'
@@ -157,7 +159,9 @@
         c.font = 'italic 800 42px "Barlow Condensed"'
         c.fillStyle = '#fff'
         c.fillText(
-          free
+          english
+            ? free || points ? 'BEAT MY SCORE!' : jump ? 'JUMP FURTHER!' : 'BEAT MY TIME!'
+            : free
             ? general
               ? 'PRØV FJELLET'
               : 'SLÅ REKORDEN!'

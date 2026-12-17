@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js'
 import { currentProfile, receiveProgress, forgetProfile } from './rewards.js'
 import { storage, sessionOnly } from './storage.js'
 const storageKey = 'lh-player-v1'
@@ -12,7 +13,7 @@ export function player() {
     id = newPlayerKey()
     storage.setItem(storageKey, id)
     const info = sessionOnly(storageKey) && globalThis.document?.getElementById('nameInfo')
-    if (info) info.textContent += ' Nettleseren lagrer ikke spillerkoden. Kopier den før du lukker fanen.'
+    if (info) info.textContent += tr(' Nettleseren lagrer ikke spillerkoden. Kopier den før du lukker fanen.')
   }
   return id
 }
@@ -25,11 +26,11 @@ async function ticket(query, key, data) {
   })
   const result = await response.json()
   if (!response.ok) {
-    const error = new Error(result.error || 'Kunne ikke starte poengregistrering.')
+    const error = new Error(tr(result.error) || tr('Kunne ikke starte poengregistrering.'))
     error.status = response.status
     throw error
   }
-  if (!result.ticket) throw Error('Mangler startbekreftelse.')
+  if (!result.ticket) throw Error(tr('Mangler startbekreftelse.'))
   return result.ticket
 }
 // Retry only temporary failures. A fresh ticket after a run would invalidate its clock.
@@ -73,7 +74,7 @@ async function deliver(id, job, key, waiting, retry) {
         })
         const data = await res.json()
         if (!res.ok)
-          throw Object.assign(Error(data.error || 'Kunne ikke lagre resultatet.'), { status: res.status })
+          throw Object.assign(Error(tr(data.error) || tr('Kunne ikke lagre resultatet.')), { status: res.status })
         // Profile feedback is independent of the server's score receipt.
         if (job.profileId && job.profileId === currentProfile()?.id) {
           try {
@@ -100,7 +101,7 @@ async function deliver(id, job, key, waiting, retry) {
         delay = Math.min(delay * 2, 60000)
       }
     }
-    throw Error('Fristen for å lagre denne runden er utløpt.')
+    throw Error(tr('Fristen for å lagre denne runden er utløpt.'))
   } finally {
     pending.delete(id)
     try {
@@ -162,12 +163,12 @@ export function transfer(setName) {
   document.getElementById('copyCode').onclick = async () => {
     try {
       await navigator.clipboard.writeText(player())
-      message.textContent = 'Koden er kopiert. Oppbevar den privat.'
+      message.textContent = tr('Koden er kopiert. Oppbevar den privat.')
     } catch {
       code.value = player()
       code.type = 'text'
       code.select()
-      message.textContent = 'Kopier den markerte koden manuelt.'
+      message.textContent = tr('Kopier den markerte koden manuelt.')
     }
   }
   const panel = document.getElementById('player')
@@ -176,7 +177,7 @@ export function transfer(setName) {
   function cancel() {
     revision++
     submit.disabled = false
-    submit.textContent = 'Hent spiller'
+    submit.textContent = tr('Hent spiller')
     message.textContent = ''
   }
   nick.addEventListener('input', cancel)
@@ -187,18 +188,18 @@ export function transfer(setName) {
     const key = code.value.trim()
     const name = nick.value.trim()
     if (!name || !/^[a-f0-9]{64}$/.test(key)) {
-      message.textContent = 'Skriv inn navnet på skiløperen og lim inn hele koden.'
+      message.textContent = tr('Skriv inn navnet på skiløperen og lim inn hele koden.')
       return
     }
     const current = ++revision
     submit.disabled = true
-    submit.textContent = 'Henter spiller …'
+    submit.textContent = tr('Henter spiller …')
     try {
       await ticket('', key, { name, start: 0, restore: true })
       if (current !== revision || !panel.open) return
       if (
         storage.getItem(storageKey) &&
-        !confirm('Erstatt spillerkoden på denne enheten? Ta vare på den gamle først.')
+        !confirm(tr('Erstatt spillerkoden på denne enheten? Ta vare på den gamle først.'))
       )
         return
       if (key !== storage.getItem(storageKey)) forgetProfile()
@@ -207,11 +208,11 @@ export function transfer(setName) {
       setName()
     } catch {
       if (current === revision)
-        message.textContent = 'Kunne ikke hente spilleren. Sjekk nettet, navnet og koden.'
+        message.textContent = tr('Kunne ikke hente spilleren. Sjekk nettet, navnet og koden.')
     } finally {
       if (current === revision) {
         submit.disabled = false
-        submit.textContent = 'Hent spiller'
+        submit.textContent = tr('Hent spiller')
       }
     }
   }

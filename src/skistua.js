@@ -1,3 +1,4 @@
+import { translatePage, t as tr } from './i18n.js'
 import { models } from './models.js'
 import { workshopModels } from './jumper.js'
 import { storage, sessionOnly } from './storage.js'
@@ -47,7 +48,7 @@ function originals(scope, dialog) {
     const buttons = [original, ...dyes].map((value, i) => {
       const b = document.createElement('button')
       b.style.setProperty('--dye', value)
-      b.title = ['Originalfarge', 'Blå', 'Grønn', 'Svart'][i]
+      b.title = [tr('Originalfarge'), tr('Blå'), tr('Grønn'), tr('Svart')][i]
       b.setAttribute('aria-label', b.title)
       b.setAttribute('aria-pressed', value === color)
       b.onclick = () => {
@@ -61,8 +62,8 @@ function originals(scope, dialog) {
   for (const [id, [name, desc]] of Object.entries(models)) {
     const b = document.createElement('button')
     b.dataset.id = id
-    b.title = desc
-    b.innerHTML = '<img src="/models/' + id + '.png" alt="">' + name
+    b.title = tr(desc)
+    b.innerHTML = '<img src="/models/' + id + '.png" alt="">' + tr(name)
     b.onclick = () => choose(id)
     $('models').append(b)
   }
@@ -109,10 +110,11 @@ export function createWorkshop(dialog, output) {
       <button class="play" id="useOriginal">Bruk hopper</button>
     </dialog>`
   $('keep').innerHTML = '<svg><use href="#save"/></svg>'
-  $('keep').setAttribute('aria-label', 'Lagre på hylla')
-  $('keep').title = 'Lagre på hylla'
+  $('keep').setAttribute('aria-label', tr('Lagre på hylla'))
+  $('keep').title = tr('Lagre på hylla')
   $('keep').insertAdjacentHTML('afterend', '<button id="wear" class="play">Bruk hopper</button>')
   $('colorName').insertAdjacentHTML('afterend', '<span id="message" role="status"></span>')
+  translatePage(scope)
   originals(scope, dialog)
   $('backToGame').focus({ preventScroll: true })
   const studio = mountStudio(scope, {

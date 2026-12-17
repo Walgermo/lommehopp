@@ -16,7 +16,7 @@ import * as T from 'three'
 import { horizon, piste } from './alpine.js'
 import { summit } from './summit.js'
 import { scenery, raceKit } from './forest.js'
-import { cableway, createDrop, dropFrame, dropTail } from './drop.js'
+import { boardingX, cableway, createDrop, dropFrame, dropTail } from './drop.js'
 import { createJumper } from './jumper.js'
 import { collision, beginFall } from './fall.js'
 import { jumpField, EDGE, HILL } from './jump.js'
@@ -244,7 +244,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const cut = ease((s - LENGTH + 17) / 16)
 
     jumper.polish(r, frames, post)
-    jumper.root.position.set(x, skiY, -s - (launch?.approach ?? 0))
+    jumper.root.position.set(launch ? boardingX(x, launch) : x, skiY, -s)
     jumper.root.rotation.set(
       skiPitch,
       -yaw + fall * 0.5,
@@ -599,11 +599,12 @@ export function makeScene(canvas, jump = false, mountain) {
       const blend = reduced.matches ? 1 : ease(launch.left / 0.91)
       const angle = (reduced.matches ? .36 : .66 + .06 * Math.min(2, launch.left)) - x * .069
       const distance = portrait ? 8.8 : 8.2
-      const station = ground + line.profile(launch.approach)
-      const eye = new T.Vector3(x + distance * sin(angle), station + 3.4, -s - launch.approach + distance * cos(angle))
+      const carX = boardingX(x, launch)
+      const station = line.base + line.rise(carX)
+      const eye = new T.Vector3(carX + distance * sin(angle), station + 3.4, -s + distance * cos(angle))
       eye.y = max(eye.y, height(eye.x, -eye.z) + 1.2)
       camera.position.lerp(eye, blend)
-      target.lerp(new T.Vector3(x, station + (reduced.matches ? 3.95 : 4.55), -s - launch.approach), blend)
+      target.lerp(new T.Vector3(carX, station + (reduced.matches ? 3.95 : 4.55), -s), blend)
       camera.lookAt(target)
       camera.fov += ((portrait ? 58 : 52) - camera.fov) * blend
       camera.updateProjectionMatrix()

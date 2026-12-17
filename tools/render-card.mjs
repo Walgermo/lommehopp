@@ -2,7 +2,8 @@ import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
 import { deflateSync } from 'node:zlib'
 import fs from 'node:fs'
-const b = await chromium.launch({ channel: process.env.BROWSER || 'chrome' })
+import { labelAreas } from '../cards/labels.mjs'
+const b = await chromium.launch({ channel: process.env.BROWSER || 'chrome', args: ['--mute-audio'] })
 try {
   const p = await b.newPage({ viewport: { width: 1200, height: 630 } })
   p.on('pageerror', console.error)
@@ -22,6 +23,21 @@ try {
         (mode === 'race' ? '' : '?' + mode),
     )
     await p.waitForFunction(() => window.done)
+    if (process.argv.includes('--english')) {
+      const rgba = PNG.sync.read(decode(await p.evaluate(() => poster(false, true)))).data
+      const rgb = rgba.filter((_, i) => i % 4 !== 3)
+      const parts = []
+      for (const { x, y, width, height } of labelAreas) {
+        for (let line = y; line < y + height; line++) {
+          const offset = (line * 1200 + x) * 3
+          parts.push(rgb.subarray(offset, offset + width * 3))
+        }
+      }
+      const dot = PNG.sync.read(decode(await p.evaluate(() => digit('.'))))
+      parts.push(dot.data.filter((_, i) => i % 4 === 3))
+      fs.writeFileSync('cards/' + mode + '-en.deflate', deflateSync(Buffer.concat(parts)))
+      continue
+    }
     if (!jump)
       fs.writeFileSync(
         free ? 'public/fri.png' : points ? 'cards/hopp.png' : 'public/lommehopp.png',

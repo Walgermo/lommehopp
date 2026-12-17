@@ -8,7 +8,7 @@ WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4174
 COPY --from=deps /app/node_modules/three ./node_modules/three
 COPY --from=deps /app/node_modules/ws ./node_modules/ws
-COPY package.json rig-data.json rooms.mjs rush-auth.mjs rush-server.mjs ./
+COPY package.json rig-data.json rooms.mjs dates.mjs rush-stats.mjs rush-auth.mjs rush-server.mjs ./
 COPY src ./src
 USER node
 EXPOSE 4174

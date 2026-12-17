@@ -1,3 +1,4 @@
+import { raceStats } from './rush-stats.mjs'
 import { randomBytes, randomInt } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import { verifyRush } from './rush-auth.mjs'
@@ -99,13 +100,14 @@ class Room {
       player = {
         id: randomBytes(8).toString('hex'),
         profile: profile.id,
+        look: profile.look,
         token: randomBytes(24).toString('base64url'),
         name,
         color,
         start: axis(data.start) ? data.start : 0,
         peer,
         until: Infinity,
-        ready: this.phase === 'results',
+        ready: this.phase === 'results' || (this.isPublic && this.phase === 'lobby'),
         spectator: this.phase === 'race',
         streak: 0,
         wins: 0,
@@ -113,13 +115,31 @@ class Room {
       }
       this.players.set(player.id, player)
     }
+    if (this.isPublic && !this.hostId) this.hostId = player.id
     this.inputs.delete(player.id)
     peer.send(JSON.stringify({ type: 'welcome', room: this.key, id: player.id, token: player.token }))
+    // Designs change only on entry. Never repeat wardrobe data on each physics tick.
+    const looks = {}
+    for (const p of this.players.values()) if (p.look) looks[p.id] = p.look
+    const packet = JSON.stringify({ type: 'looks', looks })
+    for (const p of this.players.values()) if (open(p.peer)) p.peer.send(packet)
     this.nextUpdate = 0
     return player
   }
 
-  receive(player, msg) {
+  beginCountdown(now) {
+    this.phase = 'countdown'
+    this.end = now + 3000
+    this.nextUpdate = 0
+  }
+
+  receive(player, msg, now) {
+    if (msg.type === 'start' && this.isPublic && this.phase === 'lobby') {
+      if (player.id !== this.hostId || !player.ready) return
+      const rival = [...this.players.values()].some(p => p !== player && p.ready && open(p.peer))
+      if (rival) this.beginCountdown(now)
+      return
+    }
     if (msg.type === 'input' && this.phase === 'race' && !player.spectator) {
       const { steer, tilt, jump } = msg
       if (!axis(steer) || !axis(tilt) || typeof jump !== 'boolean') return
@@ -182,13 +202,9 @@ class Room {
     }
     // Freeze the course from countdown through results, even across midnight.
     if (this.isPublic && this.phase === 'lobby') this.seed = this.today()
-    if (this.phase === 'lobby' && ready.length >= 2) {
-      this.phase = 'countdown'
-      this.end = now + 3000
-      this.nextUpdate = 0
-    }
+    if (!this.isPublic && this.phase === 'lobby' && ready.length >= 2) this.beginCountdown(now)
     if (this.phase === 'countdown') {
-      if (ready.length < 2) {
+      if (ready.length < 2 || (this.isPublic && !ready.some(p => p.id === this.hostId))) {
         this.phase = 'lobby'
         this.nextUpdate = 0
       } else if (now >= this.end) {
@@ -231,6 +247,7 @@ class Room {
       phase: this.phase,
       seed: this.seed,
       daily: this.isPublic,
+      hostId: this.hostId,
       round: this.round,
       time: this.race?.time ?? 0,
       remaining: this.phase === 'lobby' ? 0 : Math.max(0, (this.end - now) / 1000),
@@ -253,11 +270,28 @@ export function attachRush(
     wallTime = Date.now,
     origins,
     rushKey = server.rushKey,
+    vault = server.rushVault,
     path = '/ws/rush',
   } = {},
 ) {
   const ws = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false })
   const rooms = new Map()
+  const activity = raceStats(vault, wallTime)
+  async function report(peers) {
+    let online = 0, racing = 0
+    for (const room of rooms.values()) {
+      for (const player of room.players.values()) {
+        if (!open(player.peer)) continue
+        online++
+        if (room.phase === 'race' && !player.spectator &&
+          room.race.riders.some(r => r.id === player.id && r.finish == null && !r.dnf)) racing++
+      }
+    }
+    let history
+    try { history = await activity.read() } catch { /* Keep live counts if storage is unavailable. */ }
+    const message = JSON.stringify({ type: 'stats', online, racing, ...history })
+    for (const peer of peers) if (open(peer)) peer.send(message)
+  }
   const extraOrigins = (process.env.RUSH_ORIGINS ?? '').split(',').map((s) => s.trim())
   function upgrade(req, socket, head) {
     if (req.url.split('?')[0] !== path || req.headers['sec-websocket-protocol'] === 'vite-hmr') {
@@ -290,9 +324,10 @@ export function attachRush(
   }
   function choose(key) {
     if (key === 'public') {
-      const candidates = [...rooms.values()].filter((r) => r.isPublic && r.players.size < CAPACITY)
-      const existing = candidates.find((r) => r.phase === 'lobby') ?? candidates[0]
-      if (existing) return existing
+      // Explicit invitations can spectate. Quick play always gets a starting slot.
+      for (const room of rooms.values()) {
+        if (room.isPublic && room.phase === 'lobby' && room.players.size < CAPACITY) return room
+      }
     } else if (key !== 'new') return rooms.get(key.toUpperCase())
     if (rooms.size >= 64) return
     let id = code()
@@ -324,6 +359,10 @@ export function attachRush(
       if (!player || player.peer !== peer) return
       player.peer = null
       player.until = now() + GRACE
+      if (room.hostId === player.id) {
+        room.hostId = [...room.players.values()].find(p => open(p.peer))?.id
+        if (room.phase === 'countdown') room.phase = 'lobby'
+      }
       room.inputs.delete(player.id)
       room.nextUpdate = 0
     })
@@ -342,12 +381,13 @@ export function attachRush(
       }
       if (!msg || typeof msg !== 'object') return peer.close(1008)
       if (player) {
-        if (player.peer === peer) room.receive(player, msg)
+        if (player.peer === peer) room.receive(player, msg, time)
         return
       }
+      if (verifying) return peer.close(1008)
       let profile
       if (pendingJoin) {
-        if (verifying || msg.type !== 'profile') return peer.close(1008)
+        if (msg.type !== 'profile') return peer.close(1008)
         verifying = true
         try {
           profile = verifyRush(await rushKey(), challenge, msg.ticket)
@@ -367,6 +407,11 @@ export function attachRush(
         }
         msg = pendingJoin
       } else {
+        if (msg.type === 'stats') {
+          verifying = true
+          await report([peer])
+          return peer.close(1000)
+        }
         if (msg.type !== 'join' || typeof msg.room !== 'string') return peer.close(1008)
         if (msg.resume && (msg.room === 'new' || msg.room === 'public')) return peer.close(1008)
         // Vercel may route an invitation or reconnect to a different instance.
@@ -387,16 +432,29 @@ export function attachRush(
       if (typeof result === 'string') return reject(result)
       player = result
       clearTimeout(deadline)
+      if (room.phase === 'lobby') report([...room.players.values()].map(p => p.peer))
     })
   }
   server.on('upgrade', upgrade)
   const loop = setInterval(() => {
     const time = now()
     for (const room of rooms.values()) {
+      const before = room.phase
       room.advance(time)
+      if (before !== 'race' && room.phase === 'race') {
+        const ids = room.race.riders.map(r => room.players.get(r.id).profile)
+        activity.start(ids).catch(() => console.warn('Fjordrush stats write failed'))
+      }
       if (!room.players.size) rooms.delete(room.key)
     }
   }, 16).unref()
+  const statsTimer = setInterval(() => {
+    const peers = []
+    for (const room of rooms.values()) {
+      if (room.phase === 'lobby') for (const p of room.players.values()) if (open(p.peer)) peers.push(p.peer)
+    }
+    if (peers.length) report(peers)
+  }, 4000).unref()
   const heartbeat = setInterval(() => {
     for (const peer of ws.clients) {
       if (!peer.alive) peer.terminate()
@@ -411,6 +469,7 @@ export function attachRush(
     server.off('close', shutdown)
     clearInterval(loop)
     clearInterval(heartbeat)
+    clearInterval(statsTimer)
     for (const peer of ws.clients) peer.terminate()
     ws.close()
     rooms.clear()

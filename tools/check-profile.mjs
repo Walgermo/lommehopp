@@ -15,7 +15,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'
 try {
   const errors = []
   async function open(width, height) {
-    const p = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce', hasTouch: true })
+    const p = await browser.newPage({ locale: 'nb-NO', viewport: { width, height }, reducedMotion: 'reduce', hasTouch: true })
     p.setDefaultTimeout(12000)
     p.on('pageerror', (err) => errors.push(err.message))
     await p.addInitScript(() => {

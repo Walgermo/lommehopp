@@ -141,12 +141,9 @@ function bindRiders(scene, batches) {
   }
 }
 
-// Room colors are shared. Only the local rider uses a full articulated
-// wardrobe, including in split screen, replays, and when spectating.
-async function dressLocal() {
-  const { model, outfit } = playableWardrobe()
-  if (!outfit && model === 'modern') return null
-  const { createJumper } = await import('../jumper.js')
+// Reuse a bounded pool of rigs through room changes. Standard riders still
+// use the shared instanced meshes. Load workshop assets only when needed.
+function dress(createJumper) {
   const rig = createJumper(
     {
       bounceTint: { value: new T.Color() },
@@ -156,14 +153,21 @@ async function dressLocal() {
     },
     { obstacles: [] },
   )
-  rig.setType(model, outfit)
-  rig.pose()
+  const root = rig.root
+  let fall, ski, key
   const points = Object.fromEntries(jointNames.map((key) => [key, new T.Vector3()]))
-  const fall = bindFall(rig, fallPose(rig), points)
-  const {
-    root,
-    parts: { ski },
-  } = rig
+  function wear(look) {
+    if (look === key) return
+    key = look
+    root.position.set(0, 0, 0)
+    root.quaternion.identity()
+    root.scale.setScalar(1)
+    rig.setType(look.model, look.outfit)
+    rig.pose()
+    ski = rig.parts.ski
+    fall = bindFall(rig, fallPose(rig), points)
+    root.scale.setScalar(scale)
+  }
   const inverse = new T.Matrix4()
   root.scale.setScalar(scale)
   function show(r) {
@@ -198,17 +202,21 @@ async function dressLocal() {
         .decompose(ski.position, ski.quaternion, ski.scale)
     }
   }
-  return { root, ride, tumble }
+  return { root, wear, ride, tumble }
 }
 
-let model, local
+const localLook = playableWardrobe()
+const custom = localLook.outfit || localLook.model !== 'modern'
+const pool = []
+let model, factory, loading
+export function loadWorkshop() {
+  return loading ??= import('../jumper.js').then(m => { factory = m.createJumper })
+}
 export const ridersReady = Promise.all([
   new GLTFLoader().loadAsync('/hopper.glb').then(({ scene }) => {
     model = prepare(scene)
   }),
-  dressLocal().then((rider) => {
-    local = rider
-  }),
+  custom && loadWorkshop(),
 ])
 
 // Closed-form damped response keeps immersion, breakup and recovery identical
@@ -325,11 +333,16 @@ export function createRiders(scene, course) {
     mesh.setMatrixAt(mesh.count++, matrix)
   }
 
-  function update(riders, slides, time, focusId, ownId) {
+  const assigned = new Map()
+  function update(riders, slides, time, focusId, ownId, looks) {
     if (!model) return
-    if (local) {
-      if (local.root.parent !== root) root.add(local.root)
-      local.root.visible = false
+    for (const [id, dressed] of assigned) {
+      dressed.root.visible = false
+      if (id !== ownId && !looks?.[id]) {
+        dressed.root.removeFromParent()
+        pool.push(dressed)
+        assigned.delete(id)
+      }
     }
     for (const mesh of Object.values(meshes)) mesh.count = 0
     const focus = riders.find((r) => r.id === focusId) ?? riders[0]
@@ -339,7 +352,19 @@ export function createRiders(scene, course) {
     for (let i = 0; i < visible.length; i++) {
       const r = visible[i]
       const near = i < 2 && hypot(r.x - focus.x, r.s - focus.s) < 12
-      poseRider(r, time, course, near, add, visible, r.id === ownId ? local : null)
+      const look = r.id === ownId ? custom && localLook : looks?.[r.id]
+      let dressed
+      if (look && !loading) loadWorkshop().catch(() => {}) // fall back to a colored suit
+      if (look && factory) {
+        dressed = assigned.get(r.id)
+        if (!dressed) {
+          dressed = pool.pop() ?? dress(factory)
+          assigned.set(r.id, dressed)
+          root.add(dressed.root)
+        }
+        dressed.wear(look)
+      }
+      poseRider(r, time, course, near, add, visible, dressed)
     }
     for (const mesh of Object.values(meshes)) {
       mesh.visible = mesh.count > 0
@@ -350,7 +375,11 @@ export function createRiders(scene, course) {
     snow.update(visible, slides, time, focus)
   }
   function dispose() {
-    if (local?.root.parent === root) local.root.removeFromParent()
+    for (const rig of assigned.values()) {
+      rig.root.removeFromParent()
+      pool.push(rig)
+    }
+    assigned.clear()
     root.removeFromParent()
     // Geometry, maps and paint are shared across all successive rounds.
     for (const mesh of Object.values(meshes)) mesh.dispose()

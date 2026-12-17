@@ -1,3 +1,4 @@
+import { t } from '../i18n.js'
 import { blendContact, sampleFinish } from './joints.js'
 // Keep just enough history to find the beginning of a two-second tumble,
 // even when the new high score arrives on the final tick of the fall.
@@ -44,13 +45,13 @@ export function createHighlights() {
       const before = prev.riders.find((p) => p.id === r.id)
       if (before && r.stats.fall > Math.max(before.stats.fall, best?.score ?? 0)) {
         const onset = sample.time - (2 - r.fall)
-        best = cut(r, 'fall', 'Villeste fall · ' + r.name, onset - 1)
+        best = cut(r, 'fall', t('Villeste fall · ') + r.name, onset - 1)
         best.score = r.stats.fall
       }
     }
     const winner = finish ? null : finishers(sample)[0]
     if (winner && winner.finish >= recent[0].time * 1000) {
-      finish = cut(winner, 'finish', 'Først i fjorden · ' + winner.name, winner.finish / 1000 - 1.6)
+      finish = cut(winner, 'finish', t('Først i fjorden · ') + winner.name, winner.finish / 1000 - 1.6)
     }
   }
 
@@ -63,8 +64,8 @@ export function createHighlights() {
       if (marginMs <= 600) {
         const title =
           marginMs === 0
-            ? 'Delt førsteplass'
-            : 'Målfoto · ' + (marginMs < 1 ? 'under 1' : Math.round(marginMs)) + ' ms'
+            ? t('Delt førsteplass')
+            : t('Målfoto · ') + (marginMs < 1 ? t('under 1') : Math.round(marginMs)) + ' ms'
         // Slow the final approach and both splashes on the same clock used by exports.
         clips.unshift({
           ...finish,
@@ -81,7 +82,7 @@ export function createHighlights() {
   }
 
   async function save(canvas, draw, clip) {
-    if (recording) throw new Error('Et klipp lagres allerede.')
+    if (recording) throw new Error(t('Et klipp lagres allerede.'))
     recording = new AbortController()
     try {
       const file = await capture(canvas, draw, clip, recording.signal)
@@ -143,7 +144,7 @@ function frame(clip, elapsed) {
 }
 
 async function capture(source, draw, clip, signal) {
-  if (!window.MediaRecorder || !source.captureStream) throw new Error('Nettleseren støtter ikke filmopptak.')
+  if (!window.MediaRecorder || !source.captureStream) throw new Error(t('Nettleseren støtter ikke filmopptak.'))
   const canvas = document.createElement('canvas')
   const scale = Math.min(
     1,
@@ -169,7 +170,7 @@ async function capture(source, draw, clip, signal) {
       rec.ondataavailable = (e) => {
         if (e.data.size) chunks.push(e.data)
       }
-      rec.onerror = (e) => reject(e.error || new Error('Kunne ikke lage film.'))
+      rec.onerror = (e) => reject(e.error || new Error(t('Kunne ikke lage film.')))
       rec.onstop = resolve
       const start = performance.now()
       function render() {
@@ -207,7 +208,7 @@ async function capture(source, draw, clip, signal) {
     if (rec?.state === 'recording') rec.stop()
     stream.getTracks().forEach((t) => t.stop())
   }
-  if (!chunks.length) throw new Error('Tomt opptak. Prøv igjen.')
+  if (!chunks.length) throw new Error(t('Tomt opptak. Prøv igjen.'))
   const type = chunks[0].type.split(';')[0]
   return new File(chunks, 'Fjordrush-' + clip.kind + (type === 'video/mp4' ? '.mp4' : '.webm'), { type })
 }

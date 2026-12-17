@@ -22,11 +22,11 @@ export function rushIssuer(vault) {
   }
   return {
     publicKey: async () => (await keys()).publicKey,
-    async issue(profile, challenge) {
+    async issue(profile, challenge, look) {
       const id = createHash('sha256')
         .update('fjordrush:' + profile.id)
         .digest('base64url')
-      const body = Buffer.from(JSON.stringify({ challenge, id, name: profile.name }))
+      const body = Buffer.from(JSON.stringify({ challenge, id, name: profile.name, look }))
       const signature = sign(null, body, (await keys()).privateKey)
       return body.toString('base64url') + '.' + signature.toString('base64url')
     },
@@ -47,5 +47,5 @@ export function verifyRush(key, challenge, ticket) {
     return null
   const data = JSON.parse(body)
   if (data.challenge !== challenge || !data.id || !nickname(data.name)) return null
-  return { id: data.id, name: data.name }
+  return { id: data.id, name: data.name, look: data.look }
 }

@@ -21,6 +21,7 @@ try {
   for (const [mode, label] of ['Fjellside', 'Hoppbakke', 'Frikjøring'].entries()) {
     const mobile = mode === 2
     const p = await browser.newPage({
+      locale: 'nb-NO',
       viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 740 },
       isMobile: mobile,
       hasTouch: mobile,
@@ -65,7 +66,12 @@ try {
     assert.ok(await p.isVisible('[data-leaders=park]'))
     await cards.first().focus()
     await p.keyboard.press('ArrowLeft')
-    assert.ok(await cards.last().evaluate((card) => card === document.activeElement))
+    assert.ok(await p.locator('#pickerBuilder').evaluate((card) => card === document.activeElement))
+    assert.equal(await p.isVisible('#pickerRush'), rush)
+    if (rush) {
+      await p.keyboard.press('ArrowLeft')
+      assert.ok(await p.locator('#pickerRush').evaluate((card) => card === document.activeElement))
+    }
     if (mode === 0) {
       // Audio can be streaming. Check each actual poster instead of waiting for network idle.
       await p.locator('#modePicker video').evaluateAll((clips) =>
@@ -78,7 +84,7 @@ try {
           }),
         ),
       )
-      assert.equal(assets.size, 5)
+      assert.equal(assets.size, rush ? 6 : 5)
       assert.ok([...assets].every((url) => url.endsWith('.webp')))
     } else {
       await p.waitForFunction(() =>
@@ -306,7 +312,7 @@ try {
   assert.equal((await fetch(base + 'api/scores?sport=park')).status, 200)
   {
     // The park and its leaderboard share a standalone page.
-    const park = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    const park = await browser.newPage({ locale: 'nb-NO', viewport: { width: 390, height: 844 } })
     park.setDefaultTimeout(15000)
     await park.goto(base + '#modus')
     await park.waitForSelector('[data-preview=fjellside]:focus')
@@ -332,6 +338,7 @@ try {
   }
   // Reproduce an accidental double tap near the centre on a storage-blocked phone.
   const phone = await browser.newPage({
+    locale: 'nb-NO',
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
