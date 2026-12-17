@@ -1,6 +1,6 @@
 import { newPlayerKey } from '../ranking.js'
 import { createRace, stepRace } from './race.js'
-import { profileRequest } from '../profile-api.js'
+import { confirmEmail, rushProfile } from '../email-verify.js'
 import { nickname } from '../nickname.js'
 
 const codes = [
@@ -151,7 +151,8 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
     }
     submit.disabled = toggle.disabled = right.disabled = $('splitBack').disabled = true
     try {
-      const profile = await profileRequest(useCode ? 'read' : 'register', useCode ? {} : { name }, key)
+      const profile = useCode ? await rushProfile(key) : await confirmEmail('register', { name }, key)
+      if (!profile) return
       if (profile.id === host.id) {
         message.textContent = 'Velg en annen profil enn spiller 1.'
         return

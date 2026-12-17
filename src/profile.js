@@ -1,3 +1,5 @@
+import './email-verify.css'
+import { confirmEmail } from './email-verify.js'
 import './profile.css'
 import { profileRequest as request, initialWardrobe } from './profile-api.js'
 import { storage, sessionOnly } from './storage.js'
@@ -26,6 +28,7 @@ function render() {
   $('guestPanel').hidden = !!profile
   $('accountPanel').hidden = !profile
   if (!profile) return
+  $('verifyProfile').hidden = !!profile.emailVerified
   const records = $('profileRecords')
   records.replaceChildren()
   for (const [sport, name] of Object.entries(disciplines)) {
@@ -201,8 +204,9 @@ export function setupProfile(showName) {
     try {
       const profile = restore
         ? await request('read', {}, key)
-        : await request('register', { name: given, wardrobe: initialWardrobe() })
+        : await confirmEmail('register', { name: given, wardrobe: initialWardrobe() }, key)
       if (run !== revision) return
+      if (!profile) return status('')
       if (
         restore &&
         key !== storage.getItem(playerKey) &&
@@ -231,6 +235,13 @@ export function setupProfile(showName) {
   }
   $('registerForm').onsubmit = (e) => connect(e, false)
   $('retrieveProfile').onsubmit = (e) => connect(e, true)
+  $('verifyProfile').onclick = async () => {
+    const active = currentProfile()
+    const linked = await confirmEmail('verify', { id: active.id })
+    if (!linked || currentProfile()?.id !== active.id) return
+    cacheProfile({ ...currentProfile(), emailVerified: true })
+    status('E-posten er bekreftet. Du er klar for Fjordrush!')
+  }
   $('backupProfile').onclick = async () => {
     try {
       await navigator.clipboard.writeText(player())
@@ -270,7 +281,9 @@ export function setupProfile(showName) {
     )
       return
     try {
-      await request('delete', { id })
+      if (currentProfile().emailVerified) {
+        if (await confirmEmail('delete', { id }) !== null) return
+      } else await request('delete', { id })
       if (currentProfile()?.id !== id) return
       leave()
       $('profileName').value = name()

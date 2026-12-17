@@ -6,7 +6,7 @@ export async function profileRequest(action, body = {}, key = player()) {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, ...body }),
-    signal: AbortSignal.timeout(8500),
+    signal: AbortSignal.timeout(body.email ? 20000 : 8500),
   })
   const data = await response.json()
   if (!response.ok) throw Object.assign(Error(data.error), { status: response.status })

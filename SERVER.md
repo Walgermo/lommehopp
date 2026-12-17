@@ -17,9 +17,9 @@ npm start
 
 ## Spillerprofiler
 
-Spillet virker uten Supabase. Standardoppsettet bruker samme private lager som topplistene. `npm run dev` har flyktig lagring, mens `npm start` bruker SQLite. Gjesters utstyr forblir i nettleseren. De eksisterende topplistene og valideringen fungerer uavhengig av profilvalg.
+Alle sologrener og topplister virker uten Supabase. Profilregistrering og Fjordrush krever Supabase Auth. Standardoppsettet bruker samme private lager som topplistene. `npm run dev` har flyktig lagring, mens `npm start` bruker SQLite. Gjesters utstyr forblir i nettleseren. De eksisterende topplistene og valideringen fungerer uavhengig av profilvalg.
 
-Ved bruk av Supabase bør hver installasjon bruke et eget prosjekt. Kjør `supabase link --project-ref <prosjekt>`, kontroller `supabase db push --dry-run` og kjør `supabase db push` i prosjektroten. Sett følgende variabler på spillserveren og start den på nytt.
+Bruk et eget Supabase-prosjekt for spillet. Når spilleren bekrefter sletting med en ny kode, slettes både Auth-brukeren og spillerprofilen. Kjør `supabase link --project-ref <prosjekt>`, kontroller `supabase db push --dry-run` og kjør `supabase db push` i prosjektroten. Sett følgende variabler på spillserveren og start den på nytt.
 
 | Variabel | Verdi |
 | --- | --- |
@@ -28,7 +28,11 @@ Ved bruk av Supabase bør hver installasjon bruke et eget prosjekt. Kjør `supab
 
 Bruk aldri `VITE_` for hemmeligheter. Ikke legg nøkler eller tilknytningsfiler i repoet. Skill produksjon og forhåndsvisninger. En ny Supabase-tabell flytter ikke automatisk gamle profiler. Behold spillets private signeringsnøkkel ved serverbytte. En eksplisitt `DB_PATH` isolerer lokale SQLite-tester fra skyen.
 
-Spillerkoden er en privat nøkkel på 32 tilfeldige byte. Serveren avleder en egen HMAC for profilen. Innehaveren av koden kan laste, endre eller slette den. Hold Authorization-headeren ute av logger. Ingen e-post eller Supabase Auth kreves. RLS og manglende klientprivilegier sperrer direktemodifikasjon. Bare spillets server kan oppdatere rekorder etter verifisert omspilling. Skytabellen har én rad per registrert spiller med navn, utstyrsvalg, personlige rekorder og dagsmål, begrenset til 8 KiB JSON. Ingen bilder, modeller, lyd, aktivitetsstrøm eller repriser lastes opp til Supabase.
+Aktiver e-post med bekreftelse i Supabase Auth. Sett nettstedets URL til spilladressen. Bruk [egen SMTP-avsender](https://supabase.com/docs/guides/auth/auth-smtp) med sendetilgang begrenset til spillets domene. Sett både «Confirm signup» og «Magic link» til [kodemalen](supabase/templates/code.html) med <code>{{ .Token }}</code>. Bruk åtte sifre, ti minutters gyldighet og minst 60 sekunder mellom utsendinger. Sett en samlet timegrense for e-post i Supabase. Spillserverens IP-grense gjelder per prosess. Bruk lokal Supabase med Mailpit med `npm start` ved utvikling, uten eksplisitt `DB_PATH`. Nettlesertestene bruker en isolert testinnboks.
+
+`POST /api/profile` med `sendCode` starter bekreftelsen. Supabase Auth lagrer e-postadressen, også ved avbrutt registrering. Spillet knytter en unik Auth-ID til spillerprofilen først etter godkjent engangskode. Eldre profiler bruker `verify` før første tur i Fjordrush. Ikke logg forespørselskropper, koder eller e-postadresser.
+
+Spillerkoden er en privat nøkkel på 32 tilfeldige byte. Serveren avleder en egen HMAC for profilen. Innehaveren av koden kan laste eller endre profilen. Hold Authorization-headeren ute av logger. RLS og manglende klientprivilegier sperrer direktemodifikasjon. Bare spillets server kan oppdatere rekorder etter verifisert omspilling. Skytabellen har én rad per registrert spiller med navn, utstyrsvalg, personlige rekorder og dagsmål, begrenset til 8 KiB JSON. Ingen bilder, modeller, lyd, aktivitetsstrøm eller repriser lastes opp til Supabase.
 
 Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig profiltjeneste fungerer solospill og topplister videre. Nye spillere kommer ikke inn i Fjordrush. Endringer i utstyr forsøkes synkronisert ved ny tilkobling. Resultater som ikke nådde profilen kan fremdeles stå på topplisten.
 
@@ -38,7 +42,7 @@ Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig p
 
 Hvert rom tilhører én Node-prosess. Serveren oppdaterer løpet 60 ganger i sekundet og sender løpstilstanden 15 ganger i sekundet. Hver oppdatering kjører to fysikksteg på 1/120 sekund med samme skimotor som i Frikjøring. Serveren beregner målpasseringen mellom stegene. Rom og seiersrekker ligger i minnet, separat fra topplistene for solospill. Ved brudd har samme fane fem sekunder på å koble til igjen. En omstart avslutter løpene.
 
-Åpne løp og private rom krever spillerprofil, også med invitasjon. Delt skjerm krever to forskjellige profiler. Den andre spilleren kan bruke en spillerkode eller opprette profil og kopiere koden før fanen lukkes. Etter et lokalt bygg tester `node tools/check-rush-profile.mjs` registrering og felles start med to nettlesere.
+Åpne løp og private rom krever profil med bekreftet e-post, også med invitasjon. Delt skjerm krever to forskjellige bekreftede profiler. Den andre spilleren kan bruke en spillerkode eller opprette profil og kopiere koden før fanen lukkes. Etter et lokalt bygg tester `node tools/check-rush-profile.mjs` registrering og felles start med to nettlesere.
 
 Ved innmelding sender rommet en tilfeldig utfordring. Spilleren bruker sin vanlige spillerkode kun mot spillets eget `POST /api/profile`. Tjenesten leser profilen og signerer utfordringen, en avledet ID og profilnavnet med Ed25519. Rommet godtar svaret én gang på samme forbindelse innen 15 sekunder. Romserveren henter offentlig nøkkel fra `/api/profile?rush=key` på første adresse i `RUSH_ORIGINS`. Den private nøkkelen ligger i spillets private lager. Start romserveren på nytt ved nøkkelbytte.
 

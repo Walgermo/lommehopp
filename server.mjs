@@ -1,3 +1,4 @@
+import { emailAuth } from './email-auth.mjs'
 import { rushIssuer } from './rush-auth.mjs'
 import { profileRequest, profileStore, award } from './profiles.mjs'
 import { sqliteVault } from './vault.mjs'
@@ -261,7 +262,7 @@ async function readJSON(req, endless) {
   }
 }
 
-function rateLimit(trustProxy, now) {
+function rateLimit(trustProxy, now, posts = 20) {
   const counters = new Map()
   let window = 0
   return (req) => {
@@ -277,7 +278,7 @@ function rateLimit(trustProxy, now) {
       address +
       (req.url.startsWith('/api/ticket') ? ':issue' : req.url.startsWith('/api/admin') ? ':admin' : '')
     const count = counters.get(key) ?? 0
-    if (count >= (req.method === 'POST' ? 20 : 120) || (!count && counters.size >= 20000)) {
+    if (count >= (req.method === 'POST' ? posts : 120) || (!count && counters.size >= 20000)) {
       throw new Rejection(429, 'For mange forsøk. Vent et minutt og prøv igjen.')
     }
     counters.set(key, count + 1)
@@ -360,6 +361,7 @@ export function createApp(options) {
 export function createHandler({
   storage,
   profiles,
+  auth,
   rush = rushOrigin(process.env.VITE_RUSH_URL),
   adminHash = process.env.LOMMEHOPP_ADMIN_HASH,
   season = process.env.LOMMEHOPP_SEASON,
@@ -387,6 +389,8 @@ export function createHandler({
   const limit = rateLimit(trustProxy, now)
   const issuer = boards && rushIssuer(boards.vault)
   const profileLimit = rateLimit(trustProxy, now)
+  const emailLimit = rateLimit(trustProxy, now, 4)
+  const mail = auth ?? emailAuth(!dbPath && process.env.LH_SUPABASE_URL, !dbPath && process.env.LH_SUPABASE_SECRET)
   const accounts = profiles ?? (boards && profileStore(boards.vault,
     !dbPath && process.env.LH_SUPABASE_URL, !dbPath && process.env.LH_SUPABASE_SECRET))
   const handler = async (req, res) => {
@@ -445,15 +449,23 @@ export function createHandler({
         const data = await readJSON(req, false)
         if (!data?.action) throw new Rejection(400, 'Mangler profilvalg.')
         try {
+          if (data.action === 'sendCode') {
+            emailLimit(req)
+            await mail.send(data.email)
+            return send(200, { ok: true })
+          }
           if (data.action === 'rush') {
             if (typeof data.challenge !== 'string' || !/^[a-f0-9]{48}$/.test(data.challenge))
               throw new Rejection(400, 'Ugyldig romforespørsel.')
             const profile = await profileRequest(accounts, owner, { action: 'read' })
+            if (!profile.authId) throw new Rejection(403, 'Bekreft e-posten før du spiller Fjordrush.')
             return send(200, { ticket: await issuer.issue(profile, data.challenge) })
           }
           if (data.action === 'register' || data.action === 'save')
             await guard.issue(req, {name:data.name, start:0}, 'race')
-          const profile = await profileRequest(accounts, owner, data, attemptNow())
+          const result = await profileRequest(accounts, owner, data, attemptNow(), mail)
+          const { authId, ...details } = result ?? {}
+          const profile = result && { ...details, emailVerified: !!authId }
           return send(200, { profile, day: dates(now()).day })
         } catch (err) {
           if (err instanceof Rejection) throw err

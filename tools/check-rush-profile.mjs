@@ -3,8 +3,11 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { createApp } from '../server.mjs'
+import { testInbox } from './test-inbox.mjs'
 import { attachRush } from '../rooms.mjs'
-const app = createApp({ dbPath: ':memory:', dist: process.env.GAME_DIST })
+
+const inbox = testInbox()
+const app = createApp({ auth: inbox.auth, dbPath: ':memory:', dist: process.env.GAME_DIST })
 const stop = attachRush(app)
 app.listen(0, '127.0.0.1')
 await once(app, 'listening')
@@ -28,6 +31,7 @@ try {
     await page.waitForSelector('#rushRegister')
     assert.equal(await page.evaluate(() => localStorage.getItem('lh-profile-v1')), null)
     await page.click('#rushRegister')
+    await inbox.confirm(page, name + '@example.com')
     await page.waitForSelector('#ready')
     return page
   }
@@ -54,6 +58,16 @@ try {
   await a.click('#splitStart')
   await a.waitForSelector('#splitHud')
   assert.equal(await key(a), original)
+  await a.goto('http://127.0.0.1:' + app.address().port + '/fjordrush.html')
+  await a.click('#split')
+  await a.fill('#rightName', 'Kim')
+  await a.click('#splitStart')
+  await a.click('#emailCancel')
+  assert.equal(await a.isVisible('#copySecond'), false)
+  await a.click('#splitStart')
+  await inbox.confirm(a, 'kim@example.com')
+  await a.waitForSelector('#copySecond')
+  assert.equal(await a.evaluate(() => JSON.parse(localStorage['lh-profile-v1']).name), 'Siri')
   assert.deepEqual(errors, [])
   console.log('Desktop and touch profiles registered, same WebSocket room and race.')
 } finally {

@@ -1,3 +1,5 @@
+import '../email-verify.css'
+import { confirmEmail, rushProfile } from '../email-verify.js'
 import '../drop.css'
 import { profileRequest, initialWardrobe } from '../profile-api.js'
 import { currentProfile, cacheProfile, forgetProfile } from '../rewards.js'
@@ -400,14 +402,14 @@ function profileHint() {
   const profile = currentProfile()
   $('profileHint').textContent = profile
     ? 'Du spiller som ' + profile.name + '. Rom kan forsvinne hvis forbindelsen brytes.'
-    : 'Fjordrush krever gratis spillerprofil. På delt skjerm trenger begge en profil.'
+    : 'Fjordrush krever en profil med bekreftet e-post. På delt skjerm trenger begge en profil.'
   $('nick').readOnly = !!profile
   if (profile) $('nick').value = profile.name
   $('rushRegister').hidden = true
 }
 function offerRegistration(room) {
   registerRoom = room
-  $('profileHint').textContent = 'Lagre navn, utstyr og fremgang i en spillerprofil. Har du en spillerkode, kan du hente profilen i hovedmenyen.'
+  $('profileHint').textContent = 'Opprett en gratis profil med bekreftet e-post. Har du en spillerkode, kan du hente profilen i hovedmenyen.'
   $('rushRegister').hidden = false
   $('rushRegister').focus()
 }
@@ -429,34 +431,31 @@ async function enter(room, register = false) {
   storage.setItem('rush-color', color)
   sound.unlock()
   formDisabled(true)
-  if (register) {
-    $('message').textContent = 'Oppretter profil …'
-    try {
-      const profile = await profileRequest('register', { name, wardrobe: initialWardrobe() })
-      cacheProfile(profile)
-      profileHint()
-    } catch (err) {
+  $('message').textContent = ''
+  try {
+    const profile = register
+      ? await confirmEmail('register', { name, wardrobe: initialWardrobe() })
+      : await rushProfile()
+    if (!profile) {
       formDisabled(false)
-      $('message').textContent = err.status ? err.message : 'Kunne ikke opprette profil. Prøv på nytt.'
+      if (register) offerRegistration(room)
       return
     }
-  }
-  if (room === 'split') {
-    try {
-      const profile = register ? currentProfile() : await profileRequest('read')
-      cacheProfile(profile)
-      $('message').textContent = ''
-      split.setup(profile)
-    } catch (err) {
-      if (err.status === 404) {
-        forgetProfile()
-        profileHint()
-        offerRegistration(room)
-      }
-      $('message').textContent = err.status ? err.message : 'Kunne ikke bekrefte profilen.'
-    } finally {
+    cacheProfile(profile)
+    profileHint()
+    if (room === 'split') {
       formDisabled(false)
+      split.setup(profile)
+      return
     }
+  } catch (err) {
+    formDisabled(false)
+    if (err.status === 404) {
+      forgetProfile()
+      profileHint()
+      offerRegistration(room)
+    }
+    $('message').textContent = err.status ? err.message : 'Kunne ikke bekrefte profilen.'
     return
   }
   $('message').textContent = 'Kobler til …'

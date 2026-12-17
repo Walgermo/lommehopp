@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { emailAuth } from './email-auth.mjs'
 import { Rejection } from './integrity.mjs'
 import { nickname } from './src/nickname.js'
 import { normalizeWardrobe } from './src/wardrobe.js'
@@ -26,12 +27,21 @@ export function supabaseProfiles(url, key) {
       },
       body: data && JSON.stringify(data),
     })
-    if (res.status === 409 && method === 'POST') return null
+    if (res.status === 409) {
+      const error = await res.json()
+      if (error.code === '23505' && error.message?.includes('auth_user_id'))
+        throw new Rejection(409, 'Denne e-postadressen har allerede en profil. Bruk spillerkoden.')
+      if (method === 'POST') return null
+    }
     if (!res.ok) throw Error('Profile store HTTP ' + res.status)
-    return (await res.json())[0]
+    const row = (await res.json())[0]
+    if (row) row.profile.authId = row.auth_user_id
+    return row
   }
   const where = (owner) => '?owner=eq.' + owner
   return {
+    // Supabase removes the profile and login together via ON DELETE CASCADE.
+    deleteVerified: emailAuth(url, key).remove,
     async read(owner) {
       return (await call(where(owner)))?.profile
     },
@@ -40,7 +50,8 @@ export function supabaseProfiles(url, key) {
         const row = await call(where(owner))
         const profile = change(row?.profile)
         if ((profile == null && !row) || profile === row?.profile) return profile
-        const value = { owner, revision: randomUUID(), profile }
+        const { authId, ...details } = profile ?? {}
+        const value = { owner, revision: randomUUID(), profile: details, auth_user_id: authId }
         const saved = row
           ? await call(
               where(owner) + '&revision=eq.' + row.revision,
@@ -83,11 +94,35 @@ function wardrobe(input, profile) {
   return result
 }
 
-export async function profileRequest(store, owner, data, now = Date.now()) {
+export async function profileRequest(store, owner, data, now = Date.now(), auth) {
   if (data.action === 'read') {
     const profile = await store.read(owner)
     if (!profile) throw new Rejection(404, 'Fant ingen profil. Sjekk spillerkoden.')
     return profile
+  }
+  // Verify once, outside the retryable optimistic write. Never take an
+  // identity or a verification flag from the request body.
+  const linking = data.action === 'verify'
+  let authId
+  if (data.action === 'register' || linking || data.action === 'delete') {
+    const existing = await store.read(owner)
+    if (data.action === 'register') {
+      if (existing) throw new Rejection(409, 'Det finnes allerede en profil. Velg Hent profil.')
+    } else if (!existing || existing.id !== data.id) {
+      throw new Rejection(404, 'Profilen finnes ikke lenger.')
+    }
+    if (linking && existing.authId) throw new Rejection(409, 'E-posten er allerede bekreftet.')
+    if (data.action !== 'delete' || existing.authId) {
+      authId = await auth.verify(data.email, data.token)
+      if (!authId) throw new Rejection(403, 'Bekreft e-posten først.')
+    }
+    if (data.action === 'delete' && existing.authId) {
+      if (authId !== existing.authId) throw new Rejection(403, 'Bruk profilens e-postadresse.')
+      if (store.deleteVerified) {
+        await store.deleteVerified(authId)
+        return null
+      }
+    }
   }
   return store.update(owner, (old) => {
     if (data.action === 'register') {
@@ -96,6 +131,7 @@ export async function profileRequest(store, owner, data, now = Date.now()) {
       if (!name) throw new Rejection(400, 'Velg et spillernavn på 1–16 tegn.')
       return {
         id: randomUUID(),
+        authId,
         created: now,
         name,
         wardrobe: wardrobe(data.wardrobe, null),
@@ -106,7 +142,11 @@ export async function profileRequest(store, owner, data, now = Date.now()) {
       }
     }
     if (!old || old.id !== data.id) throw new Rejection(404, 'Profilen finnes ikke lenger.')
-    if (data.action === 'delete') return null
+    if (linking || data.action === 'delete') {
+      if (old.authId && (linking || old.authId !== authId))
+        throw new Rejection(409, 'Profilen er endret. Hent den på nytt.')
+      return linking ? { ...old, authId } : null
+    }
     if (data.action !== 'save') throw new Rejection(400, 'Ukjent profilvalg.')
     if (old.version !== data.version) throw new Rejection(409, 'Utstyret er endret på en annen enhet.')
     const name = nickname(data.name)

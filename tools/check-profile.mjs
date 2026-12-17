@@ -3,8 +3,11 @@ import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { createApp } from '../server.mjs'
+import { testInbox } from './test-inbox.mjs'
+const inbox = testInbox()
 
-const app = createApp({ dbPath: ':memory:', dist: process.env.GAME_DIST })
+
+const app = createApp({ auth: inbox.auth, dbPath: ':memory:', dist: process.env.GAME_DIST })
 app.listen(0, '127.0.0.1')
 await once(app, 'listening')
 const url = 'http://127.0.0.1:' + app.address().port
@@ -35,6 +38,13 @@ try {
   const p = await open(390, 844)
   await p.fill('#profileName', 'Vinter')
   await p.tap('#registerProfile')
+  await p.waitForSelector('#playerEmail')
+  if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/email.jpg' })
+  await p.tap('#emailCancel')
+  assert.equal(await p.evaluate(() => localStorage.getItem('lh-profile-v1')), null)
+  await p.tap('#registerProfile')
+  await inbox.confirm(p, 'vinter@example.com')
+  assert.equal(await p.evaluate(() => JSON.stringify(localStorage).includes('vinter@example.com')), false)
   await p.waitForSelector('#backupProfile')
   const code = await p.evaluate(() => localStorage['lh-player-v1'])
   if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/registered.jpg' })
@@ -60,6 +70,7 @@ try {
   await other.tap('#accountPanel summary')
   other.once('dialog', (d) => d.accept())
   await other.tap('#deleteProfile')
+  await inbox.confirm(other, 'vinter@example.com')
   await other.waitForSelector('#registerProfile')
   await p.tap('#menuButton')
   await p.tap('#openProfile')
@@ -73,6 +84,7 @@ try {
   })
   await p.fill('#profileName', 'Vinter')
   await p.tap('#registerProfile')
+  await inbox.confirm(p, 'vinter@example.com')
   await p.waitForSelector('#backupProfile')
   const fresh = await p.evaluate(() => JSON.parse(localStorage['lh-profile-v1']))
   assert.equal(fresh.wardrobe.outfit.colors.suit, 3)

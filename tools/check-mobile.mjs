@@ -11,6 +11,9 @@ import { PNG } from 'pngjs'
 import { build } from 'vite'
 import { attachRush } from '../rooms.mjs'
 import { createApp } from '../server.mjs'
+import { testInbox } from './test-inbox.mjs'
+const inbox = testInbox()
+
 
 const devices = [
   { width: 320, height: 568, dpr: 2, top: 44, bottom: 34 },
@@ -195,7 +198,10 @@ async function exercise(browser, base, { width, height, dpr, top, bottom }) {
     await page.waitForSelector('#private:enabled')
     await targets('#mute, #home', 2)
     await tap('#private')
-    if (await page.isVisible('#rushRegister')) await tap('#rushRegister')
+    if (await page.isVisible('#rushRegister')) {
+      await tap('#rushRegister')
+      await inbox.confirm(page, 'mobil' + width + '@example.com')
+    }
     await page.waitForSelector('#practice')
     await targets('#mute, #menu, #home', 3)
     await tap('#practice')
@@ -241,7 +247,7 @@ try {
     build: { outDir: dist },
     define: { 'import.meta.env.VITE_RUSH_URL': '"/ws/rush"' },
   })
-  app = createApp({ dbPath: ':memory:', dist, rush: null })
+  app = createApp({ auth: inbox.auth, dbPath: ':memory:', dist, rush: null })
   attachRush(app)
   app.listen(0, '127.0.0.1')
   await once(app, 'listening')

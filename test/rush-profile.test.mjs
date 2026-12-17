@@ -3,10 +3,13 @@ import { once } from 'node:events'
 import test from 'node:test'
 import { WebSocket } from 'ws'
 import { createApp } from '../server.mjs'
+import { testInbox } from '../tools/test-inbox.mjs'
+
 import { createRushHost } from '../rush-server.mjs'
 
 test('Two registered players share a standalone room. Codes, replays and forged names cannot bypass a profile.', async (t) => {
-  const game = createApp({ dbPath: ':memory:' })
+  const { auth, proof } = testInbox()
+  const game = createApp({ auth, dbPath: ':memory:' })
   game.listen(0, '127.0.0.1')
   await once(game, 'listening')
   const origin = 'http://127.0.0.1:' + game.address().port
@@ -29,8 +32,11 @@ test('Two registered players share a standalone room. Codes, replays and forged 
   }
   const a = 'a'.repeat(64),
     b = 'b'.repeat(64)
-  const { profile: first } = await profile(a, 'register', { name: 'Siri' })
-  await profile(b, 'register', { name: 'Per' })
+  const { profile: first } = await profile(a, 'register', {
+    ...(await proof('Siri@example.com')),
+    name: 'Siri',
+  })
+  await profile(b, 'register', { ...(await proof('Per@example.com')), name: 'Per' })
   await profile(a, 'rush', { challenge: 42 }, 400)
   const join = async (room = 'public', extra = {}) => {
     const peer = new WebSocket(url, { origin })
@@ -77,7 +83,7 @@ test('Two registered players share a standalone room. Codes, replays and forged 
   assert.equal(resumed.response.id, welcome.id)
   const privateRoom = await join('new')
   assert.equal(privateRoom.response.type, 'profile')
-  await profile('c'.repeat(64), 'register', { name: 'Liv' })
+  await profile('c'.repeat(64), 'register', { ...(await proof('Liv@example.com')), name: 'Liv' })
   const invite = await privateRoom.enter('c'.repeat(64))
   assert.equal(invite.type, 'welcome')
   const guest = await join(invite.room)

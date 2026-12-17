@@ -6,10 +6,12 @@ import { colorsFor, dailyGoal } from '../src/goals.js'
 import { starter } from '../src/wardrobe.js'
 import { createRun, step } from '../src/park/physics.js'
 import { createApp } from '../server.mjs'
+import { testInbox } from '../tools/test-inbox.mjs'
 
 async function fixture(t, profiles) {
   let now = Date.parse('2026-12-17T12:00Z')
-  const server = createApp({ dbPath: ':memory:', profiles, now: () => now })
+  const { auth, proof } = testInbox()
+  const server = createApp({ auth, dbPath: ':memory:', profiles, now: () => now })
   t.after(() => server.close())
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -45,7 +47,7 @@ async function fixture(t, profiles) {
     assert.equal(response.ms, run.score)
     return response
   }
-  return { post, play }
+  return { post, play, proof }
 }
 
 test('Guest runs never touch the profile store. An outage cannot reject a score.', async (t) => {
@@ -65,10 +67,16 @@ test('Guest runs never touch the profile store. An outage cannot reject a score.
 })
 
 test('Profiles are optional, private, versioned and unlocked only by server-verified runs', async (t) => {
-  const { post, play } = await fixture(t)
+  const { post, play, proof } = await fixture(t)
+  const code = () => proof('storm@example.com')
   const profile = (action, data = {}, headers) => post('profile', { action, ...data }, headers)
   assert.equal((await profile('read', {}, { Authorization: '' })).status, 401)
-  const { profile: p } = await profile('register', { name: 'Storm', best: { race: 1 }, days: 6 })
+  const { profile: p } = await profile('register', {
+    ...(await code()),
+    name: 'Storm',
+    best: { race: 1 },
+    days: 6,
+  })
   const { id, version } = p
   assert.deepEqual(colorsFor(p), [])
   assert.equal((await profile('read', {}, { Authorization: 'Bearer ' + 'c'.repeat(64) })).status, 404)
@@ -87,9 +95,9 @@ test('Profiles are optional, private, versioned and unlocked only by server-veri
   assert.equal(next.profile.wardrobe.outfit.colors.gloves, 8)
   assert.equal((await profile('save', change)).status, 409)
   assert.equal((await profile('delete', { id: 'invalid' })).status, 404)
-  assert.equal((await profile('delete', { id })).profile, null)
+  assert.equal((await profile('delete', { id, ...(await code()) })).profile, null)
   assert.equal((await profile('read')).status, 404)
-  const fresh = await profile('register', { name: 'Storm' })
+  const fresh = await profile('register', { ...(await code()), name: 'Storm' })
   assert.notEqual(fresh.profile.id, id)
   await play(id)
   assert.deepEqual((await profile('read')).profile.best, {})
@@ -112,4 +120,51 @@ test('Incomplete Supabase configuration isolates profile failures without fallin
   const { post, play } = await fixture(t, profileStore(null, 'https://example.invalid', undefined))
   assert.equal((await post('profile', { action: 'read' })).status, 503)
   assert.equal((await play()).status, 200)
+})
+
+test('Registration rejects client verification claims, stolen codes for another address and OTP reuse', async (t) => {
+  const { post, proof } = await fixture(t)
+  const body = { action: 'register', name: 'Storm', emailVerified: true, authId: 'spoofed' }
+  assert.equal((await post('profile', body)).status, 403)
+  const code = await proof('test@example.com')
+  assert.equal((await post('profile', { ...body, ...code, email: 'other@example.com' })).status, 403)
+  assert.equal((await post('profile', { action: 'read' })).status, 404)
+  const { profile } = await post('profile', { ...body, ...code })
+  assert.equal(profile.emailVerified, true)
+  for (const field of ['email', 'token', 'authId']) assert.ok(!(field in profile))
+  const other = { Authorization: 'Bearer ' + 'd'.repeat(64) }
+  assert.equal((await post('profile', { ...body, ...code }, other)).status, 403)
+  const remove = { action: 'delete', id: profile.id }
+  assert.equal((await post('profile', remove)).status, 403)
+  assert.equal((await post('profile', { ...remove, ...(await proof('other@example.com')) })).status, 403)
+  assert.equal((await post('profile', { action: 'read' })).profile.id, profile.id)
+})
+
+test('Legacy profiles keep records and gear and must verify once before joining Fjordrush', async (t) => {
+  let old = {
+    id: 'original',
+    name: 'Storm',
+    version: 3,
+    days: 2,
+    best: { park: 32 },
+    wardrobe: { slots: [] },
+  }
+  const original = structuredClone(old)
+  const { post, proof } = await fixture(t, { read: () => old, update: (_, fn) => (old = fn(old)) })
+  const join = { action: 'rush', challenge: '1'.repeat(48), emailVerified: true }
+  assert.equal((await post('profile', join)).status, 403)
+  const link = { action: 'verify', id: old.id }
+  assert.equal((await post('profile', link)).status, 403)
+  const { profile } = await post('profile', { ...link, ...(await proof('old@example.com')) })
+  assert.deepEqual(profile, { ...original, emailVerified: true })
+  assert.equal((await post('profile', join)).status, 200)
+  assert.equal((await post('profile', { ...link, ...(await proof('other@example.com')) })).status, 409)
+})
+
+test('Email attempts are limited independently of existing profile reads', async (t) => {
+  const { post } = await fixture(t)
+  const action = { action: 'sendCode', email: 'test@example.com' }
+  for (let i = 0; i < 4; i++) assert.deepEqual(await post('profile', action), { status: 200, ok: true })
+  assert.equal((await post('profile', action)).status, 429)
+  assert.equal((await post('profile', { action: 'read' })).status, 404)
 })

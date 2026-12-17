@@ -9,7 +9,7 @@
 
 **Remember the little rubber ski jumper?** You packed a ramp out of snow, lined up the metal ski and let go. Lommehopp brings that Norwegian winter toy to the browser. This time you can lean into a turn, save a landing and watch the whole disaster from a drone.
 
-The game is in Norwegian. Play with a keyboard or touch in a WebGL 2 browser. Pick a public nickname for your first run. All four solo modes work without a profile. [Fjordrush multiplayer](https://lommehopp.com/fjordrush.html) requires a free player profile.
+The game is in Norwegian. Play with a keyboard or touch in a WebGL 2 browser. Pick a public nickname for your first run. All four solo modes work without a profile. [Fjordrush multiplayer](https://lommehopp.com/fjordrush.html) requires a free profile with a verified email address.
 
 ## Pick a line
 
@@ -73,9 +73,9 @@ Race 2–12 jumpers down 1,050 m of mountain in the same browser-based heat. Dra
 
 Fjordrush and solo Frikjøring share a 120 Hz ski simulation for carving, takeoff, air control, landing, six-point snow contact and articulated falls. Fjordrush adds drafting, bumps between racers and a two-second recovery on snow. A hard landing compresses the snow under the loaded edge. If you tumble, each body part leaves a mark when it touches down. At speed, a shallow entry lets you skim the surface. Raise the tip with ↓ to stay up or dip it with ↑ for an earlier splash. Once you splash into the fjord, the jumper resurfaces and the loose metal ski sinks. The server times every finish at the same water level.
 
-Open [Fjordrush](https://lommehopp.com/fjordrush.html) or run the [local server](#run-locally) and choose **Meny → Fjordrush**. Create a private room and copy its link, or join an open race. Both require a registered profile. The countdown begins when two are ready. The gondola drops you onto the snow before the start signal. You can practice alone while you wait.
+Open [Fjordrush](https://lommehopp.com/fjordrush.html) or run the [local server](#run-locally) and choose **Meny → Fjordrush**. Create a private room and copy its link, or join an open race. Both require an email-verified profile. The countdown begins when two are ready. The gondola drops you onto the snow before the start signal. You can practice alone while you wait.
 
-**Two players on one keyboard** choose **Delt skjerm** for a side-by-side race. Each player gets a separate camera on the same mountain. Both players need separate profiles. Player two can enter a private player code or register and copy a new code before leaving the page. The race runs locally after verification. Esc pauses both players. On a rematch, you swap starting lanes and keep your own side of the screen.
+**Two players on one keyboard** choose **Delt skjerm** for a side-by-side race. Each player gets a separate camera on the same mountain. Both players need separate profiles with different verified email addresses. Player two can enter a private player code or register and copy a new code before leaving the page. The race runs locally after verification. Esc pauses both players. On a rematch, you swap starting lanes and keep your own side of the screen.
 
 | Action | Left player | Right player | Laptop alternative for right player |
 | --- | --- | --- | --- |
@@ -107,9 +107,9 @@ Open the jumper selector at the start to try all seven designs, from the woolly 
 
 Open **Skistua** before a run. Drag to rotate the skier. Pinch, scroll or use the magnifying glass to zoom in. Change the suit, helmet, goggles, headlamp, gloves, boots, bindings and skis. Save up to three outfits locally and select **Bruk hopper**. Guests have access to every solo course, leaderboard and original outfit.
 
-Choose **Meny → Profil** to register using a private player code. Copy it somewhere safe. It is the only way to restore the profile on another device. New verified bests and the wardrobe sync across devices. The first result, three disciplines and three daily goals each unlock a cosmetic color.
+Choose **Meny → Profil** and confirm your email with a one-time code to register. Existing players can link their email without losing gear or records. Keep the separate private player code safe. It is the only way to restore the profile on another device. New verified bests and the wardrobe sync across devices. The first result, three disciplines and three daily goals each unlock a cosmetic color.
 
-Self-hosters can use the existing SQLite server or [configure Supabase](SERVER.md#spillerprofiler). No shared cloud credentials are bundled with the game.
+Self-hosters can use SQLite for guest play. [Configure Supabase Auth and email delivery](SERVER.md#spillerprofiler) for registration and Fjordrush. No shared cloud credentials are bundled with the game.
 
 ## Behind the snow
 

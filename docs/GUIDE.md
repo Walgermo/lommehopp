@@ -138,15 +138,15 @@ Velg **Skistua** nederst til venstre. Trykk på bokmerket for å lagre en av tre
 
 ### Valgfri profil
 
-Du kan spille alle åpne grener, konkurrere på topplisten og bygge hoppere som gjest. På denne enheten lagres valgene i nettleseren. Hvis lagring er blokkert, varer de bare i fanen.
+Du kan spille alle fire sologrenene, konkurrere på topplisten og bygge hoppere som gjest. På denne enheten lagres valgene i nettleseren. Hvis lagring er blokkert, varer de bare i fanen.
 
-Velg **Meny → Profil** for å synkronisere utstyr og nye godkjente rekorder. Kopier spillerkoden og oppbevar den privat. Velg **Hent profil med spillerkode** på en annen enhet. Vi kan ikke gjenopprette en mistet kode. Under **Administrer profil** kan du logge ut eller slette profilen. Offentlige resultater beholdes.
+Velg **Meny → Profil** for å synkronisere utstyr og nye godkjente rekorder. Bekreft e-postadressen med engangskoden før profilen opprettes. Eldre profiler kan bekreftes uten å miste utstyr eller rekorder. I Fjordrush trenger hver spiller en egen bekreftet e-postadresse, også på delt skjerm. Kopier den separate spillerkoden og oppbevar den privat. Velg **Hent profil med spillerkode** på en annen enhet. Vi kan ikke gjenopprette en mistet kode. Under **Administrer profil** kan du logge ut eller slette profilen. Offentlige resultater beholdes.
 
 Den første godkjente poengsummen eller tiden gir Nordlys, tre ulike grener gir Midnatt, og tre fullførte dagsmål gir Gull. Dagsmålet skifter ved midnatt norsk tid. Du kan ta dagene i eget tempo. Fargene endrer bare utseendet.
 
 ### Konkurranse og deling
 
-Sikre navnet på skiløperen ved å ta vare på spillerkoden etter første registrerte resultat. Åpne pokalen, velg «Endre navn» og «Flytt spiller til en annen enhet». Bruk samme navn og kode på den nye enheten. Hold koden privat. Det finnes ingen kontopålogging eller tilbakestilling via e-post.
+Sikre navnet på skiløperen ved å ta vare på spillerkoden etter første registrerte resultat. Åpne pokalen, velg «Endre navn» og «Flytt spiller til en annen enhet». Bruk samme navn og kode på den nye enheten. Hold koden privat. Engangskoden til e-posten kan ikke erstatte spillerkoden.
 
 Etter et stående hopp starter en automatisk reprise når hopperen stopper. Poengene blir stående mens kameraet følger svevet og viser landingen fra snøen. Med redusert bevegelse på enheten starter ingen automatisk reprise. Ved ny personlig rekord blant de tre beste gjennom tidene har hver plass sin egen lyd.
 

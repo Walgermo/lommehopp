@@ -1,0 +1,66 @@
+#emailDialog {
+  width: min(92vw, 402px);
+  max-height: 92dvh;
+  padding: 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: #102843;
+  background: linear-gradient(#fff, #edf6ff);
+  border: 1px solid white;
+  border-radius: 20px;
+  font:
+    600 17px/1.32 Barlow,
+    sans-serif;
+}
+#emailDialog::backdrop {
+  background: #081d39a6;
+}
+#emailDialog h2 {
+  font:
+    italic 800 32px/1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  margin: 0;
+}
+#emailDialog p {
+  margin: 10px 0 16px;
+}
+#emailDialog input,
+#emailDialog button {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  margin: 6px 0;
+  padding: 10px 12px;
+  font: inherit;
+  color: inherit;
+  background: #dbeafb;
+  border: 0;
+  border-radius: 11px;
+}
+#emailDialog input {
+  margin-bottom: 14px;
+  background: white;
+  border: 1px solid #94b7d6;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#emailDialog #emailToken {
+  font-size: 21px;
+  letter-spacing: 0.15em;
+}
+#emailDialog #emailSubmit {
+  background: #102843;
+  color: white;
+  font-weight: 700;
+}
+#emailDialog #emailCancel {
+  background: transparent;
+}
+#emailDialog button:disabled {
+  opacity: 0.65;
+}
+#emailDialog [hidden],
+#emailDialog p:empty {
+  display: none;
+}
