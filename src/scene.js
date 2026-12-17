@@ -618,6 +618,7 @@ export function makeScene(canvas, jump = false, mountain) {
         : 0,
       {
         tier,
+        tunnelSpeed: !jump && mode === 'run' && !replay && !tumble ? velocity : 0,
         sun,
         lamp,
         sky: skyUniforms,
