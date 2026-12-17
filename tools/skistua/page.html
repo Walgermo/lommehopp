@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml;base64,@@favicon"><title>Skihopperbyggeren · Lommehopp</title>
+<style>@@css</style>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+<symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 6h2c6 0 7 12 13 12h3m-4-4 4 4-4 4M3 18h2c2 0 3-1 4-3m6-7c1-1.5 2-2 4-2h2m-4-4 4 4-4 4"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="m9 4-6 6 6 6M4 10h10a6 6 0 0 1 0 12h-3"/></symbol>
+<symbol id="left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v18m-7-7 7 7 7-7"/></symbol>
+<symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="save" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z"/></symbol>
+<symbol id="rotation" viewBox="0 0 24 24"><path d="M8 7c-4 1-6 3-6 5s4 5 10 5 10-2 10-5c0-2-2-4-5-5m-8 6 4 4-4 4"/></symbol>
+<symbol id="shirt" viewBox="0 0 24 24"><path d="M9 3 2 7l2 5 3-1v10h10V11l3 1 2-5-7-4c0 4-6 4-6 0Z"/></symbol>
+<symbol id="helmet" viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 0-18 1v4l4 4h5v-6h9Zm-6 3v5h5l1-5"/></symbol>
+<symbol id="ski" viewBox="0 0 24 24"><path d="m2 13 13-9q5-3 4 1L6 15Zm3 5L19 9q5-3 3 2L9 21Z"/></symbol>
+<symbol id="bulb" viewBox="0 0 24 24"><path d="M9 17h6v-2c0-2 4-3 4-7a7 7 0 1 0-14 0c0 4 4 5 4 7ZM10 21h4"/></symbol>
+<symbol id="jump" viewBox="0 0 24 24"><path d="M2 19h20M4 15C5 9 7 4 10 4s5 6 6 11l4-5m-4 5-6-3"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2 7q10-3 20 0v6q0 6-7 3l-3-3-3 3q-7 3-7-3ZM6 9h3"/></symbol>
+<symbol id="boots" viewBox="0 0 24 24"><path d="M4 3h9v9l6 2q3 1 2 6H3ZM4 8h5M4 12h5M4 17h16"/></symbol>
+<symbol id="gloves" viewBox="0 0 24 24"><path d="M7 21v-4L3 11q0-4 4-1V7a6 6 0 0 1 12 0v7l-2 3v4ZM7 17h10"/></symbol>
+<symbol id="bindings" viewBox="0 0 24 24"><path d="M2 17h19M4 15V5h5v4H7v6M15 15v-5h4l2 5M9 13h3"/></symbol>
+</defs></svg>
+<main>
+<section id="studio" aria-label="Prøv skihopperbyggeren">
+  <div id="scene"><div hidden id="studioMaps" data-warm="data:image/webp;base64,@@warm" data-cool="data:image/webp;base64,@@cool"></div>
+    <div id="viewport"><img id="fallback" alt="Moderne lekehopper" hidden><canvas id="toy" aria-label="Dra for å snu hopperen eller bruk venstre og høyre piltast" tabindex="0"></canvas><button id="motor" aria-label="Stopp rotasjonen" title="Stopp rotasjonen"></button></div>
+    <div class="spin"><button id="prev" aria-label="Snu mot venstre"><svg><use href="#left"/></svg></button><span><svg><use href="#rotation"/></svg>Dra for å snu</span><button id="next" aria-label="Snu mot høyre"><svg class="flip"><use href="#left"/></svg></button></div>
+    <div id="tools"><button id="light" aria-pressed="true" aria-label="Arbeidslys" title="Arbeidslys"><svg><use href="#bulb"/></svg></button><button id="try"><svg><use href="#jump"/></svg>Test landing</button></div>
+  </div>
+  <header><a href="#studio" class="brand">@@logo LOMMEHOPP</a><button id="music" class="square" aria-label="Bakgrunnsmusikk"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/><path class="off" d="m3 2 19 20"/></svg></button><button id="audio" class="square" aria-label="Lydeffekter"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="on" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="off" d="m17 10 5 5m0-5-5 5"/></svg></button><a href="#plan" class="spec">Om skistua <svg><use href="#down"/></svg></a></header>
+  <section class="editor" aria-label="Tilpass hopperen">
+    <div class="head"><div><div class="eyebrow">Skistua</div><h1>Bygg din hopper</h1></div><button class="square" id="mix" title="Tilfeldig kombinasjon" aria-label="Tilfeldig kombinasjon"><svg><use href="#shuffle"/></svg></button></div>
+
+    <div id="bodies" class="row" role="group" aria-label="Kropp">
+      <button><img src="data:image/png;base64,@@hopper-png" alt="">Moderne</button>
+      <button><img src="data:image/png;base64,@@classic-png" alt="">Klassiker</button>
+      <button><img src="data:image/png;base64,@@alpine-png" alt="">Alpinist</button>
+    </div>
+    <div class="tabs" id="tabs" role="group" aria-label="Velg del"></div>
+    <div class="label"><span id="type">Mønster</span></div>
+    <div id="styles" class="row" role="group" aria-labelledby="type"></div>
+    <div class="label">Farge <span id="colorName"></span></div>
+    <div id="colors" role="group" aria-label="Farge"></div>
+    <div class="actions"><button class="square" id="undo" aria-label="Angre siste endring" title="Angre"><svg><use href="#back"/></svg></button><button id="keep"><svg><use href="#save"/></svg>Lagre hopper<span id="message" role="status"></span></button></div>
+    <button id="show">Mine hoppere <b id="count">0 / 3</b></button>
+
+  </section>
+  <dialog aria-labelledby="shelfTitle" id="shelf"><button id="close" aria-label="Lukk">×</button><h2 id="shelfTitle">Mine hoppere</h2><p id="shelfDesc"></p><div id="slots"></div></dialog>
+</section>
+<section id="plan">
+<div class="eyebrow">Lommehopp &nbsp; / &nbsp; Skistua 02</div>
+<h2>Fra smørebenken til start.</h2>
+<p class="lead">Velg en lekehopper, prøv utstyr og se hvordan delene beveger seg når skien treffer filt. Ta vare på tre favoritter på hylla.</p>
+<div class="chapters">
+<article><span>01</span><h3>Velg en figur</h3><p>Begynn med Moderne, Klassiker eller Alpinist. Krysspilene gir deg et tilfeldig oppsett. Angre tar deg ett valg tilbake.</p></article>
+<article><span>02</span><h3>Se alle sider</h3><p>Trykk på knappen foran på dreieskiva for å stoppe den. Dra figuren rundt eller bruk piltastene. Slå av arbeidslyset for å se fargene i blåtimelys.</p></article>
+<article><span>03</span><h3>Prøv en landing</h3><p>Se hvordan utstyret reagerer på et lite hopp på benken. Prøv en annen binding eller skisko, og se landingen på nytt fra siden.</p></article>
+</div>
+<div class="line"><h3>Slik er prototypen bygget</h3><span>Lokal versjon</span></div>
+<dl>
+<dt>Rom og lys</dt><dd>To lyssettinger fra Blender Cycles blandes i sanntid. Hopperen, dreieskiva og knappen tegnes i 3D med egne lys og skygger. Snøen driver forbi sprossene og dampen stiger fra kaffen. Høyttaleren øverst slår av og på lydeffektene.</dd>
+<dt>Utstyr</dt><dd>Drakt, hodeplagg, briller, lykt, hansker, skisko, binding og ski har egne valg. Leken beholder den brede metallskien. Landingstesten gjelder bare her på benken.</dd>
+<dt>Mine hoppere</dt><dd>Hver hylleplass lagrer en versjon og ID-er for modell, utstyr og farger i nettleseren. En senere konto kan knyttes til disse oppsettene. Ingenting sendes til en server.</dd>
+<dt>Neste steg</dt><dd>Koble festepunktene til leddene i spillet og teste snøkontakt, fall, repriser og synkronisering med andre spillere. Utseende skal ikke gi konkurransefordeler.</dd>
+</dl>
+<div class="line"><h3>Inspirasjon til benken</h3></div>
+<div class="refs">
+<a href="https://ui-feed.dev/" target="_blank" rel="noopener"><b>UI Feed ↗</b>Mekaniske brytere og materialer.</a>
+<a href="https://ui-sdk.dev/docs/web-components/custom-parts" target="_blank" rel="noopener"><b>UI SDK ↗</b>Samspill mellom kontroll og trykkflate.</a>
+<a href="https://www.uvex-sports.com/fileadmin/Media/Downloads/Wintersport/uvex-sports_KAT_WISPO_24-25_DE-oP.pdf#page=48" target="_blank" rel="noopener"><b>Uvex ↗</b>Former på hjelm og skibriller.</a>
+<a href="https://github.com/majidmanzarpour/threejs-game-skills" target="_blank" rel="noopener"><b>Three.js Game Skills ↗</b>Lys, materialer og skygger.</a>
+<a href="https://github.com/gokayfem/shader-skills" target="_blank" rel="noopener"><b>Shader Skills ↗</b>Turbulens og støy.</a>
+<a href="https://github.com/gokayfem/glsl-studies/blob/main/volumes/animated/02_self_shadowed_plume.glsl" target="_blank" rel="noopener"><b>GLSL Studies ↗</b>Damp som virvler opp fra koppen.</a></div>
+<div class="line"><h3>Spill vi har sett på</h3><span>Åpne originalkildene ↗</span></div>
+<div class="refs">
+<a href="https://www.minecraft.net/en-us/article/character-creator-faq" target="_blank" rel="noopener noreferrer"><b>Minecraft ↗</b>Faste grunnformer gjør det enklere å få tilbehør til å passe.</a>
+<a href="https://www.fortnite.com/news/fortnite-chapter-2-remix-run-it-back-with-snoop-eminem-ice-spice-and-juice-wrld-in-battle-royale" target="_blank" rel="noopener noreferrer"><b>Fortnite ↗</b>Samle alle valg i ett antrekk som kan hentes frem igjen.</a>
+<a href="https://www.rocketleague.com/news/patch-notes-v1-22?lang=en" target="_blank" rel="noopener noreferrer"><b>Rocket League ↗</b>Veksle raskt mellom favoritter og prøv en tilfeldig kombinasjon.</a>
+</div>
+<footer>LOMMEHOPP &nbsp; / &nbsp; SKISTUA <a href="#studio">Tilbake til benken ↑</a></footer>
+</section>
+</main>
+<script type="application/json" id="models">["@@hopper-glb","@@classic-glb","@@alpine-glb","@@vintage-glb"]</script>
+<audio id="dusk" preload="none" loop src="data:audio/mpeg;base64,@@dusk"></audio>
+<script>@@js</script>
+<!-- @@legal -->
+</body></html>

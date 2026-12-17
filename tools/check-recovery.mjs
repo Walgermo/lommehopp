@@ -1,3 +1,4 @@
+import { advanceCountdown } from './advance-countdown.mjs'
 // Exercise a real run on the reported mountain. Only contact the in-memory server.
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
@@ -48,7 +49,7 @@ try {
     await frame(2)
     await page.tap('#welcome')
     await page.tap('#drop')
-    await page.waitForSelector('body[data-mode=run]', { state: 'attached' })
+    await advanceCountdown(page)
     for (let n = 0; n < 48; n++) if ((await frame(12)) === 'result') return
     assert.fail('Missing result')
   }
@@ -78,6 +79,7 @@ try {
   assert.equal((await stats()).rounds.tur, 2)
   await frame(2)
   await page.tap('#welcome')
+  await page.tap('#menuButton')
   await page.tap('#leaders')
   await page.tap('#todaySummary')
   assert.equal(await page.textContent('#turCount'), '2')

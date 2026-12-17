@@ -1,0 +1,329 @@
+import { benchSounds } from './sound.js'
+import { createGear, parts } from './equipment.js'
+import { workshop } from './workshop.js'
+
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+const $ = (id) => document.getElementById(id)
+const canvas = $('toy'),
+  panel = $('viewport'),
+  bodies = ['Moderne', 'Klassiker', 'Alpinist']
+const sounds = benchSounds($('audio'))
+const palette = ['#ec291a', '#ffae13', '#f8f3df', '#0d956c', '#1561ee', '#6f48ca', '#ed5f92', '#101e32']
+const colors = ['Flammerød', 'Solgul', 'Kremhvit', 'Granskog', 'Kobolt', 'Fiolett', 'Bringebær', 'Midnatt']
+
+const tabs = ['suit', 'head', 'goggles', 'lamp', 'gloves', 'boots', 'bindings', 'skis']
+const icons = ['shirt', 'helmet', 'eye', 'bulb', 'gloves', 'boots', 'bindings', 'ski']
+function starter() {
+  return {
+    version: 2,
+    body: 0,
+    ...Object.fromEntries(tabs.map((k) => [k, 0])),
+    colors: { suit: 0, head: 0, goggles: 1, lamp: 7, gloves: 7, boots: 7, bindings: 2, skis: 7 },
+  }
+}
+let studioRig,
+  dirty = true,
+  prior = null
+let current = starter(),
+  tab = 'suit',
+  history = [],
+  slots = [null, null, null],
+  local = true,
+  timer,
+  gear
+const key = 'lommehopp-skistue-demo-v2'
+function index(x, n) {
+  return Number.isInteger(x) && x >= 0 && x < n
+}
+function decode(v) {
+  if (Array.isArray(v) && v.length === 7 && v.every((x, i) => index(x, i < 4 ? 3 : 8))) {
+    const obj = starter()
+    ;[obj.body, obj.suit, obj.head, obj.skis, obj.colors.suit, obj.colors.head, obj.colors.skis] = v
+    return obj
+  }
+  if (
+    v?.version !== 2 ||
+    !index(v.body, 3) ||
+    !tabs.every((k) => index(v[k], parts[k].choices.length) && index(v.colors?.[k], palette.length))
+  )
+    return null
+  return v
+}
+try {
+  const data = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem('lommehopp-skistue-demo-v1'))
+  if (Array.isArray(data) && data.length === 3) slots = data.map(decode)
+} catch {
+  local = false
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+function note(text) {
+  clearTimeout(timer)
+  $('message').textContent = text
+  timer = setTimeout(() => ($('message').textContent = ''), 2300)
+}
+function persist() {
+  try {
+    localStorage.setItem(key, JSON.stringify(slots))
+  } catch {
+    local = false
+  }
+}
+function shelf(save) {
+  $('shelfTitle').textContent = save ? 'Velg hylleplass' : 'Mine hoppere'
+  $('shelfDesc').textContent = save
+    ? 'Velg hvilken hopper du vil erstatte.'
+    : local
+      ? 'Lagret i denne nettleseren. Velg en hopper for å bygge videre.'
+      : 'Hopperne beholdes til du lukker fanen.'
+  $('slots').replaceChildren()
+  slots.forEach((v, i) => {
+    const line = document.createElement('div'),
+      b = document.createElement('button')
+    if (v) {
+      for (const c of [v.colors.suit, v.colors.head, v.colors.skis]) {
+        const mark = document.createElement('i')
+        mark.style.background = palette[c]
+        b.append(mark)
+      }
+      b.append('  ' + (i + 1) + ' · ' + bodies[v.body])
+      b.onclick = () => {
+        if (save) write(i)
+        else change(structuredClone(v))
+        $('shelf').close()
+      }
+      if (!save) {
+        const del = document.createElement('button')
+        del.textContent = 'Slett'
+        del.onclick = () => {
+          if (del.textContent === 'Slett') {
+            del.textContent = 'Sikker?'
+            return
+          }
+          slots[i] = null
+          persist()
+          refresh()
+          shelf(false)
+        }
+        line.append(del)
+      }
+    } else {
+      b.textContent = 'Plass ' + (i + 1) + ' · Ledig'
+      b.disabled = true
+    }
+    line.prepend(b)
+    $('slots').append(line)
+  })
+  if (!$('shelf').open) $('shelf').showModal()
+}
+function write(i) {
+  sounds.save()
+  slots[i] = structuredClone(current)
+  persist()
+  refresh()
+  note(local ? 'Lagret på plass ' + (i + 1) : 'Lagret i denne fanen')
+}
+$('show').onclick = () => shelf(false)
+$('keep').onclick = () => {
+  const found = slots.findIndex((v) => v && same(v, current))
+  if (found >= 0) return note('Allerede på plass ' + (found + 1))
+  const i = slots.indexOf(null)
+  if (i < 0) shelf(true)
+  else write(i)
+}
+$('close').onclick = () => $('shelf').close()
+function change(next) {
+  $('message').textContent = ''
+  if (same(current, next)) return
+  history.push(current)
+  if (history.length > 50) history.shift()
+  current = next
+  refresh()
+}
+$('undo').onclick = () => {
+  if (history.length) {
+    current = history.pop()
+    refresh()
+  }
+}
+$('mix').onclick = () => {
+  const next = starter()
+  for (const k of ['body', ...tabs]) {
+    next[k] = Math.floor(Math.random() * parts[k].choices.length)
+    if (k !== 'body') next.colors[k] = Math.floor(Math.random() * palette.length)
+  }
+  change(next)
+}
+function pick(k, i) {
+  change({ ...current, [k]: i })
+}
+function buttons(id, items, init) {
+  for (const [i, item] of items.entries()) {
+    const b = document.createElement('button')
+    init(b, item, i)
+    $(id).append(b)
+  }
+}
+Array.from($('bodies').children).forEach((b, i) => (b.onclick = () => pick('body', i)))
+buttons('tabs', tabs, (b, k, i) => {
+  b.innerHTML = '<svg><use href="#' + icons[i] + '"/></svg>' + parts[k].label
+  b.onclick = () => {
+    tab = k
+    refresh()
+  }
+})
+buttons('styles', [0, 1, 2], (b, i) => {
+  b.onclick = () => pick(tab, i)
+})
+buttons('colors', palette, (b, color, i) => {
+  b.style.setProperty('--tone', color)
+  b.title = colors[i]
+  b.setAttribute('aria-label', colors[i])
+  b.innerHTML = '<svg><use href="#tick"/></svg>'
+  if ([1, 2].includes(i)) b.firstChild.style.color = '#122644'
+  b.onclick = () => change({ ...current, colors: { ...current.colors, [tab]: i } })
+})
+function refresh() {
+  for (const [key, value] of [
+    ['bodies', current.body],
+    ['tabs', tabs.indexOf(tab)],
+    ['styles', current[tab]],
+    ['colors', current.colors[tab]],
+  ])
+    Array.from($(key).children).forEach((el, i) => el.setAttribute('aria-pressed', i === value))
+  Array.from($('styles').children).forEach((el, i) => (el.textContent = parts[tab].choices[i]))
+  $('type').textContent = parts[tab].label
+  $('colorName').textContent = colors[current.colors[tab]]
+  $('undo').disabled = !history.length
+  $('count').textContent = slots.filter(Boolean).length + ' / 3'
+  $('colors').inert =
+    (tab === 'lamp' && !current.lamp) || (tab === 'goggles' && !current.goggles && current.head === 1)
+  if ($('colors').inert) $('colorName').textContent = tab === 'lamp' ? 'Velg en lykt' : 'Velg briller'
+  if (gear) {
+    if (prior !== current) {
+      gear.apply(current)
+      studioRig.traverse((m) => {
+        if (m.isMesh) m.castShadow = true
+      })
+      prior = current
+      dirty = true
+    }
+  } else {
+    $('fallback').src = $('bodies').children[current.body].firstChild.src
+    $('fallback').alt = bodies[current.body]
+  }
+}
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+let angle = -2.09,
+  drag,
+  spin = !reduced.matches,
+  lit = true,
+  press = 0,
+  hold = 0
+function motor(on) {
+  spin = on
+  const b = $('motor')
+  b.title = on ? 'Stopp rotasjonen' : 'Start rotasjonen'
+  b.setAttribute('aria-label', b.title)
+  hold = 0
+}
+motor(spin)
+reduced.onchange = () => motor(!reduced.matches)
+$('motor').onclick = () => {
+  press = 0.15
+  motor(!spin)
+}
+$('light').onclick = () => {
+  lit = !lit
+  $('light').setAttribute('aria-pressed', lit)
+}
+$('try').onclick = () => {
+  gear?.test()
+  dirty = true
+  hold = 2
+}
+function turn(delta) {
+  if (Math.floor(angle * 5) !== Math.floor((angle + delta) * 5)) sounds.detent()
+  angle += delta
+  hold = 2.5
+}
+$('prev').onclick = () => turn(-Math.PI / 4)
+$('next').onclick = () => turn(Math.PI / 4)
+canvas.onpointerdown = (e) => {
+  if (e.button === 0) {
+    drag = e.clientX
+    canvas.setPointerCapture(e.pointerId)
+  }
+}
+canvas.onpointermove = (e) => {
+  if (drag !== undefined && canvas.hasPointerCapture(e.pointerId)) {
+    turn(((e.clientX - drag) * 6.3) / panel.clientWidth)
+    drag = e.clientX
+  }
+}
+canvas.onlostpointercapture = () => (drag = undefined)
+canvas.onkeydown = (e) => {
+  if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    turn(e.key === 'ArrowLeft' ? -0.17 : 0.17)
+    e.preventDefault()
+  }
+}
+refresh()
+async function studio() {
+  const loader = new GLTFLoader()
+  const models = await Promise.all(
+    JSON.parse($('models').textContent).map(async (b64) => {
+      const { scene: o } = await loader.parseAsync(
+        Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer,
+        '',
+      )
+      o.traverse((m) => {
+        if (m.isMesh) m.material = m.material.clone()
+      })
+      return o
+    }),
+  )
+  const { rig, render, renderer } = workshop(canvas, $('motor'))
+  studioRig = rig
+  gear = createGear(models, rig, palette, sounds.land)
+  refresh()
+  let last = 0,
+    t = 0,
+    visible = true
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting
+  }).observe(canvas)
+  renderer.setAnimationLoop((now) => {
+    if (!visible || document.hidden || $('shelf').open) {
+      last = now
+      return
+    }
+    if (now - last < 15) return
+    const dt = Math.min(0.05, (now - last) * 0.001)
+    last = now
+    hold = Math.max(0, hold - dt)
+    press = Math.max(0, press - dt)
+    if (!reduced.matches) t += dt
+    if (spin && !hold && drag === undefined) angle -= (dt * Math.PI) / 18
+    const moving = gear.update(dt)
+    render(dt, angle, spin, press > 0 || $('motor').matches(':active'), lit, t, dirty || moving)
+    dirty = moving
+    if (location.hash === '#inspect') {
+      const info = renderer.info
+      window.__THREE_GAME_DIAGNOSTICS__ = {
+        renderer: { calls: info.render.calls, triangles: info.render.triangles, ...info.memory },
+        angle,
+        spin,
+        moving,
+        lit,
+        t,
+      }
+    }
+  })
+}
+studio().catch((e) => {
+  console.error(e)
+  $('fallback').hidden = false
+  canvas.hidden = true
+  for (const el of document.querySelectorAll('.spin,#tools,#motor')) el.style.display = 'none'
+  note('3D krever WebGL 2. Viser grunnmodell.')
+})

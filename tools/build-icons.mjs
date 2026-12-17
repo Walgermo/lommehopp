@@ -1,8 +1,8 @@
-// Generate the browser and home-screen icons directly from the game's mountain mark.
+// Generate the browser and home-screen icons directly from the game's classic ski jumper.
 import { readFile, writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
-const mark = (await readFile('public/peak.svg', 'utf8')).match(/<path.*(?=<\/svg>)/)[0]
+const mark = (await readFile('public/peak.svg', 'utf8')).match(/<path.*(?=<\/svg>)/s)[0]
 function icon(size, radius, width) {
   const x = (size - width) / 2
   const y = (size - (52 * width) / 83) / 2

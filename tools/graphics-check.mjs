@@ -30,15 +30,10 @@ try {
     const frames = () =>
       p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))
     const brand = await p.locator('.brand').boundingBox()
-    const modes = await p.locator('#sports').boundingBox()
-    const icons = await p.locator('nav').boundingBox()
-    assert.equal((await p.innerText('nav')).trim(), '')
-    if (mobile) {
-      assert.ok(brand.x + brand.width <= icons.x && modes.y >= icons.y + icons.height)
-    } else {
-      assert.ok(brand.x + brand.width <= modes.x && modes.x + modes.width <= icons.x)
-      assert.ok(Math.abs(modes.y - icons.y) <= 1)
-    }
+    const menu = await p.locator('#menuButton').boundingBox()
+    assert.ok(brand.x + brand.width <= menu.x)
+    assert.ok(await p.isHidden('#sports'))
+    await click('#menuButton')
     await click('#visual')
     for (const q of tiers) {
       await click('[data-tier=' + q + ']')
@@ -52,18 +47,40 @@ try {
       }
     }
     await click('#graphics .dismiss')
+    await click('#gameMenu .x')
     await click('#drop')
     await p.waitForTimeout(1500)
     await click('#stop')
+    await click('#pauseOptions')
+    await click('#guide')
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('#info', { state: 'hidden' })
+    assert.ok(await p.isVisible('#gameMenu'))
+    await click('#gameMenu .x')
+    assert.ok(await p.isVisible('#pauseMenu'))
     assert.deepEqual(
       await p
         .locator('#pauseMenu > button')
         .allTextContents()
         .then((labels) => labels.map((text) => text.trim())),
-      ['Fortsett', 'Start på nytt'],
+      ['Fortsett', 'Start på nytt', 'Fotomodus'],
     )
     assert.ok(await p.isHidden('#hud'))
     assert.ok(await p.isHidden('#music'))
+    if (mobile) await p.tap('#photoMode')
+    else await p.keyboard.press('f')
+    await p.waitForSelector('#photo[open]')
+    assert.ok(await p.isHidden('#pauseMenu'))
+    await p.keyboard.press('ArrowLeft')
+    await click('#photoIn')
+    const download = p.waitForEvent('download')
+    await click('#photoSave')
+    const photo = await download
+    assert.match(photo.suggestedFilename(), /^Lommehopp-\d+\.png$/)
+    assert.equal(await photo.failure(), null)
+    if (mobile) await p.tap('#photo .dismiss')
+    else await p.keyboard.press('Escape')
+    await p.waitForSelector('#pauseMenu', { state: 'visible' })
     await click('#pauseVisual')
     assert.ok(await p.isVisible('#music'))
     await p.keyboard.press('Escape')
@@ -81,6 +98,7 @@ try {
     await p.waitForSelector('#loading', { state: 'hidden' })
     await p.click('#welcome')
     if (await p.isVisible('#modePicker')) await p.click('[data-preview=fjellside]')
+    await click('#menuButton')
     await click('#visual')
     assert.equal(await p.getAttribute('[data-sky=sno]', 'aria-pressed'), 'true')
     assert.equal(await p.getAttribute('[data-tier=ytelse]', 'aria-pressed'), 'true')
@@ -88,6 +106,7 @@ try {
     await p.goto(base + '?fri=557856')
     await p.waitForSelector('#loading', { state: 'hidden' })
     await click('#welcome')
+    await click('#menuButton')
     await click('#visual')
     for (const w of Object.keys(skies)) {
       await click('[data-sky=' + w + ']')

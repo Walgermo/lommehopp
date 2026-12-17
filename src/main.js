@@ -16,8 +16,10 @@ import { dailySeed, mountainName, validSeed, createMountain, startFree, stepFree
 import { winterMenus } from './menu-snow.js'
 import { finishZoom, skateTime, slideAt, runoutTime } from './finish.js'
 import { graphics } from './graphics.js'
+import { photoMode } from './photo.js'
 import { setupRideMusic } from './music.js'
 import { makeScene } from './scene.js'
+import { dropFrame } from './drop.js'
 import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField } from './jump.js'
 import { models } from './models.js'
 import { collision } from './fall.js'
@@ -88,19 +90,21 @@ let trigger = false,
   quiet = 0,
   lastHit = 0
 let scene
-all('#sports a')[free ? 2 : +jump].setAttribute('aria-current', 'page')
+const modes = all('#sports > a[data-sport]')
+if (__LOCAL_MODES__) {
+  for (const [link, href] of [[$('rushLink'), '/fjordrush.html'], [$('parkLink'), '/triksparken.html']]) {
+    link.href = href
+    link.removeAttribute('aria-disabled')
+    link.querySelector('.coming').remove()
+  }
+}
+modes.find((link) => link.dataset.sport === (free ? 'tur' : sport)).setAttribute('aria-current', 'page')
 if (free || jump) $('modeHelp').innerHTML = modeHelp(jump, free && !endless)
 if (free) {
   document.body.classList.add('freeride')
   setupRideMusic($('rideMusic'), $('rideVolume'), $('ridePercent'))
   document.querySelector('.meta').innerHTML = '<b>' + mountain.name + '</b> <i></i> 67,2 m'
   $('route').hidden = false
-  if (__LOCAL_MODES__) {
-    const rush = $('rushLink')
-    rush.href = '/fjordrush.html'
-    rush.removeAttribute('aria-disabled')
-    rush.querySelector('.coming').remove()
-  }
   $('rid').textContent = (seed === dailySeed() ? 'Dagens fjell' : 'Fjell') + ' · ' + seed
   $('reroll').href = '/?fri=' + (100000 + ((seed - 100000 + 1 + Math.floor(Math.random() * 899999)) % 900000))
   $('best').textContent = '– p'
@@ -185,6 +189,7 @@ const bestUI = () => {
 }
 bestUI()
 function setSound() {
+  $('audio').dataset.enabled = String(sound.enabled)
   for (const button of [$('audio'), $('modeSound')]) {
     button.querySelector('use').setAttribute('href', sound.enabled ? '#speaker' : '#silent')
     button.ariaLabel = sound.enabled ? 'Slå av lyd' : 'Slå på lyd'
@@ -193,6 +198,7 @@ function setSound() {
 setSound()
 // One activation on entry. A same-tab mode link replaces the document,
 // so carry a single-use destination across the navigation.
+const loading = $('loading')
 const welcome = $('welcome')
 const picker = $('modePicker')
 const quietMotion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -212,9 +218,22 @@ try {
   continued ||= sessionStorage.getItem('next-mode') === location.href
   sessionStorage.removeItem('next-mode')
 } catch {}
-for (const link of all('#sports a')) {
+const gameMenu = $('gameMenu')
+$('menuButton').onclick = $('pauseOptions').onclick = () => {
+  clear()
+  resized = true
+  gameMenu.showModal()
+  gameMenu.scrollTop = 0
+}
+gameMenu.onclose = () => { resized = true }
+for (const link of [...modes, $('reroll')]) {
   link.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (link.hasAttribute('aria-current') && gameMenu.open) {
+      event.preventDefault()
+      gameMenu.close()
+      return
+    }
     try {
       if (!silentHandoff && !sessionOnly('sound')) {
         sessionStorage.setItem('next-mode', link.href)
@@ -244,22 +263,22 @@ function showWelcome() {
   welcome.focus({ preventScroll: true })
   resized = true
 }
-const chooseMode = modePicker(picker, all('#sports > a'), quietMotion, showStart, showWelcome)
+const chooseMode = modePicker(picker, modes, quietMotion, showStart, showWelcome)
 const atPickerHome = home && !jump && !free
+const openPickerOnLoad = atPickerHome && location.hash === '#modus' && !reviewing
 if (atPickerHome) {
   document.querySelector('.brand').onclick = (event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     chooseMode(event)
   }
-  if (location.hash === '#modus' && !reviewing) {
+  if (openPickerOnLoad) {
     history.replaceState(history.state, '', location.pathname + location.search)
     welcome.hidden = true
-    chooseMode()
   }
 }
 function enterGame(event) {
-  if (welcome.hidden) return
+  if (!loading.hidden || welcome.hidden) return
   sound.pauseMusic(false)
   sound.unlock()
   welcome.hidden = true
@@ -438,7 +457,7 @@ function change(next) {
     $('hud').classList.remove('timed')
   }
   document.body.dataset.mode = mode
-  $('hud').hidden = mode === 'ready' || mode === 'result'
+  $('hud').hidden = mode === 'ready' || mode === 'result' || mode === 'countdown'
   $('fallCombo').hidden = true
   $('liveBonus').hidden = true
   $('liveSpin').dataset.turn = ''
@@ -533,6 +552,7 @@ $('sendMovie').onclick = async () => {
   }
 }
 function reset() {
+  $('startCount').textContent = ''
   endReplay = null
   delete $('view').dataset.shot
   runningOut = false
@@ -577,9 +597,10 @@ async function requestStart() {
     $('dropText').textContent = label
     $('drop').disabled = false
   }
-  drop()
+  drop(false, !jump)
 }
-function drop(again = false) {
+let countdown = 0, duration = 0, played = false
+function drop(again = false, staged = false) {
   runningOut = false
   endReplay = null
   delete $('view').dataset.shot
@@ -614,6 +635,13 @@ function drop(again = false) {
   if (jump) {
     $('push').disabled = false
     $('pushLabel').textContent = 'Sats · ett trykk'
+  }
+  if (staged) {
+    duration = played || quietMotion.matches ? 2 : 2.65
+    countdown = 0
+    acc = 0
+    change('countdown')
+    return
   }
   change('run')
   if (free) sound.tone(425)
@@ -782,11 +810,16 @@ function finish() {
   $('again').focus({ preventScroll: true })
 }
 let pauseOrbit = 0
+const photo = photoMode($('view'), () => { resized = true }, drawPaused)
+function drawPaused() {
+  const launch = mode === 'countdown' ? dropFrame(countdown, duration, quietMotion.matches, true) : null
+  scene.draw(r, 'paused', elapsed, post, replay, frames, '', pauseOrbit, 0, photo(), launch)
+}
 $('graphics').addEventListener('graphicschange', () => {
   resized = true
 })
 function pause() {
-  if (!['run', 'coast'].includes(mode) || paused) return
+  if (!['countdown', 'run', 'coast'].includes(mode) || paused) return
   paused = true
   pauseOrbit = 0
   resized = true
@@ -803,6 +836,7 @@ $('bank').onclick = () => {
   r.manual = true
   frames[r.tick - 1] = { ...frames.at(-1), status: 'finished', manual: true }
   $('graphics').close()
+  gameMenu.close()
   $('pauseMenu').close()
   finish()
 }
@@ -836,12 +870,12 @@ function setBoard(type, period = 'day') {
         : activeBoard.course
   document.querySelector('#board small').textContent =
     type === 'fall'
-      ? 'Beste fall per kallenavn · Norsk tid'
+      ? 'Beste fall per navn · Norsk tid'
       : type === 'legacy'
         ? 'Tidligere hopp mangler stil- og vinddata.'
         : type === 'distance'
-          ? 'Lengste landede hopp per kallenavn · Norsk tid'
-          : activeBoard.sport === 'race' ? 'Beste tid per kallenavn · Norsk tid' : 'Beste poengsum per kallenavn · Norsk tid'
+          ? 'Lengste landede hopp per navn · Norsk tid'
+          : activeBoard.sport === 'race' ? 'Beste tid per navn · Norsk tid' : 'Beste poengsum per navn · Norsk tid'
   loadBoard(period)
 }
 for (const el of all('[data-board]'))
@@ -856,7 +890,7 @@ transfer(() => $('save').requestSubmit())
 let playerName = nickname(storage.getItem('nick'))
 let startAfterName = false
 function showPlayer() {
-  $('editPlayer').textContent = playerName ? playerName + ' · Endre kallenavn' : 'Velg kallenavn'
+  $('editPlayer').textContent = playerName ? playerName + ' · Endre navn' : 'Velg navn'
 }
 showPlayer()
 function askName(startNow) {
@@ -865,7 +899,7 @@ function askName(startNow) {
   const field = $('nick')
   field.value = playerName
   field.setCustomValidity('')
-  $('submit').textContent = startNow ? 'Start runden' : 'Bruk kallenavn'
+  $('submit').textContent = startNow ? 'Start runden' : 'Bruk navnet'
   $('player').showModal()
   if (!touch.matches) {
     field.focus()
@@ -948,7 +982,7 @@ async function loadBoard(period) {
       row.children[1].textContent = name
       if (nick === name.toLowerCase()) {
         row.classList.add('mine')
-        row.children[1].title = 'Ditt kallenavn'
+        row.children[1].title = 'Din skiløper'
       }
       row.lastChild.textContent =
         boardMode === 'legacy' || boardMode === 'distance'
@@ -1095,8 +1129,9 @@ function press(key, d) {
   if (mode === 'run' && typeof key === 'number' && !replay) taps.set(key, d)
   pressed.set(key, d)
 }
+const menuKeys = { KeyG: 'visual', KeyT: 'leaders', KeyH: 'guide' }
 addEventListener('keydown', (e) => {
-  if (e.isComposing || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey) return
+  if (!loading.hidden || e.isComposing || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey) return
   const code = e.code
   if (!welcome.hidden) {
     if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter') {
@@ -1145,8 +1180,10 @@ addEventListener('keydown', (e) => {
         : dialog === $('graphics')
           ? { KeyM: 'motion', KeyC: 'chase' }
           : dialog === $('pauseMenu')
-          ? { KeyR: 'reset', KeyG: 'pauseVisual', KeyM: 'motion', KeyB: 'music', KeyC: 'chase' }
-          : {}
+            ? { KeyR: 'reset', KeyF: 'photoMode', KeyG: 'pauseVisual', KeyM: 'motion', KeyB: 'music', KeyC: 'chase' }
+            : dialog === gameMenu
+              ? menuKeys
+              : {}
     const id = commands[code]
     if (id) {
       e.preventDefault()
@@ -1162,9 +1199,9 @@ addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
-  if (mode === 'ready' && !e.repeat && ['KeyG', 'KeyT', 'KeyH'].includes(code)) {
+  if (mode === 'ready' && !e.repeat && Object.hasOwn(menuKeys, code)) {
     e.preventDefault()
-    $({ KeyG: 'visual', KeyT: 'leaders', KeyH: 'guide' }[code]).click()
+    $(menuKeys[code]).click()
     return
   }
   if (
@@ -1194,6 +1231,7 @@ addEventListener('keydown', (e) => {
     if (e.repeat) return
     if ((code === 'Escape' || code === 'Space') && !$('exitReplay').hidden) $('exitReplay').click()
     else if (code === 'KeyR') reset()
+    else if (mode === 'ready' && code === 'Escape') $('menuButton').click()
     else if (mode === 'ready' && code === 'Space') requestStart()
     else if (code === 'Space') {
       if (jump) takeoff()
@@ -1427,14 +1465,27 @@ function loop(now) {
     sound.gateWind(jump, free, start)
     if ($('board').open) menuSnow(now)
     if (!resized) return
-  } else if (!document.hidden) menuSnow(now)
+  } else if (!document.hidden && !photo()) menuSnow(now)
   if (hold || document.hidden || cancelFilm) return
   if (paused) {
-    if (!quietMotion.matches) pauseOrbit += dt
-    if (!resized && (quietMotion.matches || now - lastIdle < 32)) return
+    const still = quietMotion.matches || photo()
+    if (!still) pauseOrbit += dt
+    if (!resized && (still || now - lastIdle < 32)) return
     resized = false
     lastIdle = now
-    scene.draw(r, 'paused', elapsed, post, replay, frames, '', pauseOrbit)
+    drawPaused()
+    return
+  }
+  // Frame the selected toy alongside the menu. Only re-render the portrait
+  // on open, resize or a lighting change, leaving the start gate untouched.
+  if (mode === 'ready' && gameMenu.open) {
+    if (!resized) return
+    resized = false
+    if (innerWidth >= 900 && innerHeight > 540) {
+      scene.draw(r, 'paused', elapsed)
+    } else {
+      scene.draw(r, 'ready', elapsed)
+    }
     return
   }
   elapsed += dt
@@ -1445,6 +1496,30 @@ function loop(now) {
     lastIdle = now
   }
   if (mode !== 'result' && (!touch.matches || mode === 'run')) scene.adapt(dt)
+  let launch
+  const starting = mode === 'countdown'
+  const count = $('startCount')
+  if (starting) {
+    countdown += dt
+    launch = dropFrame(countdown, duration, quietMotion.matches, true)
+    if (launch.label !== count.textContent) {
+      const number = document.createElement('span')
+      number.textContent = launch.label
+      count.replaceChildren(number)
+      count.dataset.go = String(launch.left <= 0)
+      if (launch.left > 0) sound.countBeep()
+    }
+    if (!launch.reduced && launch.t >= -0.60 && launch.t - dt < -0.60) sound.tone(640)
+    if (launch.left <= 0) {
+      played = true
+      launch = null
+      change('run')
+      sound.raceStart()
+      updateHud()
+    }
+  } else if (count.textContent && (mode !== 'run' || (countdown += dt) >= duration + 0.56)) {
+    count.textContent = ''
+  }
   if (mode === 'ready') {
     if (welcome.hidden) sound.gateWind(jump, free, start)
     pullback = Math.max(0, pullback - dt)
@@ -1458,7 +1533,7 @@ function loop(now) {
     } else if (d) place(start + d * dt * 6.5)
     $('minus').classList.toggle('held', d < 0)
     $('plus').classList.toggle('held', d > 0)
-  } else if (mode === 'run') {
+  } else if (mode === 'run' && !starting) {
     const macroCut = currentShot() === 'macro'
     const slow = macroCut || (jump ? r.took && r.flight > 10 * HILL && r.air < 3 * HILL : r.s >= LENGTH - 11)
     // Score in actual SI time. Keep the inrun rate through takeoff. Only slow the landing.
@@ -1557,10 +1632,16 @@ function loop(now) {
     shot,
     mode === 'result' ? orbitTime : 0,
     welcome.hidden && !picker.open ? pullback / 0.62 : 1,
+    null,
+    launch,
   )
   if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
   sound.avalanche(snowMix, mode === 'coast' || shot === 'macro')
-  $('loading').hidden = true
+  if (!loading.hidden) {
+    loading.hidden = true
+    document.body.classList.remove('booting')
+    if (openPickerOnLoad) chooseMode()
+  }
 }
 if (import.meta.env.DEV) {
   window.__THREE_GAME_DIAGNOSTICS__ = {
@@ -1708,7 +1789,7 @@ $('share').onclick = async () => {
     $('download').download = 'Lommehopp-' + data.ms + '.png'
     note.textContent = /^(localhost|127[.]|0[.]0[.]0[.]0)/.test(location.hostname)
       ? 'Lenken virker bare på denne maskinen. Du kan dele bildet nå.'
-      : 'Lenken åpner bakken med resultatet ditt som mål. Kallenavnet følger ikke med.'
+      : 'Lenken åpner bakken med resultatet ditt som mål. Navnet følger ikke med.'
   } catch {
     note.textContent = 'Klarte ikke å lage kortet. Lukk og prøv igjen.'
   }

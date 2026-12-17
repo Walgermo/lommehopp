@@ -21,23 +21,24 @@ function nextEntry() {
 }
 
 const dusk = { file: 'fjorden-at-dusk', level: 0.12 }
-// Integrated loudness is -14.2, -14.3 and -14.2 LUFS respectively.
+// Match the measured integrated loudness of each recording to -14.2 LUFS.
 const rides = [
   { file: 'fjord-breakbeat', title: 'Fjord Breakbeat', trim: 1 },
   { file: 'half-down-the-slope', title: 'Half-Down the Slope', trim: 10 ** (0.1 / 20) },
   { file: 'half-down-the-slope-2', title: 'Half-Down the Slope (2)', trim: 1 },
+  { file: 'fjord-ascent', title: 'Fjord Ascent', trim: 10 ** (-0.5 / 20) },
 ]
 let ride,
   duck,
   selected = rides.find((song) => song.file === storage.getItem('ride-music'))
 
-// Remember the last two across new mountains and reloads. Only advance when
+// Play each track once before repeating, even across new mountains and reloads. Only advance when
 // the player can hear the music, never for a pause, replay or saved movie.
 function nextRide() {
-  const recent = (storage.getItem('ride-history') || '').split(',').slice(-2)
+  const recent = (storage.getItem('ride-history') || '').split(',').slice(1 - rides.length)
   const choices = rides.filter((song) => !recent.includes(song.file))
   const song = selected || choices[Math.floor(Math.random() * choices.length)]
-  storage.setItem('ride-history', [recent.at(-1), song.file].join(','))
+  storage.setItem('ride-history', [...recent, song.file].slice(1 - rides.length).join(','))
   return song
 }
 

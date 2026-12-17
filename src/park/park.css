@@ -8,7 +8,7 @@
   --ink: #102843;
   --glass: #0c2645eb;
   --gold: #ffda65;
-  --edge: clamp(16px, 3.4vw, 64px);
+  --edge: max(clamp(16px, 3.4vw, 64px), 50vw - clamp(800px, 90dvh, 1080px));
   --left: max(var(--edge), env(safe-area-inset-left));
   --right: max(var(--edge), env(safe-area-inset-right));
   --top: max(2.8dvh, 14px, env(safe-area-inset-top));
@@ -584,6 +584,7 @@ li.me {
   }
   #controls button {
     min-height: 44px;
+    min-width: 44px;
     flex-direction: row;
     padding: 6px;
     width: auto;

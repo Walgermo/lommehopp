@@ -174,7 +174,7 @@ export function transfer(setName) {
     const key = code.value.trim()
     const name = nick.value.trim()
     if (!name || !/^[a-f0-9]{64}$/.test(key)) {
-      message.textContent = 'Fyll ut kallenavnet over og lim inn hele koden.'
+      message.textContent = 'Skriv inn navnet på skiløperen og lim inn hele koden.'
       return
     }
     const current = ++revision
@@ -193,7 +193,7 @@ export function transfer(setName) {
       setName()
     } catch {
       if (current === revision)
-        message.textContent = 'Kunne ikke hente spilleren. Sjekk nettet, kallenavnet og koden.'
+        message.textContent = 'Kunne ikke hente spilleren. Sjekk nettet, navnet og koden.'
     } finally {
       if (current === revision) {
         submit.disabled = false

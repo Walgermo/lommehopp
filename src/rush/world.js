@@ -143,8 +143,6 @@ function shoreline(xs, end, positions, docks) {
 }
 
 function slopes(root, course, mobile) {
-  const bed = snowBed(course)
-  const material = snow(bed)
   const strips = []
   // Extend the ridges into broad coastal shoulders beyond the playable area.
   function elevation(x, s) {
@@ -191,7 +189,17 @@ function slopes(root, course, mobile) {
   for (let j = 0; j < end - start; j++) for (let i = 0; i < cols - 1; i++) face(j * cols + i, 1, 1, indices)
   geo.setIndex(indices)
   geo.computeVertexNormals()
-  bed.patch = closeSnow(root, material, geo, cols, start, mobile)
+  // Each viewport needs its own moving footprint texture and fine mesh.
+  // Switching between distant skiers must not clear tracks or rebuild the grid.
+  const beds = []
+  function addBed() {
+    const bed = snowBed(course)
+    bed.material = snow(bed)
+    bed.patch = closeSnow(root, bed.material, geo, cols, start, mobile)
+    beds.push(bed)
+    return bed
+  }
+  const { material } = addBed()
   // Near and distant indices share normals, positions and edge rows.
   for (let s = start; s < end; s += 60) {
     const first = (s - start) * cols
@@ -233,11 +241,14 @@ function slopes(root, course, mobile) {
   root.add(shoreline(xs, end, pos, course.docks))
   return {
     elevation,
-    dispose: () => bed.map.dispose(),
-    show(s, time, x, riders) {
+    dispose: () => beds.forEach((bed) => bed.map.dispose()),
+    show(s, time, x, riders, index) {
+      const bed = beds[index] ?? addBed()
+      for (const other of beds) if (bed !== other) other.patch.mesh.visible = false
       bed.update(s, time, riders)
       bed.patch.update(x, s)
       for (const strip of strips) {
+        strip.near.material = strip.far.material = bed.material
         const d = strip.s - s
         strip.near.visible = d > (strip.s + 60 === end ? -140 : -88) && d < (mobile ? 70 : 108)
         strip.far.visible = !strip.near.visible
@@ -282,8 +293,8 @@ export function createWorld(scene, course, renderer, tier) {
   backdrop.children.find((mesh) => mesh.geometry.type === 'SphereGeometry').renderOrder = 6
   const terrain = slopes(root, course, mobile)
   const props = populate(root, course, mobile, terrain.elevation)
-  function update(s, time, x = 0, y, riders = []) {
-    terrain.show(s, time, x, riders)
+  function update(s, time, x = 0, y, riders = [], index = 0) {
+    terrain.show(s, time, x, riders, index)
     props(s, time, x, y)
     backdrop.userData.seconds.value = time
     const focus = Math.min(s + 8, course.length)

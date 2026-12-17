@@ -62,7 +62,7 @@ try {
     if (guide) {
       assert.equal(
         await page.locator('main img').evaluateAll((imgs) => imgs.filter((i) => i.naturalWidth > 0).length),
-        3,
+        4,
       )
       for (const width of [320, 390, 844, 1280]) {
         await page.setViewportSize({ width, height: 800 })

@@ -1,0 +1,87 @@
+body .start-count,
+#count.start-count {
+  position: fixed;
+  z-index: 3;
+  top: max(env(safe-area-inset-top), 6vh);
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+  background: none;
+  color: white;
+  font:
+    italic 800 clamp(54px, 12vmin, 114px)/1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.075em #102843;
+  text-shadow:
+    0 0.075em #102843,
+    0 0.09em 0.18em #071b37aa;
+}
+#count.start-count[data-go='true'],
+body .start-count[data-go='true'] {
+  color: #ffda59;
+}
+body[data-mode='countdown'] #target,
+body:has(#pauseMenu[open]) #startCount {
+  display: none;
+}
+#startCount:not(:empty) + #hud #cue {
+  visibility: hidden;
+}
+#count.start-count[data-go='false'],
+#startCount[data-go='false'] {
+  top: auto;
+  bottom: max(env(safe-area-inset-bottom), 5vh);
+}
+@media (max-width: 570px) {
+  #count.start-count[data-go='true'],
+  #startCount[data-go='true'] {
+    top: max(calc(85px + env(safe-area-inset-top)), 14vh);
+  }
+}
+.start-count:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .start-count > span {
+    display: block;
+    animation: startPulse 300ms ease-out;
+  }
+  .start-count[data-go='true'] > span {
+    animation: startGo 560ms ease-out forwards;
+  }
+  @keyframes startPulse {
+    from {
+      scale: 1.25;
+      opacity: 0;
+    }
+    45% {
+      scale: 0.94;
+      opacity: 1;
+    }
+    to {
+      scale: 1;
+    }
+  }
+  @keyframes startGo {
+    from {
+      scale: 0.75;
+      opacity: 0;
+    }
+    26% {
+      scale: 1.05;
+      opacity: 1;
+    }
+    75% {
+      scale: 1;
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+}

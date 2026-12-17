@@ -41,7 +41,18 @@ try {
       await p.addInitScript(() => {
         localStorage.light = 'night'
       })
-    await p.goto(base)
+    // Hold the game module until we have inspected the first paint.
+    let release
+    const gate = new Promise((resolve) => { release = resolve })
+    await p.route(/\/(assets\/main-[^/]+|src\/main)\.js(?:\?.*)?$/, async (route) => {
+      await gate
+      await route.continue()
+    }, { times: 1 })
+    await p.goto(base, { waitUntil: 'domcontentloaded' })
+    await p.waitForSelector('#loading')
+    for (const selector of ['#welcome', '#menuButton', '#choose', '#drop', '#sports', '#modePicker'])
+      assert.ok(await p.isHidden(selector), selector + ' during loading')
+    release()
     await p.waitForSelector('#loading', { state: 'hidden' })
     assert.equal(assets.size, 0)
     if (mobile) await p.tap('#welcome')
@@ -193,19 +204,42 @@ try {
     await p.waitForSelector('#loading', { state: 'hidden' })
     await p.waitForSelector('#drop')
     if (mode === 1) assert.deepEqual(loading, ['Laster Hoppbakke …', 'hoppbakke'])
-    assert.equal(await p.locator('#sports [aria-current]').innerText(), label)
+    assert.ok(await p.isHidden('#sports'))
+    assert.ok(await p.isHidden('#visual'))
+    if (mobile) await p.tap('#menuButton')
+    else await p.click('#menuButton')
+    assert.equal((await p.locator('#sports [aria-current]').textContent()).trim(), label)
+    await p.locator('#gameMenuTitle img').evaluate((logo) => logo.decode())
+    await p.locator('#sports > a').evaluateAll((links) =>
+      Promise.all(links.map((link) => {
+        const image = new Image()
+        image.src = getComputedStyle(link, '::before').backgroundImage.match(/url\("([^"]+)"\)/)[1]
+        return image.decode()
+      })),
+    )
+    assert.equal(await p.isVisible('#parkLink .coming'), publicBuild)
+    assert.equal(await p.getAttribute('#parkLink', 'href'), publicBuild ? null : '/triksparken.html')
+    for (const id of ['leaders', 'visual', 'skySwitch', 'audio', 'guide'])
+      assert.ok(await p.isVisible('#gameMenu #' + id), id)
     assert.equal(await p.getAttribute('body', 'data-mode'), 'ready')
     assert.equal(await p.getAttribute('[data-sky=' + (mobile ? 'natt' : 'sol') + ']', 'aria-pressed'), 'true')
     assert.ok((await p.isHidden('#welcome')) && (await p.isHidden('#modePicker')))
     if (mobile) {
       assert.equal(await p.isVisible('#rushLink .coming'), publicBuild)
       assert.equal(await p.getAttribute('#rushLink', 'href'), publicBuild ? null : '/fjordrush.html')
-      for (const width of [320, 390, 430]) {
-        await p.setViewportSize({ width, height: 844 })
+      for (const [width, height] of [[320, 568], [390, 844], [640, 320], [740, 375], [430, 844]]) {
+        await p.setViewportSize({ width, height })
+        await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        assert.ok(await p.locator('#gameMenu').evaluate((d) =>
+          d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight + 1
+        ), 'Menu cropping at ' + width)
         const rect = await p.locator('#route').boundingBox()
         assert.ok(rect.x >= -0.5 && rect.x + rect.width <= width + 0.5, 'Route cropping at ' + width)
       }
     }
+    await p.click('#sports [aria-current]')
+    assert.ok(await p.isHidden('#gameMenu'))
+    assert.ok(await p.isVisible('#drop'))
     if (mode === 0) {
       await p.emulateMedia({ reducedMotion: 'no-preference' })
       await p.reload()
@@ -214,9 +248,11 @@ try {
       await p.click('[data-preview=fjellside]')
       await p.waitForFunction(() => !document.querySelector('#modePicker video[src]'))
       await p.waitForSelector('#drop')
+      await p.click('#menuButton')
       await p.click('#sports a[href="/?hopp"]')
       await p.waitForURL('**/?hopp')
       await p.waitForSelector('#drop')
+      await p.click('#menuButton')
       await p.click('#sports a[href="/"]')
       await p.waitForURL(base)
       await p.waitForSelector('#drop')
@@ -288,6 +324,7 @@ try {
   await phone.waitForSelector('#drop')
   assert.equal(phone.url(), base + '?hopp')
   assert.equal(await phone.getAttribute('#audio', 'aria-label'), 'Slå på lyd')
+  await phone.click('#menuButton')
   await phone.click('#sports a[href="/?fri"]')
   await phone.waitForURL(base + '?fri')
   await phone.waitForSelector('#drop')

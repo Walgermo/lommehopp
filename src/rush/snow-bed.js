@@ -243,5 +243,5 @@ export function closeSnow(root, material, geo, cols, firstRow, mobile) {
       }
     position.needsUpdate = normal.needsUpdate = color.needsUpdate = true
   }
-  return { origin, update }
+  return { origin, update, mesh: patch }
 }

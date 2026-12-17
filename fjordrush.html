@@ -9,6 +9,7 @@
     <link rel="icon" href="/favicon.svg" />
     <title>Fjordrush · Lommehopp</title>
     <link rel="stylesheet" href="/src/rush/rush.css" />
+    <link rel="stylesheet" href="/src/rush/split.css" />
   </head>
   <body data-view="entry">
     <svg xmlns="http://www.w3.org/2000/svg" style="display: none">
@@ -70,9 +71,15 @@
         <button class="primary" id="public">
           <svg><use href="#go" /></svg><span>Dagens fjord · Åpent løp</span>
         </button>
-        <button type="button" id="private">
-          <svg><use href="#people" /></svg>Lag privat rom
-        </button>
+        <div class="line roomOptions">
+          <button type="button" id="private">
+            <svg><use href="#people" /></svg>Lag privat rom
+          </button>
+          <button type="button" id="split">
+            <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3" /><path d="M12 4v16" /></svg>
+            Delt skjerm
+          </button>
+        </div>
         <div class="line">
           <input
             id="code"
@@ -89,6 +96,18 @@
         <a class="back" href="/?fri"
           ><svg><use href="#back" /></svg>Frikjøring alene</a
         >
+      </form>
+      <form id="splitSetup" hidden>
+        <h2>Delt skjerm</h2>
+        <p>To spillere på ett tastatur. Først i fjorden vinner!</p>
+        <label for="leftName">Venstre · Spiller 1</label>
+        <input id="leftName" placeholder="Spiller 1" maxlength="16" autocomplete="off" />
+        <small>Styr med A / D, vipp med W / S og hopp med mellomrom.</small>
+        <label for="rightName">Høyre · Spiller 2</label>
+        <input id="rightName" placeholder="Spiller 2" maxlength="16" autocomplete="off" />
+        <small>Styr med 4 / 6, vipp med 8 / 2 og hopp med 0 på talltastaturet. Du kan også bruke piltastene og Enter.</small>
+        <button id="splitStart" class="primary"><svg><use href="#go" /></svg>Start løpet</button>
+        <button id="splitBack" type="button">Tilbake</button>
       </form>
       <section id="lobby" hidden>
         <b class="cap" id="mountain"></b>
@@ -136,7 +155,17 @@
       </div>
       <button id="endPractice" hidden>Til rommet</button>
     </div>
-    <div id="count" hidden></div>
+    <div id="splitHud" hidden>
+      <div id="leftHud"><strong></strong><b></b><span></span><i></i></div>
+      <div id="rightHud"><strong></strong><b></b><span></span><i></i></div>
+    </div>
+    <section id="splitResults" class="panel" hidden aria-live="polite">
+      <h2 id="winner"></h2>
+      <ol id="standings"></ol>
+      <button class="primary" id="rematch">Revansj</button>
+      <a class="back" href="/fjordrush.html">Tilbake til Fjordrush</a>
+    </section>
+    <div id="count" class="start-count" role="status" hidden></div>
     <button id="joinNow" hidden>Bli med i løpet</button>
     <div id="podium" hidden></div>
     <div id="atlas" hidden></div>
@@ -150,6 +179,7 @@
       <p>Et fall koster to sekunder. Når én er i vannet, får resten inntil 20 sekunder på å fullføre.</p>
       <p><b>Klokka fortsetter mens menyen er åpen.</b></p>
       <button class="primary" id="resume">Fortsett</button>
+      <button id="restartSplit" hidden>Start på nytt</button>
       <button id="film" aria-pressed="true">Filmatisk farge</button>
       <button id="copyRoom">Kopier romlenke</button>
       <button id="leave">Forlat rommet</button>

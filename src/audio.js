@@ -178,6 +178,16 @@ function strike(buf, level, rate, pan, delay = 0, hz = 0, seconds = 0.2) {
   src.stop(t + seconds)
 }
 
+// Two short, lower pulses. Trigger each from the visible countdown so
+// a paused game cannot keep counting in the background.
+export function countBeep() {
+  if (!enabled || !ctx) return
+  startBeep ??= ski.startTone()
+  const { src, gain } = strike(startBeep, 0.09, 0.58, 0)
+  gain.gain.setTargetAtTime(0, ctx.currentTime + 0.105, 0.008)
+  src.stop(ctx.currentTime + 0.17)
+}
+
 // The high "go" pulse of an alpine start clock. Short ramps avoid a click
 // at the gate, and the shared outdoor bus supplies the reflection.
 export function raceStart(jump = false) {

@@ -66,6 +66,7 @@ try {
     assert.deepEqual(req, [])
     await hit('#welcome')
     await check('fjorden-at-dusk')
+    await hit('#menuButton')
     await hit('#visual')
     assert.equal(await p.inputValue('#rideMusic'), 'auto')
     assert.equal(await p.inputValue('#rideVolume'), '70')
@@ -74,7 +75,13 @@ try {
     await check('fjorden-at-dusk')
     await p.fill('#rideVolume', '100')
     const opts = await p.locator('#rideMusic option').evaluateAll((opts) => opts.map((o) => o.value))
-    assert.equal(opts.length, 4)
+    assert.deepEqual(opts, [
+      'auto',
+      'fjord-breakbeat',
+      'half-down-the-slope',
+      'half-down-the-slope-2',
+      'fjord-ascent',
+    ])
     await p.selectOption('#rideMusic', opts.at(-1))
     console.log(
       mobile,
@@ -85,9 +92,10 @@ try {
     )
     await p.selectOption('#rideMusic', 'auto')
     await hit('#graphics .dismiss')
+    await hit('#gameMenu .x')
     assert.ok(req.every((n) => n === 'fjorden-at-dusk.mp3'))
     const hist = []
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < opts.length; i++) {
       await hit('#drop')
       await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
       const name = await p.evaluate(() => localStorage['ride-history'].split(',').at(-1))
@@ -107,10 +115,10 @@ try {
         await hit('#pauseMenu .dismiss')
         await check(name)
       }
-      if (i < 3) await hit('#retry')
+      if (i < opts.length - 1) await hit('#retry')
     }
-    assert.equal(new Set(hist.slice(0, 3)).size, 3)
-    assert.equal(hist[0], hist[3])
+    assert.deepEqual(new Set(hist.slice(0, -1)), new Set(opts.slice(1)))
+    assert.equal(hist[0], hist.at(-1))
     const fixed = opts.slice(1).find((o) => o !== hist.at(-1))
     await hit('#stop')
     await hit('#pauseVisual')
@@ -124,15 +132,18 @@ try {
     await check('fjorden-at-dusk')
     await p.reload()
     await hit('#welcome')
+    await hit('#menuButton')
     await hit('#visual')
     assert.equal(await p.inputValue('#rideMusic'), fixed)
     assert.equal(await p.inputValue('#rideVolume'), '82')
     await hit('#graphics .dismiss')
+    await hit('#gameMenu .x')
     await hit('#drop')
     await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
     await check(fixed)
     await p.goto(base + '/?hopp')
     await hit('#welcome')
+    await hit('#menuButton')
     await hit('#visual')
     assert.equal(await p.isHidden('#rideMusic'), true)
     assert.equal(await p.isHidden('#rideVolume'), true)

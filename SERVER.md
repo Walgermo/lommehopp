@@ -50,7 +50,7 @@ I produksjon har Vercel Firewall en felles grense på 60 POST-forespørsler til 
 
 ## Resultatkontroll
 
-Ingen spiller trenger konto. Nettleseren lager en tilfeldig 256-bits spillerkode og lagrer den lokalt. Ved første gyldige innsending knytter serveren navnet til en HMAC av koden. Gamle resultater kan ikke bevise hvem som brukte et navn tidligere. Spillere kan overføre koden via pokalen og «Endre kallenavn». Den som har koden har tilgang til navnet. Ikke logg forespørselshoder, spillerkoder eller moderatornøkler.
+Ingen spiller trenger konto. Nettleseren lager en tilfeldig 256-bits spillerkode og lagrer den lokalt. Ved første gyldige innsending knytter serveren navnet til en HMAC av koden. Gamle resultater kan ikke bevise hvem som brukte et navn tidligere. Spillere kan overføre koden via pokalen og «Endre navn». Den som har koden har tilgang til navnet. Ikke logg forespørselshoder, spillerkoder eller moderatornøkler.
 
 1. Ved start sender klienten `POST /api/ticket` med `sport`, eventuell `seed`, JSON-feltene `name`, `model` og `start`, samt spillerkoden i `Authorization: Bearer <kode>`.
 2. Bruk samme autorisasjon og `X-Run-Ticket` med den signerte billetten på `POST /api/scores`. Billetten varer i 30 minutter. Samme tur i frikjøring kan telle én gang på hver av tur- og fallistene med identisk styring og varighet. Et nytt forsøk krever ny billett.

@@ -1,3 +1,4 @@
+import { advanceCountdown } from './advance-countdown.mjs'
 import { gameClock } from '../test/attempt.mjs'
 // npm run build && node tools/touch-check.mjs
 // Isolated, in-memory leaderboards. Never post test results to a public server.
@@ -48,10 +49,13 @@ try {
   const tap = (sel) => p.locator(sel).tap()
   await open('')
   assert.equal((await p.textContent('nav')).trim(), '')
+  assert.ok(await p.isHidden('#skySwitch'))
+  await tap('#menuButton')
   assert.ok(await p.isVisible('#skySwitch'))
   await tap('#skySwitch')
   assert.equal(await p.getAttribute('#skySwitch', 'aria-pressed'), 'true')
   await tap('#skySwitch')
+  await tap('#gameMenu .x')
   await tap('#drop')
   const selection = (selector) => p.locator(selector).evaluate((node) => getComputedStyle(node).userSelect)
   assert.equal(await selection('#nick'), 'text')
@@ -62,7 +66,7 @@ try {
   assert.equal(await frame(), 'ready')
   await p.fill('#nick', 'Mobiltest')
   await tap('#submit')
-  await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
+  await advanceCountdown(p)
   assert.equal(await frame(14), 'run')
   const session = await p.context().newCDPSession(p)
   const send = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
@@ -107,7 +111,8 @@ try {
   for (const q of ['?hopp', '', '?fri=123456']) {
     await open(q)
     await tap('#drop')
-    await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
+    if (q === '?hopp') await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
+    else await advanceCountdown(p)
     assert.equal(await frame(3), 'run')
     if (q.includes('fri')) {
       assert.equal(await frame(62, 100), 'run')
@@ -156,7 +161,7 @@ try {
     assert.equal(await frame(), 'ready')
     if (q === '') {
       await tap('#drop')
-      await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
+      await advanceCountdown(p)
       for (let i = 0; i < 24 && (await frame(10)) !== 'result'; i++) {}
       await p.getByText(/Dagens beste for Mobiltest står fortsatt/).waitFor()
       assert.equal(posts.length, 3)
@@ -171,7 +176,7 @@ try {
     el.dispatchEvent(new Event('input'))
   })
   await tap('#drop')
-  await p.locator('body[data-mode=run]').waitFor({ state: 'attached' })
+  await advanceCountdown(p)
   for (let i = 0; i < 60 && (await frame()) !== 'coast'; i++) {}
   const first = parseInt(await p.textContent('#liveFall'))
   assert.ok(first > 0 && first < 273)

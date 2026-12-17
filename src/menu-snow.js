@@ -135,6 +135,7 @@ export function winterMenus() {
     }
     // Nested dialogs can occur in either DOM order.
     const visible = document.activeElement?.closest('dialog[open]') || d
+    if (visible.id === 'gameMenu' || visible.id === 'pauseMenu') return
     if (visible.hasAttribute('data-burst')) {
       visible.removeAttribute('data-burst')
       const record = visible.classList.contains('record-run')

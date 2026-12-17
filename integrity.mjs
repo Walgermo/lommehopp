@@ -96,7 +96,7 @@ export function protection(boards, now, adminHash, season = '', localModes = tru
       typeof model !== 'string' ||
       !Object.hasOwn(models, model)
     )
-      throw new Rejection(400, 'Kontroller kallenavn, hopper og startposisjon.')
+      throw new Rejection(400, 'Kontroller navn, hopper og startposisjon.')
     const scope = prefix + JSON.stringify([owner, name, start, model, sport === 'tur' ? 'tur3' : sport, seed])
     return { scope, owner, name, start, model, nameKey: 'names/' + hash(player(name)) }
   }

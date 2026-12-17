@@ -13,7 +13,9 @@ html {
   --ink: #102843;
   --accent: #fa3927;
   --sport: 'Barlow Condensed', sans-serif;
-  --margin: clamp(20px, 3.1vw, 62px);
+  /* Keep the action and timing within a glance even on 32:9 displays. */
+  --frame: max(0px, 50vw - clamp(800px, 90dvh, 1080px));
+  --margin: max(clamp(20px, 3.1vw, 62px), var(--frame));
   font:
     600 17px Barlow,
     sans-serif;
@@ -43,8 +45,7 @@ button img,
 [hidden],
 body:not([data-mode='ready']) #setup,
 body:not([data-mode='ready']) .brand,
-body:not([data-mode='ready']) #leaders,
-body:not([data-mode='ready']) #guide,
+body:not([data-mode='ready']) #menuButton,
 body[data-mode='ready'] .live {
   display: none !important;
 }
@@ -60,14 +61,49 @@ body[data-mode='ready'] .live {
   pointer-events: none;
   background: linear-gradient(#0620425c, transparent 22%, transparent 74%, #668fc625);
 }
+/* Leave the canvas measurable while the first scene is being drawn. */
+body.booting > :not(#loading) {
+  visibility: hidden !important;
+}
 #loading {
+  z-index: 100;
   display: grid;
-  place-content: center;
-  background: #bcdff8;
+  place-content: safe center;
+  justify-items: center;
+  background: radial-gradient(ellipse at 50% 44%, #214771, #0b2443 65%, #06172f);
+  color: white;
+  overflow: auto;
   padding: 24px;
-  gap: 18px;
+  gap: 16px;
   text-align: center;
-  font: italic 800 36px var(--sport);
+  font: 600 18px/1.4 Barlow, sans-serif;
+}
+#loading button { color: var(--ink); }
+#loading :is(a, noscript) { color: white; }
+#loading .wordmark { font-size: min(12vw, 15vh, 78px); }
+.loadTrack {
+  width: min(52vw, 225px);
+  height: 4px;
+  margin-top: 16px;
+  border-radius: 4px;
+  background: #ffffff30;
+  overflow: hidden;
+}
+.loadTrack::before {
+  content: '';
+  display: block;
+  width: 42%;
+  height: 100%;
+  margin-inline: auto;
+  background: #ff4936;
+  border-radius: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loadTrack::before { animation: loadSlope 1s ease-in-out infinite alternate; }
+}
+@keyframes loadSlope {
+  from { transform: translateX(-69%); }
+  to { transform: translateX(69%); }
 }
 button,
 input {
@@ -918,33 +954,6 @@ body[data-mode='result'] #target {
     font-size: 14px;
   }
 }
-#sports {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  padding: 4px;
-  background: #0b2443da;
-  box-shadow:
-    inset 0 1px 1px #ffffff35,
-    0 4px 12px #182f5324;
-  border-radius: 15px;
-  pointer-events: auto;
-}
-#sports a {
-  color: white;
-  text-decoration: none;
-  font: 700 17px Barlow;
-  padding: 10px 18px;
-  border-radius: 11px;
-}
-#sports a[aria-current] {
-  color: var(--ink);
-  background: #fff;
-}
-body:not([data-mode='ready']) #sports {
-  display: none;
-}
 #target {
   top: 60px;
   font-size: 18px;
@@ -1045,22 +1054,7 @@ body:not([data-mode='ready']) #sports {
 #cue {
   white-space: nowrap;
 }
-@media (max-width: 1040px) {
-  #sports {
-    top: 82px;
-  }
-  #target {
-    top: 141px;
-  }
-}
 @media (max-width: 730px) {
-  #sports {
-    top: 65px;
-  }
-  #sports a {
-    font-size: 15px;
-    padding: 8px 14px;
-  }
   #target {
     top: 115px;
     padding: 7px 10px;
@@ -1110,15 +1104,6 @@ body:not([data-mode='ready']) #sports {
   }
 }
 @media (max-height: 610px) and (orientation: landscape) {
-  #sports {
-    left: 0;
-    top: 44px;
-    transform: none;
-  }
-  #sports a {
-    font-size: 14px;
-    padding: 7px;
-  }
   #target {
     top: 90px;
     left: 0;
@@ -1185,13 +1170,6 @@ body:not([data-mode='ready']) #sports {
   #viewOptions button:hover {
     background: #d2e1f5;
   }
-}
-body:not([data-mode='ready']) #skySwitch {
-  display: none;
-}
-#skySwitch[aria-pressed='true'] {
-  color: #102843;
-  background: #e7f1ff;
 }
 .night #shade {
   background: linear-gradient(#00082532, transparent 20%, transparent 64%, #020c2866);
@@ -1263,9 +1241,6 @@ body:not(.night) #shade {
   line-height: 1.35;
   margin: 10px 0 15px;
   text-wrap: balance;
-}
-body:not([data-mode='ready']) #visual {
-  display: none;
 }
 #graphics {
   width: min(478px, 94vw);
@@ -1607,31 +1582,6 @@ dialog .primary[data-key] {
   }
 }
 
-#route {
-  position: absolute;
-  top: calc(100% + 7px);
-  left: 50%;
-  transform: translateX(-50%);
-  background: #0b2443e6;
-  color: white;
-  border-radius: 14px;
-  padding: 4px 4px 4px 14px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  white-space: nowrap;
-  font: 600 14px Barlow;
-}
-#sports #reroll {
-  font-size: 14px;
-  padding: 7px 12px;
-  background: #fff2;
-}
-@media (hover: hover) and (pointer: fine) {
-  #sports #reroll:hover {
-    background: #fff4;
-  }
-}
 #exitReplay::after {
   content: attr(data-key);
   margin-left: 9px;
@@ -1639,70 +1589,6 @@ dialog .primary[data-key] {
   font-size: 13px;
   border: 1px solid currentColor;
   border-radius: 5px;
-}
-#sports {
-  white-space: nowrap;
-}
-body.freeride #target {
-  margin-top: 47px;
-}
-@media (max-width: 375px) {
-  #sports a {
-    padding: 8px 10px;
-  }
-}
-
-#sports > a {
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  padding-inline: 14px;
-}
-#sports > a svg {
-  width: 21px;
-  height: 21px;
-  stroke-width: 1.85;
-}
-#sports > a[aria-current] svg {
-  color: #de391f;
-}
-#sports > a:focus-visible,
-#reroll:focus-visible {
-  outline: 3px solid #ffb92d;
-}
-@media (hover: hover) and (pointer: fine) {
-  #sports > a:not([aria-current]):hover {
-    background: #ffffff19;
-  }
-}
-@media (max-width: 730px), (max-height: 610px) {
-  #sports > a {
-    font-size: 14px;
-    gap: 5px;
-    padding: 9px 10px;
-  }
-  #sports > a svg {
-    width: 18px;
-    height: 18px;
-  }
-}
-@media (max-width: 385px) {
-  #sports > a {
-    font-size: 13px;
-    gap: 4px;
-    padding-inline: 7px;
-  }
-  #sports > a svg {
-    width: 16px;
-    height: 16px;
-  }
-}
-@media (max-width: 332px) {
-  #sports > a {
-    padding-inline: 5px;
-    gap: 3px;
-  }
 }
 
 @media (max-width: 380px) {
@@ -1720,7 +1606,7 @@ body.freeride #target {
 }
 #results {
   width: min(500px, 50vw);
-  margin: auto clamp(18px, 4vw, 92px) auto auto;
+  margin: auto max(var(--frame), clamp(18px, 4vw, 92px)) auto auto;
   max-height: 94dvh;
 }
 @media (max-width: 819px) {
@@ -1824,10 +1710,7 @@ body.freeride #target {
     right: auto;
   }
 }
-body[data-mode='result'] header,
-body[data-mode='result'] nav:not(#sports),
-body[data-mode='result'] .live,
-body[data-mode='result'] #audio {
+body[data-mode='result'] header {
   display: none;
 }
 #cinema {
@@ -1910,7 +1793,10 @@ dialog {
 #board h2 {
   margin: 0 44px 8px 0;
 }
-#player label {
+#player h2 {
+  font-size: clamp(24px, 8vw, 40px);
+}
+#player form label {
   display: block;
   margin: 17px 0 7px;
 }
@@ -2016,7 +1902,7 @@ dialog {
   background: #0b2443df;
   font: 700 16px Barlow;
   left: var(--margin);
-  top: max(125px, calc(env(safe-area-inset-top) + 108px));
+  top: calc(max(env(safe-area-inset-top), clamp(18px, 3.6vh, 48px)) + 108px);
 }
 #wind svg {
   width: 20px;
@@ -2043,7 +1929,7 @@ body[data-mode='run'] #wind {
 }
 @media (pointer: coarse) {
   :root {
-    --margin: clamp(12px, 3.2vw, 28px);
+    --margin: max(var(--frame), clamp(12px, 3.2vw, 28px));
     --edge: max(var(--margin), env(safe-area-inset-left), env(safe-area-inset-right));
   }
   header,
@@ -2065,23 +1951,18 @@ body[data-mode='run'] #wind {
   #wind {
     left: var(--edge);
   }
+  .brand {
+    min-height: 44px;
+  }
   nav button {
     min-width: 44px;
     min-height: 44px;
     backdrop-filter: none;
   }
-  #sports > a {
-    min-height: 44px;
-  }
   #exitReplay::after,
   kbd,
   .hotkeys {
     display: none;
-  }
-  #sports #reroll {
-    display: inline-flex;
-    align-items: center;
-    min-height: 40px;
   }
   #choose,
   #colors button,
@@ -2089,7 +1970,7 @@ body[data-mode='run'] #wind {
     height: 44px;
   }
   #colors button {
-    min-width: 42px;
+    min-width: 44px;
   }
   #slider {
     margin-top: -11px;
@@ -2214,10 +2095,16 @@ body[data-mode='run'] #wind {
     touch-action: pan-y pinch-zoom;
   }
 }
-@media (pointer: coarse) and (max-width: 730px) {
-  #sports {
-    top: 56px;
+@media (pointer: coarse) and (min-width: 731px) and (min-height: 611px) {
+  /* On tablets the speed readout moves below the jump distance. */
+  body[data-mode='run'] #wind {
+    top: calc(max(14px, env(safe-area-inset-top)) + 190px);
   }
+  #hud.timed .speed {
+    translate: 0 calc(var(--zoom) * 70px);
+  }
+}
+@media (pointer: coarse) and (max-width: 730px) {
   #target {
     top: 114px;
   }
@@ -2226,9 +2113,6 @@ body[data-mode='run'] #wind {
   }
   body[data-mode='ready']:has(#target:not([hidden])) #wind {
     top: calc(max(14px, env(safe-area-inset-top)) + 165px);
-  }
-  #sports > a {
-    padding-inline: clamp(6px, 2.6vw, 12px);
   }
   #steer .cap {
     padding-inline: 5px;
@@ -2257,60 +2141,28 @@ body[data-mode='run'] #wind {
     gap: 0;
   }
 }
-@media (pointer: coarse) and (max-width: 414px) {
-  nav {
-    gap: 3px;
-  }
+/* The launch header now has a single menu button, leaving room for the mark. */
+@media (max-width: 460px) {
   .brand h1 {
-    font-size: 17px;
+    font-size: clamp(24px, 7vw, 31px);
   }
   .brand .meta {
-    font-size: 10px;
+    font-size: 12px;
+    gap: 6px;
+    letter-spacing: .6px;
   }
-}
-@media (max-width: 383px) {
   nav button {
     min-width: 44px;
-  }
-  .brand h1 {
-    font-size: 16px;
-  }
-  .brand .meta {
-    letter-spacing: 0.3px;
-    gap: 5px;
-  }
-}
-@media (max-width: 366px) {
-  .brand h1 img {
-    display: none;
-  }
-  .brand .meta {
-    margin-left: 0;
-  }
-}
-@media (max-width: 345px) {
-  nav button {
-    min-width: 40px;
-    padding-inline: 0;
-  }
-  .brand h1 {
-    font-size: 14px;
-  }
-  .brand .meta {
-    font-size: 9px;
-    letter-spacing: 0;
   }
 }
 @media (pointer: coarse) and (max-width: 355px) {
   #setup {
     grid-template-columns: auto 1fr;
   }
-  #colors button {
-    min-width: 39px;
-  }
   #choose {
-    width: 149px;
+    width: 128px;
   }
+  #choose img { width: 36px; }
   .record strong {
     font-size: 21px;
     gap: 4px;
@@ -2331,6 +2183,7 @@ body[data-mode='run'] #wind {
 }
 @media (max-height: 610px) and (orientation: landscape) {
   #setup {
+    container-type: inline-size;
     display: flex;
     justify-content: space-between;
     align-items: end;
@@ -2338,6 +2191,18 @@ body[data-mode='run'] #wind {
   #setup .launch,
   #setup .palette {
     position: static;
+  }
+  @container (width < 500px) {
+    #setup .launch { gap: 6px; }
+    #setup .line { gap: 4px; }
+    #drop { padding-inline: 9px; font-size: 18px; }
+    #drop svg { display: none; }
+  }
+  @container (width < 425px) {
+    #setup .launch { flex-direction: column; }
+    #setup #drop { white-space: normal; }
+    #setup .palette { min-width: 0; }
+    #setup #colors button { flex: 1; min-width: 0; }
   }
   #hud .lap {
     min-width: 110px;
@@ -2367,16 +2232,11 @@ body[data-mode='run'] #wind {
     max-width: calc(100% - 308px);
     padding: 9px 10px;
   }
-  #sports {
-    top: 51px;
-    left: 0;
-    transform: none;
-  }
   #target {
     top: 109px;
   }
   body[data-mode='ready'] #wind {
-    top: calc(max(14px, env(safe-area-inset-top)) + 112px);
+    top: calc(max(14px, env(safe-area-inset-top)) + 60px);
   }
   body[data-mode='run'] #wind {
     top: calc(max(14px, env(safe-area-inset-top)) + 130px);
@@ -2417,7 +2277,7 @@ body[data-mode='run'] #wind {
   #player h2 {
     font-size: 29px;
   }
-  #player label {
+  #player form label {
     margin: 6px 0;
   }
   #player #nameInfo {
@@ -2505,74 +2365,6 @@ body[data-mode='run'] #wind {
   }
   #graphics .primary {
     height: 48px;
-  }
-}
-
-/* Fit all three groups on the same row whenever the usable width permits.
-   The side columns grow equally, but never shrink into the mode selector. */
-body[data-mode='ready'] header {
-  display: grid;
-  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
-}
-header nav {
-  grid-column: 3;
-  justify-self: end;
-}
-.brand {
-  justify-self: start;
-}
-@container (min-width: 735px) {
-  #sports {
-    position: relative;
-    grid-column: 2;
-    inset: auto;
-    transform: none;
-    margin-inline: 15px;
-  }
-  #target {
-    top: 64px;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-}
-@container (735px <= width < 1030px) {
-  .brand h1 {
-    font-size: 3.35cqw;
-  }
-  header nav {
-    gap: 6px;
-  }
-  #sports > a {
-    gap: 5px;
-    font-size: 15px;
-    padding-inline: 10px;
-  }
-  #sports > a svg {
-    width: 18px;
-    height: 18px;
-  }
-}
-@container (735px <= width < 875px) {
-  .brand h1 {
-    font-size: 3cqw;
-  }
-  .brand .meta {
-    font-size: 12px;
-    letter-spacing: 1px;
-  }
-  header nav {
-    gap: 4px;
-  }
-  nav button {
-    min-width: 44px;
-    height: 44px;
-  }
-  #sports {
-    margin-inline: 10px;
-  }
-  #sports > a {
-    font-size: 14px;
-    padding-inline: 8px;
   }
 }
 
@@ -3239,6 +3031,8 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
 #welcome .wordmark {
   position: absolute;
   top: max(calc(env(safe-area-inset-top) + 18px), 13%);
+}
+.wordmark {
   display: flex;
   align-items: center;
   font: 400 min(11.5vw, 15vh, 156px)/.87 'Racing Sans One', sans-serif;
@@ -3246,7 +3040,7 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   transform: skewX(-5deg);
   text-shadow: 0 .055em #112d51, 0 .09em .21em #071d40a6;
 }
-#welcome .wordmark img {
+.wordmark img {
   width: 1.28em;
   margin-right: .12em;
   filter: drop-shadow(0 .055em #112d51) drop-shadow(0 .07em .08em #071d4070);
@@ -3311,17 +3105,38 @@ body:has(#pauseMenu[open]) #graphics::backdrop {
   background: linear-gradient(90deg, transparent 35%, #041e402b);
   backdrop-filter: none;
 }
-body:has(#graphics[open]) #pauseMenu {
+body:has(#graphics[open], #gameMenu[open]) #pauseMenu,
+body:has(#graphics[open], #board[open], #info[open]) #gameMenu {
   opacity: 0;
 }
 #pauseMenu,
 body:has(#pauseMenu[open]) #graphics {
-  margin: auto max(4vw, env(safe-area-inset-right)) auto auto;
+  margin: auto max(var(--frame), 4vw, env(safe-area-inset-right)) auto auto;
   width: min(390px, 45vw);
   padding: 26px;
 }
 body:has(#pauseMenu[open]) #graphics {
   width: min(478px, 49vw);
+}
+#pauseMenu {
+  container-type: inline-size;
+  --pause-art: url('/modus/fjellside.webp');
+  background: linear-gradient(145deg, #153957, #071b36);
+  color: white;
+  border-color: #d0e6ff70;
+  box-shadow: 0 16px 48px #04163170;
+}
+body:has(#sports [data-sport=jump][aria-current]) #pauseMenu { --pause-art: url('/modus/hoppbakke.webp'); }
+body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
+#pauseMenu::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 44%;
+  background: linear-gradient(0deg, #113151, transparent 85%),
+    linear-gradient(90deg, #062040e6, #06193222), var(--pause-art) center 45% / cover;
+  mask-image: linear-gradient(black 60%, transparent);
 }
 .pauseTitle {
   display: flex;
@@ -3330,12 +3145,22 @@ body:has(#pauseMenu[open]) #graphics {
   margin-bottom: 12px;
 }
 .pauseTitle h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
+  font-size: clamp(28px, 8vw, 38px);
+  text-shadow: 0 2px 5px #03132c;
 }
-#pauseVisual {
+.pauseTitle img { width: 1.45em; filter: drop-shadow(0 2px 2px #0b2443); }
+#pauseOptions { margin-left: auto; margin-right: 8px; }
+#pauseOptions, #pauseVisual {
   padding: 0;
-  background: #dce9f7;
+  color: white;
+  border: 1px solid #d2e6ff66;
+  background: #061a37c9;
 }
+#pauseMenu button:focus-visible { outline-color: white; }
 #pauseMenu > button {
   width: 100%;
 }
@@ -3344,6 +3169,7 @@ body:has(#pauseMenu[open]) #graphics {
   background: #d6e6f5;
   color: var(--ink);
 }
+#graphics { container-type: inline-size; }
 #viewOptions {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -3362,6 +3188,14 @@ body:has(#pauseMenu[open]) #graphics {
   margin-left: auto;
   min-width: 18px;
 }
+@container (width < 268px) {
+  .pauseTitle h2 { font-size: 28px; }
+  #viewOptions button { padding-inline: 6px; gap: 5px; }
+  #viewOptions button svg { display: none; }
+}
+@container (width < 230px) {
+  .pauseTitle img { display: none; }
+}
 #graphics h3 {
   margin: 16px 0 10px;
   font: 700 20px var(--sport);
@@ -3377,7 +3211,7 @@ body:has(#pauseMenu[open]) #graphics {
 }
 #rideVolume {
   width: 100%;
-  height: 36px;
+  height: 44px;
   margin: 0;
   padding: 0;
   accent-color: #ed3723;
@@ -3717,12 +3551,7 @@ body:has(#pauseMenu[open]) #graphics {
   max-width: 32em;
 }
 @media (scripting: none) {
-  #loading {
-    overflow: auto;
-    place-content: safe center;
-    z-index: 100;
-  }
-  #loading > span { display: none; }
+  #loading > span { display: none !important; }
 }
 
 #todayStats {
@@ -3782,31 +3611,239 @@ body:has(#pauseMenu[open]) #graphics {
 }
 .modes [data-preview]:disabled > svg { display: none; }
 .modes [data-preview]:disabled span { padding-right: var(--gutter); }
-#sports #rushLink[aria-disabled] {
-  cursor: default;
-  background: transparent;
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 1px 5px;
-  padding: 1px 4px;
-}
-#rushLink .coming {
-  grid-column: 1 / -1;
-  font-size: 11px;
-  padding: 2px 6px;
-}
-#sports #rushLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 7px 12px;
+
+#menuButton { min-width: 46px; min-height: 46px; }
+/* Borrow the actual slopes from the picker. Nothing is fetched before the
+   menu opens, including on deep links that skip the picker altogether. */
+#gameMenu {
+  --gap: clamp(6px, 1.2dvh, 12px);
+  --banner: clamp(62px, 11.9dvh, 108px);
+  width: min(480px, 43vw);
+  max-width: none;
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)));
+  margin-right: max(var(--frame), 5vw, env(safe-area-inset-right));
+  padding: 6px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
   color: white;
-  background: #e53220;
-  font-size: 14px;
 }
-#sports #rushLink svg { width: 18px; height: 18px; }
-@media (pointer:coarse) { #sports #rushLink { min-height: 40px; } }
-@media (max-width: 415px) {
-  #sports #route { gap: 5px; font-size: 12px; padding-left: 8px; }
-  #sports #route a { padding-inline: 7px; font-size: 13px; }
+body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hidden; }
+#gameMenu::backdrop {
+  background: linear-gradient(105deg, #0419360a 20%, #041c3a30 38%, #061b37b5 70%, #04152cef);
+  backdrop-filter: none;
+}
+#gameMenuTitle {
+  pointer-events: none;
+  height: clamp(46px, 8dvh, 72px);
+  font-size: min(4.2vw, 51px, 7.6dvh);
+  margin: 0 0 var(--gap);
+  padding-left: 2px;
+}
+#gameMenu .x {
+  top: calc(6px + clamp(23px, 4dvh, 36px) - 22px);
+  right: 6px;
+  height: 44px;
+  min-width: 44px;
+  color: white;
+  border: 1px solid #cee8ff70;
+  background: #0a234299;
+}
+#sports, .menuActions {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#sports a {
+  color: white;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#sports > a {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid #c2ddff70;
+  border-radius: 13px;
+  padding-inline: clamp(10px, 1.4vw, 20px);
+  background: #0b2343;
+  box-shadow: 0 4px 0 #03132c80;
+  font: italic 800 clamp(24px, 3.6dvh, 34px)/1 var(--sport);
+  text-transform: uppercase;
+  text-shadow: 0 2px 5px #061a34;
+}
+#sports > a[data-sport] {
+  grid-column: 1 / -1;
+  height: var(--banner);
+}
+#sports > a::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, #061a36 6%, #0c2c50 32%, #09254799 46%, transparent 66%),
+    var(--slope) right var(--horizon, 50%) / 68% auto no-repeat;
+}
+#sports [data-sport=race] { --slope: url('/modus/fjellside.webp'); }
+#sports [data-sport=jump] { --slope: url('/modus/hoppbakke.webp'); }
+#sports [data-sport=tur] { --slope: url('/modus/fri.webp'); --horizon: 72%; }
+#sports #parkLink { --slope: url('/modus/triksparken.webp'); }
+#sports #rushLink { --slope: url('/modus/fjordrush.webp'); }
+#sports > a[aria-current] {
+  border-color: white;
+  box-shadow: inset 0 0 0 1px white, 0 4px 0 #03132c80;
+}
+#sports > a[aria-current]::before {
+  inset: 1px;
+  border-radius: 11px;
+  background-image: linear-gradient(105deg, #ff422b 0 4%, #b52016 4% 5%, #ff422b 5% 6%, #a1150e00 6%),
+    linear-gradient(90deg, #061a36, #0e3158 32%, #0a294996 46%, transparent 66%), var(--slope);
+  background-size: cover, cover, 68% auto;
+  background-position: center, center, right var(--horizon, 50%);
+  background-repeat: no-repeat;
+}
+#sports > a[aria-current] svg { color: #ff614a; }
+#sports > a[aria-current] { padding-left: 9%; }
+#sports > a[aria-current]::after {
+  content: '';
+  width: 8px;
+  height: 15px;
+  margin: 0 4px 5px auto;
+  border: solid white;
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+  filter: drop-shadow(0 1px 3px #00142d);
+}
+#sports > a:not([data-sport]) {
+  height: clamp(64px, 10.2dvh, 96px);
+  font-size: clamp(19px, 2.9dvh, 25px);
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 6px;
+}
+#sports > a:not([data-sport]) svg { display: none; }
+#sports > a:not([data-sport])::before {
+  background-size: cover, cover;
+  background-position: center, 65% center;
+  background-image: linear-gradient(100deg, #041831f5, #062244ab 36%, #04183100 88%), var(--slope);
+}
+#sports .coming {
+  border-radius: 3px;
+  font: 700 13px/1 var(--sport);
+  text-transform: uppercase;
+  padding: 3px 6px;
+  letter-spacing: .04em;
+  text-shadow: none;
+}
+#route {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 700 15px Barlow, sans-serif;
+  color: #e7f4ff;
+  padding-left: 14px;
+  background: #082040a3;
+  border-radius: 10px;
+}
+#reroll {
+  min-height: 44px;
+  padding-inline: 13px;
+  border-radius: 10px;
+  background: #ffffff1a;
+}
+#reroll svg { width: 17px; }
+.menuActions {
+  margin-top: calc(1.6 * var(--gap));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.menuActions button {
+  grid-column: span 2;
+  border-radius: 10px;
+  gap: 8px;
+  padding: 0 6px;
+  background: #0b2443c9;
+  border: 1px solid #d2e6ff52;
+  color: white;
+  height: clamp(44px, 6.2dvh, 56px);
+}
+.menuActions :is(#leaders,#visual) {
+  grid-column: span 3;
+  background: linear-gradient(120deg, #e3f2ff, #bcd4ef);
+  color: #0a2345;
+}
+.menuActions #leaders {
+  color: #38200a;
+  background: linear-gradient(115deg, #ffcc4a 24%, #ffe89a 38%, #ffd454 58%, #ffb530);
+}
+#leaders svg { color: inherit; }
+.menuActions #guide { font-size: 15px; }
+.menuActions button[data-key]::after { display: none; }
+#audio[data-enabled=true] { background: #265584; }
+#skySwitch[aria-pressed=true] {
+  color: #ffdf78;
+  border-color: currentColor;
+}
+#gameMenu :is(button, a):focus-visible { outline: 3px solid white; outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  #sports a[href]:hover, #gameMenu button:hover { filter: brightness(1.15); border-color: white; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  #sports > a[href]::before { transition: transform .28s ease-out; }
+  #sports > a[href]:not([aria-current]):is(:hover,:focus-visible)::before { transform: scale(1.05); }
+}
+#sports a[href]:active { transform: translateY(2px); }
+@media (max-width: 899px), (max-height: 540px) {
+  #gameMenu {
+    width: min(470px, 95vw);
+    margin-inline: auto;
+  }
+  #gameMenuTitle { font-size: min(10.1vw, 48px); }
+  #gameMenu::backdrop { background: #041939ab; }
+}
+@media (max-width: 480px) {
+  #sports > a[data-sport] { font-size: clamp(21px, 6vw, 28px); gap: 7px; }
+  #sports > a[data-sport] svg { width: 19px; }
+  #sports > a:not([data-sport]) { font-size: 21px; }
+  .menuActions button { gap: 5px; font-size: 16px; }
+  .menuActions #guide { font-size: 14px; line-height: 1; }
+  .menuActions svg { width: 18px; }
+  #route { padding-left: 9px; font-size: 14px; }
+}
+@media (max-height: 640px) {
+  #gameMenu { --gap: 6px; --banner: max(44px, 10.5dvh); }
+  #sports > a:not([data-sport]) { height: 54px; font-size: 19px; gap: 3px; }
+  #sports .coming { font-size: 11px; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 560px) {
+  #gameMenu {
+    width: min(800px, 100vw - max(20px, env(safe-area-inset-left)) - max(20px, env(safe-area-inset-right)));
+    --banner: clamp(44px, 20dvh - 23px, 78px);
+  }
+  #gameMenu[open] { display: grid; grid-template-columns: 1.25fr 1fr; gap: var(--gap) 16px; }
+  #gameMenuTitle { font-size: 31px; grid-column: 1 / -1; margin: 0; }
+  #sports { display: contents; }
+  #sports > a[data-sport] { grid-column: 1; font-size: 22px; }
+  #sports [data-sport=race] { --horizon: 44%; }
+  #sports > a:not([data-sport]) { grid-column: 1; height: var(--banner); flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
+  #sports > a:not([data-sport])::before { background-size: cover, cover; }
+  .menuActions { grid-column: 2; grid-row: 2 / 6; margin: 0; align-content: start; }
+  .menuActions :is(#leaders,#visual,#guide) { grid-column: 1 / -1; }
+  .menuActions button { grid-column: span 3; height: var(--banner); }
+  #route { grid-column: 2; grid-row: 6; font-size: 13px; padding-left: 6px; }
+  #reroll { padding-inline: 6px; gap: 4px; }
+}
+
+@media (orientation: landscape) and (max-height: 337px) and (min-width: 560px) {
+  #gameMenu { --gap: 4px; padding-block: 4px; }
+  #gameMenuTitle { height: 44px; }
+}
+#photoMode {
+  margin-top: 10px;
+  border: 1px solid #a6d3ff66;
+  background: #214564;
 }

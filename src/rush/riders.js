@@ -202,7 +202,7 @@ function poseRider(r, time, course, near, add, racers) {
   else {
     const yaw = r.yaw ?? atan2(vx, max(2, v))
     const edge = (r.roll ?? -lean * 0.16) + (r.snowRoll || 0) * 0.31
-    const gradient = s === 0 ? Math.atan(course.height(x, 1) - course.height(x, 0)) : r.tilt
+    const gradient = s === 0 ? Math.atan(course.height(x, 1) - course.height(x, 0)) * (r.dropTilt ?? 1) : r.tilt
     const sink = air > 0 ? 0 : min(0.065, 0.6 * (r.sink ?? 0))
     temp.rotation.set(gradient, -yaw, edge, 'YXZ')
     if (r.skim) {

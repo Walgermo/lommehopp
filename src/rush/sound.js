@@ -4,7 +4,6 @@ import { slideMusicLevel, snowMixer } from '../sluff-sound.js'
 
 const { abs, hypot, sin, min, max, random } = Math
 const clamp = (x) => min(1, max(0, x))
-const rides = ['fjord-breakbeat', 'half-down-the-slope', 'half-down-the-slope-2']
 
 // One listener for the tracked rider. No audio contexts or downloads before a gesture.
 export function createSound() {
@@ -20,8 +19,7 @@ export function createSound() {
     lastImpact,
     lastLanding = -1,
     lastRoll = -1
-  let song = '',
-    ride = storage.getItem('ride-history')?.split(',').at(-1)
+  let song = ''
   const musicEnabled = storage.getItem('music') !== 'off'
   const rideGain = 0.576 * clamp((Number(storage.getItem('ride-volume') ?? 70) || 0) / 100) ** 2
   const voices = storage.getItem('voices') !== 'off'
@@ -50,14 +48,13 @@ export function createSound() {
     if (!track) return
     if (muted || document.hidden || disposed) return track.pause()
     const racing = phase === 'race' || phase === 'countdown'
-    const next = racing ? ride : 'fjorden-at-dusk'
+    const next = racing ? 'fjord-dash' : 'fjorden-at-dusk'
     if (song !== next) {
       song = next
       music.gain.cancelScheduledValues(ctx.currentTime)
       music.gain.value = 0
-      const offset = racing
-        ? [35, 39, 52][rides.indexOf(ride)]
-        : [12.74, 42.12, 81.31, 140.09][Math.floor(random() * 4)]
+      // The three-second countdown leads into the beat at 46.8 s.
+      const offset = racing ? 43.8 : [12.74, 42.12, 81.31, 140.09][Math.floor(random() * 4)]
       track.src = '/music/' + song + '.mp3#t=' + offset
     }
     music.gain.setTargetAtTime(racing ? rideGain : 0.12, ctx.currentTime, 0.18)
@@ -378,11 +375,6 @@ export function createSound() {
         const won = me?.finish != null && !state.riders.some((r) => r.finish != null && r.finish < me.finish)
         chime(won ? [523, 659, 784, 1047, 1318] : [523, 659, 784], 0.38)
       }
-      if (state.phase === 'countdown' || (state.phase === 'race' && phase !== 'countdown')) {
-        const selected = storage.getItem('ride-music')
-        const choices = rides.filter((file) => file !== ride)
-        ride = rides.includes(selected) ? selected : choices[Math.floor(random() * choices.length)]
-      }
       if (phase === 'race') for (const bed of ski.beds) bed(0)
       phase = state.phase
       round = state.round
@@ -392,7 +384,7 @@ export function createSound() {
     }
     if (phase === 'countdown' && count !== Math.ceil(state.remaining)) {
       count = Math.ceil(state.remaining)
-      if (count > 0 && count <= 3) hit(500, 500, 0.19, 0.34)
+      if (count > 0 && count <= 2) hit(500, 500, 0.19, 0.34)
     }
     if (focus !== focusId || state.time < lastTime || !rivals.size) {
       focus = focusId

@@ -11,6 +11,8 @@ import { createPodium } from './podium.js'
 import { ridersReady } from './riders.js'
 import { makeView } from './view.js'
 import { bindControls } from './controls.js'
+import { bindSplit } from './split.js'
+import { dropFrame } from '../drop.js'
 
 const $ = (id) => document.getElementById(id)
 const sound = createSound()
@@ -20,7 +22,7 @@ const params = new URLSearchParams(location.search)
 const invited = params.get('rom')?.toUpperCase()
 let color = storage.getItem('rush-color') || colors[0]
 let muted = storage.getItem('sound') === 'off'
-let state, previous, link, myId, focus, view, course, preview, training
+let split, state, previous, link, myId, focus, view, course, preview, training
 let received = 0,
   last = 0,
   remaining = 0,
@@ -66,7 +68,9 @@ function makeCourse(seed) {
   }
 }
 function lineup() {
-  const players = state?.players ?? [{ id: 'preview', name: 'Du', start: 0, color }]
+  const players = state?.phase === 'countdown'
+    ? state.players.filter(p => p.ready && p.connected)
+    : state?.players ?? [{ id: 'preview', name: 'Du', start: 0, color }]
   preview = { ...state, players, riders: createRace(course, players).riders, slides: [], time: 0 }
 }
 function showMap(open) {
@@ -82,7 +86,7 @@ function mode(name) {
   $('intro').hidden = $('join').hidden = name !== 'entry'
   $('lobby').hidden = name !== 'lobby'
   $('menu').hidden = name === 'entry'
-  $('count').hidden = name !== 'countdown'
+  $('count').hidden = true
   $('joinNow').hidden = true
   $('hud').hidden = $('showMap').hidden = !racing
   $('endPractice').hidden = !training
@@ -205,11 +209,10 @@ function update(next) {
     }
   }
   if (state.phase === 'countdown') {
-    $('count').textContent = Math.ceil(state.remaining)
     $('joinNow').hidden = me()?.ready
     if (
       previous?.players.length !== state.players.length ||
-      previous?.players.some((p, i) => p.ready !== state.players[i]?.ready)
+      previous?.players.some((p, i) => p.ready !== state.players[i]?.ready || p.connected !== state.players[i]?.connected)
     )
       lineup()
   } else $('joinNow').hidden = true
@@ -250,7 +253,7 @@ function raceCue(frame, r, rim, leading, watchingOther) {
   if (r.air > 1) return 'I lufta · ' + r.air.toFixed(1).replace('.', ',') + ' m'
   if (frame.remaining < 20) return Math.ceil(frame.remaining) + ' s igjen'
   if (r.s > course.length - 70) return 'Sikt mot åpent vann!'
-  return frame.time < 1 ? 'Kjør!' : ''
+  return training && frame.time < 1 ? 'Kjør!' : ''
 }
 
 function hud(frame, id) {
@@ -293,6 +296,27 @@ function hud(frame, id) {
   $('cue').textContent = raceCue(frame, r, rim, pos === 0, watchingOther)
 }
 
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+function launchFrame(frame, phase, left) {
+  const count = $('count')
+  const waiting = phase === 'countdown'
+  if (!waiting && (phase !== 'race' || frame.time >= 0.7)) {
+    if (!count.hidden) count.hidden = true
+    return frame
+  }
+  // Interpolate server packets up to the start signal. Only the race phase
+  // can show Kjør, so a delayed packet can never give an early start.
+  const launch = dropFrame(waiting ? 3 - Math.max(0.001, left) : 3, 3, reduced.matches)
+  if (count.textContent !== launch.label) {
+    const value = document.createElement('span')
+    value.textContent = launch.label
+    count.replaceChildren(value)
+    count.dataset.go = String(!waiting)
+  }
+  count.hidden = !launch.label
+  return waiting ? { ...frame, launch } : frame
+}
+
 // The entry camera and clock are static until the outfit or viewport changes.
 let drawnEntry
 function invalidateEntry() { drawnEntry = null }
@@ -304,6 +328,7 @@ function draw(now) {
   const dt = Math.min(0.12, (now - last) / 1000)
   last = now
   if (saving || document.hidden) return
+  if (split.active) return split.draw(dt)
   if (!state && drawnEntry === preview) return
   drawnEntry = state ? null : preview
   const elapsed = (now - received) / 1000
@@ -348,6 +373,8 @@ function draw(now) {
       }
     }
   }
+  if (!training && (phase === 'countdown' || phase === 'race'))
+    frame = launchFrame(frame, phase, state.remaining - elapsed)
   view.draw(frame, active, phase, replay?.clip, phase === 'results')
 }
 function muteUI() {
@@ -413,6 +440,9 @@ async function copy() {
   }
 }
 function setup() {
+  split = bindSplit({
+    view, sound, mode, raceCue, launchFrame, getCourse: () => course, getColor: () => color,
+  })
   $('nick').value = nickname(storage.getItem('nick'))
   if (invited) $('code').value = invited.slice(0, 6)
   const labels = ['Rød', 'Blå', 'Grønn', 'Oransje', 'Lilla', 'Marineblå']
@@ -470,6 +500,7 @@ function setup() {
   muteUI()
   $('menu').onclick = () => {
     controls.reset()
+    split.pause()
     $('settings').showModal()
   }
   function filmUI() {
@@ -484,12 +515,12 @@ function setup() {
   }
   $('resume').onclick = () => $('settings').close()
   $('leave').onclick = () => {
-    link.stop()
+    link?.stop()
     location.replace('/fjordrush.html')
   }
   $('replay').onclick = () => play(null)
   window.addEventListener('keydown', (e) => {
-    if (!state || e.repeat || $('settings').open) return
+    if ((!state && !split.active) || e.repeat || $('settings').open) return
     if (e.code === 'Escape') {
       e.preventDefault()
       if (!$('atlas').hidden) showMap(false)

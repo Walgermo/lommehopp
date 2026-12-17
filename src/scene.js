@@ -15,6 +15,7 @@ import * as T from 'three'
 import { horizon, piste } from './alpine.js'
 import { summit } from './summit.js'
 import { scenery, raceKit } from './forest.js'
+import { createDrop, dropTail } from './drop.js'
 import { createJumper } from './jumper.js'
 import { collision, beginFall } from './fall.js'
 import { jumpField, EDGE, HILL } from './jump.js'
@@ -156,6 +157,7 @@ export function makeScene(canvas, jump = false, mountain) {
   const drift = powderClouds(scene, terrain, skyUniforms)
   const jumper = createJumper(skyUniforms, terrain)
   scene.add(jumper.root)
+  const gondola = jump ? null : createDrop(scene)
   const shoots = jump || alpine ? null : lowBranches(scene, mobile, terrain)
   const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
   const imprint = tracks(parts, nx, ny, terrain),
@@ -180,7 +182,7 @@ export function makeScene(canvas, jump = false, mountain) {
   }
   addEventListener('resize', resize)
   resize()
-  const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0, intro = 0) => {
+  const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0, intro = 0, photo = null, launch = null) => {
     camera.clearViewOffset()
     const paused = mode === 'paused'
     const result = paused || mode === 'result'
@@ -206,9 +208,15 @@ export function makeScene(canvas, jump = false, mountain) {
     const { x, y, s, yaw, air, lean, pitch, roll, tick, shock } = r
     const portrait = camera.aspect < 0.85
     const ground = height(x, s)
-    const f = ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
+    // The gondola shot already moves into the chase view. Pulling back to
+    // show the full gate again would lose skiers at the edges on phones.
+    const chasing = !jump && !replay && (mode === 'run' || launch)
+    const f = chasing ? 1 : ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
     let skiY = ready ? ground + 0.008 : y + 0.016 - r.sink * 0.64
-    let skiPitch = pitch
+    gondola?.update(launch, x, ground, s)
+    if (launch) skiY += launch.lift
+    else if (chasing && air && !reduced.matches) skiY += dropTail(tick / 120)
+    let skiPitch = pitch * (launch?.tilt ?? 1)
     if (!ready && air === 0 && !hard && !(jump && !r.took)) {
       const ahead = cos(pitch) * 0.94
       const nose = height(x + sin(yaw) * ahead, s + cos(yaw) * ahead)
@@ -226,7 +234,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const cut = ease((s - LENGTH + 17) / 16)
 
     jumper.polish(r, frames, post)
-    jumper.root.position.set(x, skiY, -s)
+    jumper.root.position.set(x + (launch?.dx ?? 0), skiY, -s)
     jumper.root.rotation.set(
       skiPitch,
       -yaw + fall * 0.5,
@@ -255,7 +263,7 @@ export function makeScene(canvas, jump = false, mountain) {
         last: 0,
       }
     }
-    let focus = new T.Vector3(x, skiY, -s)
+    let focus = jumper.root.position.clone()
     if (tumble) {
       const p = tumble.physics
       tumble.last = post
@@ -500,23 +508,29 @@ export function makeScene(canvas, jump = false, mountain) {
     const snowcam = shot === 'snowcam'
     const broadcast = shot === 'jumpcam' || snowcam
     if (result) {
-      const stacked = paused
+      const stacked = !photo && (paused
         ? innerWidth <= 560 || (innerWidth <= 700 && innerHeight >= innerWidth)
-        : innerWidth < 820 && innerHeight > innerWidth
+        : innerWidth < 820 && innerHeight > innerWidth)
       // The athlete and race clock stay at rest. Only the camera and
       // airborne snow advance while the results remain on screen.
       const arc = ((2 * Math.PI) / 44) * (orbit - 0.65 * (1 - Math.exp(-orbit / 0.65)))
-      const angle = paused ? yaw + 1.78 + arc : jump && won ? 1.25 + arc : yaw + (crash ? -1.12 : yaw > 0 ? 1.04 : -1.04) + arc
-      const d = stacked
-        ? paused ? max(6.2, 3.1 / camera.aspect) : max(9.1, 4.1 / camera.aspect)
-        : max(5.1, 8.1 / camera.aspect)
+      const angle = paused
+        ? yaw + 1.78 + arc + (photo?.azimuth ?? 0)
+        : jump && won ? 1.25 + arc : yaw + (crash ? -1.12 : yaw > 0 ? 1.04 : -1.04) + arc
+      const d = photo
+        ? max(5.1, 4.25 / camera.aspect) / photo.zoom
+        : stacked
+          ? paused ? max(6.2, 3.1 / camera.aspect) : max(9.1, 4.1 / camera.aspect)
+          : max(5.1, 8.1 / camera.aspect)
       const centre = focus.clone()
       if (!tumble) {
         const helmet = jumper.joints.head.getWorldPosition(new T.Vector3())
         centre.lerp(helmet, 0.44)
         centre.y += 0.13
       }
-      camera.position.set(centre.x + d * sin(angle), centre.y + d * (paused ? 0.16 : 0.25), centre.z - d * cos(angle))
+      const horizontal = photo ? d * cos(photo.elevation) : d
+      const vertical = photo ? d * sin(photo.elevation) : d * (paused ? 0.16 : 0.25)
+      camera.position.set(centre.x + horizontal * sin(angle), centre.y + vertical, centre.z - horizontal * cos(angle))
       if (broadcast) {
         // Side tracking through takeoff, then a camera planted just downhill of
         // the recorded landing. Pan the lens as the ski passes the snowbank.
@@ -540,7 +554,7 @@ export function makeScene(canvas, jump = false, mountain) {
       camera.fov = broadcast ? (snowcam ? 56 : 41) : stacked ? 50 : 42
       camera.lookAt(centre)
       const panel = Math.min(390, innerWidth * 0.45) + innerWidth * 0.04
-      const left = stacked ? 0 : paused ? panel / 2 : Math.min(300, innerWidth * 0.268)
+      const left = stacked || photo ? 0 : paused ? panel / 2 : Math.min(300, innerWidth * 0.268)
       camera.setViewOffset(
         innerWidth,
         innerHeight,
@@ -564,6 +578,19 @@ export function makeScene(canvas, jump = false, mountain) {
       target.lerp(new T.Vector3(x, ground + 0.94, -s - 0.3), weight)
       camera.lookAt(target)
       camera.fov += ((portrait ? 50 : 44) - camera.fov) * weight
+      camera.updateProjectionMatrix()
+    }
+    if (launch && !paused && !reduced.matches) {
+      // Frame the cabin from below, then settle into the exact release shot.
+      const blend = ease(launch.left / 0.91)
+      const angle = (x > 0 ? -1 : 1) * (0.4 + 0.17 * launch.left)
+      const distance = portrait ? 8.8 : 8.2
+      const eye = new T.Vector3(x + distance * sin(angle), ground + 3.4, -s + distance * cos(angle))
+      eye.y = max(eye.y, height(eye.x, -eye.z) + 1.2)
+      camera.position.lerp(eye, blend)
+      target.lerp(new T.Vector3(x, ground + 4.96, -s), blend)
+      camera.lookAt(target)
+      camera.fov += ((portrait ? 58 : 52) - camera.fov) * blend
       camera.updateProjectionMatrix()
     }
     dome.position.copy(camera.position)

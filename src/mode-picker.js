@@ -1,5 +1,5 @@
 // The downhill start is already loaded behind the picker. Other modes use
-// the header links or point directly to a standalone game.
+// the game menu links or point directly to a standalone game.
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   const park = dialog.querySelector('[data-preview=triksparken]')
   if (__LOCAL_MODES__) {

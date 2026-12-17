@@ -5,7 +5,8 @@
 @import '@fontsource/racing-sans-one/latin-400.css';
 :root {
   --ink: #102843;
-  --edge: clamp(16px, 3vw, 56px);
+  --inset: max(clamp(16px, 3vw, 56px), env(safe-area-inset-left), env(safe-area-inset-right));
+  --edge: var(--inset);
   --display: italic 800 40px/0.98 'Barlow Condensed', sans-serif;
   --top: max(14px, env(safe-area-inset-top));
   --bottom: max(14px, env(safe-area-inset-bottom));
@@ -41,6 +42,10 @@ body::after {
 body::after {
   content: '';
   background: linear-gradient(180deg, #071d3855, transparent 20%, transparent 77%, #081a363d);
+}
+/* Each split-screen player already has a separate viewport. */
+body:not([data-view='split']) {
+  --edge: max(var(--inset), 50vw - clamp(800px, 90dvh, 1080px));
 }
 body[data-view='entry']::after {
   background: linear-gradient(180deg, #061d3c57, transparent 36%, #08193508 55%, #071c3ae6);
@@ -137,6 +142,7 @@ header > * {
   pointer-events: auto;
 }
 #home {
+  min-height: 44px;
   font: 400 clamp(22px, 3vw, 43px)/1 'Racing Sans One';
   letter-spacing: -0.04em;
   text-shadow:
@@ -314,7 +320,8 @@ fieldset {
 }
 .back {
   display: flex;
-  margin: 14px 0 0;
+  margin: 0;
+  min-height: 44px;
   color: #395878;
   font-size: 15px;
 }
@@ -351,7 +358,9 @@ fieldset {
   font-size: 15px;
 }
 #start {
+  height: 44px;
   margin: 0;
+  touch-action: pan-y;
   width: 100%;
   accent-color: #f13a25;
 }
@@ -520,7 +529,7 @@ body[data-view='countdown'] #home {
   #endPractice {
     top: auto;
     bottom: calc(var(--bottom) + 75px);
-    left: 14px;
+    left: max(14px, env(safe-area-inset-left));
     transform: none;
   }
   #tools {
@@ -570,9 +579,6 @@ body[data-view='countdown'] #home {
   }
   .panel .primary {
     min-height: 48px;
-  }
-  .back {
-    margin-top: 8px;
   }
   #atlas {
     right: 3%;

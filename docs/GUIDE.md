@@ -6,6 +6,8 @@ Tre konkurranser for en liten skihopper. Jakt på tid i Granskaret, sett bakkere
 
 ## Spill
 
+I Fjellside og Frikjøring velger du først hvor du vil starte. Trykk «Slipp hopperen» for å starte nedtellingen. Tidtakingen begynner på «Kjør!». Ved nytt forsøk kan du velge startsted på nytt.
+
 En moderne ski måler 21,2 cm fra bakkant til tupp. En gul linjal på 30 cm og en kongle viser størrelsen ved start. I Granskaret er 33,6 m avstanden langs bakkens vannrette akse. Kjørt strekning varierer med linjen. Fjellside og Frikjøring vises i fast halv fart. I hoppbakken fortsetter tilløpet i samme tempo over kanten. Saktefilm før mål, ved landing og fall styres automatisk. Tiden måler hvor lang tid hopperen bruker i simuleringen.
 
 Hagehoppet har et 2,11 m langt vannrett tilløp fra øverste kant av konstruksjonen til hoppkanten, med rundt 1,16 m høydeforskjell. Startbommen bestemmer hvor mye av dette du bruker. Trelistene styrer leken i en håndformet renne. En spade, støvelavtrykk og målebånd langs nedslagsfeltet viser at banen er laget i menneskestørrelse for en liten leke.
@@ -18,11 +20,13 @@ Du trenger en nettleser med WebGL 2. Bruk en av lenkene til spillet eller [kjør
 | Slipp | Mellomrom | Slipp hopperen |
 | Len hopperen | ← og → eller A og D | Trykk på venstre eller høyre halvdel av skjermen |
 | Skitupp i svev | ↑ senker og ↓ løfter | Hold Hopp for å løfte, dra opp for å senke. I Hoppbakken bruker du Løft og Senk. |
-| Lys og grafikk | Åpne Vær og grafikk før start eller i pausen | Trykk på skyvebryterne |
+| Bytt modus | Esc før start, deretter Tab og Enter | Åpne menyen med tre streker før start eller i pausen |
+| Lys og grafikk | G før start eller i pausen | Meny → Innstillinger |
 | Bytt mellom Auto, Drone, Action og Følge i reprise | C | Kameraknappen |
 | Kameravstand i fjellsiden | C | Kamera i pausemenyen |
 | Fartsuskarphet | M | Fartsuskarphet i pausemenyen |
 | Pause | Esc | Pauseknappen |
+| Fotomodus | F i pausen. Dra eller bruk piltastene, zoom med rullehjulet | Velg Fotomodus i pausen. Dra for å rotere og klyp for å zoome |
 | Avbryt krasjkamera, film eller reprise | Mellomrom eller Esc | Hopp over eller Avslutt reprise |
 | Musikk i Frikjøring | B | Musikk i pausemenyen |
 | Tilbake til start | R | Rund pil øverst |
@@ -47,7 +51,7 @@ Starten heller omtrent 38°. Begge flaggene er synlige før slipp. Prøv å slip
 
 ### Frikjøring
 
-Velg [dagens fjell](https://lommehopp.com/?fri) eller prøv [Ravnhøa](https://lommehopp.com/?fri=123456). **Nytt fjell** bytter fjellkode. Mellomrom etter turen lar deg plassere hopperen på samme fjell igjen. Når du deler et resultat, får vennene dine samme fjell og poengsummen å slå.
+Velg [dagens fjell](https://lommehopp.com/?fri) eller prøv [Ravnhøa](https://lommehopp.com/?fri=123456). **Meny → Nytt fjell** bytter fjellkode. Mellomrom etter turen lar deg plassere hopperen på samme fjell igjen. Når du deler et resultat, får vennene dine samme fjell og poengsummen å slå.
 
 Fjellsiden bygges fortløpende i alle retninger. Det er ingen målport. Hele turen går over tregrensen. Fjellkoden bestemmer snøforhold, steiner, helling og bratte fjellhyller. Du kan styre rundt klippene eller hoppe fra dem. Tidsgrensen er ti minutter aktiv kjøring ved halv fart. Pause, film og reprise bruker ingen tid. «Avslutt tur» i pausemenyen beholder poengene.
 
@@ -60,7 +64,7 @@ Fjellsiden bygges fortløpende i alle retninger. Det er ingen målport. Hele tur
 
 **Høydepunkter.** Etter hvert forsøk velges utsnitt fra den faktiske kjøringen, blant annet svev, passeringer, nærbilder av skikanten, løssnø og avslutningen. Trykk K eller velg Høydepunkter. Når filmen er ferdig, kan du lagre den som MP4 eller WebM i nettlesere med støtte for opptak. «Del film» vises ved støtte for fildeling. Opptaket bruker spillets lydmiks og gjøres lokalt uten mikrofon eller opplasting. Lagring fungerer også med spillet dempet, da uten lyd.
 
-**Musikk i Frikjøring.** «Fjord Breakbeat» spilles i løkke. Når et løssnøskred nærmer seg, dempes musikken gradvis med opptil 15 dB. Den kommer rolig tilbake når snøen stanser eller du kjører fra den. B eller pausemenyen slår musikken av og på uavhengig av effektene. Hovedlyden styrer begge.
+**Musikk i Frikjøring.** Under «Låt i bakken» kan du velge «Fjord Ascent», «Fjord Breakbeat» eller en av de to versjonene av «Half-Down the Slope». «Automatisk» veksler mellom alle fire. Låten gjentas hvis turen varer lenger enn musikken. Når et løssnøskred nærmer seg, dempes musikken gradvis med opptil 15 dB. Den kommer rolig tilbake når snøen stanser eller du kjører fra den. B eller pausemenyen slår musikken av og på uavhengig av effektene. Hovedlyden styrer begge.
 
 ### Dagslys og måneskinn
 
@@ -68,7 +72,7 @@ Prøv [dagslys](https://lommehopp.com/?dag) og [natt](https://lommehopp.com/?nat
 
 ### Vær og grafikk
 
-Åpne knappen med tre skyvebrytere ved start eller velg **Vær og grafikk** i pausemenyen. Valgene lagres lokalt på tvers av konkurransene. Prøv [morgen](https://lommehopp.com/?vaer=morgen&grafikk=ultra), [vintersol](https://lommehopp.com/?vaer=sol), [overskyet](https://lommehopp.com/?vaer=skyet), [snøvær](https://lommehopp.com/?vaer=sno), [blåtime](https://lommehopp.com/?hopp&vaer=blaatime) og [polarnatt](https://lommehopp.com/?natt&grafikk=ultra). Skyer, snø og nordlys beveger seg. Tidspunktet er fast for hvert valg. «Polarnatt» er navnet på spillets nattstemning ved måneskinn. Stedet som brukes i himmelberegningen ligger sør for polarsirkelen.
+Velg **Meny → Innstillinger** før start eller bruk tannhjulet i pausen. I menyen finner du også topplisten, nattkjøring, lyd og hjelp. Valgene lagres lokalt på tvers av konkurransene. Prøv [morgen](https://lommehopp.com/?vaer=morgen&grafikk=ultra), [vintersol](https://lommehopp.com/?vaer=sol), [overskyet](https://lommehopp.com/?vaer=skyet), [snøvær](https://lommehopp.com/?vaer=sno), [blåtime](https://lommehopp.com/?hopp&vaer=blaatime) og [polarnatt](https://lommehopp.com/?natt&grafikk=ultra). Skyer, snø og nordlys beveger seg. Tidspunktet er fast for hvert valg. «Polarnatt» er navnet på spillets nattstemning ved måneskinn. Stedet som brukes i himmelberegningen ligger sør for polarsirkelen.
 
 | Profil | Bilde | Solskygger | Lys i luft | Kamerafilter |
 | --- | --- | --- | --- | --- |
@@ -92,7 +96,7 @@ Grafikken påvirker sikt og lesbarhet. Konkurransefysikken og serverens kontroll
 
 ### Hoppbakke
 
-Velg [Hoppbakke](https://lommehopp.com/?hopp) øverst. Velg en av 19 startbommer og slipp med mellomrom. Høyere nummer gir større fart. Følg med på hoppkanten. Trykk én gang til på mellomrom eller «Sats» like før kanten. Du ser hvor godt du traff etter trykket.
+Velg [Hoppbakke](https://lommehopp.com/?hopp) i menyen. Velg en av 19 startbommer og slipp med mellomrom. Høyere nummer gir større fart. Følg med på hoppkanten. Trykk én gang til på mellomrom eller «Sats» like før kanten. Du ser hvor godt du traff etter trykket.
 
 Bruk ↓ eller ← for å løfte tuppen og ↑ eller → for å senke den. Måleren viser vinkel mot fartsretningen. Slipp tasten når måleren viser omtrent 15°. Skien følger da svevbanen med samme angrepsvinkel. Du kan fortsatt finjustere. Unngå et stort utslag rett før landing. Sikt på 10 cm før kanten. Da strekker hopperen seg gradvis mens bakskien fortsatt har støtte. En veldig sen sats gir mindre tid til frasparket. Start gjerne på bom 10 for å øve. Alle har tilgang til alle bommer. Det gis ingen kompensasjon for lavere bom. Bare stående hopp teller. Lengden er den vannrette avstanden fra kanten til første snøkontakt. Rød strek markerer 3 m.
 
@@ -126,11 +130,11 @@ Trykk på figuren ved fargevalgene. Spillet husker typen og draktfargen per mode
 
 ### Konkurranse og deling
 
-Sikre kallenavnet ved å ta vare på spillerkoden etter første registrerte resultat. Åpne pokalen, velg «Endre kallenavn» og «Flytt spiller til en annen enhet». Bruk samme navn og kode på den nye enheten. Hold koden privat. Det finnes ingen kontopålogging eller tilbakestilling via e-post.
+Sikre navnet på skiløperen ved å ta vare på spillerkoden etter første registrerte resultat. Åpne pokalen, velg «Endre navn» og «Flytt spiller til en annen enhet». Bruk samme navn og kode på den nye enheten. Hold koden privat. Det finnes ingen kontopålogging eller tilbakestilling via e-post.
 
 Etter et stående hopp starter en automatisk reprise når hopperen stopper. Poengene blir stående mens kameraet følger svevet og viser landingen fra snøen. Med redusert bevegelse på enheten starter ingen automatisk reprise. Ved ny personlig rekord blant de tre beste gjennom tidene har hver plass sin egen lyd.
 
-Velg et offentlig kallenavn før første start. Spillet husker navnet i nettleseren. Trykk på pokalen for å endre det. Alle gyldige resultater lagres automatisk. Topp 100 viser beste resultat per kallenavn. Åpne «Spillere i dag» for å se runder per modus. Ved nettfeil prøver spillet å sende resultatet på nytt i opptil 30 minutter fra start. Topplisten har dag, uke og alle tider for hver gren. Deling virker uavhengig av topplisten. «Del tid», «Del hopp» og «Del tur» gir en lenke til samme bakke med en målverdi og et nedlastbart bilde. Kortet bruker den moderne hopperen som felles motiv. Lokale lenker virker på maskinen som kjører serveren. Publisering og lagring beskrives i [SERVER.md](../SERVER.md).
+Velg et offentlig navn på skiløperen før første start. Spillet husker navnet i nettleseren. Trykk på pokalen for å endre det. Alle gyldige resultater lagres automatisk. Topp 100 viser beste resultat per navn. Åpne «Spillere i dag» for å se runder per modus. Ved nettfeil prøver spillet å sende resultatet på nytt i opptil 30 minutter fra start. Topplisten har dag, uke og alle tider for hver gren. Deling virker uavhengig av topplisten. «Del tid», «Del hopp» og «Del tur» gir en lenke til samme bakke med en målverdi og et nedlastbart bilde. Kortet bruker den moderne hopperen som felles motiv. Lokale lenker virker på maskinen som kjører serveren. Publisering og lagring beskrives i [SERVER.md](../SERVER.md).
 
 ## Teknisk
 

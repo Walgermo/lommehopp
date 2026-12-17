@@ -1,3 +1,4 @@
+import { advanceCountdown } from './advance-countdown.mjs'
 import { chromium } from 'playwright'
 import { createApp } from '../server.mjs'
 import { createHash } from 'node:crypto'
@@ -30,7 +31,7 @@ try {
         const samples = this.buffer.getChannelData(0)
         let crossings = 0
         for (let i = 1; i < samples.length; i++) if (samples[i - 1] <= 0 && samples[i] > 0) crossings++
-        window.startPulses.push(Math.round(crossings / this.buffer.duration))
+        window.startPulses.push(Math.round(crossings * this.playbackRate.value / this.buffer.duration))
       }
       return start.apply(this, args)
     }
@@ -102,13 +103,13 @@ try {
   await page.click('#welcome')
   await page.click('[data-preview=fjellside]')
   await page.click('#drop')
-  await page.locator('body[data-mode=run]').waitFor({ state: 'attached' })
+  await advanceCountdown(page)
   for (let i = 0; i < 62; i++) if ((await frame(page, 5))[0] === 'result') break
   await page.getByText(/Lagret · Kontroll/).waitFor({ timeout: 6000 })
   await frame(page, 12)
   // Two notes at the line, three on the result, six for the gold chord.
   assert.equal(await page.evaluate(() => window.notes.length), 11)
-  assert.deepEqual(await page.evaluate(() => window.startPulses), [1000])
+  assert.deepEqual(await page.evaluate(() => window.startPulses), [580, 580, 1000])
   assert.equal(scores, 2)
   const oldCode = await page.evaluate(() => localStorage.getItem('lh-player-v1'))
   await page.evaluate(() => localStorage.removeItem('lh-player-v1'))
@@ -119,7 +120,7 @@ try {
   await page.fill('#transferCode', oldCode)
   page.once('dialog', (d) => d.accept())
   await page.click('#restoreCode')
-  await page.waitForFunction(() => document.body.dataset.mode === 'run', null, { polling: 50, timeout: 4000 })
+  await advanceCountdown(page)
   assert.equal(await page.evaluate(() => localStorage.getItem('lh-player-v1')), oldCode)
   assert.deepEqual(errors, [])
   console.log(

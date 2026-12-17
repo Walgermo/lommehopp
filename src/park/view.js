@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { spectators } from './spectators.js'
 import { horizon, rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
 import { flutter } from '../cloth.js'
@@ -301,6 +302,7 @@ export async function makeView(canvas) {
   const direction = uniforms.daylight.value.clone().applyAxisAngle(new T.Vector3(0, 1, 0), sky.rotation.y)
   const track = piste(scene)
   const wave = park(scene, mobile || tier === 0)
+  const cheer = spectators(scene, mobile || tier === 0, snowLevel)
   const spray = powder(scene)
   const rider = createJumper({ ...uniforms, daylight: { value: direction } }, { obstacles: [] })
   const type = storage.getItem('jumperType')
@@ -369,6 +371,7 @@ export async function makeView(canvas) {
     }
     track.set(s, air)
     wave(t)
+    cheer(r, touch, reduced.matches)
     spray(r)
     const start = 1 - ease(s, 0, 20)
     const portrait = 1 - ease(cam.aspect, 0.5, 1.25)

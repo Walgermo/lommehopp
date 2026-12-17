@@ -8,6 +8,7 @@ import { waterline } from './buoyancy.js'
 import { drift } from './waves.js'
 import { createIce } from './ice.js'
 import { createWater } from './water.js'
+import { createDrop } from '../drop.js'
 
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -15,7 +16,18 @@ export function makeView(canvas, tags) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
-  const cam = new T.PerspectiveCamera(56, 1, 0.08, 5700)
+  // Share the scene and renderer, never the spring state between cameras.
+  const views = [0, 1].map(() => ({
+    // The sky dome is centred a kilometre downhill, beyond the start camera.
+    cam: new T.PerspectiveCamera(56, 1, 0.08, 6600),
+    previous: -100,
+    lastTime: 0,
+    heading: 0,
+    bank: 0,
+    grade: 0,
+    soar: 0,
+    tagNodes: [],
+  }))
   const scene = new T.Scene(),
     target = new T.Vector3(),
     label = new T.Vector3()
@@ -26,6 +38,7 @@ export function makeView(canvas, tags) {
   const shutter = storage.getItem('shutter')
   const blur = shutter === 'yes' || (!mobile && shutter !== 'no')
   // The lens owns render targets. Reuse them when voting in a new mountain.
+  const drops = [createDrop(scene)]
   const subject = new T.Vector3()
   const lens = makeLens(renderer, mobile, { height: (x, s) => course.height(x, s) })
   const lamp = { visible: false }
@@ -34,22 +47,12 @@ export function makeView(canvas, tags) {
     ice,
     models,
     course,
-    ratio = 1,
-    previous = -100,
-    lastTime = 0,
-    lastId,
-    heading = 0,
-    bank = 0,
-    grade = 0,
-    soar = 0,
-    film = storage.getItem('rush-film') !== 'off',
-    tagNodes = []
+    split = false,
+    film = storage.getItem('rush-film') !== 'off'
   function resize() {
-    ratio = innerWidth / innerHeight
-    cam.aspect = ratio
     renderer.setPixelRatio(
       min(
-        devicePixelRatio,
+        split ? 1 : devicePixelRatio,
         [1, mobile ? 1.55 : 1.65, 2][tier],
         Math.sqrt(
           (mobile ? [740000, 1200000, 1800000] : [1600000, 3100000, 5600000])[tier] /
@@ -62,7 +65,7 @@ export function makeView(canvas, tags) {
   // Lightweight tier renders straight to the canvas, without a lens pass.
   function setFilm(value) {
     film = value
-    canvas.classList.toggle('film-light', film && tier === 0)
+    canvas.classList.toggle('film-light', film && (tier === 0 || split))
   }
   setFilm(film)
   window.addEventListener('resize', resize)
@@ -73,15 +76,36 @@ export function makeView(canvas, tags) {
     water?.dispose()
     ice?.dispose()
     world?.dispose()
-    previous = -100
+    for (const view of views) view.previous = -100
     course = next
     world = createWorld(scene, course, renderer, tier)
     water = createWater(scene, course)
     ice = createIce(scene, course)
     models = createRiders(scene, course)
   }
-  function draw(state, focusId, mode, clip, shift = false) {
-    const { time, riders, slides } = state
+  function drawSplit(state) {
+    if (!split) {
+      split = true
+      setFilm(film)
+      resize()
+    }
+    renderer.setScissorTest(true)
+    for (let i = 0; i < 2; i++) {
+      const w = innerWidth / 2
+      renderer.setViewport(i * w, 0, w, innerHeight)
+      renderer.setScissor(i * w, 0, w, innerHeight)
+      draw(state, state.riders[i].id, state.phase, null, false, i)
+    }
+    renderer.setScissorTest(false)
+    renderer.setViewport(0, 0, innerWidth, innerHeight)
+  }
+  function draw(state, focusId, mode, clip, shift = false, index = 0) {
+    const { cam, tagNodes, lastId, lastTime, previous } = views[index]
+    let { heading, bank, grade, soar } = views[index]
+    const width = split ? innerWidth / 2 : innerWidth
+    const ratio = width / innerHeight
+    cam.aspect = ratio
+    const { time, riders, slides, launch } = state
     const r = riders.find((p) => p.id === focusId) ?? riders[0]
     if (!r) return
     const { x, y } = r
@@ -106,7 +130,7 @@ export function makeView(canvas, tags) {
     if (preview) {
       const side = mode === 'entry' ? 3.3 : 2.3
       const dist = far ? 7.6 : 5.7
-      cam.position.set(x + side, y + dist * 0.6 + 1.45, -s + dist)
+      cam.position.set(x + side, course.height(x + side, s - dist) + 1.3, -s + dist)
       target.set(x, y + 1.1, -s)
       bias = far ? 0 : 0.16
     } else if (rival) {
@@ -203,9 +227,46 @@ export function makeView(canvas, tags) {
         -s - look,
       )
     }
-    lastId = r.id
-    lastTime = time
-    previous = preview ? -100 : s
+    // Frame the cable car and pull back to the exact chase camera before
+    // the gate opens. Share a single cable and never change simulation poses.
+    let cars = 0
+    let visible = riders
+    if (launch && !launch.reduced) {
+      const shot = 1 - T.MathUtils.smoothstep(launch.t, -0.54, 0.38)
+      // View outside lanes in profile. In a packed row, pull in behind
+      // the skier so neither the camera nor its sightline hits another car.
+      const left = riders.some((p) => p.x < x && p.x > x - 10)
+      const right = riders.some((p) => p.x > x && p.x < x + 10)
+      const packed = left && right
+      const side = packed ? 1.6 : (right || (!left && x < 0) ? -1 : 1) * (far ? 9.7 : 9)
+      const back = packed ? 4.1 : 3.2
+      const eye = course.height(x + side, s - back) + 0.65
+      cam.fov = T.MathUtils.lerp(cam.fov, packed ? 86 : far ? 56 : 53, shot)
+      cam.position.lerp(subject.set(x + side, eye, -s + back), shot)
+      target.lerp(subject.set(x + launch.dx * 0.5, y + 3.85, -s), shot)
+      visible = riders.map((other) => {
+        const car = (drops[cars++] ??= createDrop(scene, true))
+        car.update(launch, other.x, other.y, other.s)
+        return {
+          ...other,
+          x: other.x + launch.dx,
+          y: other.y + launch.lift,
+          air: launch.lift,
+          shock: launch.shock,
+          dropTilt: launch.tilt,
+        }
+      })
+    }
+    for (let i = cars; i < drops.length; i++) drops[i].update(null)
+    Object.assign(views[index], {
+      lastId: r.id,
+      lastTime: time,
+      previous: preview ? -100 : s,
+      heading,
+      bank,
+      grade,
+      soar,
+    })
     if (shift) bias = far ? 0 : 0.18
     cam.lookAt(target)
     if (pitchSea || rollSea) cam.rotateX(pitchSea).rotateZ(rollSea)
@@ -222,12 +283,12 @@ export function makeView(canvas, tags) {
       )
     else if (bias) cam.setViewOffset(innerWidth, innerHeight, innerWidth * bias, 0, innerWidth, innerHeight)
     cam.updateProjectionMatrix()
-    world.update(s, time, x, y, riders)
-    models.update(riders, slides, time, r.id)
+    world.update(s, time, x, y, riders, index)
+    models.update(visible, slides, time, r.id)
     water.update(riders, time, renderer, cam)
     const moving = !cut && !reduced.matches && !wet && !preview && !clip && mode === 'race'
-    lens(scene, cam, subject.set(x, y, -s), time, blur && moving ? fast : 0, {
-      tier,
+    lens(scene, cam, subject.set(x, y + (launch?.lift ?? 0), -s), time, !split && blur && moving ? fast : 0, {
+      tier: split ? 0 : tier,
       tunnelSpeed: moving && !r.fall ? r.v : 0,
       fjordFilm: film && tier > 0,
       lamp,
@@ -239,11 +300,12 @@ export function makeView(canvas, tags) {
       splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
     })
     let used = 0
-    if (!clip && mode !== 'entry') {
+    if (!clip && mode !== 'entry' && !launch?.lift) {
       for (const other of riders) {
         if (other === r || other.dnf || Math.abs(other.s - s) > 78 || other.finish != null) continue
         label.set(other.x, other.y + 2.25, -other.s).project(cam)
         if (label.z < 0 || label.z >= 1 || Math.abs(label.x) > 0.95 || Math.abs(label.y) > 0.9) continue
+        if (split && (1 - Math.abs(label.x)) * width < 160) continue
         let node = tagNodes[used++]
         if (!node) {
           node = document.createElement('span')
@@ -258,7 +320,7 @@ export function makeView(canvas, tags) {
         node.style.setProperty('--dye', other.color)
         node.style.transform =
           'translate(' +
-          ((label.x + 1) * innerWidth) / 2 +
+          (index + (label.x + 1) / 2) * width +
           'px,' +
           ((1 - label.y) * innerHeight) / 2 +
           'px) translate(-50%,-100%)'
@@ -269,6 +331,7 @@ export function makeView(canvas, tags) {
   return {
     setCourse,
     draw,
+    drawSplit,
     get film() {
       return film
     },

@@ -1,11 +1,12 @@
 import { createSkiMix, filter } from '../ski-sound.js'
+import { intensity, makeApplause, stands } from './crowd.js'
 import { lips, popWindow, slope } from './physics.js'
 
 const { abs, floor, hypot, min, max, random, sign, sin } = Math
 const clamp = (x) => min(1, max(0, x))
 
 export function makeAudio() {
-  let ctx, master, bus, ski, rush, bell
+  let ctx, master, bus, ski, rush, bell, applause
   let muted = false,
     run,
     phase,
@@ -36,6 +37,7 @@ export function makeAudio() {
         .connect(comp)
         .connect(master)
         .connect(ctx.destination)
+      applause = makeApplause(ctx)
       ski = createSkiMix(ctx, bus, comp)
       rush = ski.bed(ski.air, 1.4)
       // Use the same on-snow recording as Frikjøring. The granular bed
@@ -129,7 +131,8 @@ export function makeAudio() {
     strike(ski.air, 0.29 * force, 1, 0.054, pan * 0.4, [1590 * pitch, 320, 0.32, 0.058, 0.82, -pan])
   }
 
-  function land(result) {
+  function land(r) {
+    const result = r.results.at(-1)
     impact = ctx.currentTime
     if (result.crash) {
       strike(ski.rubber, 0.76, 0.87)
@@ -152,6 +155,8 @@ export function makeAudio() {
     if (multiplier >= 1.5) notes.push(1047)
     if (multiplier >= 2) notes.push(1319)
     chime(notes, 0.14, 0.095)
+    const level = intensity(result)
+    strike(applause(level, r.s - stands[r.results.length - 1], r.v), 0.34 + 0.27 * level)
   }
 
   function motion(r, flying) {
@@ -193,7 +198,7 @@ export function makeAudio() {
           strike(ski.latch, 0.28)
           chime([392, 784], 0.17, 0.025)
         }
-        if (r.results.length > landed) land(r.results.at(-1))
+        if (r.results.length > landed) land(r)
         const cue = motion(r, flying)
         if (cue && !inWindow) strike(ski.latch, 0.35, 1.25)
         inWindow = cue
