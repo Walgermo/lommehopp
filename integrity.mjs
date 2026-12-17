@@ -130,18 +130,46 @@ export function protection(boards, now, adminHash, season = '') {
       reasons: [],
     }))
   }
+  // Derive the combined board from the moderated, current-rules mountain boards.
+  // Retain only public fields. Blob versions let warm instances skip unchanged
+  // mountains across periods, even when a different instance moderated a run.
+  const mountains = new Map()
+  async function allMountains() {
+    const folder = boardKey('tur3-')
+    const entries = []
+    for await (const entry of vault.keys(folder, { withVersion: true })) {
+      if (/^[1-9]\d{5}$/.test(entry.key)) entries.push(entry)
+    }
+    async function load({ key, version }) {
+      const cached = mountains.get(key)
+      if (version && cached?.version === version) return cached.rows
+      const board = await vault.read(folder + key)
+      const rows = (board ?? []).filter(r => r.status === 'live').map(({ name, day, ms, jumpCm }) => ({
+        name, day, ms, jumpCm, status: 'live', seed: Number(key),
+      }))
+      if (version && board) mountains.set(key, { version, rows })
+      return rows
+    }
+    // Bound parallel reads on cold starts. Never truncate a mountain before deduplication.
+    const groups = []
+    for (let i = 0; i < entries.length; i += 6)
+      groups.push(...await Promise.all(entries.slice(i, i + 6).map(load)))
+    return groups.flat()
+  }
   async function list(kind, board, from, to, distance = false) {
-    const rows = await snapshot(kind, board)
+    const combined = kind === 'tur3'
+    const rows = combined ? await allMountains() : await snapshot(kind, board)
     const field = distance ? 'jumpCm' : 'ms'
     const ranked = best(rows, kind, from, to, field)
     // Count the whole Oslo day, even on the week/all-time tabs and beyond the visible 100.
     const playersToday = from === to ? ranked.length : best(rows, kind, to, to, field).length
-    const scores = ranked.slice(0, 100).map(({ name, ms, details, jumpCm }) => ({
+    const scores = ranked.slice(0, 100).map(({ name, ms, details, jumpCm, seed }) => ({
       name,
       ms: distance ? jumpCm : ms,
       details,
+      ...(combined && { seed }),
     }))
-    return { scores, playersToday }
+    return { scores, playersToday, ...(combined && { players: ranked.length }) }
   }
   async function submit(req, data, { sport, seed, kind, board, day }, validate) {
     const { scope, owner, nameKey, model, start } = await bind(req, data, sport, seed)

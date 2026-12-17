@@ -124,6 +124,8 @@ test('Moderator can review both daily records and hiding one preserves the other
   assert.equal(res.status, 200)
   const list = await (await fetch(new URL('/api/scores' + query + '&scoring=distance', res.url))).json()
   assert.deepEqual(list.scores, [{ name: skier.name, ms: 376 }])
+  const combined = await fetch(new URL('/api/scores?sport=tur&scope=all&scoring=distance', res.url))
+  assert.deepEqual((await combined.json()).scores, [{ name: skier.name, ms: 376, seed: 123456 }])
 })
 
 test('Every verified run counts once, including ties, falls and retries after a lost response', async (t) => {

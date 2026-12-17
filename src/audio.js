@@ -387,6 +387,10 @@ export function gateWind(jump, free, x) {
   beds[10]((free ? 0.032 : 0.052) * gust, 1040 + 430 * gust, 0.74 + 0.13 * gust, -pan, 0.29)
   moving = true
 }
+export function workshopBus() {
+  return enabled && bus
+}
+
 export function leaveGate() {
   if (!ctx) return
   beds[9](0, 0, 1, 0, 0.32)

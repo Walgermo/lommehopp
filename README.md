@@ -48,8 +48,8 @@ Tap **Trykk for å starte** or press **Enter**. Choose a preview by tapping it o
 <summary>Scoring, wind and the crash leaderboard</summary>
 
 - **Hoppbakke** rewards distance, style and wind compensation. Start at gate 10 and aim to push about 10 cm before the edge. The red 3 m line earns 60 distance points. Each centimetre adds or costs 0.3 points. Five judges score your takeoff, flight and landing. The middle three marks count. Only upright landings qualify.
-- **Frikjøring** gets a new mountain at midnight in Oslo. Share its six-digit code to ride the same terrain. Each mountain has separate points and **Lengste hopp** rankings, so a shorter run can still win the longest landed jump.
-- **Triksparken** launches the toy automatically. Tap **Sats** or Space in the last 0.35 seconds before a lip for extra airtime. A flip earns 500 points, a full spin 350, combining both adds 250 and varying a previous successful trick adds 150. Perfect landings earn 25% extra. Land consecutive tricks to raise the multiplier to 1.5× and then 2×. A fall or straight jump breaks the streak. Watch the crowd along the runout. More spectators clap as you land cleaner, harder combinations.
+- **Frikjøring** gets a new mountain at midnight in Oslo. Share its six-digit code to ride the same terrain. Each mountain has separate points and **Lengste hopp** rankings, so a shorter run can still win the longest landed jump. **Dette fjellet** shows the current mountain. Weekly and all-time rankings start on **Alle fjell**, with the best result per name across mountains.
+- **Triksparken** launches the toy automatically. Tap **Sats** or Space in the last 0.35 seconds before a lip for extra airtime. A flip earns 500 points, a full spin 350, combining both adds 250 and varying a previous successful trick adds 150. A half spin earns 175 points. Land a trick backwards and keep riding switch into the next jump. You need straighter skis on touchdown, and a steady or perfect switch landing earns 20% extra. Perfect landings also earn 25% extra. Land consecutive tricks to raise the multiplier to 1.5× and then 2×. A fall or straight jump breaks the streak. Watch the crowd along the runout. More spectators clap as you land cleaner, harder combinations.
 - **Beste fall** is one crash leaderboard across Fjellside, Hoppbakke and Frikjøring. The game measures tumble distance, rotation, impact speed, height and distance in the air after the crash. A qualifying headfirst impact multiplies the score by **1.5**.
 
 </details>
@@ -103,7 +103,7 @@ Open the jumper selector at the start to try all seven designs, from the woolly 
 
 ## Dress your jumper
 
-Open **Skistua** before a run. Change the suit, helmet, goggles, headlamp, gloves, boots, bindings and skis. Save up to three outfits locally and select **Bruk hopper**. Guests have access to every public course, leaderboard and original outfit.
+Open **Skistua** before a run. Drag to rotate the skier. Pinch, scroll or use the magnifying glass to zoom in. Change the suit, helmet, goggles, headlamp, gloves, boots, bindings and skis. Save up to three outfits locally and select **Bruk hopper**. Guests have access to every public course, leaderboard and original outfit.
 
 Choose **Meny → Profil** to register using a private player code. Copy it somewhere safe. It is the only way to restore the profile on another device. New verified bests and the wardrobe sync across devices. The first result, three disciplines and three daily goals each unlock a cosmetic color.
 
@@ -116,7 +116,7 @@ Self-hosters can use the existing SQLite server or [configure Supabase](SERVER.m
 - [Three.js](src/scene.js) and [GLSL](src/snow.glsl) render snow, tracks and changing light. [Web Audio](src/sluff-sound.js) positions moving snow relative to the jumper.
 - [The server](server.mjs) replays signed attempts from the start position and timed inputs. It calculates scores independently and can hold unusual results for [review](SERVER.md#resultatkontroll).
 
-Press **T** at the start to see daily, weekly and all-time rankings. Every verified result is saved. Each leaderboard shows the best result per nickname for up to 100 players. Expand **Spillere i dag** to see today’s runs by mode, counted in Oslo time. **D** shares a challenge without your nickname. To move your nickname to another browser, open the trophy, edit your nickname and choose **Flytt spiller**. Keep the transfer code private and save it before clearing browser data.
+Press **T** at the start to see daily, weekly and all-time rankings. Every verified result is saved. Each leaderboard shows the best result per nickname for up to 100 players. Expand **Hele spillet i dag** to see today’s runs by mode, counted in Oslo time. **D** shares a challenge without your nickname. To move your nickname to another browser, open the trophy, edit your nickname and choose **Flytt spiller**. Keep the transfer code private and save it before clearing browser data.
 
 ## Run locally
 

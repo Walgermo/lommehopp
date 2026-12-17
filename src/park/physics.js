@@ -107,13 +107,17 @@ function ski(r) {
 }
 
 const assist = 0.235
-const aligned = (turns) => abs(turns - round(turns)) <= assist
-function rotate(turns, rate, direction, limit) {
+// Half turns land switch. Give them a narrower catch so a quarter turn
+// doesn't automatically turn into a safe landing as rotation slows.
+const nearestSpin = (turns) => round(turns * 2) / 2
+const aligned = (turns, target) => abs(turns - target) <= (Number.isInteger(target) ? assist : 0.145)
+const switchBonus = 20
+function rotate(turns, rate, direction, limit, target = round(turns)) {
   if (direction) return rate + (direction * limit - rate) * 0.13
   // Opening up arrests the rotation, then gently guides the skis flat.
-  if (aligned(turns)) {
-    const target = max(-limit, min(limit, (round(turns) - turns) * 13))
-    return rate + (target - rate) * 0.35
+  if (aligned(turns, target)) {
+    const correction = max(-limit, min(limit, (target - turns) * 13))
+    return rate + (correction - rate) * 0.35
   }
   return rate * 0.85
 }
@@ -131,7 +135,7 @@ function fly(r, mask, dt) {
   // be released together. A sustained tuck speeds up subsequent spins.
   const tuck = smooth(max(0, min(1, (abs(r.flips) - 1) * 2)))
   const spinLimit = flip ? 1.1 + 0.34 * tuck : 1.28
-  r.spinRate = rotate(r.spins, r.spinRate, spin, spinLimit)
+  r.spinRate = rotate(r.spins, r.spinRate, spin, spinLimit, nearestSpin(r.spins))
   r.flips += r.flipRate * dt
   r.spins += r.spinRate * dt
   // Grade where each key was released, before the assist levels the skis.
@@ -141,8 +145,8 @@ function fly(r, mask, dt) {
   r.pitch = r.basePitch + tilt + tau * r.flips
   r.yaw = r.baseYaw + tau * r.spins
   const flips = round(r.flips) || 0,
-    spins = round(r.spins) || 0
-  r.ready = Boolean(flips || spins) && aligned(r.flips) && aligned(r.spins)
+    spins = nearestSpin(r.spins) || 0
+  r.ready = Boolean(flips || spins) && aligned(r.flips, flips) && aligned(r.spins, spins)
   r.trick = describe(flips, spins)
   r.pending = value(r, flips, spins).points
   if (r.air <= 0 && r.flight > 0) land(r, flips, spins)
@@ -166,15 +170,23 @@ function value(r, flips, spins) {
 }
 
 function land(r, flips, spins) {
-  const error = max(abs(flips - r.flips), abs(spins - r.spins))
+  const heading = r.baseYaw + tau * spins
+  const backwards = Math.cos(heading) < 0
+  // Less room for error in the blind landing. Keep the same flip timing.
+  const yawTolerance = backwards ? 0.8 : 1
+  const error = max(abs(flips - r.flips), abs(spins - r.spins) / yawTolerance)
   const rate = max(abs(r.flipRate), abs(r.spinRate))
   const crash = error > 0.145 || (error > 0.085 && rate > 0.9)
-  const release = max(abs(flips - r.flipRelease), abs(spins - r.spinRelease))
+  const release = max(abs(flips - r.flipRelease), abs(spins - r.spinRelease) / yawTolerance)
   const clean = release <= 0.135 && error < 0.022 && rate < 0.24
   const stable = release <= 0.205 && error < 0.078 && rate < 0.75
   const { points: raw, variety } = value(r, flips, spins)
-  const points = crash ? 0 : round(raw * (clean ? 1.25 : stable ? 1 : 0.6))
+  const bonus = backwards && stable && raw > 0 ? switchBonus : 0
+  const points = crash ? 0 : round(raw * (clean ? 1.25 : stable ? 1 : 0.6) * (1 + bonus / 100))
   const quality = crash ? 'Fall' : !raw ? 'Rett hopp' : clean ? 'Perfekt' : stable ? 'Stødig' : 'Ustø'
+  // A successful landing keeps its heading through the next takeoff.
+  // After tumbling, recover pointing downhill.
+  r.baseYaw = crash ? tau * round(heading / tau) : heading
   r.results.push(
     Object.freeze({
       points,
@@ -182,6 +194,8 @@ function land(r, flips, spins) {
       label: r.trick,
       multiplier: r.combo,
       crash,
+      backwards: !crash && backwards,
+      switchBonus: bonus,
       flips,
       spins,
       pop: r.pop,
@@ -192,7 +206,6 @@ function land(r, flips, spins) {
   r.combo = points ? min(2, r.combo + 0.5) : 1
   r.crash = crash ? tumbleTime : 0
   r.basePitch += tau * (flips - (crash ? 1 : 0))
-  r.baseYaw += tau * spins
   r.pitchError = r.pitch - r.basePitch - atan(slope(r.s))
   r.yawError = r.yaw - r.baseYaw
   r.landedAt = r.tick

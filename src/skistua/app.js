@@ -219,8 +219,11 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     }
   }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const pointers = new Map()
+  const maxZoom = 2.1
   let angle = -2.09,
-    drag,
+    zoom = 1,
+    targetZoom = 1,
     spin = !reduced.matches,
     lit = true,
     press = 0,
@@ -228,6 +231,7 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
   function motor(on) {
     spin = on
     const b = $('motor')
+    b.toggleAttribute('data-spinning', on)
     b.title = on ? 'Stopp rotasjonen' : 'Start rotasjonen'
     b.setAttribute('aria-label', b.title)
     hold = 0
@@ -254,24 +258,55 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
   }
   $('prev').onclick = () => turn(-Math.PI / 4)
   $('next').onclick = () => turn(Math.PI / 4)
+  function zoomTo(value) {
+    targetZoom = Math.max(1, Math.min(maxZoom, value))
+    const b = $('zoom')
+    b.toggleAttribute('data-active', targetZoom > 1)
+    b.title = targetZoom > 1 ? 'Nullstill zoom' : 'Zoom inn'
+    b.setAttribute('aria-label', b.title)
+    hold = 2.5
+  }
+  $('zoom').onclick = () => zoomTo(targetZoom > 1 ? 1 : maxZoom)
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1
+      zoomTo(targetZoom * Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.002)))
+    },
+    { passive: false },
+  )
+  function gap() {
+    const [a, b] = pointers.values()
+    return Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))
+  }
   canvas.onpointerdown = (e) => {
-    if (e.button === 0) {
-      drag = e.clientX
-      canvas.setPointerCapture(e.pointerId)
-    }
+    if (e.button !== 0 || pointers.size >= 2) return
+    pointers.set(e.pointerId, e)
+    canvas.setPointerCapture(e.pointerId)
   }
   canvas.onpointermove = (e) => {
-    if (drag !== undefined && canvas.hasPointerCapture(e.pointerId)) {
-      turn(((e.clientX - drag) * 6.3) / panel.clientWidth)
-      drag = e.clientX
-    }
+    const last = pointers.get(e.pointerId)
+    if (!last) return
+    const before = pointers.size === 2 ? gap() : 0
+    pointers.set(e.pointerId, e)
+    if (before) zoomTo((targetZoom * gap()) / before)
+    else turn(((e.clientX - last.clientX) * 6.3) / panel.clientWidth)
   }
-  canvas.onlostpointercapture = () => (drag = undefined)
+  canvas.onpointerup =
+    canvas.onpointercancel =
+    canvas.onlostpointercapture =
+      (e) => {
+        pointers.delete(e.pointerId)
+      }
   canvas.onkeydown = (e) => {
-    if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
-      turn(e.key === 'ArrowLeft' ? -0.17 : 0.17)
-      e.preventDefault()
-    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') turn(e.key === 'ArrowLeft' ? -0.17 : 0.17)
+    else if (e.key === '+' || e.key === '=') zoomTo(targetZoom + 0.25)
+    else if (e.key === '-') zoomTo(targetZoom - 0.25)
+    else if (e.key === '0') zoomTo(1)
+    else return
+    e.preventDefault()
   }
   let loop, renderer
   async function studio() {
@@ -298,15 +333,18 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
       hold = Math.max(0, hold - dt)
       press = Math.max(0, press - dt)
       if (!reduced.matches) t += dt
-      if (spin && !hold && drag === undefined) angle -= (dt * Math.PI) / 18
+      if (spin && !hold && !pointers.size) angle -= (dt * Math.PI) / 18
+      zoom += (targetZoom - zoom) * (1 - Math.exp(-18 * dt))
+      if (reduced.matches || Math.abs(targetZoom - zoom) < 0.001) zoom = targetZoom
       const moving = gear.update(dt)
-      render(dt, angle, spin, press > 0 || $('motor').matches(':active'), lit, t, dirty || moving)
+      render(dt, angle, spin, press > 0 || $('motor').matches(':active'), lit, t, dirty || moving, zoom)
       dirty = moving
       if (location.hash === '#inspect') {
         const info = renderer.info
         window.__THREE_GAME_DIAGNOSTICS__ = {
           renderer: { calls: info.render.calls, triangles: info.render.triangles, ...info.memory },
           angle,
+          zoom,
           spin,
           moving,
           lit,
@@ -318,6 +356,10 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
   }
   function open() {
     if (game) {
+      zoomTo(1)
+      zoom = 1
+      hold = 0
+      sounds?.enter()
       const state = game.read()
       scope.querySelector('.editor').scrollTop = 0
       slots = state.slots
@@ -335,7 +377,7 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     console.error(e)
     $('fallback').hidden = false
     canvas.hidden = true
-    for (const el of scope.querySelectorAll('.spin,#tools,#motor')) el.style.display = 'none'
+    for (const el of scope.querySelectorAll('.spin,#tools,#motor,#zoom')) el.style.display = 'none'
     note('3D krever WebGL 2. Viser grunnmodell.')
   })
 
@@ -343,6 +385,7 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     open,
     current: () => current,
     close() {
+      pointers.clear()
       if ($('shelf').open) $('shelf').close()
       renderer?.setAnimationLoop(null)
       // Release the drawing buffer, retain one context for future visits.

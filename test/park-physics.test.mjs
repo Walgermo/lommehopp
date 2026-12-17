@@ -127,3 +127,68 @@ test('Samme tastelogg gir identisk resultat og sluttbildet fryses', () => {
   step(replay, 31)
   assert.deepEqual(replay, r)
 })
+
+test('180° beholder retningen gjennom neste hopp og tillater både 360° og 540° fra baklengs', () => {
+  for (const direction of [4, 8]) {
+    const sign = direction === 4 ? 1 : -1
+    const { r } = run((r, i) => {
+      if (i > 0 && r.flight && r.flight < 0.01) assert.ok(Math.cos(r.yaw) < -0.999)
+      return hold(direction, [0.44, 0.85, 1.23][i])(r)
+    })
+    assert.deepEqual(
+      r.results.map((j) => j.spins),
+      [sign * 0.5, sign, sign * 1.5],
+    )
+    assert.deepEqual(
+      r.results.map((j) => j.backwards),
+      [true, true, false],
+    )
+    assert.equal(r.results[0].points, Math.round(175 * 1.25 * 1.2))
+    assert.deepEqual(
+      r.results.map((j) => j.switchBonus),
+      [20, 20, 0],
+    )
+    assert.ok(r.results.every((j) => j.quality === 'Perfekt'))
+    assert.ok(Math.cos(r.yaw) > 0.999)
+  }
+})
+
+test('Baklengs gir ingen gratispoeng for rett hopp, og landing på tvers bryter serien', () => {
+  const { r } = run((r, i) => hold(4, [0.44, 0, 0.25][i])(r))
+  assert.deepEqual(
+    r.results.map((j) => j.quality),
+    ['Perfekt', 'Rett hopp', 'Fall'],
+  )
+  assert.equal(r.results[1].backwards, true)
+  assert.equal(r.results[1].switchBonus, 0)
+  assert.equal(r.score, r.results[0].points)
+  assert.ok(Math.cos(r.yaw) > 0.999)
+})
+
+test('Baklengs krever rettere ski. Bare stødig eller perfekt landing gir bonus', () => {
+  const results = [36, 40, 52].map((t) => run(hold(4, t / HZ)).r.results[0])
+  assert.deepEqual(
+    results.map((j) => [j.quality, j.switchBonus, j.points]),
+    [
+      ['Ustø', 0, 105],
+      ['Stødig', 20, 210],
+      ['Perfekt', 20, 263],
+    ],
+  )
+  function atContact(spins) {
+    const r = createRun()
+    Object.assign(r, {
+      s: 78,
+      air: 0.001,
+      y: height(78) + 0.001,
+      vy: -10,
+      flight: 1.8,
+      spins,
+      spinRelease: spins,
+    })
+    step(r, 0)
+    return r.results[0]
+  }
+  assert.equal(atContact(1 - 0.13).crash, false)
+  assert.equal(atContact(0.5 - 0.13).crash, true)
+})

@@ -177,14 +177,14 @@ function atmosphere(scene, time, light, canvas) {
         cool: layer('cool'),
         light,
         scale: { value: new T.Vector2(1, 1) },
-        shift: { value: 0 },
+        shift: { value: new T.Vector2() },
       },
       depthTest: false,
       depthWrite: false,
       vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-      fragmentShader: `varying vec2 v;uniform sampler2D warm,cool;uniform float light,shift;uniform vec2 scale;
+      fragmentShader: `varying vec2 v;uniform sampler2D warm,cool;uniform float light;uniform vec2 shift,scale;
     void main(){
-     vec2 p=(v-vec2(shift,.5))*scale+.5;
+     vec2 p=(v-shift)*scale+.5;
      vec3 col=mix(texture2D(cool,p).rgb,texture2D(warm,p).rgb,light);
      col*=1.-smoothstep(.47,.64,abs(p.x-.5));
      gl_FragColor=vec4(col,1.);
@@ -348,6 +348,8 @@ export function workshop(canvas, control) {
     0.014,
   )
   shade.rotation.x = -pi / 2
+  let view,
+    magnification = 1
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
@@ -356,18 +358,39 @@ export function workshop(canvas, control) {
     const scale = Math.max(1, (0.365 * h) / cx)
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8, Math.sqrt(2900000 / (w * h))))
     renderer.setSize(w, h, false)
-    camera.setViewOffset(w * scale, h * scale, (w * scale) / 2 - cx, (h * (scale - 1)) / 2, w, h)
-    bg.shift.value = cx / w
-    bg.scale.value.set((w / (h * aspect)) * scale, scale)
+    view = { w, h, cx, scale }
+    project(magnification)
+  }
+  function project(requested) {
+    magnification = requested
+    const { w, h, cx, scale } = view
+    // Short touch viewports have controls above and below the skier.
+    // Reframe the helmet and boots together as the camera moves closer.
+    const zoom = 1 + (requested - 1) * T.MathUtils.clamp((h - 145) / 300, 0.38, 1)
+    const cy = 0.5 + (requested - 1) * 0.075
+    camera.zoom = zoom
+    camera.setViewOffset(w * scale, h * scale, (w * scale) / 2 - cx, h * (scale / 2 - cy), w, h)
+    bg.shift.value.set(cx / w, 1 - cy)
+    bg.scale.value.set(((w / (h * aspect)) * scale) / zoom, scale / zoom)
     const key = switcher.frame.position.clone().project(camera)
+    const top = (1 - key.y) * h * 0.5
+    const size = Math.max(44, (h * 0.09 * zoom) / scale)
+    // When the physical button leaves the frame, keep rotation accessible.
+    const floating = top + size / 2 > h * 0.95 - 44 && zoom > 1.01
+    control.toggleAttribute('data-floating', floating)
+    if (floating) {
+      control.removeAttribute('style')
+      return
+    }
     control.style.left = cx + 'px'
-    control.style.top = (1 - key.y) * h * 0.5 + 'px'
-    control.style.width = control.style.height = Math.max(44, (h * 0.09) / scale) + 'px'
+    control.style.top = top + 'px'
+    control.style.width = control.style.height = size + 'px'
   }
   new ResizeObserver(resize).observe(canvas)
   resize()
   let oldAngle
-  function render(dt, angle, spin, pressed, lit, clock, dirty) {
+  function render(dt, angle, spin, pressed, lit, clock, dirty, zoom) {
+    if (view && magnification !== zoom) project(zoom)
     time.value = clock
     const glow = 0.977 + 0.013 * Math.sin(clock * 0.72) + 0.01 * Math.sin(clock * 1.32)
     light.value = T.MathUtils.damp(light.value, lit ? glow : 0, 6, dt)

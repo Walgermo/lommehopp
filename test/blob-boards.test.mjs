@@ -16,7 +16,7 @@ function store() {
     async list({ prefix, cursor }) {
       const paths = [...objects.keys()].filter((key) => key.startsWith(prefix)).sort()
       const i = Number(cursor) || 0
-      const blobs = paths.slice(i, i + 1).map((pathname) => ({ pathname }))
+      const blobs = paths.slice(i, i + 1).map((pathname) => ({ pathname, etag: objects.get(pathname).etag }))
       return { blobs, hasMore: i + 1 < paths.length, cursor: String(i + 1) }
     },
     async get(key, opts) {
@@ -213,4 +213,69 @@ test('New season isolates historical and verified ranks while retaining names an
   assert.equal((await ranks(fresh)).length, 1)
   assert.deepEqual(await ranks(old), original)
   assert.ok(await open().race.known(6400))
+})
+
+test('Alle fjell samler gjeldende sesong og regelsett før rangering og respekterer moderering', async (t) => {
+  const open = store()
+  const storage = open()
+  const handler = createHandler({ storage, season: 'winter', now: () => Date.parse('2026-12-17T12:00Z') })
+  const server = createServer(handler)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.close()
+    handler.close()
+  })
+  const url = 'http://127.0.0.1:' + server.address().port + '/api/scores?'
+  const query = 'sport=tur&scope=all&period='
+  const read = async (period) => {
+    const res = await fetch(url + query + period)
+    assert.equal(res.status, 200)
+    return res.json()
+  }
+  const row = (name, ms, jumpCm, day = '2026-12-17', status = 'live') => ({
+    name,
+    ms,
+    jumpCm,
+    day,
+    status,
+    owner: 'private',
+    details: { secret: true },
+  })
+  const prefix = 'seasons/winter/boards/'
+  const first = prefix + 'tur3-123456'
+  await storage.vault.update(first, () => [
+    row('Pia', 100, 220),
+    row('Bo', 150, 0, '2026-12-14'),
+    row('Lea', 170, 20, '2026-12-13'),
+    row('Hidden', 300, 500, undefined, 'hidden'),
+    row('Pending', 301, 510, undefined, 'pending'),
+  ])
+  await storage.vault.update(prefix + 'tur3-654321', () => [row('PIA', 120, 180)])
+  for (const key of ['boards/tur3-123456', prefix + 'tur3-1234567', prefix + 'tur-123456'])
+    await storage.vault.update(key, () => [row('Wrong', 999, 999)])
+  const pia = { name: 'PIA', ms: 120, seed: 654321 }
+  assert.deepEqual(await read('day'), { players: 1, playersToday: 1, scores: [pia] })
+  assert.deepEqual(await read('week'), {
+    players: 2,
+    playersToday: 1,
+    scores: [{ name: 'Bo', ms: 150, seed: 123456 }, pia],
+  })
+  assert.deepEqual((await read('week&scoring=distance')).scores, [{ name: 'Pia', ms: 220, seed: 123456 }])
+  assert.equal((await read('all')).players, 3)
+  await open().vault.update(first, (rows) =>
+    rows.map((r) => (r.name === 'Bo' ? { ...r, status: 'hidden' } : r)),
+  )
+  assert.deepEqual((await read('week')).scores, [pia])
+  await open().vault.update(prefix + 'tur3-111111', () =>
+    Array.from({ length: 101 }, (_, i) => row('N' + i, i + 1, 10)),
+  )
+  const result = await read('week')
+  assert.equal(result.scores.length, 100)
+  assert.equal(result.players, 102)
+  assert.equal(result.playersToday, 102)
+  assert.deepEqual(result.scores[0], pia)
+  for (const invalid of ['sport=race&scope=all', query + 'day&scoring=fall', 'sport=tur&scope=bad'])
+    assert.equal((await fetch(url + invalid)).status, 400)
+  assert.equal((await fetch(url + query + 'week', { method: 'POST' })).status, 400)
 })

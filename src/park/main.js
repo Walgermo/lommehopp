@@ -258,6 +258,10 @@ function pulse(el) {
 function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value
 }
+function landingLabel(result) {
+  if (!result.backwards) return result.quality
+  return result.quality + ' · Baklengs' + (result.switchBonus ? ' +' + result.switchBonus + ' %' : '')
+}
 function hud() {
   position()
   const i = r.results.length
@@ -283,7 +287,7 @@ function hud() {
     )
   } else if (recent) {
     $('trick').className = landed.crash ? 'miss' : landed.points ? 'good' : ''
-    text('move', landed.quality)
+    text('move', landingLabel(landed))
     text(
       'reward',
       landed.crash
@@ -339,7 +343,7 @@ function finish() {
   $('total').textContent = num(r.score) + ' p'
   $('jumps').replaceChildren(
     ...r.results.map((j) =>
-      row(j.label, j.quality + ' · ×' + num(j.multiplier) + (j.variety ? ' · Variasjon' : ''), j.points),
+      row(j.label, landingLabel(j) + ' · ×' + num(j.multiplier) + (j.variety ? ' · Variasjon' : ''), j.points),
     ),
   )
   $('status').textContent = 'Lagrer på topplisten …'

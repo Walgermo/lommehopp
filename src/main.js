@@ -322,12 +322,14 @@ addEventListener('pageshow', (event) => {
 })
 $('choose').onclick = async () => {
   clear()
+  // The scene loop sleeps while the workshop is open. Fade its looping wind first.
+  sound.ambience()
   collection.showModal()
   collection.scrollTop = 0
   if (workshop) return workshop.open()
   try {
     const { createWorkshop } = await import('./skistua.js')
-    if (collection.open && !workshop) workshop = createWorkshop(collection)
+    if (collection.open && !workshop) workshop = createWorkshop(collection, sound.workshopBus)
   } catch (error) {
     console.error(error)
     collection.querySelector('span').textContent = 'Kunne ikke åpne Skistua. Lukk og prøv igjen.'
@@ -853,12 +855,6 @@ let activeBoard = currentBoard,
 function setBoard(type, period = 'day') {
   boardMode = type
   for (const el of all('[data-board]')) el.setAttribute('aria-pressed', String(el.dataset.board === type))
-  $('boardCourse').textContent =
-    type === 'fall'
-      ? 'Beste fall · Alle grener'
-      : type === 'legacy'
-        ? 'Hagehoppet · Tidligere lengderekorder'
-        : activeBoard.course
   document.querySelector('#board small').textContent =
     type === 'fall'
       ? 'Beste fall per navn · Norsk tid'
@@ -928,20 +924,28 @@ function fitKeyboard() {
 $('player').addEventListener('toggle', fitKeyboard)
 window.visualViewport?.addEventListener('resize', fitKeyboard)
 window.visualViewport?.addEventListener('scroll', fitKeyboard)
-let request = 0
+const mountainScope = $('mountainScope')
+let request = 0, selectedPeriod
+mountainScope.onchange = () => loadBoard(selectedPeriod)
 async function loadBoard(period) {
+  if (period !== selectedPeriod) mountainScope.value = period === 'day' ? 'current' : 'all'
+  selectedPeriod = period
   const token = ++request,
     box = $('rows')
   all('[data-tab]').forEach((el) => el.setAttribute('aria-pressed', el.dataset.tab === period))
   const { sport, competition, rankingQuery, fallQuery } = activeBoard
-  const query =
-    boardMode === 'distance'
-      ? competition + '&scoring=distance'
-      : boardMode === 'fall'
-        ? fallQuery
-        : boardMode === 'legacy'
-          ? competition
-          : rankingQuery
+  mountainScope.hidden = sport !== 'tur' || boardMode === 'fall'
+  const combined = !mountainScope.hidden && mountainScope.value === 'all'
+  $('boardCourse').textContent =
+    boardMode === 'fall'
+      ? 'Beste fall · Alle grener'
+      : boardMode === 'legacy'
+        ? 'Hagehoppet · Tidligere lengderekorder'
+        : combined ? 'Frikjøring' : activeBoard.course
+  let query = combined ? '?sport=tur&scope=all' : rankingQuery
+  if (boardMode === 'distance') query = (combined ? query : competition) + '&scoring=distance'
+  else if (boardMode === 'fall') query = fallQuery
+  else if (boardMode === 'legacy') query = competition
   $('listCount').textContent = ''
   box.textContent = 'Henter resultater …'
   try {
@@ -949,8 +953,10 @@ async function loadBoard(period) {
       cache: 'no-store',
     })
     if (!res.ok) throw Error()
-    const { scores, playersToday } = await res.json()
+    const { scores, playersToday, players } = await res.json()
     if (token !== request) return
+    if (combined && Number.isInteger(players))
+      $('boardCourse').textContent = 'Frikjøring · ' + players + (players === 1 ? ' spiller' : ' spillere')
     $('listCount').textContent = Number.isInteger(playersToday) ? 'På denne listen i dag: ' + playersToday : ''
     box.scrollTop = 0
     box.textContent = scores.length
@@ -966,7 +972,7 @@ async function loadBoard(period) {
               : 'Ingen tider ennå. Bli den første i mål!'
     const nick = playerName.toLowerCase()
     let rank = 0
-    scores.forEach(({ name, ms, details }, i) => {
+    scores.forEach(({ name, ms, details, seed }, i) => {
       if (ms !== scores[i - 1]?.ms) rank = i + 1
       const row = document.createElement('div')
       row.className = 'row'
@@ -983,6 +989,12 @@ async function loadBoard(period) {
           : boardMode === 'fall'
             ? ms + ' p'
             : clock(ms, sport)
+      if (combined && validSeed(seed)) {
+        const hill = document.createElement('span')
+        hill.className = 'mountainName'
+        hill.textContent = mountainName(seed) + ' · ' + seed
+        row.append(hill)
+      }
       if (details) boardLine(row, details, boardMode === 'fall')
       box.append(row)
     })
@@ -995,6 +1007,7 @@ all('[data-tab]').forEach((b) => (b.onclick = () => loadBoard(b.dataset.tab)))
 function openBoard(board) {
   clear()
   activeBoard = board
+  selectedPeriod = undefined
   const { sport } = board
   document.querySelector('[data-board=normal]').textContent =
     sport === 'jump' ? 'Hoppoeng' : sport === 'race' ? 'Fjellside' : 'Frikjøring'
@@ -1020,7 +1033,7 @@ async function showToday() {
     if (!res.ok) throw Error()
     const { rounds, players, partial } = await res.json()
     const total = rounds.race + rounds.jump + rounds.tur + (rounds.park ?? 0)
-    $('todaySummary').textContent = 'Spillere i dag: ' + players + ' · Runder: ' + total
+    $('todaySummary').textContent = 'Hele spillet i dag · ' + players + (players === 1 ? ' spiller' : ' spillere') + ' · ' + total + (total === 1 ? ' runde' : ' runder')
     for (const mode of ['race', 'jump', 'tur', 'park']) $(mode + 'Count').textContent = rounds[mode] ?? 0
     $('statsNote').textContent = 'Alle grener · Norsk tid' + (partial ? ' · Delvis historikk fra før oppdateringen' : '')
     stats.hidden = false

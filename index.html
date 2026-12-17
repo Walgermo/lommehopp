@@ -417,7 +417,13 @@
         <button data-board="fall" aria-pressed="false">Beste fall</button>
         <button data-board="legacy" aria-pressed="false" hidden>Lengdearkiv</button>
       </div>
-      <div id="boardCourse"></div>
+      <div class="boardFilter">
+        <div id="boardCourse"></div>
+        <select id="mountainScope" aria-label="Velg fjell for topplisten" hidden>
+          <option value="current">Dette fjellet</option>
+          <option value="all">Alle fjell</option>
+        </select>
+      </div>
       <div id="tabs" role="group" aria-label="Periode">
         <button data-tab="day">I dag</button><button data-tab="week">Denne uka</button
         ><button data-tab="all">Alle tider</button>

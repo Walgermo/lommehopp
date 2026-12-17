@@ -19,7 +19,9 @@
 
 <section id="studio" aria-label="Prøv skihopperbyggeren">
   <div id="scene"><div hidden id="studioMaps" data-warm="data:image/webp;base64,@@warm" data-cool="data:image/webp;base64,@@cool"></div>
-    <div id="viewport"><img id="fallback" alt="Moderne lekehopper" hidden><canvas id="toy" aria-label="Dra for å snu hopperen eller bruk venstre og høyre piltast" tabindex="0"></canvas><button id="motor" aria-label="Stopp rotasjonen" title="Stopp rotasjonen"></button></div>
+    <div id="viewport"><img id="fallback" alt="Moderne lekehopper" hidden><canvas id="toy" aria-label="Dra eller bruk piltastene for å snu. Zoom med to fingre, musehjulet eller pluss og minus." tabindex="0"></canvas><button id="motor" aria-label="Stopp rotasjonen" title="Stopp rotasjonen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12"/><path d="M7 5v14l11-7z"/></svg></button>
+      <button id="zoom" aria-label="Zoom inn" title="Zoom inn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path d="M10 7v6"/></svg></button>
+    </div>
     <div class="spin"><button id="prev" aria-label="Snu mot venstre"><svg><use href="#left"/></svg></button><span><svg><use href="#rotation"/></svg>Dra for å snu</span><button id="next" aria-label="Snu mot høyre"><svg class="flip"><use href="#left"/></svg></button></div>
     <div id="tools"><button id="light" aria-pressed="true" aria-label="Arbeidslys" title="Arbeidslys"><svg><use href="#bulb"/></svg></button><button id="try"><svg><use href="#jump"/></svg>Test landing</button></div>
   </div>

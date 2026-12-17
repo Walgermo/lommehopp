@@ -151,6 +151,8 @@ try {
       await tap('[data-tab=' + period + ']')
       await p.locator('.row.mine').waitFor()
       assert.equal(await p.textContent('.row.mine span'), 'Mobiltest')
+      if (q.startsWith('?fri=') && period !== 'day')
+        assert.match(await p.textContent('.row.mine .mountainName'), / · 123456$/)
     }
     await tap('#board .x')
     await tap('#replay')

@@ -272,6 +272,30 @@ function gestures({ parts, joints }) {
   }
 }
 
+// Bend only the park rider's copy. The other modes share the original
+// Blender meshes. Keep the bindings flat and lift the tail ~half a nose.
+function twinTips(ski) {
+  if (ski.userData.twinTips) return
+  ski.userData.twinTips = true
+  ski.traverse((mesh) => {
+    if (!mesh.isMesh) return
+    const geometry = (mesh.geometry = mesh.geometry.clone())
+    const { position, normal } = geometry.attributes
+    const n = new T.Vector3()
+    for (let i = 0; i < position.count; i++) {
+      const d = position.getZ(i) - 0.76
+      if (d <= 0) continue
+      position.setY(i, position.getY(i) + 1.18 * d * d)
+      n.fromBufferAttribute(normal, i)
+      n.z -= 2.36 * d * n.y
+      n.normalize()
+      normal.setXYZ(i, n.x, n.y, n.z)
+    }
+    geometry.computeBoundingSphere()
+    geometry.computeBoundingBox()
+  })
+}
+
 export async function makeView(canvas) {
   const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -318,7 +342,7 @@ export async function makeView(canvas) {
   pivot.add(rider.root)
   scene.add(pivot)
   const contacts = [
-    new T.Vector3(0, 0.02, 1.16),
+    new T.Vector3(0, 0.005, 0.76),
     new T.Vector3(0, 0.03, -1.26),
     new T.Vector3(0, 1.53, -0.97),
     new T.Vector3(0, 1.24, -1.19),
@@ -330,6 +354,7 @@ export async function makeView(canvas) {
     if (outfitChanged && (phase === 'ready' || (phase === 'run' && !r.tick))) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)
+      twinTips(rider.parts.ski)
       rider.setColor(color)
       outfitChanged = false
     }
@@ -362,10 +387,12 @@ export async function makeView(canvas) {
     const grade = air
       ? lerp(r.launchTilt, Math.atan(slope(length)), ease(r.flight, 0, 1.25))
       : Math.atan(slope(s))
+    // Keep the boots over the simulated contact point in either direction.
+    const stance = 0.32 * lerp(cos(yaw), 1, soar)
     pivot.position.set(
       0,
-      y + 0.81 * cos(grade) + 0.32 * sin(grade),
-      -s + 0.81 * sin(grade) - 0.32 * cos(grade),
+      y + 0.81 * cos(grade) + stance * sin(grade),
+      -s + 0.81 * sin(grade) - stance * cos(grade),
     )
     // A missed landing can put the helmet or either end of the board
     // below the boots. Roll across those contacts instead of burying them.

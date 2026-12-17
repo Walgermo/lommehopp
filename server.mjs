@@ -422,8 +422,12 @@ export function createHandler({
         park = sport === 'park',
         endless = sport === 'tur'
       if (park && route === '/api/challenge') throw new Rejection(400, 'Triksparken har ingen duellkort.')
+      const scope = url.searchParams.get('scope')
+      const combined = scope === 'all' && endless && route === '/api/scores' && req.method === 'GET'
+      if (route.startsWith('/api/') && scope !== null && !combined)
+        throw new Rejection(400, 'Ugyldig fjellvalg.')
       const seed =
-        (endless || sport === 'fri') && route.startsWith('/api/')
+        (endless || sport === 'fri') && route.startsWith('/api/') && (!combined || url.searchParams.has('seed'))
           ? Number(url.searchParams.get('seed'))
           : undefined
       if (seed !== undefined && !validSeed(seed)) throw new Rejection(400, 'Ugyldig fjellkode.')
@@ -454,6 +458,7 @@ export function createHandler({
         !(scoring === 'fall' && route === '/api/scores' && !park)
       )
         throw new Rejection(400, 'Ukjent poengberegning.')
+      if (combined && scoring === 'fall') throw new Rejection(400, 'Beste fall gjelder alle grener.')
       const board =
         scoring && !distance
           ? boards?.[scoring]
@@ -549,7 +554,7 @@ export function createHandler({
         const from = dates(now())
         if (url.searchParams.get('stats') === 'today') return send(200, await guard.stats(from.day))
         if (!Object.hasOwn(from, period)) throw new Rejection(400, 'Ugyldig periode.')
-        return send(200, await guard.list(kind, board, from[period], from.day, distance))
+        return send(200, await guard.list(combined ? 'tur3' : kind, board, from[period], from.day, distance))
       }
       const data = await readJSON(req, endless)
       const result = await guard.submit(req, data, { sport, seed, kind, board, day: dates(now()).day }, () =>

@@ -3,6 +3,7 @@ import { workshopModels } from './jumper.js'
 import { storage, sessionOnly } from './storage.js'
 import { bodies, dyes, starter, readWardrobe, saveWardrobe, wardrobeKey } from './wardrobe.js'
 import { available, playable, playableWardrobe } from './wardrobe-play.js'
+import { benchEffects } from './skistua/sound.js'
 import { mountStudio } from './skistua/app.js'
 import layout from './skistua/studio.html?raw'
 import skin from './skistua/skin.css?inline'
@@ -79,7 +80,7 @@ function originals(scope, dialog) {
 
 // Isolate the bench's controls, SVG IDs and styles from the game HUD.
 // No workshop image, shader or canvas is loaded until the first visit.
-export function createWorkshop(dialog) {
+export function createWorkshop(dialog, output) {
   const scope = dialog.firstElementChild.attachShadow({ mode: 'open' })
   const $ = (id) => scope.getElementById(id)
   const header = `<header>
@@ -116,6 +117,7 @@ export function createWorkshop(dialog) {
   $('backToGame').focus({ preventScroll: true })
   const studio = mountStudio(scope, {
     loadModels: workshopModels,
+    sounds: benchEffects($('studio'), output),
     game: { dialog, available, playable, read, saveSlots },
   })
   $('wear').onclick = () => {

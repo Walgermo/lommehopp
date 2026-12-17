@@ -53,16 +53,19 @@ try {
   const { ms, rank, details } = await response.json()
   assert.ok(ms > 0 && ms === details.total)
   assert.equal(rank, 1)
+  assert.deepEqual(details.results.map((j) => j.backwards), [false, true, true])
   assert.deepEqual(
     details.results.map((j) => [j.flips, j.spins, j.multiplier]),
     [
       [1, 0, 1],
-      [0, 1, 1.5],
+      [0, 0.5, 1.5],
       [-1, -1, 2],
     ],
   )
   await page.waitForFunction(() => document.getElementById('status').textContent.startsWith('Lagret'))
   const points = async (selector) => Number((await page.textContent(selector)).replace(/\D/g, ''))
+  assert.equal(details.results[1].switchBonus, 20)
+  assert.match(await page.innerText('#results'), /Baklengs \+20 %/i)
   assert.equal(await points('#total'), ms)
   assert.equal(await points('#best'), ms)
   await page.click('#ranking')

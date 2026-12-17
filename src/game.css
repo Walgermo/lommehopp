@@ -1699,10 +1699,32 @@ dialog {
 #board > :not(#rows) {
   flex-shrink: 0;
 }
-#boardCourse {
-  color: #536b83;
+.boardFilter {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  color: #49617a;
   font-size: 15px;
   margin-bottom: 14px;
+}
+#mountainScope {
+  flex: none;
+  font: inherit;
+  font-size: 16px;
+  height: 44px;
+  padding: 0 8px;
+  background: #e1edfa;
+  border: 1px solid #b6cde6;
+  color: var(--ink);
+  border-radius: 11px;
+  cursor: pointer;
+}
+.mountainName {
+  grid-column: 2 / -1;
+  color: #47627f;
+  font-size: 14px;
+  margin-top: -6px;
 }
 #tabs button {
   white-space: nowrap;
@@ -2111,7 +2133,7 @@ body[data-mode='run'] #wind {
     width: 24px;
     height: 24px;
   }
-  #boardCourse {
+  .boardFilter {
     margin-bottom: 7px;
   }
   #board #rows {

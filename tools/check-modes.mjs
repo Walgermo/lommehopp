@@ -117,6 +117,28 @@ try {
     assert.ok((await p.innerText('#boardCourse')).startsWith(label))
     assert.equal(await p.isVisible('[data-board=distance]'), mode === 2)
     assert.equal(await p.isVisible('[data-board=legacy]'), mode === 1)
+    assert.equal(await p.isVisible('#mountainScope'), mode === 2)
+    if (mode === 2) {
+      async function checkScope(action, period, scope, scoring = null) {
+        const response = p.waitForResponse(r => r.url().includes('/api/scores?period=' + period))
+        await action()
+        const res = await response
+        assert.ok(res.ok())
+        const params = new URL(res.url()).searchParams
+        assert.equal(params.get('scope'), scope)
+        assert.equal(params.get('seed'), scope ? null : query.get('seed'))
+        assert.equal(params.get('scoring'), scoring)
+      }
+      await checkScope(() => p.click('[data-tab=week]'), 'week', 'all')
+      await checkScope(() => p.click('[data-board=distance]'), 'week', 'all', 'distance')
+      await checkScope(() => p.selectOption('#mountainScope', 'current'), 'week', null, 'distance')
+      await checkScope(() => p.click('[data-board=normal]'), 'week', null)
+      await checkScope(() => p.click('[data-tab=all]'), 'all', 'all')
+      await checkScope(() => p.click('[data-board=fall]'), 'all', null, 'fall')
+      assert.ok(await p.isHidden('#mountainScope'))
+      await p.click('[data-board=normal]')
+      await checkScope(() => p.click('[data-tab=day]'), 'day', null)
+    }
     await p.click('#board .x')
     await cards.first().waitFor()
     await cards.first().focus()
