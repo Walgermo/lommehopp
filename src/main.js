@@ -20,6 +20,7 @@ import { finishZoom, skateTime, slideAt, runoutTime } from './finish.js'
 import { graphics } from './graphics.js'
 import { photoMode } from './photo.js'
 import { setupRideMusic } from './music.js'
+import { createShowcase } from './showcase.js'
 import { makeScene } from './scene.js'
 import { dropFrame } from './drop.js'
 import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField } from './jump.js'
@@ -279,6 +280,8 @@ picker.addEventListener('toggle', updateMenuMix)
 gameMenu.addEventListener('toggle', updateMenuMix)
 const chooseMode = modePicker(picker, modes, quietMotion, showStart, showWelcome)
 const atPickerHome = home && !jump && !free
+const cycleLighting = storage.getItem('light') === 'sol' && !params.has('dag') && !params.has('vaer')
+let showcase, showcaseStart
 const openPickerOnLoad = atPickerHome && pickerHandoff && !reviewing
 if (atPickerHome) {
   document.querySelector('.brand').onclick = (event) => {
@@ -296,6 +299,7 @@ function enterGame(event) {
   sound.pauseMusic(false)
   sound.unlock()
   welcome.hidden = true
+  resized = true
   if (atPickerHome) chooseMode(event)
   else showStart()
 }
@@ -1636,21 +1640,38 @@ function loop(now) {
   resized = false
   const shot = broadcast?.shot ?? currentShot()
   const lift = mode === 'run' && acc < 0
-  const snowMix = scene.draw(
-    broadcast ? broadcast.frame : lift ? { ...r, y: r.y - 0.48 * (acc / 0.21) ** 2 } : r,
-    mode,
-    elapsed,
-    broadcast ? broadcast.post : post,
-    replay || !!broadcast,
-    frames,
-    shot,
-    mode === 'result' ? orbitTime : 0,
-    welcome.hidden && !picker.open ? pullback / 0.62 : 1,
-    null,
-    launch,
-  )
-  if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
-  sound.avalanche(snowMix, mode === 'coast' || shot === 'macro')
+  let demo
+  if (atPickerHome && !welcome.hidden && mode === 'ready' && !quietMotion.matches) {
+    if (!showcase) {
+      showcase = createShowcase()
+      showcaseStart = elapsed
+    }
+    demo = showcase(elapsed - showcaseStart)
+    if (!cycleLighting) demo.sky = null
+    welcome.style.setProperty('--fade', demo.fade)
+  } else if (showcase) {
+    showcase = null
+    welcome.style.removeProperty('--fade')
+  }
+  if (demo) {
+    scene.drawShowcase(demo, elapsed)
+  } else {
+    const snowMix = scene.draw(
+      broadcast ? broadcast.frame : lift ? { ...r, y: r.y - 0.48 * (acc / 0.21) ** 2 } : r,
+      mode,
+      elapsed,
+      broadcast ? broadcast.post : post,
+      replay || !!broadcast,
+      frames,
+      shot,
+      mode === 'result' ? orbitTime : 0,
+      welcome.hidden && !picker.open ? pullback / 0.62 : 1,
+      null,
+      launch,
+    )
+    if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
+    sound.avalanche(snowMix, mode === 'coast' || shot === 'macro')
+  }
   if (!loading.hidden) {
     loading.hidden = true
     document.body.classList.remove('booting')

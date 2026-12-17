@@ -1,12 +1,28 @@
+#profileLabel {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+#openProfile svg { flex: none; }
+@media (max-width: 355px) {
+  #openProfile svg { display: none; }
+}
 #profileDialog {
   width: min(94vw, 460px);
-  padding: 28px 24px;
+  padding: 28px clamp(16px, 5vw, 24px);
   max-height: 92dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
   color: #122e4b;
 }
 #profileDialog h2 {
+  overflow-wrap: anywhere;
   margin: 0 40px 12px 0;
   font-size: clamp(26px, 5vw, 34px);
 }
@@ -48,14 +64,11 @@
 #profileDialog #profileStatus {
   color: #07556c;
 }
-#profileDialog #profileStatus:empty {
-  margin: 0;
-}
 #profileHero {
-  padding: 15px;
+  padding: 18px 16px;
   background:
-    linear-gradient(105deg, #0b2342fa, #1635559c),
-    url('/modus/fjordrush.webp') center/cover;
+    linear-gradient(105deg, #0b2342fa, #16355532),
+    var(--photo) center/cover;
   color: white;
   border-radius: 14px;
 }
@@ -66,23 +79,60 @@
 #profileHero strong {
   display: block;
   font-size: 21px;
+  max-width: 18ch;
+  line-height: 1.1;
+  margin-top: 4px;
 }
-#profileRecords {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
-  margin: 14px 0;
+#accountPanel h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font: 800 18px/1.2 Barlow, sans-serif;
+  margin: 18px 0 8px;
+}
+#colorCount, #profileColors span, #profileRecords {
+  color: #385678;
+  font-size: 15px;
+  font-weight: 600;
 }
 #profileRecords div {
-  display: grid;
-  background: #dceafa;
-  border-radius: 10px;
-  padding: 9px 12px;
-  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+}
+#profileRecords svg {
+  width: 18px;
+  height: 18px;
 }
 #profileRecords b {
-  font-size: 19px;
+  margin-left: auto;
+  color: #122e4b;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
 }
+#profileSettings {
+  margin-top: 16px;
+  border-top: 1px solid #10284426;
+}
+#profileSettings summary {
+  min-height: 44px;
+}
+#profileDialog #backupProfile {
+  background: #102844;
+  color: white;
+}
+#profileDialog #logoutProfile, #profileDialog #deleteProfile {
+  background: transparent;
+}
+#profileDialog #profileStatus:empty { display: none; }
+#accountPanel > #profileBackup {
+  margin-top: 16px;
+  padding: 12px;
+  background: #dceafa;
+  border-radius: 12px;
+}
+#profileBackup p { margin: 0 0 6px; }
 #profileColors div {
   display: flex;
   gap: 9px;

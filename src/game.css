@@ -2894,6 +2894,13 @@ body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker
   cursor: pointer;
   filter: none;
 }
+#welcome::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #092142;
+  opacity: var(--fade, 0);
+}
 #welcome:active { transform: none !important; }
 #welcome:focus-visible { outline: none; }
 #welcome:focus-visible .primary { outline: 3px solid white; outline-offset: 7px; }

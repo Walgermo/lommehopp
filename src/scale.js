@@ -46,7 +46,7 @@ export function reference(scene) {
     const t = k / 144,
       a = k * 2.39996,
       r = 0.22 * Math.sqrt(4 * t * (1 - t)) * (1.23 - t * 0.62)
-    temp.position.set(-1.8 + (t - 0.5) * 1.11, 0.164 + Math.sin(a) * r, -3.2 + Math.cos(a) * r + t * 0.43)
+    temp.position.set((t - 0.5) * 1.11, Math.sin(a) * r, Math.cos(a) * r + (t - 0.5) * 0.43)
     temp.scale.set(0.118, 0.037, 0.073)
     temp.rotation.set(-a + 1.57, 0.12, 0.53)
     temp.updateMatrix()
@@ -55,19 +55,15 @@ export function reference(scene) {
   }
   cone.castShadow = cone.receiveShadow = true
   group.add(cone)
-  let old = null
-  return (r, ready) => {
-    if (ready && old === null) {
-      old = r.x
-      // Keep these loose objects on the uphill side of the start.
-      const x = -8.87,
-        s = -1.21
-      const a = height(x - 1.9, s + 0.16),
-        b = height(x + 1.9, s - 0.16)
-      board.position.set(x, (a + b) * 0.5 + 0.04, -s)
-      board.rotation.set(Math.atan(slope(x, s)[1]), 0, Math.atan(slope(x, s)[0]), 'ZXY')
-      cone.position.set(-8.15, height(-9.95, 0.085) + 0.048, 2.9)
-    }
-    group.visible = r.s < 6
+
+  // The title sequence can render before the first ready frame. Anchor
+  // both props to the snow once, regardless of which camera opens the game.
+  function place(prop, x, s, lift) {
+    const [dx, ds] = slope(x, s)
+    prop.position.set(x, height(x, s) + lift, -s)
+    prop.rotation.set(Math.atan(ds), 0, Math.atan(dx), 'ZXY')
   }
+  place(board, -8.87, -1.21, 0.04)
+  place(cone, -9.95, 0.085, 0.13)
+  return group
 }

@@ -1,3 +1,4 @@
+import { frameShowcase } from './showcase.js'
 import { positionReplay } from './replay-camera.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
@@ -76,6 +77,7 @@ export function makeScene(canvas, jump = false, mountain) {
   scene.add(sun, sun.target, hemi, lamp, lamp.target)
   let tier = -1,
     skyName,
+    selectedSky,
     scale = 1,
     measured = 0,
     samples = 0,
@@ -126,6 +128,10 @@ export function makeScene(canvas, jump = false, mountain) {
       cooldown = 1.2
       resize()
     }
+    selectedSky = name
+    setSky(name)
+  }
+  function setSky(name) {
     if (name === skyName) return
     skyName = name
     const [index, light, power, ambient, bounce, fill, haze, density, cloud, dusk, snow] = skies[name]
@@ -183,7 +189,8 @@ export function makeScene(canvas, jump = false, mountain) {
   }
   addEventListener('resize', resize)
   resize()
-  const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0, intro = 0, photo = null, launch = null) => {
+  const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0, intro = 0, photo = null, launch = null, demo = null) => {
+    setSky(demo?.sky ?? selectedSky)
     camera.clearViewOffset()
     const paused = mode === 'paused'
     const result = paused || mode === 'result'
@@ -213,7 +220,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const ground = height(x, s)
     // The gondola shot already moves into the chase view. Pulling back to
     // show the full gate again would lose skiers at the edges on phones.
-    const chasing = !jump && !replay && (mode === 'run' || launch)
+    const chasing = !jump && !replay && (mode === 'run' || demo || launch)
     const f = chasing ? 1 : ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
     let skiY = ready ? ground + 0.008 : y + 0.016 - r.sink * 0.64
     const lift = gondola?.update(launch, x, ground, line)
@@ -586,7 +593,8 @@ export function makeScene(canvas, jump = false, mountain) {
       camera.fov += ((portrait ? 50 : 44) - camera.fov) * weight
       camera.updateProjectionMatrix()
     }
-    if (launch && !paused) {
+    if (demo) frameShowcase(camera, focus, height, demo)
+    else if (launch && !paused) {
       // Frame the cabin from below, then settle into the exact release shot.
       const blend = reduced.matches ? 1 : ease(launch.left / 0.91)
       const angle = (reduced.matches ? .36 : .66 + .06 * Math.min(2, launch.left)) - x * .069
@@ -629,7 +637,7 @@ export function makeScene(canvas, jump = false, mountain) {
     )
     forest(
       s,
-      paused || tumble || mounted || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
+      demo || paused || tumble || mounted || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
       weatherTime,
       tier,
       x,
@@ -641,7 +649,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const snowMix = drift(r, weatherTime, extra + orbit, tier, canvas.height, tumble?.physics.flow, head)
     shoots?.(r, hard ? post / 3 : post)
     flags(weatherTime)
-    scaleProps?.(r, ready)
+    if (scaleProps) scaleProps.visible = s < 6
     lens(
       scene,
       camera,
@@ -659,7 +667,7 @@ export function makeScene(canvas, jump = false, mountain) {
         windTime: weatherTime,
         clock: tick / 120 + post,
         paused,
-        macro: paused ? 0.042 : mounted
+        macro: demo ? 0.007 : paused ? 0.042 : mounted
           ? 0.004
           : macro
             ? 0.018
@@ -695,6 +703,9 @@ export function makeScene(canvas, jump = false, mountain) {
   return {
     ready: gondola?.ready,
     draw,
+    drawShowcase(demo, time) {
+      return draw(demo.frame, 'showcase', time, 0, false, demo.frames, '', 0, 0, null, demo.launch, demo)
+    },
     renderer,
     settings,
     environment,

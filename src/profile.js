@@ -20,37 +20,53 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 function render() {
   const profile = currentProfile()
-  const day = oslo.format(new Date())
-  const mode = dailyGoal(day)
+  $('profileLabel').textContent = profile?.name || 'Profil'
+  $('openProfile').title = profile?.name || 'Profil'
   $('profileTitle').textContent = profile?.name || 'Spillerprofil'
-  $('profileDay').textContent = profile?.last === day ? '✓ Dagens utfordring fullført' : 'Dagens utfordring'
-  $('profileGoal').textContent = 'Få et godkjent resultat i ' + disciplines[mode]
   $('guestPanel').hidden = !!profile
   $('accountPanel').hidden = !profile
   if (!profile) return
+  const day = oslo.format(new Date())
+  const mode = dailyGoal(day)
+  const done = profile.last === day
+  $('profileDay').textContent = done ? '✓ Dagens utfordring fullført' : 'Dagens utfordring'
+  $('profileGoal').textContent =
+    (done ? 'Resultat godkjent i ' : 'Få et godkjent resultat i ') + disciplines[mode]
+  const preview = {
+    race: 'fjellside',
+    jump: 'hoppbakke',
+    tur: 'fri',
+    park: 'triksparken',
+  }[mode]
+  $('profileHero').style.setProperty('--photo', 'url(/modus/' + preview + '.webp)')
   $('verifyProfile').hidden = !!profile.emailVerified
   const records = $('profileRecords')
   records.replaceChildren()
   for (const [sport, name] of Object.entries(disciplines)) {
     const value = profile.best[sport]
+    if (!value) continue
     const row = document.createElement('div')
     const score = document.createElement('b')
-    score.textContent = !value
-      ? '–'
-      : sport === 'race'
+    score.textContent =
+      sport === 'race'
         ? (value / 1000).toFixed(3).replace('.', ',') + ' s'
         : (sport === 'jump' ? value / 10 : value).toLocaleString('nb-NO') + ' p'
-    row.append(name, score)
+    const icon = document.querySelector(
+      sport === 'park' ? '#parkLink svg' : '[data-sport="' + sport + '"] svg',
+    )
+    row.append(icon.cloneNode(true), name, score)
     records.append(row)
   }
+  if (!records.childElementCount) records.textContent = 'Her vises det beste resultatet ditt i hver gren.'
   const colors = $('profileColors')
   colors.replaceChildren()
   const unlocked = colorsFor(profile)
+  $('colorCount').textContent = unlocked.length + ' av 3 låst opp'
   const count = Object.keys(profile.best).length
   for (const [id, label, goal] of [
-    [8, 'Nordlys', 'Første resultat'],
-    [9, 'Midnatt', Math.min(3, count) + '/3 grener'],
-    [10, 'Gull', Math.min(3, profile.days) + '/3 dagsmål'],
+    [8, 'Nordlys', 'Få ditt første resultat'],
+    [9, 'Midnatt', Math.min(3, count) + ' av 3 grener'],
+    [10, 'Gull', Math.min(3, profile.days) + ' av 3 dagsmål'],
   ]) {
     const row = document.createElement('div')
     const swatch = document.createElement('i')
@@ -64,6 +80,14 @@ function render() {
 
 export function setupProfile(showName) {
   const dialog = $('profileDialog')
+  const settings = $('profileSettings')
+  const backup = $('profileBackup')
+  function hideBackup() {
+    $('backupText').value = ''
+    $('backupText').hidden = true
+    if (!settings.contains(backup)) $('logoutProfile').before(backup)
+    settings.open = false
+  }
   let syncing = false,
     applying = false,
     conflict,
@@ -172,7 +196,11 @@ export function setupProfile(showName) {
   window.addEventListener('online', sync)
   window.addEventListener('wardrobechange', changed)
   window.addEventListener('profilechange', render)
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'lh-profile-v1' || event.key === null) render()
+  })
   window.addEventListener('playernamechange', changed)
+  render()
   $('openProfile').onclick = () => {
     render()
     if (!currentProfile()) {
@@ -186,8 +214,9 @@ export function setupProfile(showName) {
   $('stayGuest').onclick = () => dialog.close()
   dialog.addEventListener('close', () => {
     for (const el of dialog.querySelectorAll('details')) el.open = false
-    $('profileCode').value = $('backupText').value = ''
-    $('backupText').hidden = true
+    $('profileCode').value = ''
+    hideBackup()
+    if (!conflict && $('syncAgain').hidden) status('')
   })
   let revision = 0
   dialog.addEventListener('close', () => revision++)
@@ -224,8 +253,15 @@ export function setupProfile(showName) {
             ? 'Profilen er hentet.'
             : 'Profilen er klar. Kopier spillerkoden nå.',
       )
-      dialog.scrollTop = 0
-      $('backupProfile').focus({ preventScroll: true })
+      const backupNeeded = !restore || sessionOnly(playerKey)
+      if (backupNeeded) {
+        // On registration, offer a backup without revealing destructive actions.
+        settings.before(backup)
+        $('backupProfile').focus()
+      } else {
+        dialog.querySelector('.x').focus({ preventScroll: true })
+        dialog.scrollTop = 0
+      }
     } catch (err) {
       if (run === revision)
         status(err.status ? err.message : 'Ingen kontakt med profilen. Du kan spille som gjest.')
@@ -242,9 +278,17 @@ export function setupProfile(showName) {
     cacheProfile({ ...currentProfile(), emailVerified: true })
     status('E-posten er bekreftet. Du er klar for Fjordrush!')
   }
+  settings.ontoggle = () => {
+    if (!settings.open) {
+      $('backupText').value = ''
+      $('backupText').hidden = true
+    }
+  }
   $('backupProfile').onclick = async () => {
     try {
       await navigator.clipboard.writeText(player())
+      hideBackup()
+      settings.querySelector('summary').focus()
       status('Koden er kopiert. Oppbevar den privat.')
     } catch {
       const output = $('backupText')
@@ -255,6 +299,7 @@ export function setupProfile(showName) {
     }
   }
   function leave() {
+    hideBackup()
     clearTimeout(timer)
     forgetProfile()
     storage.setItem(dirty, '')
