@@ -339,7 +339,7 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
       if (spin && !hold && !pointers.size) angle -= (dt * Math.PI) / 18
       zoom += (targetZoom - zoom) * (1 - Math.exp(-18 * dt))
       if (reduced.matches || Math.abs(targetZoom - zoom) < 0.001) zoom = targetZoom
-      const moving = gear.update(dt)
+      const moving = gear.update(dt, t)
       render(dt, angle, spin, press > 0 || $('motor').matches(':active'), lit, t, dirty || moving, zoom)
       dirty = moving
       if (location.hash === '#inspect') {

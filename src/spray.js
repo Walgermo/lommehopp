@@ -11,7 +11,7 @@ const { sin, cos, min, max, abs } = Math
 
 // Analytical trajectories in a ring of contact events. Scrubbing to a frame
 // reconstructs only the living part of the spray, seeded by simulation tick.
-export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) {
+export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, caps) {
   const crumbs = granules(scene, terrain, quality)
   const light = snowLight(lamp, terrain)
   const capacity = mobile ? 1900 : 3900
@@ -418,6 +418,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
     if (r.tick < last || extra * HZ + 1 < postStep || (r.tick === 0 && last > 0)) {
       last = next = postStep = 0
       crumbs.reset()
+      caps.reset()
       data.array.fill(0)
       data.needsUpdate = true
     }
@@ -428,6 +429,18 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality) 
       const f = frames[i]
       const crash = f.status === 'crash',
         land = frames[i - 1]?.air > 0 && f.air === 0 ? max(0.13, f.shock) : 0
+      const tap = f.rockTap
+      if (tap && tap.tick === f.tick) {
+        const burst = caps.strike(
+          tap.hit,
+          new T.Vector3(tap.x, tap.y, tap.z),
+          new T.Vector3(tap.nx, tap.ny, tap.nz),
+          new T.Vector3(tap.vx, tap.vy, -tap.v),
+          0.066,
+          true,
+        )
+        if (burst) rockBurst(burst, f.tick / HZ)
+      }
       contact(f, i, (i + 1) / HZ, land, crash)
       if (crash && hit?.[2] === 'pine') branches(f, hit)
       for (const event of f.brushes) if (event.tick === f.tick) unload(event)

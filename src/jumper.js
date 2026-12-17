@@ -1,5 +1,6 @@
 import { toyFinish } from './toy-finish.js'
 import { reflectToy } from './toy-reflection.js'
+import { createScarf } from './skistua/scarf.js'
 import { createGear } from './skistua/equipment.js'
 import { palette } from './wardrobe.js'
 import { makeRig } from './rig.js'
@@ -61,7 +62,16 @@ function batch(template, outfit) {
       geo.setAttribute('position', g.attributes.position)
       const count = g.attributes.position.count
       const color = new T.BufferAttribute(new Float32Array(count * 3), 3)
-      const pbr = new T.BufferAttribute(new Float32Array(count * 3), 3)
+      const stride = outfit ? 4 : 3
+      const pbr = new T.BufferAttribute(new Float32Array(count * stride), stride)
+      const zone =
+        part.name === 'head'
+          ? 3
+          : part.name.startsWith('forearm')
+            ? 2
+            : /^(ski|boot|shin)/.test(part.name)
+              ? 0
+              : 1
       const ao = g.attributes.color
       const [roughness, metalness] = toyFinish(part.name, m)
       const dye = m.name === 'Rubber' && !(outfit && part.name === 'head') ? 1 : m.name === 'Twin' ? -1 : 0
@@ -72,6 +82,7 @@ function batch(template, outfit) {
           : null
       for (let i = 0; i < count; i++) {
         color.setXYZ(i, tint.r * (ao?.getX(i) ?? 1), tint.g * (ao?.getY(i) ?? 1), tint.b * (ao?.getZ(i) ?? 1))
+        if (outfit) pbr.setW(i, zone)
         // Classic mittens are moulded into the forearm below the cuff.
         if (glove && g.attributes.position.getY(i) < 0.684) {
           color.setXYZ(i, glove.r, glove.g, glove.b)
@@ -100,14 +111,14 @@ function finish(color, deck, optics) {
     shader.uniforms.rubber = { value: color }
     shader.uniforms.deck = { value: deck }
     shader.vertexShader =
-      'attribute vec3 pbr; varying vec3 vPbr,mould;\n' +
+      'attribute vec4 pbr; uniform vec4 packedSnow; varying float crust; varying vec3 vPbr,mould;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\n vPbr = pbr; mould=position;',
+        '#include <begin_vertex>\n vPbr = pbr.xyz; mould=position; crust=packedSnow[int(pbr.w)];',
       )
     shader.fragmentShader =
       noise +
-      'uniform vec3 rubber,deck; uniform float wear,frostLoad,pattern; varying vec3 vPbr,mould;\n' +
+      'uniform vec3 rubber,deck; uniform float wear,frostLoad,pattern; varying float crust; varying vec3 vPbr,mould;\n' +
       shader.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -158,6 +169,7 @@ export function createJumper(sky, terrain) {
     pattern: { value: 0 },
     wear: { value: 0 },
     frostLoad: { value: 0 },
+    packedSnow: { value: new T.Vector4(0, 0, 0, 0) },
     toySky: sky.toySky,
   }
   if (terrain.endless || initialTrees.length)
@@ -187,7 +199,9 @@ export function createJumper(sky, terrain) {
     }
     optics.frostLoad.value = Math.min(
       0.92,
-      0.76 * load + 0.16 * sky.weather.value.z + (r.status === 'crash' ? 0.7 * Math.min(1, post) : 0),
+      0.76 * load +
+        0.16 * sky.weather.value.z +
+        (current !== custom && r.status === 'crash' ? 0.7 * Math.min(1, post) : 0),
     )
     if (!optics.trees) return
     // Reproject the six closest pine crowns into a local reflection probe.
@@ -202,6 +216,33 @@ export function createJumper(sky, terrain) {
         Math.min(0.72, 0.058 + (o[4] * 0.31) / dist),
       )
     })
+  }
+  const probe = new T.Vector3()
+  const snow = optics.packedSnow.value
+  let lastSnowTime = 0
+  // Cosmetic residue only. Sample the posed joints after a tumble, including
+  // an inverted landing. A landing jolt and wind strip loose grains away.
+  function snowContact(r, time, height, shock = r.shock || 0, snowy = true) {
+    if (current !== custom) return
+    const dt = time - lastSnowTime
+    lastSnowTime = time
+    if (dt < 0 || dt > 0.5 || !time || r.finish != null || r.skim) snow.set(0, 0, 0, 0)
+    if (dt <= 0 || time <= 0 || r.finish != null || r.skim) return
+    const fallen = r.status === 'crash' || r.fall || r.crash
+    const contact = (name, radius) => {
+      joints[name].getWorldPosition(probe)
+      return probe.y <= height(probe.x, -probe.z) + radius
+    }
+    const decay = Math.exp(-Math.min(dt, 0.1) * (0.32 + (r.air ? 0.8 : 0) + shock * 6))
+    snow.multiplyScalar(decay)
+    if (!snowy) return
+    if (!fallen && !r.air && r.s > 0)
+      snow.x = Math.max(snow.x, Math.min(0.76, 0.28 + 3 * (r.sink || 0) + 0.22 * Math.abs(r.lean || 0)))
+    if (!fallen) return
+    if (contact('ankleL', 0.21) || contact('ankleR', 0.21)) snow.x = 0.83
+    if (contact('neck', 0.2) || contact('hipL', 0.2) || contact('hipR', 0.2)) snow.y = 0.76
+    if (contact('wristL', 0.14) || contact('wristR', 0.14)) snow.z = 0.88
+    if (contact('head', 0.23)) snow.w = 0.92
   }
   const rigs = []
   const band = new T.Group(),
@@ -221,8 +262,9 @@ export function createJumper(sky, terrain) {
     last[2] = time
     last[3] = impact
     current.pose(lean, air, time, impact)
+    if (current === custom && scarf?.mesh.parent) scarf.move(time, Math.min(1, 0.58 + air), lean, impact)
   }
-  let gear, custom, signature
+  let gear, custom, signature, scarf
   function setType(type, outfit) {
     optics.pattern.value = outfit?.suit || 0
     nightKit.visible = !outfit?.lamp
@@ -235,13 +277,24 @@ export function createJumper(sky, terrain) {
       // Each snapshot owns all of its geometry. Materials, textures and
       // the light rig are reused for every subsequent configuration.
       band.removeFromParent()
+      scarf?.mesh.removeFromParent()
       custom?.root.traverse((mesh) => mesh.geometry?.dispose())
       custom = rig(batch(gear.template(outfit), outfit), surface, coating)
+      if (outfit.head === 1) {
+        scarf ??= createScarf()
+        scarf.fit(palette[outfit.colors.suit], outfit.body)
+        // Match the inverse head socket used by the workbench collar.
+        const socket = custom.parts.head.quaternion.clone().invert()
+        scarf.mesh.position.applyQuaternion(socket)
+        scarf.mesh.quaternion.premultiply(socket)
+        custom.parts.head.add(scarf.mesh)
+      }
       signature = key
     }
     const next = outfit ? custom : (rigs[index] ??= rig(templates[index], surface, coating))
     if (current === next) return
     if (current) root.remove(current.root)
+    snow.set(0, 0, 0, 0)
     current = next
     root.add(current.root)
     current.parts.head.add(band)
@@ -251,7 +304,7 @@ export function createJumper(sky, terrain) {
     band.rotation.x = [0, 0, 0.046, -0.04, 0.179][index]
     Object.assign(parts, current.parts)
     Object.assign(joints, current.joints)
-    current.pose(...last)
+    pose(...last)
   }
   function setColor(hex) {
     color.set(hex)
@@ -261,6 +314,7 @@ export function createJumper(sky, terrain) {
     root,
     pose,
     polish,
+    snowContact,
     setColor,
     setType,
     parts,

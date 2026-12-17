@@ -8,7 +8,7 @@ import { makeRig } from '../rig.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { jointNames } from './joints.js'
 import { createSnow } from './riders-snow.js'
-import { skiDepth, waterline } from './buoyancy.js'
+import { finishReaction, skiDepth, waterline } from './buoyancy.js'
 import { drift } from './waves.js'
 
 // One mould for the whole field. Bake the Blender stance once. Rotate about
@@ -230,7 +230,7 @@ function dress(createJumper, sky) {
         .decompose(ski.position, ski.quaternion, ski.scale)
     }
   }
-  return { root, wear, ride, tumble }
+  return { root, wear, ride, tumble, snowContact: rig.snowContact }
 }
 
 const localLook = playableWardrobe()
@@ -272,6 +272,7 @@ function waterPose(r, time, racers, ski) {
     return true
   } else {
     const sea = waterline(x, s, yaw, 0.75, 0.28, time, racers)
+    const reaction = finishReaction(r, racers, t)
     const spin = r.fall ? ((r.spin || 0) * Math.PI) / 180 : 0
     const entry = r.tilt - spin
     // In the GLB the boot-to-helmet axis is already inclined by ~35°.
@@ -284,11 +285,11 @@ function waterPose(r, time, racers, ski) {
     temp.rotation.set(
       rest + delta * settle + sea.pitch * (1 - settle),
       yaw,
-      sea.roll * (1 - settle) + roll * settle + side * 0.46 * exp(-1.45 * t) * sin(4.5 * t),
+      sea.roll * (1 - settle) + roll * settle + side * (0.46 * exp(-1.45 * t) * sin(4.5 * t) + reaction.roll),
       'YXZ',
     )
     origin.set(0, 0.77, -0.43).applyQuaternion(temp.quaternion)
-    temp.position.set(x, sea.height - 0.042 + heave, -s).addScaledVector(origin, -scale)
+    temp.position.set(x, sea.height - 0.042 + heave + reaction.lift, -s).addScaledVector(origin, -scale)
   }
 }
 
@@ -401,6 +402,10 @@ export function createRiders(scene, course, sky) {
         dressed.wear(look)
       }
       poseRider(r, time, course, near, add, visible, dressed)
+      if (dressed) {
+        const surface = r.s < course.length && course.surface(r.x, r.s)
+        dressed.snowContact(r, time, course.height, r.shock, surface === 'snow' || surface === 'powder')
+      }
     }
     for (const mesh of Object.values(meshes)) {
       mesh.visible = mesh.count > 0

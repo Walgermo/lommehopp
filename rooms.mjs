@@ -52,6 +52,14 @@ function publicRider(r) {
     yaw: compact(r.yaw),
     roll: compact(r.roll),
     shock: compact(r.shock),
+    ...(r.rockGlide && {
+      rockGlide: {
+        time: compact(r.rockGlide.time),
+        x: compact(r.rockGlide.x),
+        y: compact(r.rockGlide.y),
+        z: compact(r.rockGlide.z),
+      },
+    }),
     load: compact(r.load),
     snowRoll: compact(r.snowRoll ?? 0),
     sink: compact(r.sink),

@@ -8,12 +8,19 @@ export const jointNames = [
   ),
 ]
 
+// A snapshot may include a contact ahead of the interpolated camera.
+export function rockGlideAt(r, time) {
+  const tap = r.rockGlide
+  if (tap && time >= tap.time && time - tap.time <= 0.2 && !r.fall && r.finish == null) return tap
+}
+
 // Replay and live interpolation use identical relative body coordinates.
 // Never blend a detached ski into the next run's standing pose.
 export function blendContact(out, a, b, t) {
   for (const k of ['yaw', 'roll', 'shock', 'load', 'snowRoll', 'sink', 'edgeDepth', 'throwL', 'throwR']) {
     if (a[k] != null && b[k] != null) out[k] = a[k] + (b[k] - a[k]) * t
   }
+  if (b.rockGlide) out.rockGlide = b.rockGlide
   if (b.skim) out.skim = out.s >= b.skim ? b.skim : undefined
   if (a.joints && b.joints) {
     out.joints = a.joints.map((v, i) => v + (b.joints[i] - v) * t)

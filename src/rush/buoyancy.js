@@ -26,6 +26,21 @@ export function waterline(x, s, yaw, reach, beam, time, riders) {
   }
 }
 
+// The rubber toy resurfaces as one piece. Two diminishing lifts for a win,
+// a slower sideways rock otherwise. Absolute time keeps scrubbing repeatable.
+export const SURFACE_DELAY = 1.08
+export function finishReaction(r, riders, age) {
+  const t = age - SURFACE_DELAY
+  if (t <= 0 || t >= 1.65) return { lift: 0, roll: 0 }
+  const first = !riders.some((other) => other.finish != null && other.finish < r.finish)
+  const phase = Math.PI * t / 1.65
+  const pulse = Math.sin(phase * (first ? 2 : 1)) ** 2 * Math.exp(-1.08 * t)
+  return {
+    lift: (first ? 0.24 : 0.075) * pulse,
+    roll: (r.fall ? 0.87 : first ? 0.37 : 0.54) * pulse * Math.sin(2 * phase),
+  }
+}
+
 // Negative buoyancy with linear drag. Entry momentum decays while the
 // metal ski keeps sinking at terminal speed. No frame history on replay.
 export function skiDepth(age, power) {

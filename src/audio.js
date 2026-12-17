@@ -259,6 +259,13 @@ export function releaseSki(r) {
   strike(air, 0.52 * speed, pitch, 0.27, 0.047, 620, 0.38)
 }
 
+export function rockGlide(force, lean) {
+  if (!enabled || !ctx) return
+  const pan = lean * 0.35
+  strike(snow, 0.24 + force * 0.21, 1.36, pan, 0, 3100, 0.14)
+  strike(rubber, 0.07 + force * 0.09, 1.24, pan, 0.008, 1450, 0.08)
+}
+
 export function land(r, slow = false) {
   if (!enabled || !ctx || ctx.currentTime - lastLanding < 0.085) return
   const force = clamp(max((r.impact || 0) / 11, r.shock || 0))

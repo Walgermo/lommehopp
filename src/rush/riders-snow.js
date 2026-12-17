@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { contacts } from './snow-bed.js'
+import { rockGlideAt } from './joints.js'
 import { createSlipstream } from './slipstream.js'
 const { abs, cos, sin, min, max, hypot, atan2 } = Math
 
@@ -96,6 +97,10 @@ export function createSnow(root, course) {
     }
     if (!last || time - last.time > 0.027 || r.touch !== last.touch || !!r.air !== last.air) {
       const samples = contacts(r, course)
+      const tap = rockGlideAt(r, time)
+      const rockTap = tap?.time
+      if (tap && rockTap !== last?.rockTap)
+        samples.push({ id: -3, x: tap.x, s: -tap.z, y: tap.y, volume: 0.025, depth: 0.035, side: 0 })
       const speed = hypot(r.v, r.vx)
       line.push({
         x: r.x,
@@ -103,6 +108,7 @@ export function createSnow(root, course) {
         s: r.s,
         time,
         samples,
+        rockTap,
         onIce,
         touch: r.touch,
         air: !!r.air,

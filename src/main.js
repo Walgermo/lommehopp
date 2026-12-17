@@ -1569,6 +1569,7 @@ function loop(now) {
       const airborne = r.air > 0
       const onTable = jump && !r.took
       advance()
+      if (r.rockTap?.tick === r.tick) sound.rockGlide(r.rockTap.force, r.lean)
       if (onTable && r.took) sound.releaseSki(r)
       for (const e of r.brushes) if (e.tick === r.tick) sound.branch(e)
       // Detect touchdown in the 120 Hz loop. Several steps can be batched

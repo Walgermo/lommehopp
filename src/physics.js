@@ -1,5 +1,5 @@
 import { pushBySnow } from './sluff.js'
-import { plateContact } from './contact.js'
+import { plateContact, rideRock } from './contact.js'
 // One simulation unit = 8 cm. Froude similarity maps the rigid-body model
 // to SI without changing gravity: g_SI = g * METRE / SECOND^2.
 // s increases downhill, world z = -s. Shared by client and ranking server.
@@ -281,6 +281,11 @@ export function stepSki(r, terrain, steer, trim, hop) {
     g = 9.81,
     oldS = r.s
   r.tick++
+  // A slow crossing can take much longer than the contact sound and spray.
+  if (r.rockTap) {
+    const [x, s, , radius] = r.rockTap.hit
+    if (abs(r.s - s) > radius + 1.6 || abs(r.x - x) > radius + 1.6) r.rockTap = null
+  }
   // Short impulse normal to the snow. One edge per press; no mid-air thrust.
   if (hop) {
     if (r.air === 0 && r.support && r.tick - (r.hopTick ?? -200) >= 134) {
@@ -422,7 +427,7 @@ export function stepSki(r, terrain, steer, trim, hop) {
   r.yaw += (Math.atan2(r.vx, max(3, r.v)) - r.yaw) * 0.15
   const target =
     r.air > 0.03 && r.s > 1
-      ? Math.atan2(r.vy, max(r.v, 3)) + 0.095 + r.trim
+      ? Math.atan2(r.vy, max(r.v, 3)) + (r.rockTap ? 0 : 0.095) + r.trim
       : Math.atan(hs * cos(r.yaw) + hx * sin(r.yaw))
   r.pitch += (target - r.pitch) * 0.16
   r.roll += ((r.air > 0.05 ? r.bank : Math.atan(hx) - 0.065 * r.lean) - r.roll) * 0.12
@@ -433,6 +438,7 @@ export function step(r, dir = 0, terrain = course) {
   const { obstacles, width, center, gate, LENGTH } = terrain
   if (r.status !== 'running') return
   const oldFlight = r.flight,
+    oldY = r.y,
     oldS = r.s
   const hop = dir >= 11
   if (hop) dir -= 16
@@ -447,7 +453,7 @@ export function step(r, dir = 0, terrain = course) {
     }
   } else {
     const hit = plateContact(r, terrain)
-    if (hit) {
+    if (hit && !rideRock(r, hit, oldY)) {
       r.contact = hit
       r.reason = hit.hit[2] === 'pine' ? 'Du traff et tre' : 'Du traff en stein'
     }

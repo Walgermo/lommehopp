@@ -2,7 +2,7 @@
 // simulation. Unlike the solo mode, the course ends at a real water surface.
 import { pushBySnow } from '../sluff.js'
 import { DT as SKI_DT, skiBase, stepSki, createRun } from '../physics.js'
-import { plateContact } from '../contact.js'
+import { plateContact, rideRock } from '../contact.js'
 import { beginTumble, stepTumble } from './tumble.js'
 import { drift } from './waves.js'
 
@@ -83,6 +83,7 @@ function closeCall(r, time, base) {
 }
 
 function crash(r, impact, hit) {
+  r.rockTap = null
   r.fall = 2
   r.draft = false
   r.flight = r.turn = r.lastEdge = 0
@@ -365,7 +366,7 @@ function slideOnIce(r, race) {
   if (!waterContact(r, race, x, y, s, race.time, DT, hypot(r.v, r.vx, r.vy))) tumble(r, race)
 }
 
-function hazards(r, race, beforeS, speed) {
+function hazards(r, race, beforeS, beforeY, speed) {
   const { course, time } = race
   const nearby = race.terrain.bins[Math.floor(r.s / BIN)]
   if (!nearby) return
@@ -376,6 +377,7 @@ function hazards(r, race, beforeS, speed) {
     if (o.type === 'rock' || o.type === 'pine') {
       const hit = plateContact(r, { height: course.height, obstacles: [o.collider] })
       if (hit) {
+        if (rideRock(r, hit, beforeY)) continue
         if (o.type === 'rock') r.stats.rocks++
         crash(r, speed, hit)
         return
@@ -421,8 +423,14 @@ function move(r, input, race) {
       if (r.skim) continue
       r.v = max(4, r.v)
     } else {
-      hazards(r, race, s, speed)
+      hazards(r, race, s, y, speed)
       if (r.fall) return tumble(r, race)
+      if (r.rockTap) r.tilt = r.pitch
+      if (r.rockTap?.tick === r.tick) {
+        const { x, y, z } = r.rockTap
+        r.rockGlide = { time: time + (i + 1) * SKI_DT, x, y, z }
+        if (flight > 2) r.stats.jump = max(r.stats.jump, round(flight * 100) / 100)
+      }
       if (!r.support.roof) {
         pushBySnow(r, terrain, flight)
         if (r.slide?.tick === r.tick) {
@@ -504,6 +512,7 @@ export function stepRace(race, inputs) {
   advanceSnow(race)
   for (const r of riders) {
     r.draft = false
+    if (r.rockGlide && race.time - r.rockGlide.time > 0.2) r.rockGlide = null
     if (r.closeBonus?.until <= race.time) r.closeBonus = null
   }
   for (let i = 0; i < riders.length; i++) {

@@ -40,8 +40,57 @@ export function plateContact(r, terrain) {
           y = r.y + along * sp + side * sr * cp + (k === 0 ? 0.092 : 0.049),
           z = -r.s - cy * f + side * sy * cr
         const c = surface(o, base, x, y, z, 0.066)
-        if (c && (!best || best.depth < c.depth)) best = { ...c, x, y, z, hit: o, side }
+        if (c && (!best || best.depth < c.depth)) best = { ...c, x, y, z, hit: o, side, along }
       }
   }
   return best
+}
+
+// A descending base can glance off the crown. The shovel, flanks and hard
+// normal impacts still catch. Speeds and distances are in simulation units.
+export function rideRock(r, hit, previousY) {
+  const { hit: rock, ny, nz, along, depth } = hit
+  if (rock[2] !== 'rock' || depth > 0.11 || Math.abs(r.roll) > 0.3) return false
+  const last = r.rockTap
+  const sliding = last && last.hit[0] === rock[0] && last.hit[1] === rock[1]
+  const trailing = sliding && along < -0.5 && nz < 0
+  if (ny < (trailing ? 0.35 : sliding && nz < 0 ? 0.78 : 0.86)) return false
+  if (!sliding && (r.air < 0.08 || r.flight < 0.25 || r.vy >= 0 || along > 1.18)) return false
+  // Both edge probes touch on a centred landing. Cancel their opposing
+  // sideways impulses instead of letting sample order kick the ski left.
+  const offset = r.x - rock[0] + along * Math.cos(r.pitch) * Math.sin(r.yaw)
+  if (Math.abs(offset) > rock[3] * 0.52 + 0.08) return false
+  const nx = Math.abs(offset) < 0.16 ? 0 : hit.nx
+  const slope = (nx * Math.sin(r.yaw) - nz * Math.cos(r.yaw)) * Math.cos(r.pitch) + ny * Math.sin(r.pitch)
+  const incoming = nz * r.v - nx * r.vx - ny * r.vy
+  const limit = Math.min(6.6, 0.38 * Math.hypot(r.v, r.vx, r.vy))
+  // As the tip touches down the tail can still be on the downhill face.
+  // Unload it by rotating the ski clear, without lifting its centre.
+  if (trailing && incoming <= limit && (incoming <= 0 || Math.abs(slope) <= 0.29)) {
+    const arm = -along * (ny * Math.cos(r.pitch) + nz * Math.sin(r.pitch))
+    if (arm > 0.3) {
+      r.pitch -= Math.min(0.16, depth / arm)
+      r.flight = 0
+      return true
+    }
+  }
+  if (Math.abs(slope) > 0.29 || incoming > limit || (!sliding && incoming <= 0)) return false
+  const force = limit > 0 ? Math.max(0, incoming) / limit : 0
+  if (!sliding) {
+    r.rockTap = { ...hit, tick: r.tick, v: r.v, vx: r.vx, vy: r.vy, force }
+    r.shock = Math.max(r.shock, 0.22 + 0.55 * force)
+  }
+  // Inelastic glide. The cap supports the base until it passes the crest.
+  // Resolve overlap geometrically and never launch the ski off the rock.
+  const impulse = Math.max(0, incoming) / (nx * nx + ny * ny + nz * nz)
+  const keep = sliding ? 1 : 0.97 - 0.045 * force
+  r.v = (r.v - impulse * nz) * keep
+  r.vx = (r.vx + impulse * nx) * keep
+  r.vy = Math.min(0, r.vy + impulse * ny) * keep
+  // Let the snow absorb small overlaps rather than lifting the skier.
+  const correction = Math.min((depth + 0.004) / ny, Math.max(0, previousY - r.y))
+  r.y += correction
+  r.air += correction
+  r.flight = 0
+  return true
 }

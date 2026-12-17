@@ -177,6 +177,7 @@ export function makeScene(canvas, jump = false, mountain) {
       lamp,
       skyUniforms.weather,
       skyUniforms.quality,
+      caps,
     ),
     target = new T.Vector3()
   function resize() {
@@ -324,6 +325,7 @@ export function makeScene(canvas, jump = false, mountain) {
       }
       bed.step(by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + post))
     }
+    jumper.snowContact(r, tick / 120 + extra, height)
     spray.drawCrumbs()
     // Wait until touchdown to refine the mesh under a long airborne fall.
     if (tumble) {

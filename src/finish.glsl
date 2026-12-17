@@ -16,6 +16,6 @@ float skin=max(vPbr.z,0.);
 diffuseColor.rgb*=1.-nick*.46+skin*(.13*seam+.09*(grit-.5));
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.65,.56,.41),scuff*.21*skin);
 float upness=clamp(inverseTransformDirection(normalize(vNormal),viewMatrix).y,0.,1.);
-float load=smoothstep(.25,.91,relief*.76+grit*.24)*frostLoad*(.31+.87*upness+.32*metal);
+float load=smoothstep(.25,.91,relief*.76+grit*.24)*max(crust,frostLoad)*(.31+.87*upness+.32*metal);
 float frozen=smoothstep(.23,.57,load);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.79,.89,.98)*(.8+.26*grit),frozen);

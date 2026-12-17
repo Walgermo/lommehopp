@@ -1,6 +1,8 @@
+import { SURFACE_DELAY } from './buoyancy.js'
 import { createSkiMix, filter, skiPressure } from '../ski-sound.js'
 import { storage } from '../storage.js'
 import { slideMusicLevel, snowMixer } from '../sluff-sound.js'
+import { rockGlideAt } from './joints.js'
 import { createSlipstream } from './slipstream.js'
 
 const { abs, hypot, sin, min, max, random } = Math
@@ -186,6 +188,9 @@ export function createSound() {
   }
 
   function splash(side, strength) {
+    // Soft bubbles as the mould breaks the surface again.
+    hit(286, 584, 0.06 * strength, 0.1, side, SURFACE_DELAY + 0.18)
+    hit(364, 730, 0.04 * strength, 0.08, side, SURFACE_DELAY + 0.26)
     hit(146 + random() * 24, 49, 0.39 * strength, 0.57, side)
     hit(820, 145, 1.6 * strength, 1.22, side, 0, noise)
     hit(4300, 950, 0.52 * strength, 1.8, side, 0.085, noise)
@@ -289,6 +294,7 @@ export function createSound() {
       const dist = hypot(dx, ds, r.y - me.y)
       const pan = 0.82 * Math.tanh(dx / 3)
       const prev = rivals.get(r.id)
+      const rockTap = rockGlideAt(r, state.time)?.time
       const ahead = abs(ds) > 0.35 ? ds > 0 : prev?.ahead
       const behindAt = prev?.ahead === false && ahead ? state.time : prev?.behindAt
       rivals.set(r.id, {
@@ -299,6 +305,7 @@ export function createSound() {
         air: r.air,
         vy: r.vy,
         rocks: r.stats.rocks,
+        rockTap,
         s: r.s,
       })
       if (!isMe && moving && !r.fall && r.finish == null && !r.dnf) {
@@ -320,6 +327,11 @@ export function createSound() {
         }
       }
       if (!prev || r.dnf) continue
+      if (rockTap && rockTap !== prev.rockTap && dist < 10) {
+        const level = isMe ? 1 : 0.45 * (1 - dist / 10)
+        strike(ski.rubber, 0.15 * level, pan, 0.008, 1.24)
+        hit(2750, 540, 0.23 * level, 0.14, pan, 0, noise)
+      }
       if (isMe && contact && surface === 'dock' && !me.fall) {
         // Half-metre boards. Schedule joints between packets at ski speed.
         const period = 0.5 / max(me.v, 1)

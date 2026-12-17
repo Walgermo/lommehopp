@@ -451,6 +451,7 @@ export async function makeView(canvas, history = pisteHistory()) {
       }
       pivot.position.y += rise
     }
+    rider.snowContact(r, r.tick / HZ, snowLevel, shock)
     track(r)
     wave(t, s)
     cheer(r, touch, reduced.matches)

@@ -1,3 +1,4 @@
+import { createScarf } from './scarf.js'
 import { t as tr } from '../i18n.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -86,6 +87,10 @@ function gogglesKit(style, mat) {
   if (!style) return set
   band(set, navy, -0.024, 0.186, 0.197, 0.043)
   band(set, ivory, -0.022, 0.188, 0.198, 0.011)
+  // Sewn edge and a sliding buckle on the rear of the elastic strap.
+  band(set, ivory, -0.04, 0.187, 0.198, 0.003)
+  box(set, navy, 0, -0.024, 0.199, 0.078, 0.057, 0.012)
+  for (const s of sides) box(set, silver, 0.024 * s, -0.024, 0.206, 0.006, 0.046, 0.006)
   const lens = style === 1 ? [0] : sides
   for (const side of lens) {
     const frame = group(set, side * 0.081, -0.032, style === 2 ? -0.229 : -0.214)
@@ -172,6 +177,14 @@ function gloveKit(s, style, mat) {
   oval(g, mat, x, 0.616, 0.056, 0.053, 0.097, 0.081)
   oval(g, mat, x - 0.04 * s, 0.621, 0.015, 0.026, 0.055, 0.029).rotation.x = 0.25
   oval(g, style === 1 ? ivory : navy, x, 0.679, 0.057, 0.059, 0.031, 0.081)
+  wire(
+    g,
+    style === 1 ? navy : ivory,
+    0.0025,
+    [x + s * 0.036, 0.678, -0.008],
+    [x + s * 0.06, 0.678, 0.057],
+    [x + s * 0.036, 0.678, 0.122],
+  )
   if (style === 2) {
     for (let i = 0; i < 3; i++)
       oval(g, i === 1 ? mat : ivory, x + 0.05 * s, 0.63 - i * 0.023, 0.056, 0.009, 0.009, 0.043)
@@ -267,7 +280,16 @@ export function createGear(models, rig, palette, onLand = () => {}) {
   const tint = {
     gloves: material(0xffffff),
     bindings: material(0xffffff, 0.22, 0.44),
-    goggles: material(0xffffff, 0.1, 0.58),
+    goggles: new T.MeshPhysicalMaterial({
+      name: 'Aurora',
+      roughness: 0.12,
+      metalness: 0.52,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.08,
+      iridescence: 0.44,
+      iridescenceIOR: 1.38,
+      iridescenceThicknessRange: [220, 430],
+    }),
     lamp: material(0xffffff),
   }
   const kits = (fn) => [0, 1, 2].map((i) => fn(i))
@@ -282,20 +304,13 @@ export function createGear(models, rig, palette, onLand = () => {}) {
   const lampFix = group()
   const lensMount = group()
   dome.add(lampFix, lensMount)
-  // Bend only the free ski ends. The binding patch stays flat at all times.
-  const bend = { value: 0 }
-  skis.children.forEach((m) => {
-    if (!m.isMesh) return
-    m.material.onBeforeCompile = (shader) => {
-      shader.uniforms.bend = bend
-      shader.vertexShader =
-        'uniform float bend;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          '#include <begin_vertex>\nfloat reach=max(0.,abs(position.z+.055)-.28); transformed.y+=max(bend*reach*reach,-.12*max(0.,-position.z-1.22));',
-        )
-    }
-  })
+  const collar = group()
+  const wool = material(0xffffff, 0.87, 0)
+  band(collar, wool, 0, 0.155, 0.153, 0.068)
+  band(collar, ivory, 0.019, 0.156, 0.154, 0.007)
+  collar.position.set(0, -0.15, 0.089)
+  collar.rotation.x = -0.41
+  let scarf
   const headRot = heads.map((head) => head.rotation.x)
   const headOptics = heads.map((head) =>
     head.children.filter((m) => m.material?.name === 'Aurora' || m.material?.name.startsWith('SmokedGlass')),
@@ -326,9 +341,9 @@ export function createGear(models, rig, palette, onLand = () => {}) {
   function impulse(k) {
     for (const j of joints) j.v += j.gain * k
   }
-  function fitJoints(config, toy, shoePair) {
+  function fitJoints(config, toy) {
     joints.length = 0
-    const { head, lamp, goggles: lens, gloves: mitts, bindings: bind, boots: shoes } = config
+    const { head, lamp, goggles: lens, gloves: mitts } = config
     // The neck is just behind the head origin. Accessories rotate with it.
     headCollar.pivot = new T.Vector3(0, -0.08, 0.072)
     joint(
@@ -359,16 +374,9 @@ export function createGear(models, rig, palette, onLand = () => {}) {
         arm.quaternion.copy(q).multiply(delta.setFromAxisAngle(axis, x))
         arm.position.copy(origin).sub(hinge.copy(pivot).applyQuaternion(arm.quaternion))
       })
-      const boot = shoePair[i]
-      boot.pivot = new T.Vector3(0, 0.026, -0.19)
-      joint([39, 27, 46][shoes], 0.43, -2.4, (x) => (boot.rotation.x = Math.min(0, x)))
     }
-    const clamp = bindings[bind]
-    clamp.pivot = new T.Vector3(0, 0.047, -0.209)
-    joint([45, 39, 31][bind], [0.48, 0.4, 0.26][bind], -1.6, (x) => (clamp.rotation.x = Math.min(0, x)))
     // Compress the flexible suit from the ankle instead of scaling the ski.
     joint(25, profile.damping + 0.15, 0.84, (x) => (ankle.scale.y = 1 + x))
-    joint([41, 32, 48][bind], 0.22, -3.8, (x) => (bend.value = x))
   }
   let profile = profiles[0],
     angle = 0,
@@ -380,7 +388,7 @@ export function createGear(models, rig, palette, onLand = () => {}) {
   let inertia = 1,
     bounce = 0.3,
     spring = 15
-  function apply(config) {
+  function apply(config, preview = true) {
     const {
       body,
       suit,
@@ -436,6 +444,15 @@ export function createGear(models, rig, palette, onLand = () => {}) {
       m.material.metalness = 0.48
     }
     headCollar.add(h, dome)
+    if (head === 1) {
+      wool.color.set(color('suit'))
+      headCollar.add(collar)
+      if (preview) {
+        scarf ??= createScarf()
+        scarf.fit(color('suit'), body)
+        headCollar.add(scarf.mesh)
+      }
+    }
     dome.rotation.copy(h.rotation)
     lampFix.clear()
     lampFix.add(lamps[lamp])
@@ -453,7 +470,7 @@ export function createGear(models, rig, palette, onLand = () => {}) {
     inertia = (profile.mass + [0, -3, -1][head] + lamp * 2 + lens) / 84
     spring = (profile.stiffness + [0, -1, 3][shoes] + [0, 1, 2][bind]) / inertia
     bounce = profile.rebound * 0.01 + [0, -0.03, 0.05][bind]
-    fitJoints(config, toy, boots[shoes])
+    fitJoints(config, toy)
   }
   function reset() {
     elapsed = height = angle = velocity = angular = 0
@@ -471,7 +488,8 @@ export function createGear(models, rig, palette, onLand = () => {}) {
     angular = 2.6 / inertia
     impulse(0.27 / inertia)
   }
-  function update(dt) {
+  function update(dt, time = 0) {
+    if (scarf?.mesh.parent) scarf.move(time, Math.min(1, height * 55), 0, angle * 3)
     if (!active) return false
     // Fixed substeps, metres and seconds. A 2.65-unit ski represents 21 cm.
     const step = 1 / 240
@@ -514,7 +532,7 @@ export function createGear(models, rig, palette, onLand = () => {}) {
   // Only meshes move when changing hats or boots. The physics skeleton,
   // ankle pivot, and head anchor remain exactly those of the chosen body.
   function template(config) {
-    apply(config)
+    apply(config, false)
     const root = bodies[config.body].clone()
     const head = headFrames[config.body].clone()
     const socket = headCollar.clone()

@@ -195,7 +195,7 @@ export function stepFree(r, dir, m) {
   step(r, dir, m)
   if (r.status === 'crash') return
   // A bank in mid-air or a collision before touchdown cannot set a length record.
-  if (m.alpine && flight && r.air === 0) r.longest = Math.max(r.longest, flight)
+  if (m.alpine && flight && (r.air === 0 || r.rockTap?.tick === r.tick)) r.longest = Math.max(r.longest, flight)
   if (r.tick - r.lastMove > 325) r.chain = 0
   function award(name, base) {
     r.chain = min(5, r.chain + 1)
