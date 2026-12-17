@@ -200,7 +200,7 @@ $('sound').onclick = () => {
   if (!muted) audio.unlock()
 }
 sound()
-$('sound').disabled = false
+$('sound').hidden = false
 setName(name)
 position()
 for (const b of buttons) {

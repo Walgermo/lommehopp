@@ -314,6 +314,11 @@ try {
   assert.equal(await phone.isVisible('#modePicker'), true)
   await phone.tap('#modeSound')
   assert.equal(await phone.getAttribute('#modeSound', 'aria-label'), 'Slå på lyd')
+  // Exercise slow script delivery, when the park markup precedes sound setup.
+  await phone.route('**/assets/triksparken-*.js', async route => {
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await route.continue()
+  })
   await phone.tap('[data-preview=triksparken]')
   await phone.waitForSelector('#sound')
   assert.equal(await phone.getAttribute('#sound', 'aria-label'), 'Slå på lyd')
