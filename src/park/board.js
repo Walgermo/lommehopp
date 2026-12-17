@@ -1,20 +1,18 @@
-import { storage } from '../storage.js'
-import { models } from '../models.js'
+import { readWardrobe } from '../wardrobe.js'
 import { nickname } from '../nickname.js'
 import { openRun, saveRun as submit } from '../ranking.js'
 
 const query = '?sport=park'
-const type = storage.getItem('jumperType')
-const start = 0,
-  model = Object.hasOwn(models, type) ? type : 'modern'
+const start = 0
 
 // Name conflicts can be resolved before launch. Network errors still allow a practice run.
 export async function startRun(input) {
   const name = nickname(input)
   if (!name) return { error: 'Velg et gyldig navn før neste runde.' }
   try {
+    const { model } = readWardrobe()
     const auth = await openRun(query, name, start, model)
-    return { name, ...auth }
+    return { name, model, ...auth }
   } catch (error) {
     if (error.status === 409) return { taken: true, error: 'Navnet er i bruk. Velg et annet navn.' }
     if (error.status === 429) return { error: 'For mange forsøk. Vent litt før neste runde.' }
@@ -27,7 +25,7 @@ export async function saveRun(ticketPromise, inputs, { done, tick, score }, onWa
   try {
     const auth = await ticketPromise
     if (auth.error) return 'Ikke lagret · ' + auth.error
-    const body = JSON.stringify({ name: auth.name, start, model, ticks: tick, inputs })
+    const body = JSON.stringify({ name: auth.name, start, model: auth.model, ticks: tick, inputs })
     // If there is no live status callback, report the queue immediately while
     // the shared outbox keeps retrying the same signed result in the background.
     const waiting = 'Venter på nett · Prøver igjen automatisk'
@@ -54,7 +52,12 @@ export async function leaders(period) {
     })
     if (!res.ok) throw Error()
     const { scores } = await res.json()
-    return scores.map(({ name, ms }) => ({ name, score: ms })).sort((a, b) => b.score - a.score)
+    // As on the server, equal scores share a place even when names break the display tie.
+    let rank
+    return scores.map(({ name, ms }, i) => {
+      if (!i || ms !== scores[i - 1].ms) rank = i + 1
+      return { name, score: ms, rank }
+    })
   } catch {
     throw Error('Fikk ikke kontakt med topplisten. Prøv igjen.')
   }

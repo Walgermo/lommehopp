@@ -23,13 +23,17 @@ Bygg lyslagene på nytt ved behov med Blender 5.3 og cwebp. Kjør i en tom kopi 
 
 ```sh
 blender -b -P lodge.py
-cwebp -q 94 warm.png -o warm.webp
-cwebp -q 94 cool.png -o cool.webp
+cwebp -q 94 warm.png -o ../../src/skistua/warm.webp
+cwebp -q 94 cool.png -o ../../src/skistua/cool.webp
 node build.mjs
 ```
 
-## Lagring og senere integrasjon
+## Lagring i den frittstående utgaven
 
 Nøkkelen lommehopp-skistue-demo-v2 inneholder tre plasser med enten null eller et oppsett. Versjon 2 bruker heltall som variant-ID per del og palett-ID i colors. Behold rekkefølgen i parts og palette, eller lag en ny versjon med eksplisitt migrering. Første versjon leses fortsatt. Ingen konto, opplasting eller automatisk synkronisering. Lokal lagring for filer kan avhenge av nettleser og filsti. Ingen endringer i spillfysikk eller konkurranser.
 
-Ved senere synkronisering bør serveren hente eier fra innlogget sesjon og validere kun kjente deler, variant-ID-er og farger for riktig versjon. Fysikkverdier, matriser og filer skal ikke sendes fra klienten.
+## Skistua i spillet
+
+Knappen «Skistua» ved start åpner byggeren. «Bruk hopper» lagrer valget. Bokmerket lagrer et ekstra oppsett på hylla, og «Originaler» gir tilgang til de sju ferdige hopperne. En gjest kan gjøre alt dette lokalt i nettleseren. Innstillinger for utstyr ligger i `lommehopp-wardrobe-v1`. Valgene gjelder også i Triksparken og lokalt for spiller én i Fjordrush. De andre klientene i rommet mottar draktfargen.
+
+Begge utgavene bruker `src/skistua/` for 3D, deler, bakgrunn og kontroller. Spillet deler arbeidsbenkens utstyr mellom den bevegelige modellen og fysikkens eksisterende ledd. Massen og fjæringen i landingstesten brukes bare på benken.

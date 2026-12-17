@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bindFall, fallPose } from '../fall.js'
 import { makeRig } from '../rig.js'
+import { playableWardrobe } from '../wardrobe-play.js'
 import { jointNames } from './joints.js'
 import { createSnow } from './riders-snow.js'
 import { skiDepth, waterline } from './buoyancy.js'
@@ -140,10 +141,75 @@ function bindRiders(scene, batches) {
   }
 }
 
-let model
-export const ridersReady = new GLTFLoader().loadAsync('/hopper.glb').then(({ scene }) => {
-  model = prepare(scene)
-})
+// Room colors are shared. Only the local rider uses a full articulated
+// wardrobe, including in split screen, replays, and when spectating.
+async function dressLocal() {
+  const { model, outfit } = playableWardrobe()
+  if (!outfit && model === 'modern') return null
+  const { createJumper } = await import('../jumper.js')
+  const rig = createJumper(
+    {
+      bounceTint: { value: new T.Color() },
+      daylight: { value: new T.Vector3(-0.5, 0.74, 0.45).normalize() },
+      night: { value: 0 },
+      weather: { value: new T.Vector3() },
+    },
+    { obstacles: [] },
+  )
+  rig.setType(model, outfit)
+  rig.pose()
+  const points = Object.fromEntries(jointNames.map((key) => [key, new T.Vector3()]))
+  const fall = bindFall(rig, fallPose(rig), points)
+  const {
+    root,
+    parts: { ski },
+  } = rig
+  const inverse = new T.Matrix4()
+  root.scale.setScalar(scale)
+  function show(r) {
+    rig.setColor(r.color)
+    root.visible = ski.visible = true
+  }
+  function tumble(r) {
+    show(r)
+    root.quaternion.identity()
+    root.position.set(r.x, r.y, -r.s)
+    for (let i = 0; i < jointNames.length; i++)
+      points[jointNames[i]].fromArray(r.joints, i * 3).multiplyScalar(0.01 / scale)
+    fall.draw()
+  }
+  function ride(r, time, racers) {
+    show(r)
+    root.position.copy(temp.position)
+    root.quaternion.copy(temp.quaternion)
+    if (r.finish == null) {
+      rig.pose(r.lean - (r.snowRoll || 0) * 1.75, r.air * 1.6, time, r.shock ?? 0)
+      return
+    }
+    rig.pose()
+    ski.visible = waterPose(r, time, racers, true) !== false
+    if (ski.visible) {
+      root.updateMatrix()
+      temp.updateMatrix()
+      inverse
+        .copy(root.matrix)
+        .invert()
+        .multiply(temp.matrix)
+        .decompose(ski.position, ski.quaternion, ski.scale)
+    }
+  }
+  return { root, ride, tumble }
+}
+
+let model, local
+export const ridersReady = Promise.all([
+  new GLTFLoader().loadAsync('/hopper.glb').then(({ scene }) => {
+    model = prepare(scene)
+  }),
+  dressLocal().then((rider) => {
+    local = rider
+  }),
+])
 
 // Closed-form damped response keeps immersion, breakup and recovery identical
 // when watching a replay or jumping directly to a point in the finish clip.
@@ -190,10 +256,11 @@ function waterPose(r, time, racers, ski) {
   }
 }
 
-function poseRider(r, time, course, near, add, racers) {
+function poseRider(r, time, course, near, add, racers, dressed) {
   const { x, y, s, lean, air, vx, v, finish } = r
   const wet = finish != null
   if (!wet && r.joints?.length === jointNames.length * 3) {
+    if (dressed) return dressed.tumble(r)
     model.articulated(r, add)
     return
   }
@@ -202,7 +269,8 @@ function poseRider(r, time, course, near, add, racers) {
   else {
     const yaw = r.yaw ?? atan2(vx, max(2, v))
     const edge = (r.roll ?? -lean * 0.16) + (r.snowRoll || 0) * 0.31
-    const gradient = s === 0 ? Math.atan(course.height(x, 1) - course.height(x, 0)) * (r.dropTilt ?? 1) : r.tilt
+    const gradient =
+      s === 0 ? Math.atan(course.height(x, 1) - course.height(x, 0)) * (r.dropTilt ?? 1) : r.tilt
     const sink = air > 0 ? 0 : min(0.065, 0.6 * (r.sink ?? 0))
     temp.rotation.set(gradient, -yaw, edge, 'YXZ')
     if (r.skim) {
@@ -211,6 +279,7 @@ function poseRider(r, time, course, near, add, racers) {
       temp.position.set(x, y + sea.height, -s)
     } else temp.position.set(x, y + 0.03 - sink, -s)
   }
+  if (dressed) return dressed.ride(r, time, racers)
   temp.updateMatrix()
   add(near ? 'boots' : 'bootsFar', temp.matrix)
   if (!wet) {
@@ -256,8 +325,12 @@ export function createRiders(scene, course) {
     mesh.setMatrixAt(mesh.count++, matrix)
   }
 
-  function update(riders, slides, time, focusId) {
+  function update(riders, slides, time, focusId, ownId) {
     if (!model) return
+    if (local) {
+      if (local.root.parent !== root) root.add(local.root)
+      local.root.visible = false
+    }
     for (const mesh of Object.values(meshes)) mesh.count = 0
     const focus = riders.find((r) => r.id === focusId) ?? riders[0]
     const visible = riders.filter((r) => !r.dnf && abs(r.s - focus.s) < 180)
@@ -266,7 +339,7 @@ export function createRiders(scene, course) {
     for (let i = 0; i < visible.length; i++) {
       const r = visible[i]
       const near = i < 2 && hypot(r.x - focus.x, r.s - focus.s) < 12
-      poseRider(r, time, course, near, add, visible)
+      poseRider(r, time, course, near, add, visible, r.id === ownId ? local : null)
     }
     for (const mesh of Object.values(meshes)) {
       mesh.visible = mesh.count > 0
@@ -277,6 +350,7 @@ export function createRiders(scene, course) {
     snow.update(visible, slides, time, focus)
   }
   function dispose() {
+    if (local?.root.parent === root) local.root.removeFromParent()
     root.removeFromParent()
     // Geometry, maps and paint are shared across all successive rounds.
     for (const mesh of Object.values(meshes)) mesh.dispose()

@@ -74,6 +74,7 @@ class Room {
   join(peer, data, now) {
     let player = [...this.players.values()].find((p) => p.token === data.token)
     if (player && player.until <= now) player = null
+    if (data.resume && !player) return 'Tiden for å koble til igjen er ute. Bli med på nytt.'
     if (player) {
       const previous = player.peer
       player.peer = peer
@@ -242,10 +243,10 @@ class Room {
 }
 
 // Keep this endpoint independent of the solo score store and Vite's HMR socket.
-export function attachRush(server, { now = () => performance.now(), wallTime = Date.now } = {}) {
+export function attachRush(server, { now = () => performance.now(), wallTime = Date.now, origins } = {}) {
   const ws = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false })
   const rooms = new Map()
-  const origins = (process.env.RUSH_ORIGINS ?? '').split(',').map((s) => s.trim())
+  const extraOrigins = (process.env.RUSH_ORIGINS ?? '').split(',').map((s) => s.trim())
   function upgrade(req, socket, head) {
     if (req.url.split('?')[0] !== '/ws/rush' || req.headers['sec-websocket-protocol'] === 'vite-hmr') {
       if (server.listenerCount('upgrade') === 1) socket.destroy()
@@ -253,7 +254,10 @@ export function attachRush(server, { now = () => performance.now(), wallTime = D
     }
     const origin = req.headers.origin
     const host = req.headers.host
-    if (origin && origin !== 'https://' + host && origin !== 'http://' + host && !origins.includes(origin)) {
+    const allowed = origins
+      ? origins.includes(origin)
+      : !origin || origin === 'https://' + host || origin === 'http://' + host || extraOrigins.includes(origin)
+    if (!allowed) {
       return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
     }
     if (ws.clients.size >= 240) return socket.end('HTTP/1.1 503 Busy\r\nConnection: close\r\n\r\n')

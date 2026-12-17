@@ -24,11 +24,10 @@ function play(jumps) {
 const straight = play(0)
 const tricks = play(3)
 
-async function fixture(t, localModes = true) {
+async function fixture(t) {
   let now = Date.parse('2026-12-16T12:00Z')
   const server = createApp({
     dbPath: ':memory:',
-    localModes,
     adminHash: createHash('sha256').update(adminKey).digest('hex'),
     now: () => now,
   })
@@ -58,17 +57,17 @@ async function fixture(t, localModes = true) {
   return { base, advance, get, list, post, issue, submit }
 }
 
-test('public API keeps the park closed for reads, tickets and writes', async (t) => {
-  const { base, post } = await fixture(t, false)
-  assert.equal((await fetch(base + 'scores?sport=park')).status, 404)
-  assert.equal((await post('ticket?sport=park', skier)).status, 404)
-  assert.equal((await post('scores?sport=park', skier)).status, 404)
-  assert.equal((await fetch(base + 'scores?sport=race')).status, 200)
-  const login = await post('admin', { action: 'login', key: adminKey })
-  const cookie = login.headers.get('set-cookie').split(';')[0]
-  const { boards } = await (await post('admin', { action: 'boards' }, { cookie })).json()
-  assert.ok(!boards.includes('park'))
-  assert.equal((await post('admin', { action: 'list', kind: 'park' }, { cookie })).status, 404)
+test('Triksparken awards the same rank to tied players and keeps names in stable order', async (t) => {
+  const { list, submit } = await fixture(t)
+  for (const name of ['Pia', 'Ada']) {
+    const result = await (await submit(tricks, { ...skier, name })).json()
+    assert.equal(result.rank, 1)
+  }
+  assert.equal((await (await submit(play(1), { ...skier, name: 'Ben' })).json()).rank, 3)
+  assert.deepEqual(
+    (await list('all')).scores.map((row) => row.name),
+    ['Ada', 'Pia', 'Ben'],
+  )
 })
 
 test('Triksparken replays controls, ignores claimed points and archives each completed ticket once', async (t) => {

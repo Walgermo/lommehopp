@@ -4,7 +4,7 @@ const root = process.cwd() + '/../../'
 const read = (x) => fs.readFileSync(x, 'utf8')
 const data = (x) => fs.readFileSync(x).toString('base64')
 const project = await rolldown({
-  input: 'app.js',
+  input: 'standalone.js',
   resolve: {
     alias: {
       'three/addons': root + 'node_modules/three/examples/jsm',
@@ -14,12 +14,14 @@ const project = await rolldown({
 })
 const js = (await project.generate({ format: 'iife', minify: true, codeSplitting: false })).output[0].code
 let html = read('page.html')
+  .replace('@@studio', read('../../src/skistua/studio.html'))
+  .replace('@@header', read('header.html'))
   .replace('@@js', () => js.replaceAll('</script', '<\\/script'))
-  .replace('@@css', () => read('skin.css'))
+  .replace('@@css', () => read('../../src/skistua/skin.css'))
   .replace('@@dusk', data(root + 'public/music/fjorden-at-dusk.mp3'))
   .replace('@@logo', read(root + 'public/peak.svg'))
-  .replaceAll('@@warm', data('warm.webp'))
-  .replaceAll('@@cool', data('cool.webp'))
+  .replaceAll('@@warm', data('../../src/skistua/warm.webp'))
+  .replaceAll('@@cool', data('../../src/skistua/cool.webp'))
 html = html.replace('@@favicon', data(root + 'public/favicon.svg'))
 let licenses =
   'Fjorden at Dusk is supplied for Lommehopp only and excluded from the code license.\n' +

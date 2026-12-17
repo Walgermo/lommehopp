@@ -356,44 +356,6 @@ kbd {
   font: 700 15px/1.15 var(--sport);
   letter-spacing: 1.9px;
 }
-#colors {
-  display: flex;
-  gap: 4px;
-  margin: 12px 0 -4px -5px;
-}
-#colors button {
-  padding: 0;
-  min-width: 43px;
-  height: 44px;
-  background: none;
-}
-#colors b {
-  width: 33px;
-  height: 33px;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  background: var(--suit);
-  box-shadow:
-    0 2px 4px #0b25473d,
-    inset 0 -4px 1px #00112721,
-    inset 0 4px 4px #ffffff3a;
-  display: grid;
-  place-items: center;
-}
-#colors [aria-pressed='true'] b {
-  box-shadow:
-    0 0 0 2px var(--ink),
-    inset 0 -4px 2px #00112724;
-  transform: scale(1.11);
-}
-#colors [aria-pressed='true'] b:before {
-  content: '';
-  width: 11px;
-  height: 5px;
-  border-left: 3px solid white;
-  border-bottom: 3px solid white;
-  transform: translateY(-1px) rotate(-48deg);
-}
 .record {
   text-align: right;
 }
@@ -628,12 +590,6 @@ form div {
     justify-self: center;
     width: 288px;
   }
-  #colors {
-    gap: 0;
-  }
-  #colors button {
-    min-width: 40px;
-  }
   #drop kbd {
     display: none;
   }
@@ -682,13 +638,6 @@ form div {
   .cap {
     font-size: 13px;
     letter-spacing: 1.3px;
-  }
-  #colors {
-    margin-top: 4px;
-  }
-  #colors b {
-    width: 30px;
-    height: 30px;
   }
   .record strong {
     margin: 8px 0 3px;
@@ -786,16 +735,6 @@ form div {
     height: 44px;
     white-space: nowrap;
   }
-  #colors {
-    margin: 0;
-  }
-  #colors b {
-    width: 25px;
-    height: 25px;
-  }
-  #colors button {
-    min-width: 34px;
-  }
   .palette .cap {
     display: none;
   }
@@ -818,13 +757,6 @@ form div {
   }
   nav button {
     min-width: 40px;
-  }
-  #colors button {
-    min-width: 34px;
-  }
-  #colors b {
-    height: 27px;
-    width: 27px;
   }
   .record .cap {
     font-size: 12px;
@@ -977,40 +909,6 @@ body[data-mode='result'] #target {
   transform: rotate(90deg);
   width: 16px;
 }
-#collection {
-  width: min(758px, 95vw);
-}
-#models {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-  margin-bottom: 18px;
-}
-#models button {
-  height: auto;
-  flex-direction: column;
-  gap: 3px;
-  padding: 7px 4px 13px;
-  position: relative;
-  border: 2px solid #b6c9e180;
-  background: linear-gradient(#cce0f9, #fff);
-  font-size: 19px;
-}
-#models img {
-  aspect-ratio: 400 / 260;
-  width: 100%;
-  max-height: 104px;
-  object-fit: contain;
-  filter: drop-shadow(0 5px 2px #3148672c);
-}
-#models button[aria-pressed='true'] {
-  border-color: #ed3827;
-  background: #fff;
-}
-#models small {
-  font-size: 13px;
-  margin: 0;
-}
 #takeoff {
   position: absolute;
   bottom: 0;
@@ -1069,26 +967,6 @@ body[data-mode='result'] #target {
   #choose img {
     width: 48px;
   }
-  #models {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 7px;
-  }
-  #models img {
-    max-height: 74px;
-  }
-  #models button {
-    font-size: 16px;
-    padding: 2px 2px 8px;
-  }
-  #models small {
-    font-size: 12px;
-  }
-  #collection {
-    padding: 23px 15px;
-  }
-  #collection h2 {
-    font-size: 32px;
-  }
   #cue {
     font-size: 15px;
     letter-spacing: 0.4px;
@@ -1117,9 +995,6 @@ body[data-mode='result'] #target {
   #choose img {
     width: 42px;
   }
-  #colors button {
-    height: 31px;
-  }
   #setup {
     display: flex;
     justify-content: space-between;
@@ -1127,18 +1002,6 @@ body[data-mode='result'] #target {
 }
 #target {
   text-transform: none;
-}
-@media (max-height: 735px) and (max-width: 730px) {
-  #models img {
-    max-height: clamp(42px, 8.6dvh, 64px);
-  }
-  #models {
-    margin-bottom: 6px;
-  }
-  #collection > small {
-    font-size: 12px;
-    margin-top: 6px;
-  }
 }
 #steer {
   transition: opacity 0.55s ease;
@@ -1965,12 +1828,8 @@ body[data-mode='run'] #wind {
     display: none;
   }
   #choose,
-  #colors button,
   #slider {
     height: 44px;
-  }
-  #colors button {
-    min-width: 44px;
   }
   #slider {
     margin-top: -11px;
@@ -2032,7 +1891,6 @@ body[data-mode='run'] #wind {
   #pauseMenu,
   #info,
   #graphics,
-  #collection,
   #shareMenu {
     max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)));
   }
@@ -2041,7 +1899,6 @@ body[data-mode='run'] #wind {
   #pauseMenu,
   #graphics,
   #player,
-  #collection,
   #info {
     padding: 23px 18px;
   }
@@ -2137,9 +1994,6 @@ body[data-mode='run'] #wind {
   .speed {
     top: 86px;
   }
-  #colors {
-    gap: 0;
-  }
 }
 /* The launch header now has a single menu button, leaving room for the mark. */
 @media (max-width: 460px) {
@@ -2202,7 +2056,6 @@ body[data-mode='run'] #wind {
     #setup .launch { flex-direction: column; }
     #setup #drop { white-space: normal; }
     #setup .palette { min-width: 0; }
-    #setup #colors button { flex: 1; min-width: 0; }
   }
   #hud .lap {
     min-width: 110px;
@@ -2341,12 +2194,6 @@ body[data-mode='run'] #wind {
   #results #technique {
     font-size: 13px;
     margin: 5px 0;
-  }
-  #collection #models {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  #models img {
-    max-height: 56px;
   }
   #graphics .weatherList {
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -3771,8 +3618,8 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
   color: white;
   height: clamp(44px, 6.2dvh, 56px);
 }
-.menuActions :is(#leaders,#visual) {
-  grid-column: span 3;
+.menuActions :is(#leaders,#visual,#openProfile) {
+  grid-column: span 2;
   background: linear-gradient(120deg, #e3f2ff, #bcd4ef);
   color: #0a2345;
 }
@@ -3832,8 +3679,8 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
   #sports > a:not([data-sport]) { grid-column: 1; height: var(--banner); flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
   #sports > a:not([data-sport])::before { background-size: cover, cover; }
   .menuActions { grid-column: 2; grid-row: 2 / 6; margin: 0; align-content: start; }
-  .menuActions :is(#leaders,#visual,#guide) { grid-column: 1 / -1; }
-  .menuActions button { grid-column: span 3; height: var(--banner); }
+  .menuActions :is(button,#openProfile) { grid-column: span 3; height: var(--banner); }
+  .menuActions :is(#leaders,#visual) { grid-column: 1 / -1; }
   #route { grid-column: 2; grid-row: 6; font-size: 13px; padding-left: 6px; }
   #reroll { padding-inline: 6px; gap: 4px; }
 }
@@ -3847,3 +3694,32 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
   border: 1px solid #a6d3ff66;
   background: #214564;
 }
+
+/* The workshop fills the top layer, independently of the game HUD scale. */
+#collection[open] {
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  background: #0b2036;
+  color: white;
+  overflow: auto;
+  zoom: 1;
+  animation: none;
+}
+#collection > div > span { display: block; padding: 48px; text-align: center; }
+#choose { position: relative; min-height: 44px; }
+#choose span { display: flex; gap: 7px; align-items: center; }
+#choose span::before { content: ''; width: .58em; height: .58em; border-radius: 50%; background: var(--suit); }
+
+@media (max-width: 470px) {
+  .menuActions :is(#leaders,#visual,#openProfile) { font-size: 15px; gap: 4px; padding-inline: 2px; }
+  .menuActions #visual svg { display: none; }
+}
+@media (max-width: 355px) { .menuActions #leaders svg {display:none;} }

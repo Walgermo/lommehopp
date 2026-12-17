@@ -127,7 +127,11 @@ function fly(r, mask, dt) {
   const flip = ((mask >> 1) & 1) - (mask & 1)
   const spin = ((mask >> 2) & 1) - ((mask >> 3) & 1)
   r.flipRate = rotate(r.flips, r.flipRate, flip, 1.04)
-  r.spinRate = rotate(r.spins, r.spinRate, spin, 1.28)
+  // Keep the first combined turn close to the flip so both buttons can
+  // be released together. A sustained tuck speeds up subsequent spins.
+  const tuck = smooth(max(0, min(1, (abs(r.flips) - 1) * 2)))
+  const spinLimit = flip ? 1.1 + 0.34 * tuck : 1.28
+  r.spinRate = rotate(r.spins, r.spinRate, spin, spinLimit)
   r.flips += r.flipRate * dt
   r.spins += r.spinRate * dt
   // Grade where each key was released, before the assist levels the skis.

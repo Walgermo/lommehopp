@@ -12,3 +12,6 @@ artifacts/
 *.log
 coverage/
 model/*.blend
+
+supabase/.temp/
+supabase/.branches/

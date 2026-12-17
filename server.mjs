@@ -1,3 +1,4 @@
+import { profileRequest, profileStore, award } from './profiles.mjs'
 import { sqliteVault } from './vault.mjs'
 import { protection, Rejection } from './integrity.mjs'
 import { jumpScore } from './src/jump-score.js'
@@ -15,6 +16,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { blobBoards } from './blob-boards.mjs'
 import { createRun, step, METRE } from './src/physics.js'
 import { createJump, stepJump } from './src/jump.js'
+import { rushOrigin } from './rush-url.mjs'
 import { createRun as createParkRun, step as stepPark, HZ as PARK_HZ } from './src/park/physics.js'
 
 const here = import.meta.dirname
@@ -355,7 +357,8 @@ export function createApp(options) {
 
 export function createHandler({
   storage,
-  localModes = true,
+  profiles,
+  rush = rushOrigin(process.env.VITE_RUSH_URL),
   adminHash = process.env.LOMMEHOPP_ADMIN_HASH,
   season = process.env.LOMMEHOPP_SEASON,
   dbPath = process.env.DB_PATH,
@@ -378,14 +381,17 @@ export function createHandler({
   const onVercel = process.env.VERCEL === '1' && !dbPath
   const blob = !dbPath && (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID)
   const boards = storage ?? (blob ? blobBoards() : onVercel ? null : leaderboard(path))
-  const guard = boards && protection(boards, attemptNow, adminHash, season, localModes)
+  const guard = boards && protection(boards, attemptNow, adminHash, season)
   const limit = rateLimit(trustProxy, now)
+  const profileLimit = rateLimit(trustProxy, now)
+  const accounts = profiles ?? (boards && profileStore(boards.vault,
+    !dbPath && process.env.LH_SUPABASE_URL, !dbPath && process.env.LH_SUPABASE_SECRET))
   const handler = async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'",
+      `default-src 'self'; connect-src 'self' blob:${rush && req.url.startsWith('/fjordrush.html') ? ' ' + rush : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'`,
     )
     const send = (status, payload) => {
       res.writeHead(status, {
@@ -403,8 +409,6 @@ export function createHandler({
       }
       const route = url.pathname
       const sport = url.searchParams.get('sport') ?? 'race'
-      if (!localModes && sport === 'park' && route.startsWith('/api/'))
-        throw new Rejection(404, 'Triksparken kommer snart.')
       if (
         route.startsWith('/api/') &&
         sport !== 'race' &&
@@ -425,6 +429,22 @@ export function createHandler({
       if (seed !== undefined && !validSeed(seed)) throw new Rejection(400, 'Ugyldig fjellkode.')
       if (!boards && route.startsWith('/api/'))
         throw new Rejection(503, 'Topplisten er midlertidig utilgjengelig.')
+      if (route === '/api/profile') {
+        if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
+        profileLimit(req)
+        const owner = await guard.profileKey(req)
+        const data = await readJSON(req, false)
+        if (!data?.action) throw new Rejection(400, 'Mangler profilvalg.')
+        try {
+          if (data.action === 'register' || data.action === 'save')
+            await guard.issue(req, {name:data.name, start:0}, 'race')
+          const profile = await profileRequest(accounts, owner, data, attemptNow())
+          return send(200, { profile, day: dates(now()).day })
+        } catch (err) {
+          if (err instanceof Rejection) throw err
+          return send(503, { error: 'Kunne ikke synkronisere. Du kan fortsatt spille lokalt.' })
+        }
+      }
       const scoring = route.startsWith('/api/') ? url.searchParams.get('scoring') : null
       const distance = scoring === 'distance' && endless && route === '/api/scores' && req.method === 'GET'
       if (
@@ -535,6 +555,22 @@ export function createHandler({
       const result = await guard.submit(req, data, { sport, seed, kind, board, day: dates(now()).day }, () =>
         park ? validatePark(data) : validate(data, jump, seed, endless, scoring),
       )
+      // Guests never query the profile store. A profile outage must not
+      // change the leaderboard acknowledgement or burn a verified run.
+      const profileId = req.headers['x-lh-profile']
+      if (profileId && !result.pending && kind !== 'fall' && ['race','points','park','tur'].includes(scoring || sport)) {
+        const issued = Number(req.headers['x-run-ticket'].split('.')[0])
+        const day = dates(issued).day
+        try {
+          const owner = await guard.profileKey(req)
+          const current = await accounts.update(owner, old =>
+            award(old, profileId, issued, day, sport, result.ms, seed))
+          if (current?.id === profileId)
+            return send(200, { ...result, progress: { id: current.id, best: current.best, days: current.days, last: current.last, seed:current.seed } })
+        } catch {
+          return send(200, { ...result, syncFailed: true })
+        }
+      }
       send(200, result)
     } catch (err) {
       if (res.destroyed || res.headersSent) return
@@ -549,9 +585,9 @@ export function createHandler({
 
 if (import.meta.main) {
   const host = process.env.HOST || '127.0.0.1'
-  const localModes = existsSync(join(here, 'dist', 'triksparken.html')) && existsSync(join(here, 'dist', 'fjordrush.html'))
-  const server = createApp({ localModes })
-  const stopRush = localModes ? (await import('./rooms.mjs')).attachRush(server) : null
+  const localRush = !process.env.VITE_RUSH_URL && existsSync(join(here, 'dist', 'fjordrush.html'))
+  const server = createApp()
+  const stopRush = localRush ? (await import('./rooms.mjs')).attachRush(server) : null
   server.listen(Number(process.env.PORT || 4173), host, () => {
     console.log(`Lommehopp: http://${host}:${server.address().port}/`)
   })

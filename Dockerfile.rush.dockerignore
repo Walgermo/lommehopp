@@ -1,0 +1,8 @@
+**
+!package.json
+!package-lock.json
+!rig-data.json
+!rooms.mjs
+!rush-server.mjs
+!src/
+!src/**

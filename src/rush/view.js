@@ -12,7 +12,7 @@ import { createDrop } from '../drop.js'
 
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-export function makeView(canvas, tags) {
+export function makeView(canvas, tags, ownId = () => 'preview') {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
@@ -284,7 +284,7 @@ export function makeView(canvas, tags) {
     else if (bias) cam.setViewOffset(innerWidth, innerHeight, innerWidth * bias, 0, innerWidth, innerHeight)
     cam.updateProjectionMatrix()
     world.update(s, time, x, y, riders, index)
-    models.update(visible, slides, time, r.id)
+    models.update(visible, slides, time, r.id, split ? 'left' : ownId())
     water.update(riders, time, renderer, cam)
     const moving = !cut && !reduced.matches && !wet && !preview && !clip && mode === 'race'
     lens(scene, cam, subject.set(x, y + (launch?.lift ?? 0), -s), time, !split && blur && moving ? fast : 0, {

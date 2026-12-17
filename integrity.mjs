@@ -65,7 +65,7 @@ export function resultKey(day, sport, name, id) {
   return 'results/' + day + '/' + mode + '/' + tag + '-' + id
 }
 
-export function protection(boards, now, adminHash, season = '', localModes = true) {
+export function protection(boards, now, adminHash, season = '') {
   // Scope only rankings and run signatures. Player identity and challenge
   // links must keep working across a season change or rollback.
   if (season && !/^[a-zA-Z0-9_-]{1,64}$/.test(season)) throw Error('Invalid LOMMEHOPP_SEASON')
@@ -302,12 +302,10 @@ export function protection(boards, now, adminHash, season = '', localModes = tru
     if (!until || Number(until) <= now() || !equal(sig, await sign('admin:' + adminHash + until)))
       throw denied()
     if (action === 'boards') {
-      const modes = ['race', 'points', 'fall', 'jump']
-      if (localModes) modes.push('park')
+      const modes = ['race', 'points', 'fall', 'jump', 'park']
       return { boards: [...modes, ...((await vault.read(mountainIndex)) || [])] }
     }
     const { kind, id } = data
-    if (kind === 'park' && !localModes) throw new Rejection(404, 'Triksparken kommer snart.')
     if (typeof kind !== 'string' || !/^(race|jump|points|fall|park|(tur|fri|alp|tur3)-[1-9]\d{5})$/.test(kind))
       throw new Rejection(400, 'Ukjent liste.')
     const board = kind.includes('-')
@@ -371,5 +369,10 @@ export function protection(boards, now, adminHash, season = '', localModes = tru
     cachedStats = { day, data, until: at + 30000 }
     return data
   }
-  return { issue, submit, list, stats, admin }
+  async function profileKey(req) {
+    const code = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
+    if (!code) throw new Rejection(401, 'Ugyldig spillerkode.')
+    return sign('profile:' + code)
+  }
+  return { issue, submit, list, stats, admin, profileKey }
 }

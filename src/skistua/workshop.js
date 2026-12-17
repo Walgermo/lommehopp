@@ -161,8 +161,7 @@ function brassPlate(scene, root) {
     },
   }
 }
-function atmosphere(scene, time, light) {
-  const canvas = document.getElementById('studioMaps')
+function atmosphere(scene, time, light, canvas) {
   const loader = new T.TextureLoader()
   const layer = (name) => {
     const t = loader.load(canvas.dataset[name])
@@ -296,7 +295,8 @@ export function workshop(canvas, control) {
   rig.position.set(0, 0.033, 0.0466)
   const time = { value: 0 },
     light = { value: 1 }
-  const bg = atmosphere(scene, time, light),
+  const scope = canvas.getRootNode()
+  const bg = atmosphere(scene, time, light, scope.getElementById('studioMaps')),
     switcher = brassPlate(scene, root)
   const { ctx, map } = surface(1024, 512)
   ctx.fillStyle = '#473526'
@@ -352,7 +352,7 @@ export function workshop(canvas, control) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     if (!w || !h) return
-    const cx = document.querySelector('.spin').offsetLeft
+    const cx = scope.querySelector('.spin').offsetLeft
     const scale = Math.max(1, (0.365 * h) / cx)
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8, Math.sqrt(2900000 / (w * h))))
     renderer.setSize(w, h, false)

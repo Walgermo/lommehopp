@@ -207,6 +207,7 @@ function map(w, h) {
 export function createGear(models, rig, palette, onLand = () => {}) {
   const base = models.slice(0, 3)
   const heads = [models[0], models[1], models[3]].map((o) => o.getObjectByName('head'))
+  const headFrames = base.map((o) => o.getObjectByName('head').clone(false))
   const sockets = base.map((o) => o.getObjectByName('head').position.clone())
   const skis = models[0].getObjectByName('ski')
   const lacquer = skis.getObjectByName('ski_Lacquer').material
@@ -508,7 +509,29 @@ export function createGear(models, rig, palette, onLand = () => {}) {
       reset()
     return active
   }
+  // Snapshot the fitted parts in the original Blender joint frames.
+  // Only meshes move when changing hats or boots. The physics skeleton,
+  // ankle pivot, and head anchor remain exactly those of the chosen body.
+  function template(config) {
+    apply(config)
+    const root = bodies[config.body].clone()
+    const head = headFrames[config.body].clone()
+    const socket = headCollar.clone()
+    socket.position.set(0, 0, 0)
+    socket.quaternion.copy(head.quaternion).invert()
+    head.add(socket)
+    const ski = skis.clone()
+    ski.add(bindings[config.bindings].clone())
+    root.add(head, ski)
+    for (const shoe of boots[config.boots]) {
+      const boot = group(root)
+      boot.name = shoe.name
+      boot.add(shoe.clone())
+    }
+    return root
+  }
   return {
+    template,
     apply,
     update,
     test,

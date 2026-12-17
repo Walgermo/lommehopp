@@ -1,15 +1,6 @@
 // The downhill start is already loaded behind the picker. Other modes use
 // the game menu links or point directly to a standalone game.
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
-  const park = dialog.querySelector('[data-preview=triksparken]')
-  if (__LOCAL_MODES__) {
-    park.disabled = false
-    park.dataset.href = '/triksparken.html'
-    park.querySelector('.coming').remove()
-    const board = dialog.querySelector('[data-leaders=park]')
-    board.hidden = false
-    board.dataset.href = park.dataset.href + '#toppliste'
-  }
   const cards = [...dialog.querySelectorAll('[data-preview]:enabled')]
   const boards = [...dialog.querySelectorAll('[data-leaders]:not([hidden])')]
   const back = dialog.querySelector('#modeBack')
@@ -133,7 +124,6 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     opening = event?.detail ? event : null
     dialog.returnValue = ''
     for (const { video, base } of clips) video.poster = base + '.webp'
-    if (park.disabled) park.querySelector('video').poster = '/modus/triksparken.webp'
     dialog.showModal()
     document.addEventListener('visibilitychange', updateClips)
     quietMotion.addEventListener('change', updateClips)

@@ -5,7 +5,7 @@ import { forestKit } from '../forest.js'
 import { flutter } from '../cloth.js'
 import { makeSky } from '../sky.js'
 import { createJumper } from '../jumper.js'
-import { models } from '../models.js'
+import { playableWardrobe } from '../wardrobe-play.js'
 import { storage } from '../storage.js'
 import { tiers } from '../graphics.js'
 import noise from '../noise.glsl?raw'
@@ -305,11 +305,13 @@ export async function makeView(canvas) {
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
   const spray = powder(scene)
   const rider = createJumper({ ...uniforms, daylight: { value: direction } }, { obstacles: [] })
-  const type = storage.getItem('jumperType')
-  if (Object.hasOwn(models, type)) {
-    rider.setType(type)
-    rider.setColor(models[type][2])
-  }
+  let outfitChanged = true
+  window.addEventListener('wardrobechange', () => {
+    outfitChanged = true
+  })
+  window.addEventListener('storage', () => {
+    outfitChanged = true
+  })
   const stretch = gestures(rider)
   const pivot = new T.Group()
   rider.root.position.set(0, -0.81, 0.32)
@@ -325,6 +327,12 @@ export async function makeView(canvas) {
   const target = new T.Vector3()
   let width, heightPx
   return function draw(r, time, phase, photo) {
+    if (outfitChanged && (phase === 'ready' || (phase === 'run' && !r.tick))) {
+      const { model, color, outfit } = playableWardrobe()
+      rider.setType(model, outfit)
+      rider.setColor(color)
+      outfitChanged = false
+    }
     if (width !== innerWidth || heightPx !== innerHeight) {
       width = innerWidth
       heightPx = innerHeight

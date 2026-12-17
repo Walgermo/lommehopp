@@ -693,11 +693,11 @@ export function makeScene(canvas, jump = false, mountain) {
     adapt,
     defaultTier: mobile || navigator.hardwareConcurrency <= 4 ? 'ytelse' : 'kvalitet',
     setColor: jumper.setColor,
-    setType(type) {
+    setType(type, outfit) {
       caps.reset()
       tumble?.restore()
       tumble = null
-      jumper.setType(type)
+      jumper.setType(type, outfit)
     },
     openingSpan() {
       const origin = new T.Vector3(0, height(0, 0), 0).project(camera)

@@ -1,5 +1,7 @@
+import '../profile.css'
+import { currentProfile } from '../rewards.js'
 import { photoMode } from '../photo.js'
-import { storage } from '../storage.js'
+import { storage, sessionOnly } from '../storage.js'
 import { nickname } from '../nickname.js'
 import { makeAudio } from './audio.js'
 import { leaders, startRun, saveRun } from './board.js'
@@ -9,7 +11,14 @@ const $ = (id) => document.getElementById(id)
 const num = new Intl.NumberFormat('nb-NO').format
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const audio = makeAudio()
-let muted = storage.getItem('sound') === 'off' || location.hash === '#fortsett-stille'
+const silentHandoff = location.hash === '#fortsett-stille' || location.hash === '#toppliste-stille'
+if (silentHandoff)
+  history.replaceState(
+    history.state,
+    '',
+    location.pathname + (location.hash === '#toppliste-stille' ? '#toppliste' : ''),
+  )
+let muted = storage.getItem('sound') === 'off' || silentHandoff
 let r = createRun(),
   phase = 'ready',
   draw,
@@ -74,10 +83,22 @@ function position() {
   $('pin').setAttribute('cx', r.s)
   $('pin').setAttribute('cy', elevation(r.s))
 }
+const playerKey = (value) => value.normalize('NFKC').toLowerCase()
+function personalBest() {
+  if (!name) return 0
+  const best = Number(storage.getItem('park-best-' + playerKey(name)))
+  const previous = Number(storage.getItem('park-best-' + name))
+  return Math.max(best || 0, previous || 0)
+}
+function showBest() {
+  const best = personalBest()
+  $('best').textContent = best ? 'Lokal rekord · ' + num(best) + ' p' : 'Tre hopp · Én serie'
+}
 function setName(value) {
   name = value
   $('name').textContent = name
   $('name').hidden = !name
+  showBest()
 }
 function edit(start, error = '') {
   $('nameError').hidden = !error
@@ -97,6 +118,8 @@ function edit(start, error = '') {
     }
     setName(value)
     storage.setItem('nick', value)
+    const profile = currentProfile()
+    if (profile && value !== profile.name) storage.setItem('lh-outfit-dirty', profile.id)
     $('player').close()
     if (start) begin()
   }
@@ -161,6 +184,9 @@ $('help').onclick = $('instructions').onclick = () => $('guide').showModal()
 document.querySelector('.closeGuide').onclick = () => $('guide').close()
 for (const b of document.querySelectorAll('.close')) b.onclick = () => b.closest('dialog').close()
 function sound() {
+  const silentReturn = muted && (sessionOnly('sound') || silentHandoff)
+  for (const link of document.querySelectorAll('a[href^="/#modus"]'))
+    link.href = silentReturn ? '/#modus-stille' : '/#modus'
   audio.mute(muted)
   $('sound')
     .querySelector('use')
@@ -302,8 +328,11 @@ function row(label, detail, points) {
 function finish() {
   change('result')
   const run = r
-  const best = Number(storage.getItem('park-best-' + name) || 0)
-  if (r.score > best) storage.setItem('park-best-' + name, String(r.score))
+  const best = personalBest()
+  if (r.score > best) {
+    storage.setItem('park-best-' + playerKey(name), String(r.score))
+    showBest()
+  }
   $('verdict').textContent =
     r.score > best ? 'Ny personlig rekord' : r.results.every((j) => j.points) ? 'Full serie!' : 'Triksparken'
   $('total').textContent = num(r.score) + ' p'
@@ -363,7 +392,8 @@ async function showBoard(period = 'day') {
     $('scores').replaceChildren(
       ...scores.map((entry) => {
         const li = row(entry.name, '', entry.score)
-        li.classList.toggle('me', entry.name === name)
+        li.dataset.rank = entry.rank
+        li.classList.toggle('me', playerKey(entry.name) === playerKey(name))
         return li
       }),
     )

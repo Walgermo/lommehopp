@@ -1,3 +1,4 @@
+import { setupProfile } from './profile.js'
 import { modeHelp } from './mode-help.js'
 import { cmToEdge, timingPhase, timingResult } from './timing.js'
 import { storage, sessionOnly } from './storage.js'
@@ -22,6 +23,7 @@ import { makeScene } from './scene.js'
 import { dropFrame } from './drop.js'
 import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField } from './jump.js'
 import { models } from './models.js'
+import { playableWardrobe } from './wardrobe-play.js'
 import { collision } from './fall.js'
 import {
   createRun as race,
@@ -91,12 +93,11 @@ let trigger = false,
   lastHit = 0
 let scene
 const modes = all('#sports > a[data-sport]')
-if (__LOCAL_MODES__) {
-  for (const [link, href] of [[$('rushLink'), '/fjordrush.html'], [$('parkLink'), '/triksparken.html']]) {
-    link.href = href
-    link.removeAttribute('aria-disabled')
-    link.querySelector('.coming').remove()
-  }
+if (__RUSH_ENABLED__) {
+  const link = $('rushLink')
+  link.href = '/fjordrush.html'
+  link.removeAttribute('aria-disabled')
+  link.querySelector('.coming').remove()
 }
 modes.find((link) => link.dataset.sport === (free ? 'tur' : sport)).setAttribute('aria-current', 'page')
 if (free || jump) $('modeHelp').innerHTML = modeHelp(jump, free && !endless)
@@ -188,7 +189,13 @@ const bestUI = () => {
   if (best) $('best').textContent = clock(best)
 }
 bestUI()
+const silentHandoff = location.hash === '#fortsett-stille' || location.hash === '#modus-stille'
 function setSound() {
+  const silentPark = !sound.enabled && (sessionOnly('sound') || silentHandoff)
+  $('parkLink').href = '/triksparken.html' + (silentPark ? '#fortsett-stille' : '')
+  document.querySelector('[data-preview=triksparken]').dataset.href = $('parkLink').getAttribute('href')
+  document.querySelector('[data-leaders=park]').dataset.href =
+    '/triksparken.html#toppliste' + (silentPark ? '-stille' : '')
   $('audio').dataset.enabled = String(sound.enabled)
   for (const button of [$('audio'), $('modeSound')]) {
     button.querySelector('use').setAttribute('href', sound.enabled ? '#speaker' : '#silent')
@@ -204,7 +211,7 @@ const picker = $('modePicker')
 const quietMotion = matchMedia('(prefers-reduced-motion: reduce)')
 // With storage disabled, a one-use fragment stays in the browser and is
 // removed immediately, so a reload or copied link still opens normally.
-const silentHandoff = location.hash === '#fortsett-stille'
+const pickerHandoff = location.hash === '#modus' || location.hash === '#modus-stille'
 const handoff = location.hash === '#fortsett' || silentHandoff
 if (handoff) {
   if (silentHandoff && sound.enabled) {
@@ -265,7 +272,7 @@ function showWelcome() {
 }
 const chooseMode = modePicker(picker, modes, quietMotion, showStart, showWelcome)
 const atPickerHome = home && !jump && !free
-const openPickerOnLoad = atPickerHome && location.hash === '#modus' && !reviewing
+const openPickerOnLoad = atPickerHome && pickerHandoff && !reviewing
 if (atPickerHome) {
   document.querySelector('.brand').onclick = (event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
@@ -294,56 +301,39 @@ $('modeSound').onclick = $('audio').onclick = () => {
   sound.toggle()
   setSound()
 }
-let selectedModel
-function select(type, persist = true) {
-  selectedModel = type
-  const [name, , original] = models[type]
-  const key = 'suit-' + type
-  scene.setType(type)
-  if (persist) storage.setItem('jumperType', type)
-  $('modelIcon').src = '/models/' + type + '.png'
-  $('choose').querySelector('span').textContent = name
-  $('colors').replaceChildren()
-  function dress(color) {
-    scene.setColor(color)
-    all('#colors button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tint === color))
-  }
-  for (const [label, color] of [
-    ['Originalfarge', original],
-    ['Blå', '#1351de'],
-    ['Grønn', '#099675'],
-    ['Svart', '#14243a'],
-  ]) {
-    const b = document.createElement('button')
-    b.ariaLabel = label === 'Originalfarge' && type === 'modern' ? 'Rød' : label
-    b.dataset.tint = color
-    b.style.setProperty('--suit', color)
-    b.innerHTML = '<b></b>'
-    b.onclick = () => {
-      dress(color)
-      storage.setItem(key, color)
-    }
-    $('colors').append(b)
-  }
-  dress(storage.getItem(key) || original)
-  all('#models button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === type))
+let selectedModel, workshop
+const collection = $('collection')
+function select({ model, color, outfit }) {
+  selectedModel = model
+  scene.setType(model, outfit)
+  scene.setColor(color)
+  $('modelIcon').src = '/models/' + model + '.png'
+  $('choose').style.setProperty('--suit', color)
+  $('choose').title = 'Skistua · ' + (outfit ? 'Min hopper' : models[model][0])
+  resized = true
 }
-for (const [id, [name, desc]] of Object.entries(models)) {
-  const b = document.createElement('button')
-  b.dataset.id = id
-  b.innerHTML = '<img src="/models/' + id + '.png" alt="">' + name + '<small>' + desc + '</small>'
-  b.onclick = () => {
-    select(id)
-    $('collection').close()
-  }
-  $('models').append(b)
+function refreshSkier() {
+  if (mode === 'ready' && !replay) select(playableWardrobe())
 }
-$('choose').onclick = () => {
+addEventListener('wardrobechange', refreshSkier)
+addEventListener('profilechange', refreshSkier)
+addEventListener('pageshow', (event) => {
+  if (event.persisted) refreshSkier()
+})
+$('choose').onclick = async () => {
   clear()
-  $('collection').showModal()
+  collection.showModal()
+  collection.scrollTop = 0
+  if (workshop) return workshop.open()
+  try {
+    const { createWorkshop } = await import('./skistua.js')
+    if (collection.open && !workshop) workshop = createWorkshop(collection)
+  } catch (error) {
+    console.error(error)
+    collection.querySelector('span').textContent = 'Kunne ikke åpne Skistua. Lukk og prøv igjen.'
+  }
 }
-const stored = storage.getItem('jumperType')
-select(Object.hasOwn(models, stored) ? stored : 'modern')
+refreshSkier()
 function place(v) {
   if (mode !== 'ready') return
   start = Math.round(clamp(v, -9, 9) * 100) / 100
@@ -568,6 +558,7 @@ function reset() {
   clear()
   document.activeElement?.blur()
   change('ready')
+  refreshSkier()
   place(start)
   sound.ambience()
 }
@@ -893,6 +884,7 @@ function showPlayer() {
   $('editPlayer').textContent = playerName ? playerName + ' · Endre navn' : 'Velg navn'
 }
 showPlayer()
+setupProfile(value => { playerName = value; showPlayer() })
 function askName(startNow) {
   clear()
   startAfterName = startNow
@@ -920,6 +912,7 @@ $('save').onsubmit = (e) => {
   }
   playerName = name
   storage.setItem('nick', name)
+  dispatchEvent(new Event('playernamechange'))
   showPlayer()
   $('nick').blur()
   $('player').close()
@@ -1026,8 +1019,7 @@ async function showToday() {
     const res = await fetch('/api/scores?stats=today', { cache: 'no-store' })
     if (!res.ok) throw Error()
     const { rounds, players, partial } = await res.json()
-    $('parkCount').parentElement.hidden = !__LOCAL_MODES__
-    const total = rounds.race + rounds.jump + rounds.tur + (__LOCAL_MODES__ ? rounds.park ?? 0 : 0)
+    const total = rounds.race + rounds.jump + rounds.tur + (rounds.park ?? 0)
     $('todaySummary').textContent = 'Spillere i dag: ' + players + ' · Runder: ' + total
     for (const mode of ['race', 'jump', 'tur', 'park']) $(mode + 'Count').textContent = rounds[mode] ?? 0
     $('statsNote').textContent = 'Alle grener · Norsk tid' + (partial ? ' · Delvis historikk fra før oppdateringen' : '')
@@ -1460,6 +1452,7 @@ function loop(now) {
   requestAnimationFrame(loop)
   const dt = clamp((now - last) / 1000, 0, 0.12)
   last = now
+  if (collection.open) return
   // The preview clips replace the live scene while the picker is open.
   if (picker.open && !document.hidden) {
     sound.gateWind(jump, free, start)
@@ -1721,7 +1714,7 @@ async function review() {
   )
     throw Error('Reprisen passer ikke til denne bakken.')
   place(record.start)
-  select(record.model, false)
+  select({ model: record.model, color: models[record.model][2] })
   inputs = record.inputs
   const run = createRun(start)
   let cursor = 0,

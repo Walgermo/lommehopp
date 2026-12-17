@@ -104,6 +104,7 @@
 }
 @media (pointer: coarse), (max-width: 760px) {
   #hud:not([hidden]):has(#controls:not([hidden])) ~ #atlas .rushAtlas {
-    max-height: calc(92dvh - 118px - var(--bottom, 14px));
+    /* Leave the lower HUD and both thumbs free while reading the map. */
+    max-height: calc(100dvh - var(--map-top) - var(--bottom) - 142px);
   }
 }

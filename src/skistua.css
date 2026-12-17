@@ -1,0 +1,272 @@
+:host {
+  display: block;
+  text-align: left;
+  font:
+    600 17px/1.4 Barlow,
+    sans-serif;
+}
+[hidden] {
+  display: none !important;
+}
+#studio {
+  padding-top: 68px;
+  min-height: max(705px, 100dvh);
+}
+header {
+  top: max(env(safe-area-inset-top), 16px);
+}
+header button {
+  background: #0a1c31de;
+  border-radius: 30px;
+  padding: 0 17px;
+  border-color: #fff6;
+}
+h1,
+h2,
+.play {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-style: italic;
+  font-weight: 800;
+}
+#keep {
+  flex: none;
+  width: 46px;
+  color: #fff;
+  box-shadow: none;
+  background: #ffffff0d;
+  border-color: #ffffff36;
+}
+.play {
+  flex: 1;
+  width: 100%;
+  background: linear-gradient(#ff5034, #ef2914);
+  border-color: #ff785f;
+  box-shadow: 0 4px #ab2115;
+  font-size: 23px;
+  text-transform: uppercase;
+  letter-spacing: 0.018em;
+}
+.play:hover {
+  background: #ff4a31 !important;
+}
+#message:empty,
+#colorName:has(+ #message:not(:empty)) {
+  display: none;
+}
+#message:not(:empty) {
+  all: unset;
+  font-size: 15px;
+  color: #75e8cb;
+}
+#colors button {
+  flex: 1;
+  min-width: 0;
+}
+#colors button:before {
+  width: min(74%, 32px);
+}
+#presets {
+  width: min(580px, 95vw);
+}
+#models {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+#models button {
+  min-width: 0;
+  flex-direction: column;
+  padding: 8px 3px;
+  font-size: 16px;
+}
+#models img {
+  width: 100%;
+  max-height: 76px;
+  object-fit: contain;
+}
+#dyes {
+  display: flex;
+  margin: 12px 0;
+  justify-content: center;
+}
+#dyes button {
+  width: 50px;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+#dyes button:before {
+  content: '';
+  width: 30px;
+  height: 30px;
+  border: 1px solid #fff8;
+  border-radius: 50%;
+  background: var(--dye);
+}
+#dyes [aria-pressed='true']:before {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+#dismiss {
+  position: absolute;
+  right: 15px;
+  top: 14px;
+  width: 44px;
+  font-size: 26px;
+}
+dialog {
+  max-height: calc(100dvh - 32px);
+  overscroll-behavior: contain;
+}
+dialog h2 {
+  padding-right: 42px;
+  font-size: 32px;
+}
+@media (max-width: 850px), (max-aspect-ratio: 1/1) {
+  /* Keep the turntable visible while scrolling through the controls. */
+  #studio {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+    justify-content: start;
+    padding: 0;
+  }
+  header {
+    top: max(env(safe-area-inset-top), 10px);
+  }
+  header button {
+    padding: 0 12px;
+    font-size: 15px;
+  }
+  #scene {
+    width: 100%;
+    height: clamp(255px, 100dvh - 526px - env(safe-area-inset-bottom), min(92vw, 58dvh));
+    min-height: 0;
+    flex: none;
+  }
+  #tools,
+  .spin {
+    bottom: 5px;
+  }
+  .actions {
+    padding-top: 8px;
+    margin-top: 4px;
+  }
+  .actions button {
+    height: 46px;
+  }
+  #show {
+    margin-top: 5px;
+  }
+  .label {
+    margin: 6px 0 3px;
+  }
+  .head h1 {
+    font-size: clamp(28px, 8vw, 36px);
+  }
+  .editor {
+    overflow-y: auto;
+    margin-top: 0;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    padding-inline: max(11px, env(safe-area-inset-left));
+  }
+}
+@media (max-width: 500px) {
+  #models {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  #models button {
+    font-size: 14px;
+  }
+  #models img {
+    max-height: 51px;
+  }
+}
+@media (orientation: landscape) and (max-height: 680px) {
+  :host {
+    --panel: clamp(270px, 42vw, 370px);
+    --gap: 0px;
+    --cx: calc((100vw - var(--panel)) / 2);
+  }
+  #studio {
+    display: flex;
+    flex-direction: row;
+    padding: 0;
+    min-height: 0;
+    height: 100dvh;
+    justify-content: end;
+  }
+  #scene {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+  header {
+    left: max(7px, env(safe-area-inset-left));
+    right: calc(var(--panel) + 8px);
+    top: max(6px, env(safe-area-inset-top));
+  }
+  header button {
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  .editor {
+    margin: 0;
+    height: 100%;
+    padding: 9px max(env(safe-area-inset-right), 10px) max(10px, env(safe-area-inset-bottom)) 10px;
+    overflow-y: auto;
+    background: #0b2036;
+    border: 0;
+    border-radius: 0;
+  }
+  .head h1 {
+    font-size: 26px;
+  }
+  .tabs button {
+    font-size: 12px;
+    min-height: 49px;
+  }
+  #tools,
+  .spin {
+    bottom: max(env(safe-area-inset-bottom), 8px);
+    top: auto;
+  }
+  .spin {
+    left: var(--cx);
+    width: calc(100% - var(--panel));
+    justify-content: end;
+    padding-right: 10px;
+    background: none;
+    border: 0;
+    backdrop-filter: none;
+    pointer-events: none;
+  }
+  .spin button {
+    pointer-events: auto;
+    background: #0a1c31da;
+    min-height: 44px;
+    width: 44px;
+    border: 1px solid #ffffff44;
+  }
+  .spin span {
+    display: none;
+  }
+  #tools {
+    left: max(6px, env(safe-area-inset-left));
+  }
+  #tools #try {
+    font-size: 0;
+    padding: 0;
+    width: 44px;
+    gap: 0;
+  }
+  #tools #try svg {
+    width: 23px;
+  }
+  #styles button,
+  #bodies button {
+    font-size: 13px;
+  }
+}

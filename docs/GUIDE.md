@@ -2,7 +2,7 @@
 
 [Spill Lommehopp](https://lommehopp.com/) · [Kom i gang lokalt](../README.md#run-locally) · [Server og topplister](../SERVER.md)
 
-Tre konkurranser for en liten skihopper. Jakt på tid i Granskaret, sett bakkerekord i Hagehoppet K3 eller samle poeng i Frikjøring. Granskaret er en fritt utformet spillbane på 33,6 meter, uten geografisk oppmåling. Modellen tar utgangspunkt i en framoverlent lekehoppfigur med gummikropp og én bred metallski.
+Fire solokonkurranser for en liten skihopper. Jakt på tid i Granskaret, sett bakkerekord i Hagehoppet K3, samle poeng i Frikjøring eller land tre triks i Triksparken. Granskaret er en fritt utformet spillbane på 33,6 meter, uten geografisk oppmåling. Modellen tar utgangspunkt i en framoverlent lekehoppfigur med gummikropp og én bred metallski.
 
 ## Spill
 
@@ -109,9 +109,17 @@ Vindpilen viser hvor det blåser, med styrke i m/s. Opp er medvind og ned er mot
 - Vinden måles langs bakken for hvert tidssteg i svevet. Motvind gir 1,8 poeng i trekk per m/s og medvind gir 2,4 i tillegg, vektet etter tiden i hver vind. Sidevind påvirker flygingen.
 - Poengmodellen bygger på [FIS’ forklaring av hoppresultater](https://medias4.fis-ski.com/pdf/2026/JP/3190/2026JP3190SLRF.pdf). Lengde- og vindfaktorene er egne spillverdier for Hagehoppet. Eldre rekorder ligger i Lengdearkiv. Gamle lengdeutfordringer virker fortsatt.
 
+### Triksparken
+
+I [Triksparken](https://lommehopp.com/triksparken.html) hopper du automatisk tre ganger. Trykk **Sats** eller mellomrom de siste 0,35 sekundene før hver kant for ekstra svevtid. Hold ↑ eller ↓ i lufta for en salto og ← eller → for en skru. På mobilen bruker du pilknappene. Prøv begge bevegelsene samtidig på siste hopp og slipp når poengfeltet blir grønt.
+
+En hel salto gir 500 poeng og en hel skru gir 350. Kombinasjonen gir 250 ekstra. Et nytt triks etter et tidligere landet triks gir 150 i variasjonsbonus. En perfekt landing gir 25 % ekstra, en stødig landing gir full poengsum og en ustø landing gir 60 %. Land tre triks på rad for å gange poengene på andre hopp med 1,5 og på tredje med 2. Et fall eller et rett hopp bryter serien.
+
+Land en baklengs salto, en skru til venstre og til slutt en forlengs salto med skru til høyre. Med tre perfekte landinger får du **625 + 938 + 3 125 = 4 688 poeng**. [Topplisten](https://lommehopp.com/triksparken.html#toppliste) viser de 100 beste for dagen, uka og alle tider.
+
 ### Beste fall
 
-Trykk på pokalen og velg **Beste fall**. Alle grener konkurrerer på samme liste. Et fysisk fall kan gi poeng selv om hoppet eller løpet ble underkjent. I frikjøring beholder du også de vanlige turpoengene.
+Trykk på pokalen og velg **Beste fall**. Fjellside, Hoppbakke og Frikjøring konkurrerer på samme liste. Et fysisk fall kan gi poeng selv om hoppet eller løpet ble underkjent. I frikjøring beholder du også de vanlige turpoengene.
 
 Krasjkameraet viser fallpoeng, støthastighet, rotasjon og fallengde mens fallet pågår. I reprisen følger telleren fallet på nytt.
 
@@ -121,12 +129,20 @@ Hver centimeter overkroppen beveger seg gir 0,5 poeng og en hel rotasjon gir 60.
 
 ### Samlingen
 
-Trykk på figuren ved fargevalgene. Spillet husker typen og draktfargen per modell. Modellene konkurrerer på like vilkår. Målestokken tar utgangspunkt i ca. 21 cm lange ski slik som i Epla-annonsen. Årstallene i menyen beskriver stil og er ikke autentisering eller datering av samleobjektene.
+Velg **Skistua** nederst til venstre. Trykk på bokmerket for å lagre en av tre favoritter og **Bruk hopper** for å ta den med til bakken. **Originaler** viser de sju ferdige stilene. Modellene konkurrerer på like vilkår. Målestokken tar utgangspunkt i ca. 21 cm lange ski slik som i Epla-annonsen. Årstallene i menyen beskriver stil og er ikke autentisering eller datering av samleobjektene.
 
 - **Moderne** bygger på [lekehoppideen hos Sunne Leker](https://sunneleker.no/products/skihopper-klassisk-leke-for-barn).
 - **Klassiker** har topplue, selebukse og blå ski inspirert av [FINN-bildene](https://www.finn.no/recommerce/forsale/item/478164754).
 - **Vintage og Alpinist** bruker gule ski. Hjelm med briller og dyp utforstilling bygger på [Epla](https://www.epla.no/samler/produkter/1085292/) og [en annen utgave med briller](https://www.finn.no/recommerce/forsale/item/475553857).
 - **Kobolt, Sølv og Solgul** bruker én ensfarget støpeform med forskjellige skifarger. Inspirasjonen er [blå figur](https://www.finn.no/recommerce/forsale/item/482288597), [grå figur](https://www.finn.no/recommerce/forsale/item/478164710), [grønn figur](https://www.finn.no/recommerce/forsale/item/478629569) og [gul figur](https://www.finn.no/recommerce/forsale/item/464984514). Velg grønn drakt på Sølv for grønn figur på rød ski.
+
+### Valgfri profil
+
+Du kan spille alle åpne grener, konkurrere på topplisten og bygge hoppere som gjest. På denne enheten lagres valgene i nettleseren. Hvis lagring er blokkert, varer de bare i fanen.
+
+Velg **Meny → Profil** for å synkronisere utstyr og nye godkjente rekorder. Kopier spillerkoden og oppbevar den privat. Velg **Hent profil med spillerkode** på en annen enhet. Vi kan ikke gjenopprette en mistet kode. Under **Administrer profil** kan du logge ut eller slette profilen. Offentlige resultater beholdes.
+
+Den første godkjente poengsummen eller tiden gir Nordlys, tre ulike grener gir Midnatt, og tre fullførte dagsmål gir Gull. Dagsmålet skifter ved midnatt norsk tid. Du kan ta dagene i eget tempo. Fargene endrer bare utseendet.
 
 ### Konkurranse og deling
 

@@ -1,3 +1,5 @@
+import { createGear } from './skistua/equipment.js'
+import { palette } from './wardrobe.js'
 import { makeRig } from './rig.js'
 import finishShader from './finish.glsl?raw'
 import noise from './noise.glsl?raw'
@@ -14,12 +16,41 @@ const [{ scene: accessory }, ...models] = await Promise.all([
   lamp,
   ...types.map((type) => loader.loadAsync('/' + (type === 'modern' ? 'hopper' : type) + '.glb')),
 ])
-const templates = models.map(({ scene }) => scene)
+const templates = models.map(({ scene }) => scene.clone())
+
+export function workshopModels() {
+  return [0, 3, 2, 1].map((i) => {
+    const model = models[i].scene.clone()
+    model.traverse((mesh) => {
+      if (mesh.isMesh) mesh.material = mesh.material.clone()
+    })
+    return model
+  })
+}
+
+// Bake accessories into the same draw as their rigid parent. The workbench
+// uses nested transforms and some procedural shapes have no index buffer.
+function flatten(part) {
+  const children = []
+  part.updateMatrixWorld(true)
+  const inverse = part.matrixWorld.clone().invert()
+  part.traverseVisible((child) => {
+    if (!child.isMesh) return
+    const mesh = new T.Mesh(child.geometry.clone(), child.material)
+    mesh.geometry.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, child.matrixWorld))
+    if (!mesh.geometry.index)
+      mesh.geometry.setIndex(Array.from({ length: mesh.geometry.attributes.position.count }, (_, i) => i))
+    children.push(mesh)
+  })
+  part.clear()
+  part.add(...children)
+}
 
 // Batch each rigid part once. Constant PBR factors travel with the vertices,
 // so an elbow or binding needs one draw while retaining its material zones.
-for (const template of templates)
+function batch(template, outfit) {
   for (const part of template.children) {
+    if (outfit) flatten(part)
     const meshes = part.children.filter((o) => o.isMesh && !o.material.map && o.material.name !== 'Aurora')
     const batches = meshes.map(({ geometry: g, material: m }) => {
       const geo = new T.BufferGeometry()
@@ -30,11 +61,19 @@ for (const template of templates)
       const color = new T.BufferAttribute(new Float32Array(count * 3), 3)
       const pbr = new T.BufferAttribute(new Float32Array(count * 3), 3)
       const ao = g.attributes.color
-      const dye = m.name === 'Rubber' ? 1 : m.name === 'Twin' ? -1 : 0
+      const dye = m.name === 'Rubber' && !(outfit && part.name === 'head') ? 1 : m.name === 'Twin' ? -1 : 0
       const tint = dye ? new T.Color(1, 1, 1) : m.color
+      const glove =
+        outfit?.body === 1 && part.name.startsWith('forearm') && dye
+          ? new T.Color(palette[outfit.colors.gloves])
+          : null
       for (let i = 0; i < count; i++) {
         color.setXYZ(i, tint.r * (ao?.getX(i) ?? 1), tint.g * (ao?.getY(i) ?? 1), tint.b * (ao?.getZ(i) ?? 1))
-        pbr.setXYZ(i, m.roughness, m.metalness, +dye)
+        // Classic mittens are moulded into the forearm below the cuff.
+        if (glove && g.attributes.position.getY(i) < 0.684) {
+          color.setXYZ(i, glove.r, glove.g, glove.b)
+          pbr.setXYZ(i, m.roughness, m.metalness, 0)
+        } else pbr.setXYZ(i, m.roughness, m.metalness, dye)
       }
       geo.setAttribute('color', color)
       geo.setAttribute('pbr', pbr)
@@ -46,6 +85,9 @@ for (const template of templates)
     mesh.material.name = 'Finish'
     part.add(mesh)
   }
+  return template
+}
+for (const template of templates) batch(template)
 
 function finish(color, deck, optics) {
   const material = new T.MeshStandardMaterial({ vertexColors: true })
@@ -62,12 +104,19 @@ function finish(color, deck, optics) {
       )
     shader.fragmentShader =
       noise +
-      'uniform vec3 rubber,deck,daylight,weather; uniform float wear,frostLoad,night; uniform vec3 trees[6]; varying vec3 vPbr,mould;\n' +
+      'uniform vec3 rubber,deck,daylight,weather; uniform float wear,frostLoad,night,pattern; uniform vec3 trees[6]; varying vec3 vPbr,mould;\n' +
       shader.fragmentShader
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
         diffuseColor.rgb *= vPbr.z<0.?deck:mix(vec3(1.), rubber, vPbr.z);
+        if(vPbr.z>0.5){
+          float line=mould.y-mould.x*.34;
+          if(pattern>1.5){
+            if(line<.87)diffuseColor.rgb=vec3(.007,.018,.055);
+            else if(line<.92)diffuseColor.rgb=vec3(.96,.91,.82);
+          } else if(pattern>.5&&line>.28&&mod(line,.245)<.051)diffuseColor.rgb=vec3(.98,.93,.82);
+        }
         ${finishShader}`,
         )
         .replace(
@@ -148,6 +197,7 @@ export function createJumper(sky, terrain) {
   const color = sky.bounceTint.value.set('#f32418')
   const deck = new T.Color()
   const optics = {
+    pattern: { value: 0 },
     wear: { value: 0 },
     frostLoad: { value: 0 },
     trees: { value: Array.from({ length: 6 }, () => new T.Vector3(0, 0, 0.1)) },
@@ -182,9 +232,10 @@ export function createJumper(sky, terrain) {
     })
   }
   const rigs = []
-  const band = accessory.clone(),
+  const band = new T.Group(),
+    nightKit = accessory.clone(),
     emitter = new T.Object3D()
-  band.add(emitter)
+  band.add(nightKit, emitter)
   emitter.position.set(0, 0.071 * 0.08, -0.304 * 0.08)
   band.visible = false
   band.traverse((node) => {
@@ -199,13 +250,27 @@ export function createJumper(sky, terrain) {
     last[3] = impact
     current.pose(lean, air, time, impact)
   }
-  function setType(type) {
+  let gear, custom, signature
+  function setType(type, outfit) {
+    optics.pattern.value = outfit?.suit || 0
+    nightKit.visible = !outfit?.lamp
     optics.wear.value = type === 'modern' ? 0 : type === 'vintage' ? 1 : 0.47
     deck.set(type === 'nineties' ? '#a71023' : type === 'gold' ? '#1246cb' : '#ffbf0e')
     const index = Math.max(0, types.indexOf(type === 'nineties' || type === 'gold' ? 'retro' : type))
-    if (current && rigs[index] === current) return
+    const key = outfit && JSON.stringify(outfit)
+    if (key && key !== signature) {
+      gear ??= createGear(workshopModels(), new T.Group(), palette)
+      // Each snapshot owns all of its geometry. Materials, textures and
+      // the light rig are reused for every subsequent configuration.
+      band.removeFromParent()
+      custom?.root.traverse((mesh) => mesh.geometry?.dispose())
+      custom = rig(batch(gear.template(outfit), outfit), surface)
+      signature = key
+    }
+    const next = outfit ? custom : (rigs[index] ??= rig(templates[index], surface))
+    if (current === next) return
     if (current) root.remove(current.root)
-    current = rigs[index] ??= rig(templates[index], surface)
+    current = next
     root.add(current.root)
     current.parts.head.add(band)
     const fit = [1, 1, 0.99, 0.98, 0.885][index]

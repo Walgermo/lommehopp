@@ -13,10 +13,10 @@ The game is in Norwegian. Play with a keyboard or touch in a WebGL 2 browser. Pi
 
 ## Pick a line
 
-| [Fjellside](https://lommehopp.com/duell/6343) | [Hoppbakke](https://lommehopp.com/?hopp) | [Frikjøring](https://lommehopp.com/?fri) | [Triksparken · local preview](#run-locally) |
+| [Fjellside](https://lommehopp.com/duell/6343) | [Hoppbakke](https://lommehopp.com/?hopp) | [Frikjøring](https://lommehopp.com/?fri) | [Triksparken](https://lommehopp.com/triksparken.html) |
 | :--- | :--- | :--- | :--- |
-| <a href="https://lommehopp.com/duell/6343"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fjellside.webp"><img src="public/modus/fjellside.webp" alt="Carving through the spruce forest at dawn"></picture></a> | <a href="https://lommehopp.com/?hopp"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/hoppbakke.webp"><img src="public/modus/hoppbakke.webp" alt="Taking off from a handmade snow ramp"></picture></a> | <a href="https://lommehopp.com/?fri"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fri.webp"><img src="public/modus/fri.webp" alt="Dropping into fresh powder above the fjord"></picture></a> | [![Flipping above the park](public/modus/triksparken.webp)](#run-locally) |
-| **Downhill** · Race the clock through 33.6 m of snow, ice and trees in Granskaret. | **Ski jumping** · Pick one of 19 gates. Time a single push and land on your ski. | **Freeride** · Link turns, close passes and jumps above a fjord for up to ten minutes. | **Trick park** · Three jumps. Combine flips and spins and stick the last landing for double points. |
+| <a href="https://lommehopp.com/duell/6343"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fjellside.webp"><img src="public/modus/fjellside.webp" alt="Carving through the spruce forest at dawn"></picture></a> | <a href="https://lommehopp.com/?hopp"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/hoppbakke.webp"><img src="public/modus/hoppbakke.webp" alt="Taking off from a handmade snow ramp"></picture></a> | <a href="https://lommehopp.com/?fri"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fri.webp"><img src="public/modus/fri.webp" alt="Dropping into fresh powder above the fjord"></picture></a> | [![Flipping above the park](public/modus/triksparken.webp)](https://lommehopp.com/triksparken.html) |
+| **Downhill** · Race the clock through 33.6 m of snow, ice and trees in Granskaret. | **Ski jumping** · Pick one of 19 gates. Time a single push and land on your ski. | **Freeride** · Link turns, close passes and jumps above a fjord for up to ten minutes. | **Trick park** · Three jumps. Combine flips and spins and land all three tricks for double points on the last jump. |
 
 **Your first challenge** · [Can you beat 6.343 seconds without steering?](https://lommehopp.com/duell/6343) That's the time from a dead-centre drop in Granskaret. Move the start a few centimetres and let gravity do the rest.
 
@@ -101,6 +101,14 @@ Room records last for the session. See [hosting and network setup](SERVER.md#fjo
 
 Open the jumper selector at the start to try all seven designs, from the woolly hat of **Klassiker** to the striped helmet of **Moderne**. The modern ski measures 21.2 cm. Look for the 30 cm ruler in the snow.
 
+## Dress your jumper
+
+Open **Skistua** before a run. Change the suit, helmet, goggles, headlamp, gloves, boots, bindings and skis. Save up to three outfits locally and select **Bruk hopper**. Guests have access to every public course, leaderboard and original outfit.
+
+Choose **Meny → Profil** to register using a private player code. Copy it somewhere safe. It is the only way to restore the profile on another device. New verified bests and the wardrobe sync across devices. The first result, three disciplines and three daily goals each unlock a cosmetic color.
+
+Self-hosters can use the existing SQLite server or [configure Supabase](SERVER.md#spillerprofiler). No shared cloud credentials are bundled with the game.
+
 ## Behind the snow
 
 - [Ski contact](src/physics.js) samples the snow under both edges. [Moving snow](src/sluff.js) can carry the toy downhill. During a crash, the [detached body](src/fall.js) leaves its own trail.
@@ -140,10 +148,13 @@ After building, run these checks with Chrome installed. Each starts its own loca
 | `node tools/touch-check.mjs` | Multi-touch, scoring and replay controls |
 | `node tools/check-recovery.mjs` | Lost connections, automatic resubmission and round counts |
 | `node tools/check-review.mjs` | Moderator replay and duplicate submission checks |
+| `node tools/check-profile.mjs` | Guest play, registration, cross-device outfits and profile deletion |
+| `node tools/check-park.mjs` | Trick series, verified scoring and rankings in an isolated database |
+| `node tools/check-mobile.mjs` | Touch layouts, safe areas, multi-touch controls and rendering on emulated screens |
 
 ### Local prototypes and models
 
-Build the standalone [Skistua equipment workshop](tools/skistua/) with `cd tools/skistua && node build.mjs`. Open `Skihopperbyggeren.html` in that folder. Outfits stay in the browser while the workshop is separate from the game.
+Build the standalone [Skistua equipment workshop](tools/skistua/) with `cd tools/skistua && node build.mjs`. Open `Skihopperbyggeren.html` in that folder. The standalone demo uses its own local shelf. The game loads the same editor on demand.
 
 Run `blender -b -P tools/gondola.py` from the repository root to regenerate the editable cabin in `model/Gondol.blend` and the game asset in `public/gondol.glb`.
 

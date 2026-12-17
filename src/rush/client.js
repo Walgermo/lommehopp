@@ -1,7 +1,7 @@
 import { blendContact, sampleFinish } from './joints.js'
 // Reconnect only this tab, never copy the bearer token into an invitation.
 export function connect(join, { welcome, update, retry, error }) {
-  const url = new URL(import.meta.env.VITE_RUSH_URL || '/ws/rush', location.href)
+  const url = new URL(import.meta.env?.VITE_RUSH_URL || '/ws/rush', location.href)
   if (url.protocol === 'http:') url.protocol = 'ws:'
   if (url.protocol === 'https:') url.protocol = 'wss:'
   let ws,
@@ -28,27 +28,35 @@ export function connect(join, { welcome, update, retry, error }) {
     } catch {
       return fail('Kan ikke åpne forbindelsen til romserveren.')
     }
-    deadline = setTimeout(() => ws.close(), attempt ? 1400 : 8000)
+    // A dead network may leave the browser socket OPEN for minutes. The room
+    // emits state at least every 250 ms. Resume without waiting for TCP close.
+    function disconnect(e) {
+      clearTimeout(deadline)
+      const stale = ws
+      ws = null
+      stale.onopen = stale.onmessage = stale.onclose = null
+      stale.close()
+      if (closed) return
+      if (!join.token || e?.code === 1000 || ++attempt > 5)
+        return fail('Mistet forbindelsen til rommet. Prøv å bli med på nytt.')
+      retry()
+      timer = setTimeout(open, attempt * 200)
+    }
+    deadline = setTimeout(disconnect, attempt ? 1400 : 8000)
+    ws.onclose = disconnect
     ws.onopen = () => send(join)
     ws.onmessage = (e) => {
       if (closed) return
       const m = JSON.parse(e.data)
       if (m.type === 'error') return fail(m.message)
+      clearTimeout(deadline)
+      deadline = setTimeout(disconnect, 2200)
       if (m.type === 'welcome') {
-        clearTimeout(deadline)
         attempt = 0
-        join = { ...join, room: m.room, token: m.token }
+        join = { ...join, room: m.room, token: m.token, resume: true }
         welcome(m)
       }
       if (m.type === 'state') update(m)
-    }
-    ws.onclose = (e) => {
-      clearTimeout(deadline)
-      if (closed) return
-      if (!join.token || e.code === 1000 || ++attempt > 5)
-        return fail('Mistet forbindelsen til rommet. Prøv å bli med på nytt.')
-      retry()
-      timer = setTimeout(open, attempt * 200)
     }
   }
   open()

@@ -1,4 +1,6 @@
 import { storage } from '../storage.js'
+import { playableWardrobe } from '../wardrobe-play.js'
+import { wardrobeKey } from '../wardrobe.js'
 import { nickname } from '../nickname.js'
 import { mountainName, dailySeed } from '../freeride.js'
 import { createCourse } from './course.js'
@@ -20,7 +22,8 @@ const highlights = createHighlights()
 const colors = ['#ed3019', '#1260ea', '#008363', '#f79d00', '#9e3cdb', '#14253b']
 const params = new URLSearchParams(location.search)
 const invited = params.get('rom')?.toUpperCase()
-let color = storage.getItem('rush-color') || colors[0]
+const useWardrobe = Boolean(storage.getItem(wardrobeKey))
+let color = useWardrobe ? playableWardrobe().color : storage.getItem('rush-color') || colors[0]
 let muted = storage.getItem('sound') === 'off'
 let split, state, previous, link, myId, focus, view, course, preview, training
 let received = 0,
@@ -446,6 +449,16 @@ function setup() {
   $('nick').value = nickname(storage.getItem('nick'))
   if (invited) $('code').value = invited.slice(0, 6)
   const labels = ['Rød', 'Blå', 'Grønn', 'Oransje', 'Lilla', 'Marineblå']
+  if (useWardrobe) {
+    // Keep six usable targets on phones. Replace the nearest preset.
+    const channel = (hex, i) => parseInt(hex.slice(i, i + 2), 16)
+    const distances = colors.map((c) =>
+      Math.hypot(...[1, 3, 5].map((i) => channel(c, i) - channel(color, i))),
+    )
+    const nearest = distances.indexOf(Math.min(...distances))
+    colors[nearest] = color
+    labels[nearest] = 'Skistua'
+  }
   colors.forEach((c, i) => {
     const b = document.createElement('button')
     b.type = 'button'
@@ -540,7 +553,7 @@ function setup() {
 }
 formDisabled(true)
 try {
-  view = makeView($('view'), $('tags'))
+  view = makeView($('view'), $('tags'), () => myId ?? 'preview')
   makeCourse(dailySeed())
   lineup()
   await ridersReady

@@ -10,7 +10,7 @@ const app = createApp({ dbPath: ':memory:', attemptNow: gameClock() })
 app.listen(0, '127.0.0.1')
 await once(app, 'listening')
 const base = 'http://127.0.0.1:' + app.address().port
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
 try {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },

@@ -459,7 +459,10 @@ li i {
   color: #44617f;
   font-size: 14px;
 }
-#scores li:first-child::before {
+#scores li::before {
+  content: attr(data-rank);
+}
+#scores li[data-rank='1']::before {
   color: #c17800;
 }
 li.me {

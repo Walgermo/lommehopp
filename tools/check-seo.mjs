@@ -26,7 +26,7 @@ try {
     'Disallow: /api/',
     'Sitemap: ' + site + '/sitemap.xml',
   ])
-  browser = await chromium.launch({ channel: 'chrome' })
+  browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 360, height: 740 } })
   const sitemap = await (await get('/sitemap.xml', 'application/xml')).text()
   const urls = await page.evaluate((xml) => {
@@ -34,11 +34,12 @@ try {
     if (doc.querySelector('parsererror')) throw Error('Invalid sitemap XML')
     return Array.from(doc.querySelectorAll('urlset > url > loc'), (n) => n.textContent)
   }, sitemap)
-  assert.deepEqual(urls.sort(), ['/', '/?hopp', '/?fri', '/spillguide.html'].map((p) => site + p).sort())
+  assert.deepEqual(urls.sort(), ['/', '/?hopp', '/?fri', '/triksparken.html', '/spillguide.html'].map((p) => site + p).sort())
   const titles = new Set()
   for (const url of urls) {
     const path = url.slice(site.length)
     const guide = path === '/spillguide.html'
+    const park = path === '/triksparken.html'
     const res = await page.goto(base + path)
     assert.equal(res.status(), 200)
     assert.equal(page.url(), base + path)
@@ -47,7 +48,7 @@ try {
       page.locator('meta[name="' + key + '"],meta[property="' + key + '"]').getAttribute('content')
     assert.equal(await meta('robots'), 'max-image-preview:large')
     const canonical = await page.locator('link[rel="canonical"]').getAttribute('href')
-    assert.equal(canonical, (guide ? site : base) + path)
+    assert.equal(canonical, (guide || park ? site : base) + path)
     assert.equal(await meta('og:url'), canonical)
     assert.equal(await page.title(), await meta('og:title'))
     titles.add(await page.title())
@@ -70,6 +71,12 @@ try {
       }
     } else {
       const data = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent())
+      if (park) {
+        assert.equal(data['@type'], 'VideoGame')
+        assert.equal(data.url, canonical)
+        assert.equal(await page.locator('noscript a').getAttribute('href'), '/spillguide.html')
+        continue
+      }
       assert.ok(data['@graph'].some((n) => n['@type'] === 'VideoGame' && n.name === 'Lommehopp'))
       assert.equal(await page.locator('#summary').innerText(), await meta('description'))
       await page.locator('#loading a[href="/spillguide.html"]').click({ trial: true, timeout: 3000 })

@@ -5,17 +5,18 @@ import { createApp } from '../server.mjs'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 
-// PUBLIC_BUILD=1 tests the closed Vercel build, including both badges.
+// PUBLIC_BUILD=1 exercises the public build, with Fjordrush gated separately.
 const publicBuild = process.env.PUBLIC_BUILD === '1'
+const rush = !publicBuild || !!process.env.VITE_RUSH_URL
 let base = process.env.GAME_URL
 let app
 if (!base) {
-  app = createApp({ dbPath: ':memory:', localModes: !publicBuild })
+  app = createApp({ dbPath: ':memory:', dist: process.env.GAME_DIST })
   app.listen(0, '127.0.0.1')
   await once(app, 'listening')
   base = 'http://127.0.0.1:' + app.address().port + '/'
 }
-const browser = process.env.WEBKIT ? await webkit.launch() : await chromium.launch({ channel: 'chrome' })
+const browser = process.env.WEBKIT ? await webkit.launch() : await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
 try {
   for (const [mode, label] of ['Fjellside', 'Hoppbakke', 'Frikjøring'].entries()) {
     const mobile = mode === 2
@@ -60,15 +61,11 @@ try {
     const cards = p.locator('#modePicker [data-preview]')
     await cards.first().waitFor()
     assert.equal(await cards.count(), 4)
-    assert.equal(await cards.last().isDisabled(), publicBuild)
-    assert.equal(await cards.last().locator('.coming').isVisible(), publicBuild)
-    assert.equal(await p.isVisible('[data-leaders=park]'), !publicBuild)
-    if (publicBuild) {
-      assert.equal(await cards.last().locator('video').getAttribute('src'), null)
-      await cards.first().focus()
-      await p.keyboard.press('ArrowLeft')
-      assert.ok(await cards.nth(2).evaluate((card) => card === document.activeElement))
-    }
+    assert.ok(await cards.last().isEnabled())
+    assert.ok(await p.isVisible('[data-leaders=park]'))
+    await cards.first().focus()
+    await p.keyboard.press('ArrowLeft')
+    assert.ok(await cards.last().evaluate((card) => card === document.activeElement))
     if (mode === 0) {
       // Audio can be streaming. Check each actual poster instead of waiting for network idle.
       await p.locator('#modePicker video').evaluateAll((clips) =>
@@ -217,16 +214,16 @@ try {
         return image.decode()
       })),
     )
-    assert.equal(await p.isVisible('#parkLink .coming'), publicBuild)
-    assert.equal(await p.getAttribute('#parkLink', 'href'), publicBuild ? null : '/triksparken.html')
+    assert.ok(await p.isHidden('#parkLink .coming'))
+    assert.equal(await p.getAttribute('#parkLink', 'href'), '/triksparken.html')
     for (const id of ['leaders', 'visual', 'skySwitch', 'audio', 'guide'])
       assert.ok(await p.isVisible('#gameMenu #' + id), id)
     assert.equal(await p.getAttribute('body', 'data-mode'), 'ready')
     assert.equal(await p.getAttribute('[data-sky=' + (mobile ? 'natt' : 'sol') + ']', 'aria-pressed'), 'true')
     assert.ok((await p.isHidden('#welcome')) && (await p.isHidden('#modePicker')))
     if (mobile) {
-      assert.equal(await p.isVisible('#rushLink .coming'), publicBuild)
-      assert.equal(await p.getAttribute('#rushLink', 'href'), publicBuild ? null : '/fjordrush.html')
+      assert.equal(await p.isVisible('#rushLink .coming'), !rush)
+      assert.equal(await p.getAttribute('#rushLink', 'href'), rush ? '/fjordrush.html' : null)
       for (const [width, height] of [[320, 568], [390, 844], [640, 320], [740, 375], [430, 844]]) {
         await p.setViewportSize({ width, height })
         await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -261,11 +258,9 @@ try {
     console.log(label, 'passed', assets.size, 'preview assets')
     await p.close()
   }
-  if (publicBuild) {
-    for (const path of ['triksparken.html', 'fjordrush.html', 'api/scores?sport=park'])
-      assert.equal((await fetch(base + path)).status, 404, path)
-    console.log('Public routes closed')
-  } else {
+  assert.equal((await fetch(base + 'fjordrush.html')).status, rush ? 200 : 404)
+  assert.equal((await fetch(base + 'api/scores?sport=park')).status, 200)
+  {
     // The park and its leaderboard share a standalone page.
     const park = await browser.newPage({ viewport: { width: 390, height: 844 } })
     park.setDefaultTimeout(15000)
@@ -276,7 +271,8 @@ try {
     await park.waitForSelector('[data-preview=triksparken]:focus')
     await park.keyboard.press('Enter')
     await park.waitForURL(base + 'triksparken.html')
-    await park.goto(base + '#modus')
+    await park.waitForSelector('#drop:enabled')
+    await park.click('#brand')
     await park.click('[data-preview=fjellside]')
     await park.click('.brand')
     await park.focus('[data-leaders=race]')
@@ -284,6 +280,9 @@ try {
     await park.waitForSelector('[data-leaders=park]:focus')
     await park.keyboard.press('Space')
     await park.waitForURL(base + 'triksparken.html#toppliste')
+    await park.waitForSelector('#board[open]')
+    await park.waitForFunction(() => document.getElementById('message').textContent !== 'Henter resultater …')
+    assert.doesNotMatch(await park.innerText('#message'), /Fikk ikke kontakt/)
     await park.close()
     console.log('Triksparken, leaderboard and return to picker passed')
   }
@@ -314,6 +313,12 @@ try {
   assert.equal(phone.url(), base)
   assert.equal(await phone.isVisible('#modePicker'), true)
   await phone.tap('#modeSound')
+  assert.equal(await phone.getAttribute('#modeSound', 'aria-label'), 'Slå på lyd')
+  await phone.tap('[data-preview=triksparken]')
+  await phone.waitForSelector('#sound')
+  assert.equal(await phone.getAttribute('#sound', 'aria-label'), 'Slå på lyd')
+  await phone.tap('#brand')
+  await phone.waitForSelector('#modePicker')
   assert.equal(await phone.getAttribute('#modeSound', 'aria-label'), 'Slå på lyd')
   await phone.tap('#modeBack')
   await phone.waitForSelector('#welcome')

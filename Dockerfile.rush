@@ -1,0 +1,17 @@
+FROM node:24-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
+FROM node:24-alpine
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=4174
+COPY --from=deps /app/node_modules/three ./node_modules/three
+COPY --from=deps /app/node_modules/ws ./node_modules/ws
+COPY package.json rig-data.json rooms.mjs rush-server.mjs ./
+COPY src ./src
+USER node
+EXPOSE 4174
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/healthz').then(r => process.exit(r.ok ? 0 : 1))"]
+CMD ["node", "rush-server.mjs"]

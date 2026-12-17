@@ -82,6 +82,20 @@ test('Begge retninger og sammensatte triks. Bare nye triks gir variasjonsbonus',
   assert.equal(r.score, 1375 + Math.round(1250 * 1.5 * 1.25) + 2750)
 })
 
+test('Begge knapper kan slippes sammen 100–350 ms etter grønt ved første kombinasjon', () => {
+  for (const mask of [5, 6, 9, 10]) {
+    for (const delay of [12, 24, 30, 36, 42]) {
+      const release = []
+      const { r } = run((run, i) => {
+        if (run.ready) release[i] ??= run.tick + delay
+        return run.tick >= release[i] ? 0 : mask
+      })
+      assert.ok(r.results.every((j) => j.points && Math.abs(j.flips) === 1 && Math.abs(j.spins) === 1))
+      assert.ok(r.results.every((j) => j.quality === (delay <= 30 ? 'Perfekt' : 'Stødig')))
+    }
+  }
+})
+
 test('Fall bryter serien, men beholder tidligere poeng og gir automatisk ny sjanse', () => {
   let tumble = false
   const { r } = run((r, i) => {

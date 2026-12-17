@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { createApp } from '../server.mjs'
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
 const app = createApp({ attemptNow: gameClock(), dbPath: ':memory:' })
 app.listen(0, '127.0.0.1')
 await once(app, 'listening')

@@ -1,6 +1,7 @@
+import { currentProfile, receiveProgress, forgetProfile } from './rewards.js'
 import { storage, sessionOnly } from './storage.js'
 const storageKey = 'lh-player-v1'
-function player() {
+export function player() {
   let id = storage.getItem(storageKey)
   if (!/^[a-f0-9]{64}$/.test(id)) {
     id = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(
@@ -60,6 +61,7 @@ async function deliver(id, job, key, waiting, retry) {
             'Content-Type': 'application/json',
             Authorization: 'Bearer ' + key,
             'X-Run-Ticket': ticket,
+            ...(job.profileId && { 'X-LH-Profile': job.profileId }),
             ...(retry && { 'X-Run-Retry': '1' }),
           },
           body,
@@ -69,6 +71,14 @@ async function deliver(id, job, key, waiting, retry) {
         const data = await res.json()
         if (!res.ok)
           throw Object.assign(Error(data.error || 'Kunne ikke lagre resultatet.'), { status: res.status })
+        // Profile feedback is independent of the server's score receipt.
+        if (job.profileId && job.profileId === currentProfile()?.id) {
+          try {
+            receiveProgress(data)
+          } catch {
+            storage.setItem('lh-sync-error', '1')
+          }
+        }
         return data
       } catch (error) {
         if (!temporary(error)) throw error
@@ -101,7 +111,7 @@ async function deliver(id, job, key, waiting, retry) {
 export function saveRun(auth, query, body, waiting) {
   const id = prefix + auth.ticket.split('.')[1] + (query.includes('scoring=fall') ? '-fall' : '-run')
   if (pending.has(id)) return pending.get(id)
-  const job = { ticket: auth.ticket, query, body, expires: auth.expires }
+  const job = { ticket: auth.ticket, query, body, expires: auth.expires, profileId: currentProfile()?.id }
   try {
     localStorage.setItem(id, JSON.stringify(job))
   } catch {
@@ -188,6 +198,7 @@ export function transfer(setName) {
         !confirm('Erstatt spillerkoden på denne enheten? Ta vare på den gamle først.')
       )
         return
+      if (key !== storage.getItem(storageKey)) forgetProfile()
       storage.setItem(storageKey, key)
       nick.setCustomValidity('')
       setName()

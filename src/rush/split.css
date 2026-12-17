@@ -19,6 +19,13 @@
 [data-view='split'] #home {
   display: none;
 }
+/* Keep the shared start signal clear of both names and control hints. */
+[data-view='split'] #count.start-count[data-go='true'] {
+  top: max(calc(var(--top) + 55px), 10vh);
+}
+[data-view='split'] #count.start-count[data-go='false'] {
+  bottom: max(calc(var(--bottom) + 54px), 8vh);
+}
 #splitHud {
   pointer-events: none;
   position: fixed;
@@ -110,6 +117,7 @@
     top: calc(var(--top) + 55px);
     max-width: calc(100% - 2 * var(--edge));
   }
+  [data-view='split'] #count.start-count[data-go='true'],
   #splitHud b {
     top: calc(var(--top) + 96px);
   }

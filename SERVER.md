@@ -15,17 +15,77 @@ npm start
 
 Åpne [spillet lokalt](http://127.0.0.1:4173/). Bruk `DB_PATH=:memory: npm start` for en økt som kaster alle poeng ved avslutning.
 
+## Spillerprofiler
+
+Spillet virker uten Supabase. Standardoppsettet bruker samme private lager som topplistene. `npm run dev` har flyktig lagring, mens `npm start` bruker SQLite. Gjesters utstyr forblir i nettleseren. De eksisterende topplistene og valideringen fungerer uavhengig av profilvalg.
+
+Ved bruk av Supabase bør hver installasjon bruke et eget prosjekt. Kjør `supabase link --project-ref <prosjekt>`, kontroller `supabase db push --dry-run` og kjør `supabase db push` i prosjektroten. Sett følgende variabler på spillserveren og start den på nytt.
+
+| Variabel | Verdi |
+| --- | --- |
+| `LH_SUPABASE_URL` | Prosjektets HTTPS-adresse |
+| `LH_SUPABASE_SECRET` | Hemmelig API-nøkkel, kun på serveren |
+
+Bruk aldri `VITE_` for hemmeligheter. Ikke legg nøkler eller tilknytningsfiler i repoet. Skill produksjon og forhåndsvisninger. En ny Supabase-tabell flytter ikke automatisk gamle profiler. Behold spillets private signeringsnøkkel ved serverbytte. En eksplisitt `DB_PATH` isolerer lokale SQLite-tester fra skyen.
+
+Spillerkoden er en privat nøkkel på 32 tilfeldige byte. Serveren avleder en egen HMAC for profilen. Innehaveren av koden kan laste, endre eller slette den. Hold Authorization-headeren ute av logger. Ingen e-post eller Supabase Auth kreves. RLS og manglende klientprivilegier sperrer direktemodifikasjon. Bare spillets server kan oppdatere rekorder etter verifisert omspilling. Skytabellen har én rad per registrert spiller med navn, utstyrsvalg, personlige rekorder og dagsmål, begrenset til 8 KiB JSON. Ingen bilder, modeller, lyd, aktivitetsstrøm eller repriser lastes opp til Supabase.
+
+Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig profiltjeneste fungerer spillet og topplisten videre. Endringer i utstyr forsøkes synkronisert ved ny tilkobling. Resultater som ikke nådde profilen kan fremdeles stå på topplisten.
+
 ## Fjordrush
 
 `npm start` og `npm run dev` tilbyr spillrom på `/ws/rush`. Åpne [Fjordrush lokalt](http://127.0.0.1:4173/fjordrush.html) i to vinduer for å teste. På et betrodd lokalnett kan du kjøre `HOST=0.0.0.0 DB_PATH=:memory: npm start` etter bygging. Åpne siden via maskinens lokale IP-adresse på port 4173 før du kopierer romlenken. Da kan andre på nettverket nå spillet og API-et.
 
 Én Node-prosess eier alle rommene. Serveren oppdaterer løpet 60 ganger i sekundet og sender løpstilstanden 15 ganger i sekundet. Hver oppdatering kjører to fysikksteg på 1/120 sekund med samme skimotor som i Frikjøring. Serveren beregner målpasseringen mellom stegene. Rom og seiersrekker ligger i minnet, separat fra topplistene for solospill. Ved brudd har samme fane fem sekunder på å koble til igjen. En omstart avslutter løpene.
 
-Ved delt drift setter du `VITE_RUSH_URL=wss://<spillvert>/ws/rush` under bygging av klienten og `RUSH_ORIGINS=https://lommehopp.com,https://www.lommehopp.com` på Node-verten. Send WebSocket-oppgraderinger på `/ws/rush` til samme vedvarende prosess. Bruk samme versjon av terrenget på klient og server. Vercel bygger med `npm run build -- --mode public`. Der er både Fjordrush og Triksparken merket «Kommer snart». Sidene utelates fra bygget, og API-et avviser Triksparken selv om en spillvert er konfigurert.
+### Egen romserver
+
+Bruk én vedvarende Node.js 24-prosess når selve spillet ligger på en statisk vert eller Vercel. [Romserveren](rush-server.mjs) trenger bare spillkoden og pakkene `three` og `ws`. Den bruker ingen database, Blob-nøkkel eller spillerkoder. Bygg klient og romserver fra samme revisjon.
+
+For lokal test etter `npm ci` starter du serveren i én terminal og kjører [belastningstesten](tools/rush-load.mjs) i en annen.
+
+```sh
+RUSH_ORIGINS=http://127.0.0.1:5173 node rush-server.mjs
+```
+
+```sh
+curl -fsS http://127.0.0.1:4174/healthz
+node tools/rush-load.mjs
+```
+
+Testen åpner et privat rom med 12 WebSocket-klienter i sanntid, kobler én fra og til igjen og sammenligner alle resultatlistene. Den rapporterer målgang, datamengde og tidsrom mellom oppdateringene. Det planlagte avbruddet er utelatt fra intervallene. Et løp varer i opptil to minutter.
+
+På en egen maskin kan du kjøre [Docker-bildet](Dockerfile.rush) bak en lokal HTTPS-proxy.
+
+```sh
+docker build -f Dockerfile.rush -t lommehopp-rush .
+docker run -d --name fjordrush --restart unless-stopped --read-only \
+  -p 127.0.0.1:4174:4174 \
+  -e RUSH_ORIGINS=https://lommehopp.com,https://www.lommehopp.com \
+  lommehopp-rush
+```
+
+- `RUSH_ORIGINS` er påkrevd på den separate romserveren. Oppgi spillets eksakte HTTPS-adresser uten avsluttende skråstrek. HTTP er tillatt for lokal testing på loopback. Nettleserens `Origin` må bevares gjennom proxyen. Feltet alene autentiserer ingen spiller.
+- `HOST` og `PORT` er som standard `127.0.0.1` og `4174`. Docker-bildet lytter på `0.0.0.0` inne i containeren. `GET /healthz` svarer med `200 ok`. Overvåk helsesjekken og sørg for automatisk omstart hvis prosessen stopper.
+- Pek spillvertens DNS-navn på maskinen. La proxyen avslutte TLS, videresende WebSocket-oppgraderinger på `/ws/rush` og tillate langvarige forbindelser. Bruk én instans og unngå nedskalering til null. Serveren tillater opptil 12 plasser per rom, 64 rom og 240 forbindelser. Mål kapasiteten på egen vert før lansering.
+
+Eksempel for Caddy med et eget vertsnavn som du bytter ut med ditt.
+
+```caddyfile
+rush.example.org {
+    reverse_proxy 127.0.0.1:4174
+}
+```
+
+### Åpne Fjordrush i det offentlige bygget
+
+1. Kontroller TLS og `https://rush.example.org/healthz`. Prøv et helt løp mot en egen testvert med `node tools/rush-load.mjs wss://rush.example.org/ws/rush https://lommehopp.com`. Bekreft også at to nettlesere kan dele en romlenke og fullføre løpet.
+2. Sett `VITE_RUSH_URL=wss://rush.example.org/ws/rush` i byggmiljøet når verten virker. Bruk hele adressen uten brukernavn, passord, søkeparametere eller fragment. Ved ekstern romserver og `npm start` må samme verdi være satt ved oppstart for at sidens sikkerhetspolicy skal tillate forbindelsen.
+3. Bygg på nytt med `npm run build -- --mode public`. Uten `VITE_RUSH_URL` står Fjordrush som «Kommer snart» og `fjordrush.html` utelates. Bygget validerer adressen, men sjekker ikke tilgjengeligheten. Fjern variabelen og bygg på nytt for å stenge modusen. Triksparken er uavhengig av denne innstillingen.
 
 ## Vercel
 
-1. Importer GitHub-prosjektet med Vite, Node.js 24.x, byggkommando `npm run build` og utmappe `dist`. [vercel.json](vercel.json) sender spillsiden, topplisten og delingslenkene til [Node-funksjonen](api/game.mjs). Resten av filene leveres direkte fra Vercel.
+1. Importer GitHub-prosjektet med Vite, Node.js 24.x, byggkommando `npm run build -- --mode public` og utmappe `dist`. [vercel.json](vercel.json) sender spillsiden, topplisten og delingslenkene til [Node-funksjonen](api/game.mjs). Resten av filene leveres direkte fra Vercel.
 2. Koble til en **privat** Vercel Blob i produksjon, helst i Stockholm (`arn1`). Tilkoblingen setter `BLOB_READ_WRITE_TOKEN` på serveren. Hold tokenet utenfor Git og klientbygget. Ikke sett `DB_PATH`. Kjør en ny utrulling når du endrer miljøet.
 3. Bruk separat lagring til forhåndsvisninger hvis du vil teste topplisten der. Uten lagring på Vercel returnerer resultattjenesten 503. Lokalt bruker `npm run dev` en midlertidig SQLite-database.
 4. Kontroller `/api/scores?period=day`, del en fullført runde og sjekk at lenken og PNG-bildet fungerer i et nytt nettleservindu.
@@ -36,7 +96,7 @@ I produksjon har Vercel Firewall en felles grense på 60 POST-forespørsler til 
 
 ## Egen server
 
-1. Bygg som over. Kopier `dist/`, `cards/`, `server.mjs`, `blob-boards.mjs`, `vault.mjs`, `integrity.mjs`, `fall-score.mjs`, `rig-data.json`, `package.json` og hele `src/` fra samme bygg til serveren, med mappestrukturen intakt. Hold databasen utenfor byggmappen og utenfor kataloger som erstattes ved ny utrulling.
+1. Bygg som over. Kopier `dist/`, `cards/`, `server.mjs`, `rooms.mjs`, `rush-url.mjs`, `blob-boards.mjs`, `vault.mjs`, `integrity.mjs`, `fall-score.mjs`, `rig-data.json`, `package.json` og hele `src/` fra samme bygg til serveren, med mappestrukturen intakt. Hold databasen utenfor byggmappen og utenfor kataloger som erstattes ved ny utrulling.
 2. La en prosessbehandler starte `node server.mjs` med en egen bruker og automatisk omstart. Gi brukeren skrivetilgang til for eksempel `/var/lib/lommehopp` og sett `DB_PATH=/var/lib/lommehopp/scores.sqlite`. Kontroller at filen overlever omstart og ny utrulling.
 3. Sett opp HTTPS og videresend hele domenet, inkludert `/api/`, `/duell/`, `/hopp/`, `/tur/` og `/fri/`, til serveren på port 4173. La mellomtjeneren komprimere JavaScript og CSS og følge serverens cache-hoder. Unngå mellomlagring av API-svar.
 4. Kontroller at `/api/scores?period=day` og `/api/scores?sport=jump&scoring=points&period=day` returnerer JSON, og at lagrede resultater vises fra en annen nettleser. Ta sikkerhetskopi med SQLite-verktøyets `.backup` og prøv gjenoppretting på en separat kopi.
@@ -66,6 +126,7 @@ Ingen spiller trenger konto. Nettleseren lager en tilfeldig 256-bits spillerkode
 - `GET /api/scores?scoring=fall` henter beste fall på tvers av grener. Ved POST tar du med `sport`, eventuelt `seed` og `ticks`, samt `model` og styredata. Serveren beregner hele fallpoeng ved å simulere kroppen og deformasjonen av snøen. `details.speed` angis i tidels km/t. Nye fall har også `heightCm` (maksimal høyde), `airCm` (samlet vannrett svevlengde) og `airBonus` (hele poeng før multiplikasjon). Serveren beregner alle tre. Kjør `node tools/rig-data.mjs` dersom GLB-modellenes ledd endres.
 - Bruk `POST /api/scores?sport=jump&scoring=points` med samme JSON som over. `start` er nå et heltall fra −9 til 9. `inputs` styrer skivinkelen med −1, 0 eller 1. Verdien 2 betyr sats i ett steg, og kan gis høyst én gang. Deretter går styringen til 0 hvis ingen ny verdi er oppgitt. Serveren godkjenner bare hopp med gyldig landing og beregner selv lengden, stilen og vindkompensasjonen.
 - Frikjøring bruker `/?fri` eller `/?fri=123456`. Bruk `GET /api/scores?sport=tur&seed=123456&period=day` for dagens resultater, eller bytt til `week` eller `all`. Bruk `POST /api/scores?sport=tur&seed=123456` for å registrere en tur. Styredata er like som for Fjellside. Ta med heltallet `ticks` for antall simulerte steg til stopp, fall eller ti minutter. Maksverdien ligger i `src/wild.js`. Grensen for forespørsler er 2 MiB for lange turer og 128 KiB ellers. Serveren gjenskaper fjellet og kjører turen på nytt. Feltet `ms` inneholder her poeng. Tabellene `free_runs` og `free_cards` opprettes automatisk og skiller fjellkodene.
+- Triksparken bruker `/api/ticket?sport=park` og `/api/scores?sport=park`. Oppgi `start: 0`, antall steg i `ticks` og endringer i `inputs` som `[steg, maske]` ved 120 Hz. Summer verdiene 1 for forlengs, 2 for baklengs, 4 for venstre, 8 for høyre og 16 for sats. Masken gjelder til neste endring. Serveren gjenskaper alle tre hopp og returnerer hele poeng i `ms` og hvert hopp i `details.results`. Kjør `node tools/check-park.mjs` etter bygging for å teste fra modusvalg til alle tre topplistene i Chrome med en midlertidig database.
 - `GET /api/scores?stats=today` teller unike kallenavn og fullførte runder per gren i dag, også fall. En frikjøring med to resultater gir ett arkivobjekt. `partial` betyr at tidligere runder bare er kjent fra bevarte rekorder. Navn og styredata følger ikke med. Ordinære lister gir `playersToday` for den valgte konkurransen før avgrensningen til topp 100.
 - Ved nettbrudd forsøker klienten å sende samme signerte resultat på nytt frem til startbilletten utløper. Lokal kø overlever ny innlasting der nettleseren tillater lagring. `X-Run-Retry: 1` kan hente samme kvittering for identiske data. En annen styring eller kategori kan ikke overskrive resultatet.
 - Serveren viser beste resultat per konkurranse, navn og Oslo-dato. Store og små bokstaver regnes som samme navn. Kallenavn er offentlige.

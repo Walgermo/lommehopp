@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { createGear } from './equipment.js'
+import { createGear } from '../../src/skistua/equipment.js'
 const canvas = document.querySelector('#toy')
 const palette = ['#ec291a', '#ffae13', '#f8f3df', '#0d956c', '#1561ee', '#6f48ca', '#ed5f92', '#101e32']
 window.renderGear = async (raw) => {
