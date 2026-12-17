@@ -1001,3 +1001,7 @@ body.review:is([data-view='entry'],[data-view='lobby']) #replay {
   max-width: 88vw;
 }
 body.review #filmReady { display: none; }
+.joinTitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.joinTitle #title { margin: 0; overflow-wrap: anywhere; }
+#rushLogin { white-space: nowrap; padding-inline: 12px; min-height: 44px; }
+#gate #rushLoginJoin { background: #e4f2ff; color: var(--ink); }

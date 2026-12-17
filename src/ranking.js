@@ -1,3 +1,4 @@
+import { playerCode } from './player-code.js'
 import { t as tr } from './i18n.js'
 import { currentProfile, receiveProgress, forgetProfile } from './rewards.js'
 import { storage, sessionOnly } from './storage.js'
@@ -9,7 +10,7 @@ export function newPlayerKey() {
 }
 export function player() {
   let id = storage.getItem(storageKey)
-  if (!/^[a-f0-9]{64}$/.test(id)) {
+  if (!playerCode.test(id)) {
     id = newPlayerKey()
     storage.setItem(storageKey, id)
     const info = sessionOnly(storageKey) && globalThis.document?.getElementById('nameInfo')
@@ -187,7 +188,7 @@ export function transfer(setName) {
     if (submit.disabled) return
     const key = code.value.trim()
     const name = nick.value.trim()
-    if (!name || !/^[a-f0-9]{64}$/.test(key)) {
+    if (!name || !playerCode.test(key)) {
       message.textContent = tr('Skriv inn navnet på skiløperen og lim inn hele koden.')
       return
     }

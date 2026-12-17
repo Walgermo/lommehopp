@@ -1,6 +1,6 @@
 import { language, decimal, t as tr } from './i18n.js'
 import './email-verify.css'
-import { confirmEmail } from './email-verify.js'
+import { confirmEmail, signIn } from './email-verify.js'
 import './profile.css'
 import { profileRequest as request, initialWardrobe } from './profile-api.js'
 import { storage, sessionOnly } from './storage.js'
@@ -21,9 +21,11 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 function render() {
   const profile = currentProfile()
-  $('profileLabel').textContent = profile?.name || tr('Profil')
-  $('openProfile').title = profile?.name || tr('Profil')
-  $('profileTitle').textContent = profile?.name || tr('Spillerprofil')
+  const label = profile?.name || tr('Logg inn')
+  for (const button of [$('openProfile'), $('pickerProfile')]) {
+    button.querySelector('span').textContent = button.title = label
+  }
+  $('profileTitle').textContent = profile?.name || tr('Opprett profil')
   $('guestPanel').hidden = !!profile
   $('accountPanel').hidden = !profile
   if (!profile) return
@@ -195,6 +197,12 @@ export function setupProfile(showName) {
     sync()
   }
   window.addEventListener('online', sync)
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return
+    render()
+    showName(name())
+    sync()
+  })
   window.addEventListener('wardrobechange', changed)
   window.addEventListener('profilechange', render)
   window.addEventListener('storage', (event) => {
@@ -202,76 +210,52 @@ export function setupProfile(showName) {
   })
   window.addEventListener('playernamechange', changed)
   render()
-  $('openProfile').onclick = () => {
-    render()
-    if (!currentProfile()) {
+  async function openProfile() {
+    const active = currentProfile()
+    if (!active) {
       resetStatus()
-      $('profileName').value = name()
+      const result = await signIn()
+      if (!result) return
+      if (result === 'register') $('profileName').value = name()
+      else apply(result)
     }
-    dialog.showModal()
+    render()
+    if (!dialog.open) dialog.showModal()
     dialog.scrollTop = 0
-    sync()
+    if (active) sync()
+    else if (!currentProfile()) $('profileName').focus()
+    else dialog.querySelector('.x').focus()
   }
+  $('pickerProfile').onclick = $('openProfile').onclick = $('alreadyRegistered').onclick = openProfile
   $('stayGuest').onclick = () => dialog.close()
   dialog.addEventListener('close', () => {
     for (const el of dialog.querySelectorAll('details')) el.open = false
-    $('profileCode').value = ''
     hideBackup()
     if (!conflict && $('syncAgain').hidden) status('')
   })
   let revision = 0
   dialog.addEventListener('close', () => revision++)
-  async function connect(event, restore) {
+  $('registerForm').onsubmit = async (event) => {
     event.preventDefault()
     const run = ++revision
-    const key = restore ? $('profileCode').value.trim() : player()
-    if (!/^[0-9a-f]{64}$/.test(key)) return status(tr('Sjekk spillerkoden.'))
     const given = nickname($('profileName').value)
-    if (!restore && !given) return status(tr('Skriv inn et spillernavn på 1–16 tegn.'))
-    const buttons = dialog.querySelectorAll('form button')
-    buttons.forEach((b) => (b.disabled = true))
-    status(tr('Henter profil …'))
+    if (!given) return status(tr('Skriv inn et spillernavn på 1–16 tegn.'))
+    $('registerProfile').disabled = true
     try {
-      const profile = restore
-        ? await request('read', {}, key)
-        : await confirmEmail('register', { name: given, wardrobe: initialWardrobe() }, key)
-      if (run !== revision) return
-      if (!profile) return status('')
-      if (
-        restore &&
-        key !== storage.getItem(playerKey) &&
-        (storage.getItem(playerKey) || readWardrobe().outfit || readWardrobe().slots.some(Boolean)) &&
-        !confirm(tr('Erstatt lokal spiller og utstyr på denne enheten? Ta vare på den gamle spillerkoden først.'))
-      )
-        return status('')
-      storage.setItem(playerKey, key)
+      const profile = await confirmEmail('register', { name: given, wardrobe: initialWardrobe() })
+      if (run !== revision || !profile) return
       apply(profile)
-      $('profileCode').value = ''
       status(
         sessionOnly(playerKey)
           ? tr('Kun lagret i fanen. Kopier spillerkoden før du lukker den.')
-          : restore
-            ? tr('Profilen er hentet.')
-            : tr('Profilen er klar. Kopier spillerkoden nå.'),
+          : tr('Profilen er klar.'),
       )
-      const backupNeeded = !restore || sessionOnly(playerKey)
-      if (backupNeeded) {
-        // On registration, offer a backup without revealing destructive actions.
-        settings.before(backup)
-        $('backupProfile').focus()
-      } else {
-        dialog.querySelector('.x').focus({ preventScroll: true })
-        dialog.scrollTop = 0
-      }
-    } catch (err) {
-      if (run === revision)
-        status(err.status ? err.message : tr('Ingen kontakt med profilen. Du kan spille som gjest.'))
+      settings.before(backup)
+      $('backupProfile').focus()
     } finally {
-      buttons.forEach((b) => (b.disabled = false))
+      $('registerProfile').disabled = false
     }
   }
-  $('registerForm').onsubmit = (e) => connect(e, false)
-  $('retrieveProfile').onsubmit = (e) => connect(e, true)
   $('verifyProfile').onclick = async () => {
     const active = currentProfile()
     const linked = await confirmEmail('verify', { id: active.id })
@@ -310,7 +294,14 @@ export function setupProfile(showName) {
   }
   $('logoutProfile').onclick = () => {
     if (storage.getItem(dirty)) return status(tr('Synkroniser utstyret før du logger ut.'))
-    if (!confirm(tr('Har du tatt vare på spillerkoden? Du trenger den for å logge inn igjen.'))) return
+    if (
+      !confirm(
+        currentProfile()?.emailVerified
+          ? tr('Logge ut på denne enheten? Du kan logge inn igjen med e-post eller spillerkode.')
+          : tr('Har du tatt vare på spillerkoden? Du trenger den for å logge inn igjen.'),
+      )
+    )
+      return
     leave()
     storage.setItem(playerKey, '')
     setName('')
@@ -322,13 +313,15 @@ export function setupProfile(showName) {
     const id = currentProfile().id
     if (
       !confirm(
-        tr('Slette profilen med utstyr og progresjon permanent? Lokale hoppere og offentlige topplister beholdes.'),
+        tr(
+          'Slette profilen med utstyr og progresjon permanent? Lokale hoppere og offentlige topplister beholdes.',
+        ),
       )
     )
       return
     try {
       if (currentProfile().emailVerified) {
-        if (await confirmEmail('delete', { id }) !== null) return
+        if ((await confirmEmail('delete', { id })) !== null) return
       } else await request('delete', { id })
       if (currentProfile()?.id !== id) return
       leave()

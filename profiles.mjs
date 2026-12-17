@@ -30,7 +30,7 @@ export function supabaseProfiles(url, key) {
     if (res.status === 409) {
       const error = await res.json()
       if (error.code === '23505' && error.message?.includes('auth_user_id'))
-        throw new Rejection(409, 'Denne e-postadressen har allerede en profil. Bruk spillerkoden.')
+        throw new Rejection(409, 'Denne e-postadressen har allerede en profil. Velg Logg inn.')
       if (method === 'POST') return null
     }
     if (!res.ok) throw Error('Profile store HTTP ' + res.status)
@@ -42,6 +42,7 @@ export function supabaseProfiles(url, key) {
   return {
     // Supabase removes the profile and login together via ON DELETE CASCADE.
     deleteVerified: emailAuth(url, key).remove,
+    byAuth: (id) => call('?auth_user_id=eq.' + encodeURIComponent(id)),
     async read(owner) {
       return (await call(where(owner)))?.profile
     },
@@ -75,10 +76,17 @@ export function profileStore(vault, url, key) {
       const unavailable = () => {
         throw new Rejection(503, 'Profiltjenesten er utilgjengelig.')
       }
-      return { read: unavailable, update: unavailable }
+      return { read: unavailable, update: unavailable, byAuth: unavailable }
     }
   }
   return {
+    // Local SQLite only. Hosted profiles use the unique Supabase Auth index.
+    async byAuth(id) {
+      for await (const owner of vault.keys('profiles/')) {
+        const profile = await vault.read('profiles/' + owner)
+        if (profile?.authId === id) return { owner, profile }
+      }
+    },
     read: (owner) => vault.read('profiles/' + owner),
     update: (owner, change) => vault.update('profiles/' + owner, change),
   }
@@ -94,10 +102,22 @@ export function wardrobe(input, profile) {
   return result
 }
 
-export async function profileRequest(store, owner, data, now = Date.now(), auth) {
+export async function profileRequest(store, { owner, racer, bound }, data, now = Date.now(), auth) {
+  function check(profile) {
+    if (bound && profile?.id.replaceAll('-', '') !== bound)
+      throw new Rejection(404, 'Profilen finnes ikke lenger.')
+    return profile
+  }
   if (data.action === 'read') {
-    const profile = await store.read(owner)
+    const profile = check(await store.read(owner))
     if (!profile) throw new Rejection(404, 'Fant ingen profil. Sjekk spillerkoden.')
+    // An original code proves both identities. Never infer ownership from
+    // a display name, which may already belong to a different player.
+    if (!bound && !profile.scoreOwner && profile.authId)
+      return store.update(owner, (old) => {
+        if (old?.id !== profile.id) throw new Rejection(404, 'Profilen finnes ikke lenger.')
+        return old.scoreOwner ? old : { ...old, scoreOwner: racer }
+      })
     return profile
   }
   // Verify once, outside the retryable optimistic write. Never take an
@@ -105,9 +125,9 @@ export async function profileRequest(store, owner, data, now = Date.now(), auth)
   const linking = data.action === 'verify'
   let authId
   if (data.action === 'register' || linking || data.action === 'delete') {
-    const existing = await store.read(owner)
+    const existing = check(await store.read(owner))
     if (data.action === 'register') {
-      if (existing) throw new Rejection(409, 'Det finnes allerede en profil. Velg Hent profil.')
+      if (existing) throw new Rejection(409, 'Det finnes allerede en profil. Velg Logg inn.')
     } else if (!existing || existing.id !== data.id) {
       throw new Rejection(404, 'Profilen finnes ikke lenger.')
     }
@@ -125,13 +145,15 @@ export async function profileRequest(store, owner, data, now = Date.now(), auth)
     }
   }
   return store.update(owner, (old) => {
+    check(old)
     if (data.action === 'register') {
-      if (old) throw new Rejection(409, 'Det finnes allerede en profil. Velg Hent profil.')
+      if (old) throw new Rejection(409, 'Det finnes allerede en profil. Velg Logg inn.')
       const name = nickname(data.name)
       if (!name) throw new Rejection(400, 'Velg et spillernavn på 1–16 tegn.')
       return {
         id: randomUUID(),
         authId,
+        scoreOwner: racer,
         created: now,
         name,
         wardrobe: wardrobe(data.wardrobe, null),
@@ -145,7 +167,7 @@ export async function profileRequest(store, owner, data, now = Date.now(), auth)
     if (linking || data.action === 'delete') {
       if (old.authId && (linking || old.authId !== authId))
         throw new Rejection(409, 'Profilen er endret. Hent den på nytt.')
-      return linking ? { ...old, authId } : null
+      return linking ? { ...old, authId, scoreOwner: racer } : null
     }
     if (data.action !== 'save') throw new Rejection(400, 'Ukjent profilvalg.')
     if (old.version !== data.version) throw new Rejection(409, 'Utstyret er endret på en annen enhet.')

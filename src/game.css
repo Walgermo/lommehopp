@@ -2884,7 +2884,7 @@ body:not([data-mode='ready']) #credits {
 
 /* One full-screen touch target above the live snow. Keep inactive controls
    out of both hit testing and keyboard navigation until the first gesture. */
-body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker, #collection, #board, #player, #loading, #view, #shade) {
+body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker, #profileDialog, #emailDialog, #collection, #board, #player, #loading, #view, #shade) {
   visibility: hidden;
 }
 #welcome {
@@ -3228,16 +3228,16 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 @media (max-height: 540px) and (min-width: 460px) {
   #modePicker[open] { grid-template-rows: 1fr auto 1fr; }
   .modeBar, .pickerExtras { grid-area: 1 / 1; }
-  .pickerExtras { justify-self: end; width: 218px; margin: 0 52px 10px 0; }
+  .pickerExtras { justify-self: end; width: 218px; margin: 0 166px 10px 0; }
   .pickerExtras button { height: 44px; padding-inline: 7px; }
   .pickerExtras strong { font-size: 18px; }
   .pickerExtras svg, .pickerExtras span span, #modeTitle img { display: none; }
-  .modeBar #modeTitle { margin-right: 220px; }
+  .modeBar #modeTitle { margin-right: 224px; }
 }
-@media (max-height: 540px) and (min-width: 460px) and (max-width: 730px) {
+@media (max-height: 540px) and (min-width: 460px) and (max-width: 925px) {
   .modeBar #modeTitle { position: absolute; clip-path: inset(50%); }
-  .pickerExtras { justify-self: center; margin-right: 0; }
-  .modeBar #modeSound { grid-column: 3; }
+  .pickerExtras { justify-self: center; margin-right: 87px; }
+  .modeBar .modeActions { grid-column: 3; }
 }
 @media (max-height: 365px) and (min-width: 460px) {
   .pickerExtras { margin-bottom: 7px; }
@@ -3248,7 +3248,7 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 }
 .modeBar {
   display: grid;
-  grid-template-columns: 44px 1fr 44px;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   margin-bottom: clamp(20px, 4.5dvh, 44px);
 }
@@ -3258,6 +3258,30 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   padding: 0;
   background: #0b2443d9;
   border: 1px solid #c4e1ff59;
+}
+#modeBack { justify-self: start; }
+.modeActions { display: flex; justify-self: end; gap: 8px; align-items: center; }
+.modeBar #pickerProfile {
+  gap: 7px;
+  padding-inline: 13px;
+  max-width: min(18vw, 210px);
+  font-size: 17px;
+}
+#pickerProfile svg { flex: none; width: 19px; height: 19px; }
+#pickerProfile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 870px), (max-height: 540px) {
+  .modeBar { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .modeBar #pickerProfile { padding-inline: 8px; font-size: 15px; max-width: clamp(80px, 19vw, 104px); }
+  #pickerProfile svg { display: none; }
+  .modeActions { gap: 5px; }
+  .modeBar #modeTitle { font-size: min(8.3vw, 50px); }
+}
+@media (max-width: 428px) {
+  .modeBar #modeTitle img { display: none; }
+  .modeBar #modeTitle { font-size: 7.6vw; }
+}
+@media (max-height: 540px) and (min-width: 460px) {
+  .modeBar #modeTitle { font-size: 36px; }
 }
 .modeBar button:focus-visible {
   outline-color: white;

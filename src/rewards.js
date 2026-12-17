@@ -26,6 +26,8 @@ export function cacheProfile(value) {
   globalThis.window?.dispatchEvent(new Event('profilechange'))
 }
 export function forgetProfile() {
+  // A recovered key only works with the profile it was issued for.
+  if (storage.getItem('lh-player-v1')?.startsWith('lh1.')) storage.setItem('lh-player-v1', '')
   cacheProfile(null)
 }
 export function receiveProgress({ progress, syncFailed }) {

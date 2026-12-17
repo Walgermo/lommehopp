@@ -11,6 +11,7 @@ export async function profileRequest(action, body = {}, key = player()) {
   })
   const data = await response.json()
   if (!response.ok) throw Object.assign(Error(tr(data.error)), { status: response.status })
+  if (action === 'login') return data
   return action === 'rush' ? data.ticket : data.profile
 }
 

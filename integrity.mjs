@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
+import { playerCode } from './src/player-code.js'
 import { nickname } from './src/nickname.js'
 import { models } from './src/models.js'
 import { HZ, SECOND } from './src/physics.js'
@@ -80,10 +81,28 @@ export function protection(boards, now, adminHash, season = '') {
         (await vault.read('signing-key')) || (await vault.update('signing-key', (key) => key || token()))
     return createHmac('sha256', secret).update(text).digest('hex')
   }
+  // Reissue access to the two independent identities after email verification.
+  // Bind it to this profile incarnation so deletion can't grant access to a
+  // later profile created with the same original player code.
+  async function recoveryCode(owner, { id, scoreOwner }) {
+    const racer = scoreOwner || (await sign('recovered-player:' + owner))
+    const payload = Buffer.from(owner + racer + id.replaceAll('-', ''), 'hex')
+    if (payload.length !== 80) throw Error('Invalid identity')
+    const body = 'lh1.' + payload.toString('base64url')
+    return body + '.' + (await sign('login:' + body))
+  }
+  async function identity(req) {
+    const code = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]
+    if (!code || !playerCode.test(code)) throw new Rejection(401, 'Ugyldig spillerkode.')
+    if (code.length === 64)
+      return { owner: await sign('profile:' + code), racer: await sign('player:' + code) }
+    const [, payload, mac] = code.split('.')
+    if (!equal(mac, await sign('login:lh1.' + payload))) throw new Rejection(401, 'Ugyldig spillerkode.')
+    const raw = Buffer.from(payload, 'base64url').toString('hex')
+    return { owner: raw.slice(0, 64), racer: raw.slice(64, 128), bound: raw.slice(128) }
+  }
   async function bind(req, data, sport, seed) {
-    const raw = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
-    if (!raw) throw new Rejection(401, 'Mangler spillerkode. Last inn spillet på nytt.')
-    const owner = await sign('player:' + raw)
+    const { racer: owner, bound, owner: profileOwner } = await identity(req)
     const name = nickname(data?.name),
       start = data?.start,
       model = data?.model ?? 'modern'
@@ -98,7 +117,7 @@ export function protection(boards, now, adminHash, season = '') {
     )
       throw new Rejection(400, 'Kontroller navn, hopper og startposisjon.')
     const scope = prefix + JSON.stringify([owner, name, start, model, sport === 'tur' ? 'tur3' : sport, seed])
-    return { scope, owner, name, start, model, nameKey: 'names/' + hash(player(name)) }
+    return { scope, owner, bound, profileOwner, name, start, model, nameKey: 'names/' + hash(player(name)) }
   }
   function checkOwner(old, owner) {
     if (old && old !== owner)
@@ -106,9 +125,11 @@ export function protection(boards, now, adminHash, season = '') {
     return owner
   }
   async function issue(req, data, sport, seed) {
-    const { scope, owner, nameKey } = await bind(req, data, sport, seed)
+    const { scope, owner, nameKey, bound, profileOwner } = await bind(req, data, sport, seed)
     const existing = await vault.read(nameKey)
     if (data.restore === true && existing !== owner) throw new Rejection(403, 'Ugyldig spillerkode.')
+    if (bound && existing && existing !== owner && owner === (await sign('recovered-player:' + profileOwner)))
+      throw new Rejection(409, 'Navnet er reservert. Logg inn med den opprinnelige spillerkoden eller velg et annet navn.')
     checkOwner(existing, owner)
     const id = now() + '.' + token()
     return { ticket: id + '.' + (await sign('run:' + id + scope)) }
@@ -397,10 +418,5 @@ export function protection(boards, now, adminHash, season = '') {
     cachedStats = { day, data, until: at + 30000 }
     return data
   }
-  async function profileKey(req) {
-    const code = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
-    if (!code) throw new Rejection(401, 'Ugyldig spillerkode.')
-    return sign('profile:' + code)
-  }
-  return { issue, submit, list, stats, admin, profileKey }
+  return { issue, submit, list, stats, admin, identity, recoveryCode }
 }

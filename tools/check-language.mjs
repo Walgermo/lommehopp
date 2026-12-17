@@ -35,6 +35,8 @@ try {
       await p.click('[data-preview=fjellside]')
       await p.click('#menuButton')
       await p.click('#openProfile')
+      assert.equal(await p.textContent('#emailTitle'), 'Sign in')
+      await p.click('#newProfile')
       await p.fill('#profileName', 'Hoppbakke')
       await p.click('#registerProfile')
       assert.equal(await p.textContent('#emailTitle'), 'Verify email')

@@ -431,19 +431,28 @@ export function createHandler({
           return send(200, { key: await issuer.publicKey() })
         if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
         profileLimit(req)
-        const owner = await guard.profileKey(req)
+        const identity = await guard.identity(req)
         const data = await readJSON(req, false)
         if (!data?.action) throw new Rejection(400, 'Mangler profilvalg.')
         try {
           if (data.action === 'sendCode') {
             emailLimit(req)
-            await mail.send(data.email)
+            await mail.send(data.email, data.purpose !== 'login')
             return send(200, { ok: true })
+          }
+          if (data.action === 'login') {
+            const verified = await mail.verify(data.email, data.token)
+            const row = verified && (await accounts.byAuth(verified))
+            if (!row || row.profile.authId !== verified)
+              throw new Rejection(404, 'Fant ingen profil. Bruk spillerkode eller opprett profil.')
+            const key = await guard.recoveryCode(row.owner, row.profile)
+            const { authId, scoreOwner, ...details } = row.profile
+            return send(200, { key, profile: { ...details, emailVerified: true } })
           }
           if (data.action === 'rush') {
             if (typeof data.challenge !== 'string' || !/^[a-f0-9]{48}$/.test(data.challenge))
               throw new Rejection(400, 'Ugyldig romforespørsel.')
-            const profile = await profileRequest(accounts, owner, { action: 'read' })
+            const profile = await profileRequest(accounts, identity, { action: 'read' })
             if (!profile.authId) throw new Rejection(403, 'Bekreft e-posten før du spiller Fjordrush.')
             const { model, outfit } = raceWardrobe(data.look ?? profile.wardrobe, profile)
             const look = outfit || model !== 'modern' ? { model, outfit } : undefined
@@ -451,8 +460,8 @@ export function createHandler({
           }
           if (data.action === 'register' || data.action === 'save')
             await guard.issue(req, {name:data.name, start:0}, 'race')
-          const result = await profileRequest(accounts, owner, data, attemptNow(), mail)
-          const { authId, ...details } = result ?? {}
+          const result = await profileRequest(accounts, identity, data, attemptNow(), mail)
+          const { authId, scoreOwner, ...details } = result ?? {}
           const profile = result && { ...details, emailVerified: !!authId }
           return send(200, { profile, day: dates(now()).day })
         } catch (err) {
@@ -580,7 +589,8 @@ export function createHandler({
         const issued = Number(req.headers['x-run-ticket'].split('.')[0])
         const day = dates(issued).day
         try {
-          const owner = await guard.profileKey(req)
+          const { owner, bound } = await guard.identity(req)
+          if (bound && profileId.replaceAll('-', '') !== bound) throw new Error('Profile changed')
           const current = await accounts.update(owner, old =>
             award(old, profileId, issued, day, sport, result.ms, seed))
           if (current?.id === profileId)

@@ -49,10 +49,9 @@
   font-size: 21px;
   letter-spacing: 0.15em;
 }
-#emailDialog #emailSubmit {
-  background: #102843;
-  color: white;
-  font-weight: 700;
+#emailDialog form > div:not(#loginMethods, [hidden]) {
+  display: block;
+  margin: 0;
 }
 #emailDialog #emailCancel {
   background: transparent;
@@ -63,4 +62,22 @@
 #emailDialog [hidden],
 #emailDialog p:empty {
   display: none;
+}
+#loginMethods {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 4px;
+  background: #dbeafb;
+  border-radius: 14px;
+}
+#loginMethods button { margin: 0; padding: 4px; min-height: 44px; }
+#loginMethods [aria-pressed=true] { background: white; box-shadow: 0 2px 5px #10284325; }
+#emailDialog #emailSubmit {
+  color: white;
+  background: linear-gradient(#ff4a30, #ed2e1c);
+  box-shadow: 0 3px 0 #b82316;
+  margin-bottom: 12px;
+  font: italic 800 22px/1.2 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
 }

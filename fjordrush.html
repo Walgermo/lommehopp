@@ -65,12 +65,14 @@
         <div><b id="week">–</b><span>Denne uka</span></div>
       </div>
       <form id="join">
-        <h2 id="title">Bli med i bakken</h2>
+        <div class="joinTitle">
+          <h2 id="title">Bli med i bakken</h2>
+          <button type="button" id="rushLogin" aria-haspopup="dialog">Logg inn</button>
+        </div>
         <label for="nick">Navnet på skiløper</label>
         <input
           id="nick"
           placeholder="F.eks. Snøfres"
-          required
           maxlength="16"
           autocomplete="nickname"
           autocapitalize="words"
@@ -103,6 +105,7 @@
           /><button id="enter" type="button" hidden>Fjern kode</button>
         </div>
         <p id="profileHint"></p>
+        <button type="button" id="rushLoginJoin" aria-haspopup="dialog" hidden>Logg inn og bli med</button>
         <button type="button" id="rushRegister" hidden>Opprett profil og bli med</button>
         <p id="message" role="alert"></p>
         <button type="button" id="retry" hidden>Last inn på nytt</button>

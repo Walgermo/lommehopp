@@ -115,7 +115,7 @@ Open the jumper selector at the start to try all seven designs, from the woolly 
 
 Open **Skistua** before a run. Drag to rotate the skier. Pinch, scroll or use the magnifying glass to zoom in. Change the suit, helmet, goggles, headlamp, gloves, boots, bindings and skis. Save up to three outfits locally and select **Bruk hopper**. Guests have access to every solo course, leaderboard and original outfit.
 
-Choose **Meny → Profil** and confirm your email with a one-time code to register. Existing players can link their email without losing gear or records. Keep the separate private player code safe. It is the only way to restore the profile on another device. New verified bests and the wardrobe sync across devices. The first result, three disciplines and three daily goals each unlock a cosmetic color.
+Choose **Sign in** on the mode picker, in the game menu or in Fjordrush. Enter the one-time code sent to your registered email, use your private player code or choose **Create profile**. Older profiles can still sign in with a player code and link an email. Keep your player code secret. New verified bests and the wardrobe sync across devices. The first result, three disciplines and three daily goals each unlock a cosmetic color.
 
 Self-hosters can use SQLite for guest play. [Configure Supabase Auth and email delivery](SERVER.md#spillerprofiler) for registration and Fjordrush. No shared cloud credentials are bundled with the game.
 
@@ -159,7 +159,7 @@ After building, run these checks with Chrome installed. Each starts its own loca
 | `node tools/check-recovery.mjs` | Lost connections, automatic resubmission and round counts |
 | `node tools/check-review.mjs` | Moderator replay and duplicate submission checks |
 | `node tools/check-rush-profile.mjs` | Registration and a shared race on desktop and touch with a local build |
-| `node tools/check-profile.mjs` | Guest play, registration, cross-device outfits and profile deletion |
+| `node tools/check-profile.mjs` | Guest play, registration, email and player-code sign-in, cross-device outfits, room invites and profile deletion |
 | `node tools/check-park.mjs` | Trick series, verified scoring and rankings in an isolated database |
 | `node tools/check-mobile.mjs` | Touch layouts, safe areas, multi-touch controls and rendering on emulated screens |
 

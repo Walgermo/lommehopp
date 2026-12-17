@@ -168,3 +168,92 @@ test('Email attempts are limited independently of existing profile reads', async
   assert.equal((await post('profile', action)).status, 429)
   assert.equal((await post('profile', { action: 'read' })).status, 404)
 })
+
+test('Email sign-in restores the same profile, rankings and Fjordrush access on a new device', async (t) => {
+  const { post, play, proof } = await fixture(t)
+  const code = () => proof('storm@example.com')
+  const register = async () => post('profile', { action: 'register', name: 'Storm', ...(await code()) })
+  const { profile } = await register()
+  const saved = await play(profile.id)
+  const bearer = (key) => ({ Authorization: 'Bearer ' + key })
+  const guest = bearer('f'.repeat(64))
+  const login = (data) => post('profile', { action: 'login', ...data }, guest)
+  const otp = await code()
+  assert.equal((await login({ ...otp, token: '00000000', authId: profile.id })).status, 403)
+  assert.equal((await login(await proof('unknown@example.com'))).status, 404)
+  assert.equal((await post('profile', { action: 'read' }, guest)).status, 404)
+  const result = await login(otp)
+  assert.equal(result.status, 200)
+  assert.equal((await login(otp)).status, 403)
+  assert.equal(result.profile.id, profile.id)
+  assert.equal(result.profile.best.park, saved.ms)
+  assert.equal(result.profile.emailVerified, true)
+  const recovered = bearer(result.key)
+  const read = (headers) => post('profile', { action: 'read' }, headers)
+  const restored = await read(recovered)
+  assert.deepEqual(restored.profile, result.profile)
+  for (const field of ['email', 'token', 'authId', 'scoreOwner']) assert.ok(!(field in restored.profile))
+  const tampered = result.key.slice(0, -1) + (result.key.endsWith('0') ? '1' : '0')
+  assert.equal((await read(bearer(tampered))).status, 401)
+  const ticket = (headers) => post('ticket', { name: 'Storm', start: 0, restore: true }, headers)
+  assert.equal((await ticket(guest)).status, 403)
+  assert.equal((await ticket(recovered)).status, 200)
+  assert.equal((await post('profile', { action: 'rush', challenge: '2'.repeat(48) }, recovered)).status, 200)
+  const remove = { action: 'delete', id: profile.id, ...(await code()) }
+  assert.equal((await post('profile', remove, recovered)).status, 200)
+  assert.notEqual((await register()).profile.id, profile.id)
+  assert.equal((await read(recovered)).status, 404)
+})
+
+test('Hosted profile lookup uses the verified Auth ID and reattaches it to stored JSON', async (t) => {
+  const store = profileStore(null, 'https://auth.invalid', 'test-only')
+  const authId = '11223344-1111-2222-3333-123456789abc'
+  const owner = 'a'.repeat(64)
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://auth.invalid/rest/v1/lommehopp_profiles?auth_user_id=eq.' + authId)
+    assert.equal(options.method, 'GET')
+    return Response.json([{ owner, profile: { name: 'Storm' }, auth_user_id: authId }])
+  })
+  const row = await store.byAuth(authId)
+  assert.equal(row.owner, owner)
+  assert.equal(row.profile.authId, authId)
+})
+
+test('An older verified profile only links a reserved leaderboard name with the original key', async (t) => {
+  let owner, profile
+  const store = {
+    read: (key) => (key === owner ? profile : undefined),
+    update(key, change) {
+      owner ??= key
+      assert.equal(key, owner)
+      profile = change(profile)
+      return profile
+    },
+    byAuth: (authId) => (profile.authId === authId ? { owner, profile } : undefined),
+  }
+  const { post, play, proof } = await fixture(t, store)
+  const code = () => proof('legacy@example.com')
+  await post('profile', { action: 'register', name: 'Storm', ...(await code()) })
+  await play(profile.id)
+  delete profile.scoreOwner
+  const restore = async (restoreName = true) => {
+    const result = await post(
+      'profile',
+      { action: 'login', ...(await code()) },
+      { Authorization: 'Bearer ' + 'a'.repeat(64) },
+    )
+    assert.equal(result.profile.id, profile.id)
+    assert.deepEqual(result.profile.best, profile.best)
+    return post(
+      'ticket',
+      { name: 'Storm', start: 0, restore: restoreName },
+      { Authorization: 'Bearer ' + result.key },
+    )
+  }
+  assert.equal((await restore()).status, 403)
+  const conflict = await restore(false)
+  assert.equal(conflict.status, 409)
+  assert.match(conflict.error, /opprinnelige spillerkoden/)
+  assert.equal((await post('profile', { action: 'read' })).status, 200)
+  assert.equal((await restore()).status, 200)
+})

@@ -5,6 +5,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   const cards = [...dialog.querySelectorAll('[data-preview]:enabled, #pickerRush:not([hidden])')]
   const boards = [...dialog.querySelectorAll('[data-leaders]:not([hidden])')]
   const builder = dialog.querySelector('#pickerBuilder')
+  const extras = [...boards, builder, dialog.querySelector('#pickerProfile')]
   const workshop = document.getElementById('collection')
   const back = dialog.querySelector('#modeBack')
   const status = dialog.querySelector('#modeStatus')
@@ -14,7 +15,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     clearTimeout(timeout)
     pending?.removeAttribute('aria-busy')
     pending = null
-    for (const button of [...boards, builder]) button.disabled = false
+    for (const button of extras) button.disabled = false
     for (const button of [back, ...cards]) button.removeAttribute('aria-disabled')
     status.textContent = ''
   }
@@ -49,7 +50,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
         return
       }
       pending = card
-      for (const button of [...boards, builder]) button.disabled = true
+      for (const button of extras) button.disabled = true
       card.setAttribute('aria-busy', 'true')
       for (const button of [back, ...cards]) button.setAttribute('aria-disabled', 'true')
       status.textContent = tr('Laster ') + title.textContent.trim() + ' …'
@@ -78,7 +79,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
           video.removeAttribute('src')
           video.load()
         }
-      } else if (document.hidden || board.open || workshop.open) {
+      } else if (document.hidden || board.open || workshop.open || document.querySelector('#profileDialog[open], #emailDialog[open]')) {
         video.pause()
       } else {
         if (!video.src) video.src = base + '.mp4'
@@ -98,6 +99,9 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
       if (dialog.open) updateClips()
     })
   }
+  document.addEventListener('toggle', (event) => {
+    if (dialog.open && ['emailDialog', 'profileDialog'].includes(event.target.id)) updateClips()
+  }, true)
   back.onclick = () => {
     if (!pending) dialog.close()
   }

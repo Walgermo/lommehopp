@@ -2,13 +2,13 @@ import { decimal, t, translatePage } from '../i18n.js'
 import rushWords from './en.json' with { type: 'json' }
 import { lobbyPreview, showActivity, activityPreview } from './lobby.js'
 import '../email-verify.css'
-import { confirmEmail, rushProfile } from '../email-verify.js'
+import { confirmEmail, rushProfile, signIn } from '../email-verify.js'
 import '../drop.css'
 import { profileRequest, initialWardrobe } from '../profile-api.js'
 import { currentProfile, cacheProfile, forgetProfile } from '../rewards.js'
 import { storage } from '../storage.js'
 import { playableWardrobe } from '../wardrobe-play.js'
-import { wardrobeKey } from '../wardrobe.js'
+import { wardrobeKey, saveWardrobe } from '../wardrobe.js'
 import { nickname } from '../nickname.js'
 import { mountainName, dailySeed } from '../freeride.js'
 import { createCourse } from './course.js'
@@ -535,21 +535,16 @@ function profileHint() {
     : t('Fjordrush krever en profil med bekreftet e-post. På delt skjerm kan spiller 2 være gjest.')
   $('nick').readOnly = !!profile
   if (profile) $('nick').value = profile.name
-  $('rushRegister').hidden = true
+  $('rushLogin').hidden = !!profile
+  $('rushLoginJoin').hidden = $('rushRegister').hidden = true
 }
 function offerRegistration(room) {
   registerRoom = room
-  $('profileHint').textContent = t('Opprett en gratis profil med bekreftet e-post. Har du en spillerkode, kan du hente profilen i hovedmenyen.')
-  $('rushRegister').hidden = false
-  $('rushRegister').focus()
+  $('rushLogin').hidden = true
+  $('rushLoginJoin').hidden = $('rushRegister').hidden = false
+  $('rushLoginJoin').focus()
 }
 async function enter(room, register = false) {
-  const name = nickname($('nick').value)
-  if (!name) {
-    $('message').textContent = t('Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.')
-    $('nick').focus()
-    return
-  }
   if (room !== 'public' && room !== 'new' && room !== 'split' && !/^[A-Z0-9]{6}$/.test(room)) {
     $('message').textContent = t('Skriv inn romkoden på seks tegn.')
     $('code').focus()
@@ -557,6 +552,13 @@ async function enter(room, register = false) {
   }
   profileHint()
   if (!register && !currentProfile()) return offerRegistration(room)
+  const name = nickname($('nick').value)
+  if (!name) {
+    if (register) offerRegistration(room)
+    $('message').textContent = t('Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.')
+    $('nick').focus()
+    return
+  }
   if (!currentProfile()) storage.setItem('nick', name)
   storage.setItem('rush-color', color)
   sound.unlock()
@@ -645,15 +647,10 @@ async function copy() {
     prompt(t('Kopier romlenken'), location.href)
   }
 }
-function setup() {
-  split = bindSplit({
-    view, sound, mode, raceCue, launchFrame, getCourse: () => course, getColor: () => color,
-  })
-  $('nick').value = currentProfile()?.name || nickname(storage.getItem('nick'))
-  $('rushRegister').onclick = () => enter(registerRoom, true)
-  if (invited) $('code').value = invited.slice(0, 6)
+function renderColors() {
+  $('colors').replaceChildren()
   const labels = [t('Rød'), t('Blå'), t('Grønn'), t('Oransje'), t('Lilla'), t('Marineblå')]
-  if (useWardrobe) {
+  if (storage.getItem(wardrobeKey)) {
     // Keep six usable targets on phones. Replace the nearest preset.
     const channel = (hex, i) => parseInt(hex.slice(i, i + 2), 16)
     const distances = colors.map((c) =>
@@ -677,6 +674,35 @@ function setup() {
       lineup()
     }
   })
+}
+function setup() {
+  split = bindSplit({
+    view, sound, mode, raceCue, launchFrame, getCourse: () => course, getColor: () => color,
+  })
+  $('nick').value = currentProfile()?.name || nickname(storage.getItem('nick'))
+  $('rushRegister').onclick = () => enter(registerRoom, true)
+  async function login(room) {
+    $('message').textContent = ''
+    const result = await signIn()
+    if (!result) return
+    if (result === 'register') {
+      offerRegistration(room || $('code').value.trim().toUpperCase() || 'public')
+      $('nick').focus()
+      return
+    }
+    storage.setItem('nick', result.name)
+    cacheProfile(result)
+    saveWardrobe(result.wardrobe)
+    color = playableWardrobe().color
+    renderColors()
+    lineup()
+    profileHint()
+    if (room) await enter(room)
+  }
+  $('rushLogin').onclick = () => login()
+  $('rushLoginJoin').onclick = () => login(registerRoom)
+  if (invited) $('code').value = invited.slice(0, 6)
+  renderColors()
   $('nick').oninput = () => { $('message').textContent = '' }
   $('code').oninput = () => {
     profileHint()

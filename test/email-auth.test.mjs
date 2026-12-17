@@ -29,3 +29,19 @@ test('Missing provider configuration never permits local self-verification', asy
   await assert.rejects(auth.send('mail@example.com'), { status: 503 })
   await assert.rejects(auth.verify('mail@example.com', '12345678'), { status: 503 })
 })
+
+test('Login requests cannot create accounts or disclose an unknown address', async (t) => {
+  const auth = emailAuth('https://auth.invalid', 'test-only')
+  const email = 'test@example.com'
+  let response = () => Response.json({ error_code: 'otp_disabled' }, { status: 422 })
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.pathname, '/auth/v1/otp')
+    assert.deepEqual(JSON.parse(options.body), { email, create_user: false })
+    return response()
+  })
+  assert.equal(await auth.send(email, false), undefined)
+  response = () => Response.json({})
+  assert.equal(await auth.send(email, false), undefined)
+  response = () => Response.json({}, { status: 429 })
+  await assert.rejects(auth.send(email, false), { status: 429 })
+})

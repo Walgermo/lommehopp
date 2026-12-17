@@ -31,14 +31,20 @@ export function emailAuth(url, key) {
     })
     if (res.status === 429) throw new Rejection(429, 'For mange forsøk. Vent litt og prøv igjen.')
     if (!res.ok) {
+      // Do not reveal whether the address exists before proof of possession.
+      if (path === 'otp' && !body.create_user && [400, 403, 422].includes(res.status)) {
+        const error = await res.json().catch(() => null)
+        if (['signup_disabled', 'user_not_found', 'otp_disabled'].includes(error?.error_code || error?.code))
+          return
+      }
       if (path === 'verify' && [400, 403, 422].includes(res.status)) throw invalid()
       throw new Rejection(503, 'E-posttjenesten er utilgjengelig. Prøv igjen senere.')
     }
     return res
   }
   return {
-    async send(input) {
-      await call('otp', { email: address(input), create_user: true })
+    async send(input, create = true) {
+      await call('otp', { email: address(input), create_user: create })
     },
     async verify(input, token) {
       const email = address(input)
