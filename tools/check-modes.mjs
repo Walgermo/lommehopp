@@ -78,7 +78,7 @@ try {
           }),
         ),
       )
-      assert.equal(assets.size, 4)
+      assert.equal(assets.size, 5)
       assert.ok([...assets].every((url) => url.endsWith('.webp')))
     } else {
       await p.waitForFunction(() =>
@@ -103,6 +103,19 @@ try {
           throw Error('Mode footer must sit below the cards at the bottom of the viewport')
       })
     await checkFooter()
+    if (mode !== 1) {
+      const openBench = async (selector) => {
+        if (mobile) await p.tap(selector)
+        else await p.click(selector)
+        await p.waitForSelector('#collection #backToGame')
+        await p.waitForFunction(() => [...document.querySelectorAll('#modePicker video')].every(v => v.paused))
+        await p.click('#collection #backToGame')
+        await p.waitForSelector('#collection', { state: 'hidden' })
+      }
+      await openBench('#pickerBuilder')
+      assert.ok(await p.isVisible('#modePicker'))
+      if (mobile) await p.waitForFunction(() => [...document.querySelectorAll('#modePicker video')].every(v => !v.paused))
+    }
     const rankings = p.locator('#modePicker [data-leaders]')
     assert.equal(await rankings.count(), 4)
     const response = p.waitForResponse((r) => r.url().includes('/api/scores?period=day'))
@@ -225,8 +238,17 @@ try {
     if (mode === 1) assert.deepEqual(loading, ['Laster Hoppbakke …', 'hoppbakke'])
     assert.ok(await p.isHidden('#sports'))
     assert.ok(await p.isHidden('#visual'))
+    assert.match(await p.innerText('#menuButton'), /meny/i)
     if (mobile) await p.tap('#menuButton')
-    else await p.click('#menuButton')
+    else {
+      assert.ok(await p.isVisible('#menuButton kbd'))
+      await p.keyboard.press('Escape')
+    }
+    await p.click('#menuBuilder')
+    await p.waitForSelector('#collection #backToGame')
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('#collection', { state: 'hidden' })
+    assert.ok(await p.isVisible('#gameMenu'))
     assert.equal((await p.locator('#sports [aria-current]').textContent()).trim(), label)
     await p.locator('#gameMenuTitle img').evaluate((logo) => logo.decode())
     await p.locator('#sports > a').evaluateAll((links) =>
@@ -246,7 +268,7 @@ try {
     if (mobile) {
       assert.equal(await p.isVisible('#rushLink .coming'), !rush)
       assert.equal(await p.getAttribute('#rushLink', 'href'), rush ? '/fjordrush.html' : null)
-      for (const [width, height] of [[320, 568], [390, 844], [640, 320], [740, 375], [430, 844]]) {
+      for (const [width, height] of [[320, 568], [390, 844], [640, 320], [740, 375], [1920, 1080], [2560, 1080], [430, 844]]) {
         await p.setViewportSize({ width, height })
         await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
         assert.ok(await p.locator('#gameMenu').evaluate((d) =>

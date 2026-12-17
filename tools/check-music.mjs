@@ -2,7 +2,7 @@ import { chromium } from 'playwright'
 import { createApp } from '../server.mjs'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
-const app = createApp({ dbPath: ':memory:' })
+const app = createApp({ dbPath: ':memory:', dist: process.env.GAME_DIST })
 app.listen(0, '127.0.0.1')
 await once(app, 'listening')
 const base = 'http://127.0.0.1:' + app.address().port
@@ -27,6 +27,12 @@ try {
     await p.addInitScript(() => {
       localStorage.nick = 'Prøvehopp'
       window.tracks = []
+      window.wind = []
+      const set = AudioParam.prototype.setTargetAtTime
+      AudioParam.prototype.setTargetAtTime = function (level, time, tau) {
+        if (tau === 0.32) window.wind.push(level)
+        return set.apply(this, arguments)
+      }
       const connect = AudioContext.prototype.createMediaElementSource
       AudioContext.prototype.createMediaElementSource = function (t) {
         window.tracks.push(t)
@@ -61,6 +67,20 @@ try {
         { polling: 80 },
       )
     }
+    await p.goto(base)
+    await hit('#welcome')
+    await check('fjorden-at-dusk')
+    await p.waitForFunction(() => window.wind.length && window.tracks[0].levels.at(-1) > 0.12)
+    const mix = () => p.evaluate(() => [window.tracks[0].levels.at(-1), window.wind.at(-1)])
+    const [menu, soft] = await mix()
+    assert.ok(soft > 0 && soft < 0.07)
+    await hit('[data-preview=fjellside]')
+    await p.waitForFunction(() => window.wind.at(-1) > 0.09 && window.tracks[0].levels.at(-1) === 0.12)
+    assert.ok((await mix())[0] < menu)
+    await hit('#menuButton')
+    await p.waitForFunction(() => window.wind.at(-1) < 0.07 && window.tracks[0].levels.at(-1) > 0.12)
+    assert.equal(await p.evaluate(() => window.tracks.length), 1)
+    req.length = 0
     await p.goto(base + '/?fri=123456')
     await p.waitForSelector('#welcome')
     assert.deepEqual(req, [])

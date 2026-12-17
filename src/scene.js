@@ -517,11 +517,14 @@ export function makeScene(canvas, jump = false, mountain) {
       const angle = paused
         ? yaw + 1.78 + arc + (photo?.azimuth ?? 0)
         : jump && won ? 1.25 + arc : yaw + (crash ? -1.12 : yaw > 0 ? 1.04 : -1.04) + arc
+      // The wider mode grid leaves a smaller portrait area than the pause panel.
+      const menu = paused && !photo && innerWidth >= 900 && innerHeight > 540 && document.getElementById('gameMenu')
+      const portraitWidth = menu?.open ? menu.offsetLeft : 0
       const d = photo
         ? max(5.1, 4.25 / camera.aspect) / photo.zoom
         : stacked
           ? paused ? max(6.2, 3.1 / camera.aspect) : max(9.1, 4.1 / camera.aspect)
-          : max(5.1, 8.1 / camera.aspect)
+          : portraitWidth ? max(5.1, 4.5 * innerHeight / portraitWidth) : max(5.1, 8.1 / camera.aspect)
       const centre = focus.clone()
       if (!tumble) {
         const helmet = jumper.joints.head.getWorldPosition(new T.Vector3())
@@ -553,7 +556,7 @@ export function makeScene(canvas, jump = false, mountain) {
       }
       camera.fov = broadcast ? (snowcam ? 56 : 41) : stacked ? 50 : 42
       camera.lookAt(centre)
-      const panel = Math.min(390, innerWidth * 0.45) + innerWidth * 0.04
+      const panel = portraitWidth ? innerWidth - portraitWidth : Math.min(390, innerWidth * 0.45) + innerWidth * 0.04
       const left = stacked || photo ? 0 : paused ? panel / 2 : Math.min(300, innerWidth * 0.268)
       camera.setViewOffset(
         innerWidth,

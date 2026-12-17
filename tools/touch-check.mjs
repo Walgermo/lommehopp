@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { createApp } from '../server.mjs'
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
-const app = createApp({ attemptNow: gameClock(), dbPath: ':memory:' })
+const app = createApp({ attemptNow: gameClock(), dbPath: ':memory:', dist: process.env.GAME_DIST })
 app.listen(0, '127.0.0.1')
 await once(app, 'listening')
 try {
@@ -48,7 +48,8 @@ try {
   }
   const tap = (sel) => p.locator(sel).tap()
   await open('')
-  assert.equal((await p.textContent('nav')).trim(), '')
+  assert.match(await p.innerText('#menuButton'), /^meny$/i)
+  assert.ok(await p.isHidden('#menuButton kbd'))
   assert.ok(await p.isHidden('#skySwitch'))
   await tap('#menuButton')
   assert.ok(await p.isVisible('#skySwitch'))

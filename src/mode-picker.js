@@ -3,6 +3,8 @@
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   const cards = [...dialog.querySelectorAll('[data-preview]:enabled')]
   const boards = [...dialog.querySelectorAll('[data-leaders]:not([hidden])')]
+  const builder = dialog.querySelector('#pickerBuilder')
+  const workshop = document.getElementById('collection')
   const back = dialog.querySelector('#modeBack')
   const status = dialog.querySelector('#modeStatus')
   let opening, pending, timeout
@@ -11,7 +13,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     clearTimeout(timeout)
     pending?.removeAttribute('aria-busy')
     pending = null
-    for (const button of boards) button.disabled = false
+    for (const button of [...boards, builder]) button.disabled = false
     for (const button of [back, ...cards]) button.removeAttribute('aria-disabled')
     status.textContent = ''
   }
@@ -46,7 +48,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
         return
       }
       pending = card
-      for (const button of boards) button.disabled = true
+      for (const button of [...boards, builder]) button.disabled = true
       card.setAttribute('aria-busy', 'true')
       for (const button of [back, ...cards]) button.setAttribute('aria-disabled', 'true')
       status.textContent = 'Laster ' + title.textContent.trim() + ' …'
@@ -75,7 +77,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
           video.removeAttribute('src')
           video.load()
         }
-      } else if (document.hidden || board.open) {
+      } else if (document.hidden || board.open || workshop.open) {
         video.pause()
       } else {
         if (!video.src) video.src = base + '.mp4'
@@ -90,9 +92,11 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     if (button.dataset.href) button.onclick = () => location.assign(button.dataset.href)
   }
   const board = document.getElementById('board')
-  board.addEventListener('toggle', () => {
-    if (dialog.open) updateClips()
-  })
+  for (const overlay of [board, workshop]) {
+    overlay.addEventListener('toggle', () => {
+      if (dialog.open) updateClips()
+    })
+  }
   back.onclick = () => {
     if (!pending) dialog.close()
   }

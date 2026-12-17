@@ -49,8 +49,8 @@
         <circle cx="12" cy="12" r="9.5" />
         <path d="M9 9a3 3 0 1 1 4.5 2.6c-1.3.7-1.5 1-1.5 2.2M12 17h.01" />
       </symbol>
-      <symbol id="menuIcon" viewBox="0 0 24 24">
-        <path d="M3 5h18M3 12h18M3 19h18" />
+      <symbol id="builderIcon" viewBox="0 0 24 24">
+        <path d="m8 3-6 4 3 5 2-1v10h10V11l2 1 3-5-6-4a4 4 0 0 1-8 0Z" />
       </symbol>
       <symbol id="close" viewBox="0 0 24 24">
         <path d="m6 6 12 12M6 18 18 6" />
@@ -149,6 +149,10 @@
           </button>
         </div>
       </div>
+      <button id="pickerBuilder" aria-haspopup="dialog" aria-controls="collection">
+        <svg aria-hidden="true"><use href="#builderIcon" /></svg>
+        <span><strong>Bygger</strong><span>Lag din egen hopper i Skistua.</span></span>
+      </button>
       <footer class="modeFooter">
         <a href="https://www.linkedin.com/in/walgermo/" target="_blank" rel="noopener noreferrer">Laget av <strong>Stian W.</strong></a>
         <a href="https://github.com/Walgermo/lommehopp" target="_blank" rel="noopener noreferrer"
@@ -166,8 +170,8 @@
       </a>
       <div id="target" hidden></div>
       <nav>
-        <button id="menuButton" aria-label="Meny" aria-haspopup="dialog" aria-controls="gameMenu">
-          <svg aria-hidden="true"><use href="#menuIcon" /></svg>
+        <button id="menuButton" aria-label="Meny" aria-keyshortcuts="Escape" aria-haspopup="dialog" aria-controls="gameMenu">
+          Meny <kbd>Esc</kbd>
         </button>
         <button class="live" id="retry" aria-label="Gå til start">
           <svg><use href="#redo" /></svg>
@@ -206,6 +210,9 @@
           Triksparken
         </a>
         <a id="rushLink" role="link" aria-disabled="true"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="7" r="4"/><path d="M1 21v-3a7 6 0 0 1 14 0v3M16 4a4 4 0 1 1 0 7m1 3q5 0 5 7"/></svg>Fjordrush<small class="coming">Kommer snart</small></a>
+        <button id="menuBuilder" aria-haspopup="dialog" aria-controls="collection">
+          <svg aria-hidden="true"><use href="#builderIcon" /></svg>Bygger
+        </button>
       </div>
       <div class="menuActions">
         <button id="leaders" aria-label="Toppliste" data-key="T" aria-haspopup="dialog" aria-keyshortcuts="t" title="Toppliste (T)">
@@ -543,7 +550,7 @@
       <div class="pauseTitle">
         <h2 id="pauseMenuTitle"><img src="/peak.svg" alt="" />Pause</h2>
         <button id="pauseOptions" aria-label="Meny" aria-haspopup="dialog" aria-controls="gameMenu">
-          <svg aria-hidden="true"><use href="#menuIcon"/></svg>
+          Meny
         </button>
         <button id="pauseVisual" title="Innstillinger (G)" aria-label="Innstillinger" aria-keyshortcuts="g" aria-haspopup="dialog">
           <svg aria-hidden="true"><use href="#gearIcon"/></svg>

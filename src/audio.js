@@ -1,7 +1,7 @@
 import { createSkiMix, filter, skiPressure } from './ski-sound.js'
 import { storage } from './storage.js'
 import { scoreBus, duckScore, muteScore } from './music.js'
-export { music, toggleMusic, pauseMusic, setLobby } from './music.js'
+export { music, toggleMusic, pauseMusic, setLobby, menuMix } from './music.js'
 import { snowMixer } from './sluff-sound.js'
 import { reaction } from './impact-sound.js'
 // Close stereo snow and steel, with short, damped outdoor reflections.
@@ -375,12 +375,12 @@ function motion(...args) {
 // At the gate only the wind is moving. Reuse the two outdoor layers and
 // let their envelopes dissolve into the ski noise on release.
 let nextGust = 0
-export function gateWind(jump, free, x) {
+export function gateWind(jump, free, x, menu = false) {
   if (!enabled || !ctx || document.hidden || ctx.state !== 'running') return
   const time = ctx.currentTime
   if (time < nextGust) return
   nextGust = time + 0.12
-  const gust = 0.77 + 0.19 * sin(time * 0.89) + 0.10 * sin(time * 2.3 + x * 0.09)
+  const gust = (menu ? 0.28 : 1) * (0.77 + 0.19 * sin(time * 0.89) + 0.10 * sin(time * 2.3 + x * 0.09))
   const pan = 0.46 * sin(time * 0.42) + 0.13 * sin(time * 1.31)
   const strength = free ? 1.25 : jump ? 0.76 : 1
   beds[9](0.22 * strength * gust, 290 + 124 * gust, 0.63 + 0.15 * gust, pan, 0.32)

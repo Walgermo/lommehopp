@@ -270,6 +270,12 @@ function showWelcome() {
   welcome.focus({ preventScroll: true })
   resized = true
 }
+// Keep the same music phrase playing when moving between the picker and the hill.
+function updateMenuMix() {
+  sound.menuMix(picker.open || gameMenu.open)
+}
+picker.addEventListener('toggle', updateMenuMix)
+gameMenu.addEventListener('toggle', updateMenuMix)
 const chooseMode = modePicker(picker, modes, quietMotion, showStart, showWelcome)
 const atPickerHome = home && !jump && !free
 const openPickerOnLoad = atPickerHome && pickerHandoff && !reviewing
@@ -320,7 +326,7 @@ addEventListener('profilechange', refreshSkier)
 addEventListener('pageshow', (event) => {
   if (event.persisted) refreshSkier()
 })
-$('choose').onclick = async () => {
+$('pickerBuilder').onclick = $('menuBuilder').onclick = $('choose').onclick = async () => {
   clear()
   // The scene loop sleeps while the workshop is open. Fade its looping wind first.
   sound.ambience()
@@ -1468,7 +1474,7 @@ function loop(now) {
   if (collection.open) return
   // The preview clips replace the live scene while the picker is open.
   if (picker.open && !document.hidden) {
-    sound.gateWind(jump, free, start)
+    sound.gateWind(jump, free, start, true)
     if ($('board').open) menuSnow(now)
     if (!resized) return
   } else if (!document.hidden && !photo()) menuSnow(now)
@@ -1485,6 +1491,7 @@ function loop(now) {
   // Frame the selected toy alongside the menu. Only re-render the portrait
   // on open, resize or a lighting change, leaving the start gate untouched.
   if (mode === 'ready' && gameMenu.open) {
+    sound.gateWind(jump, free, start, true)
     if (!resized) return
     resized = false
     if (innerWidth >= 900 && innerHeight > 540) {
@@ -1527,7 +1534,7 @@ function loop(now) {
     count.textContent = ''
   }
   if (mode === 'ready') {
-    if (welcome.hidden) sound.gateWind(jump, free, start)
+    if (welcome.hidden && !picker.open) sound.gateWind(jump, free, start)
     pullback = Math.max(0, pullback - dt)
     const d = steer()
     if (jump) {

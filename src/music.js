@@ -144,6 +144,12 @@ function playback() {
   }
 }
 
+export function menuMix(open) {
+  dusk.level = open ? 0.21 : 0.12
+  if (lobby && dusk.track && !dusk.track.paused && !paused && !muted && music && !document.hidden)
+    dusk.fader.gain.setTargetAtTime(dusk.level, output.context.currentTime, 0.22)
+}
+
 export function setLobby(value, newRun = false) {
   if (newRun) ride = null
   if (lobby === value) return
