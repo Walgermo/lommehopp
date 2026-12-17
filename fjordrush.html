@@ -123,6 +123,10 @@
           <label for="guestDesign">Spiller 2 · Skiløper fra Skistua</label>
           <select id="guestDesign"></select>
         </div>
+        <fieldset id="splitFormat" aria-label="Duellformat">
+          <label><input type="radio" name="format" value="1" /><span>Ett løp</span></label>
+          <label><input type="radio" name="format" id="bestOfThree" value="2" checked /><span>Best av tre</span></label>
+        </fieldset>
         <button id="splitStart" class="primary">Start løpet</button>
         <button id="splitBack" type="button">Tilbake</button>
       </form>
@@ -134,7 +138,7 @@
             <svg><use href="#copy" /></svg>Kopier lenke
           </button>
         </div>
-        <div class="line fieldTitle"><b>Startfelt</b><span id="roomCount"></span></div>
+        <div class="line fieldTitle"><b>Startfelt</b><span id="hostTimer" hidden></span><span id="roomCount"></span></div>
         <div id="roster"></div>
         <label for="start">Startposisjon</label
         ><input id="start" type="range" min="-1" max="1" step=".05" value="0" />
@@ -149,6 +153,9 @@
           ></small
         >
       </section>
+      <details id="lastClips" hidden>
+        <summary>Høydepunkter fra forrige løp</summary>
+      </details>
     </main>
     <div id="hud" hidden>
       <div id="standing">
@@ -178,7 +185,9 @@
       <div id="rightHud"><strong></strong><b></b><span></span><i></i></div>
     </div>
     <section id="splitResults" class="panel" hidden aria-live="polite">
+      <b id="splitRound" class="cap"></b>
       <h2 id="winner"></h2>
+      <p id="splitGap"></p>
       <ol id="standings"></ol>
       <button class="primary" id="rematch">Revansj</button>
       <a class="back" href="/fjordrush.html">Tilbake til Fjordrush</a>
@@ -188,12 +197,17 @@
     <div id="podium" hidden></div>
     <div id="atlas" hidden></div>
     <button id="replay" hidden></button>
+    <div id="filmReady" hidden>
+      <button id="shareFilm">Del film</button>
+      <button id="downloadFilm">Lagre film</button>
+    </div>
     <dialog class="panel" id="settings" aria-labelledby="settingsTitle">
       <h2 id="settingsTitle">Fjordrush</h2>
       <p>
         Første kropp i åpent vann vinner. I høy fart kan skiene gli på vannet. Senk tuppen for å komme
         raskere uti. Få dragsug bak en rival og snik deg forbi uten kontakt for ekstra stilpoeng.
       </p>
+      <p>Følg den blå isen. Skjær gjennom snøen mellom svingene for å holde farten.</p>
       <p>Et fall koster to sekunder. Når én er i vannet, får resten inntil 20 sekunder på å fullføre.</p>
       <p><b>Klokka fortsetter mens menyen er åpen.</b></p>
       <button class="primary" id="resume">Fortsett</button>

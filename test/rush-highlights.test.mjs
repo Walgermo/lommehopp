@@ -108,3 +108,71 @@ test('Direktevisning og reprise treffer samme punkt til samme tid, også når le
     }
   }
 })
+
+test('Fjordrush films a clean pass and a late crash as one chronological reel, with a photo finish', async () => {
+  const { withReel, shotAt } = await import('../src/rush/highlights.js')
+  const h = createHighlights()
+  for (let tick = 0; tick <= 135; tick++) {
+    const time = tick / 15
+    h.record(snapshot(time, [
+      rider('Ada', time * 15, { x: 1.6, v: 15 }),
+      rider('Bo', time * 12 + 9, time > 6 ? { fall: 1, stats: { fall: 100 } } : {}),
+    ]))
+  }
+  const shots = h.pick(snapshot(9.1, [
+    rider('Ada', 137, { finish: 9040 }),
+    rider('Bo', 135, { finish: 9050 }),
+  ], 'results'))
+  const [reel, finish, fall, pass] = withReel(shots)
+  assert.equal(pass.focusId, 'Ada')
+  assert.equal(pass.passedId, 'Bo')
+  assert.deepEqual(shotAt(reel, 1).frame.coverage, { angle: 'drone', partner: 'Bo' })
+  assert.equal(pass.kind, 'pass')
+  assert.equal(fall.kind, 'fall')
+  assert.equal(finish.marginMs, 10)
+  assert.equal(shotAt(reel, pass.duration).clip, fall)
+  assert.equal(shotAt(reel, reel.duration).clip, finish)
+  assert.equal(reel.duration, 11)
+  h.record(snapshot(0, [rider('Ada', 0)], 'race', 2))
+  assert.equal(shotAt(reel, 1).frame.riders.length, 2)
+})
+
+test('Position changes through falls, disconnects, grid or wide lanes are not overtake highlights', () => {
+  for (const [start, opponent] of [[0, {}], [100, { fall: 1 }], [100, { dnf: true }], [100, { x: 12 }]]) {
+    const h = createHighlights()
+    h.record(snapshot(0, [rider('A', start), rider('B', start + 1)]))
+    const end = snapshot(0.15, [rider('A', start + 4, { x: 2, v: 24 }), rider('B', start + 3, opponent)])
+    assert.deepEqual(h.pick(end), [])
+  }
+})
+
+test('Tab archive restores only the most recent heat for the current profile and excludes room metadata', async () => {
+  const { rememberReel, recallReel } = await import('../src/rush/reel.js')
+  const storage = new Map()
+  globalThis.sessionStorage = {
+    setItem(key, value) { storage.set(key, value) },
+    getItem(key) { return storage.get(key) },
+    removeItem(key) { storage.delete(key) },
+  }
+  try {
+    const h = createHighlights()
+    const looks = { Ada: { model: 'alpine' } }
+    h.record({ ...snapshot(1, [rider('Ada', 20)]), looks, rivals: { Ada: 'private' } })
+    const shots = h.pick(snapshot(2, [rider('Ada', 40, { finish: 1999 })], 'results'))
+    rememberReel('a', shots)
+    assert.doesNotMatch([...storage.values()][0], /private/)
+    const [clip] = recallReel('a')
+    assert.equal(clip.frames[0].seed, 555555)
+    assert.deepEqual(clip.frames[0].looks, looks)
+    assert.equal(h.frame(clip, 0).riders[0].id, 'Ada')
+    assert.deepEqual(recallReel('b'), [])
+    rememberReel('b', shots)
+    assert.deepEqual(recallReel('a'), [])
+    assert.equal(storage.size, 1)
+    sessionStorage.setItem = () => { throw new Error('quota') }
+    rememberReel('b', shots)
+    assert.deepEqual(recallReel('b'), [])
+  } finally {
+    delete globalThis.sessionStorage
+  }
+})

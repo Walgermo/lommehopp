@@ -5,7 +5,9 @@ import { dates } from './dates.mjs'
 // suffice for both distinct counts. No room codes, emails or player names.
 export function raceStats(vault, clock) {
   const key = 'rush-participants-v1'
-  let local, cached
+  let local, cached, countedDay
+  const counted = new Set()
+  let pending = Promise.resolve()
   function read() {
     const now = clock()
     const { day, week } = dates(now)
@@ -17,12 +19,27 @@ export function raceStats(vault, clock) {
       return { today: days.filter(d => d === day).length, week: days.length }
     })
     cached = { day, counts, until: now + 30000 }
-    counts.catch(() => { if (cached?.counts === counts) cached = null })
+    // Back off during storage outages instead of retrying on every poll.
+    counts.catch(() => {
+      if (cached?.counts === counts) cached.until = clock() + 5000
+    })
     return counts
   }
-  async function start(ids) {
+  function start(ids) {
     const { day, week } = dates(clock())
     const tags = ids.map(id => createHash('sha256').update(week + '/' + id).digest('hex').slice(0, 24))
+    // Serialize starts on this worker. Only remember durable updates, so a
+    // failed write can be retried by a rematch, even on the same day.
+    const write = pending.then(() => record(day, week, tags))
+    pending = write.catch(() => {})
+    return write
+  }
+  async function record(day, week, tags) {
+    if (countedDay !== day) {
+      countedDay = day
+      counted.clear()
+    }
+    if (tags.every(tag => counted.has(tag))) return
     function add(row) {
       if (row?.week > week) return row
       if (row?.week !== week) row = { week, players: {} }
@@ -31,6 +48,8 @@ export function raceStats(vault, clock) {
     }
     if (vault) await vault.update(key, add)
     else local = add(local)
+    if (counted.size + tags.length > 4096) counted.clear()
+    for (const tag of tags) counted.add(tag)
     cached = null
   }
   return { read, start }

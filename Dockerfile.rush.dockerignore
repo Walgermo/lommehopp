@@ -3,6 +3,9 @@
 !package-lock.json
 !rig-data.json
 !rooms.mjs
+!rush-guard.mjs
+!rush-stats.mjs
+!dates.mjs
 !rush-auth.mjs
 !rush-server.mjs
 !src/

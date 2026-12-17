@@ -75,13 +75,45 @@ export function createSplit(course, players, round = 1) {
   return { frame, advance, key, reset }
 }
 
+// Track the duel independently of each simulation. Screen sides and key bindings
+// stay fixed, even when swapping start lanes or replaying an unfinished heat.
+export function createDuel(course, players, target = 2) {
+  let round = 0
+  let game
+  let wins = { left: 0, right: 0 }
+  function start() {
+    if (!game || game.frame.phase === 'results') round++
+    if (wins.left === target || wins.right === target) wins = { left: 0, right: 0 }
+    const racers = players.map((p, i) => ({ ...p, start: (i === round % 2 ? 1 : -1) / 8 }))
+    game = createSplit(course, racers, round)
+    return game
+  }
+  function score() {
+    if (game?.frame.phase !== 'results') return
+    if (game.result) return game.result
+    const [a, b] = game.frame.riders
+    const left = a.finish ?? Infinity
+    const right = b.finish ?? Infinity
+    const winner = left === right ? null : left < right ? a : b
+    if (winner) wins[winner.id]++
+    game.result = { winner, complete: !!winner && wins[winner.id] === target }
+    return game.result
+  }
+  return {
+    start,
+    score,
+    target,
+    get wins() {
+      return wins
+    },
+  }
+}
+
 export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, getColor }) {
   const $ = (id) => document.getElementById(id)
   const panels = [$('leftHud'), $('rightHud')]
   const fields = [$('leftName'), $('rightName')]
-  let game,
-    colors,
-    round = 0
+  let game, duel, colors
   const right = fields[1]
   let host, designs, guestLook
   const design = $('guestDesign')
@@ -130,17 +162,22 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
       id: i ? 'right' : 'left',
       name,
       color: colors[i],
-      // Alternate the two starting lanes on rematches, but keep screen sides fixed.
-      start: (i === round % 2 ? -1 : 1) / 8,
     }))
-    game = createSplit(getCourse(), players, ++round)
+    duel = createDuel(getCourse(), players, $('bestOfThree').checked ? 2 : 1)
+    nextRace()
+  }
+  function nextRace() {
+    game = duel.start()
     if (guestLook) game.frame.looks = { right: guestLook }
     mode('split')
     $('splitSetup').hidden = $('copyRoom').hidden = $('splitResults').hidden = true
     $('splitHud').hidden = $('restartSplit').hidden = false
     $('settings').querySelector('p b').textContent = t('Løpet er satt på pause for begge.')
     $('leave').textContent = t('Tilbake til Fjordrush')
-    panels.forEach((panel, i) => panel.style.setProperty('--dye', colors[i]))
+    panels.forEach((panel, i) => {
+      panel.style.setProperty('--dye', colors[i])
+      if (duel.target === 2) panel.firstElementChild.dataset.wins = duel.wins[game.frame.riders[i].id]
+    })
     sound.unlock()
   }
   $('splitSetup').onsubmit = (e) => {
@@ -148,10 +185,10 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
     start()
   }
   right.oninput = () => right.setCustomValidity('')
-  $('rematch').onclick = start
+  $('rematch').onclick = nextRace
   $('restartSplit').onclick = () => {
     $('settings').close()
-    start()
+    nextRace()
   }
   window.addEventListener('keydown', (e) => {
     if (!$('splitSetup').hidden && e.code === 'Escape') $('splitBack').click()
@@ -164,8 +201,31 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
   document.addEventListener('visibilitychange', () => game?.reset())
   function results(order) {
     const [a, b] = order
-    $('winner').textContent =
-      a.finish == null ? t('Tiden er ute') : a.finish === b.finish ? t('Dødt løp!') : a.name + t(' vant!')
+    const { winner, complete } = duel.score()
+    const series = duel.target === 2
+    const { left, right } = duel.wins
+    $('splitRound').hidden = !series
+    $('splitRound').textContent = t('Best av tre') + t(' · Løp ') + (left + right + (winner ? 0 : 1))
+    $('winner').textContent = !winner
+      ? a.finish == null
+        ? t('Tiden er ute')
+        : t('Dødt løp!')
+      : complete && series
+        ? t('{0} vant duellen!', winner.name)
+        : winner.name + t(' vant!')
+    $('splitGap').hidden = !winner || b.finish == null
+    if (!$('splitGap').hidden) {
+      const gap = b.finish - a.finish
+      $('splitGap').textContent = t('Seiersmargin · {0}', gap < 1 ? '< 0' + decimal + '001 s' : seconds(gap))
+    }
+    $('rematch').textContent = complete
+      ? t('Revansj')
+      : !winner
+        ? t('Løp om igjen')
+        : left === right
+          ? t('Avgjørende løp')
+          : t('Neste løp')
+    $('restartSplit').hidden = true
     $('standings').replaceChildren(
       ...order.map((r) => {
         const row = document.createElement('li')
@@ -174,6 +234,13 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
           time = document.createElement('span')
         name.textContent = r.name
         time.textContent = r.finish == null ? t('Ikke i mål') : seconds(r.finish)
+        if (series) {
+          const score = document.createElement('b')
+          score.dataset.wins = duel.wins[r.id]
+          score.setAttribute('aria-label', t('{0} av 2 seire', duel.wins[r.id]))
+          score.setAttribute('role', 'img')
+          row.append(score)
+        }
         row.append(name, time)
         return row
       }),
@@ -205,6 +272,7 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
       const r = frame.riders[i]
       const rim = course.iceEdge(r.x)
       const place = order.indexOf(r) + 1
+      if (frame.phase === 'results' && duel.target === 2) name.dataset.wins = duel.wins[r.id]
       name.textContent = (frame.phase === 'race' ? place + '. ' : '') + r.name
       cue.textContent = frame.phase === 'race' ? raceCue(frame, r, rim, place === 1, false) : ''
       pace.hidden = frame.phase === 'results'

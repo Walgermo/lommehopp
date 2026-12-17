@@ -1,6 +1,7 @@
 import { createSkiMix, filter, skiPressure } from '../ski-sound.js'
 import { storage } from '../storage.js'
 import { slideMusicLevel, snowMixer } from '../sluff-sound.js'
+import { createSlipstream } from './slipstream.js'
 
 const { abs, hypot, sin, min, max, random } = Math
 const clamp = (x) => min(1, max(0, x))
@@ -25,6 +26,7 @@ export function createSound() {
   const voices = storage.getItem('voices') !== 'off'
   const samples = {}
   const rivals = new Map()
+  let slipstream
   const loading = new AbortController()
 
   async function load(name) {
@@ -212,7 +214,22 @@ export function createSound() {
     const pressure = contact ? (me.fall ? 0.15 : skiLoad) : 0
     const exposure = me.draft ? 0 : me.s < 600 || offshore ? 1 : 0.46
     ski.motion(lastLanding, velocity, pressure, deep, hard, me.lean, 1, me.s, airborne, undefined, exposure)
-    wind(0.073 + (airborne ? 0.13 * speed : 0), 300 + 140 * speed, 1, 0.24 * me.lean)
+    // Keep the sheltered helmet sound. Bring up the hiss at the edge
+    // of the slipstream as the gap closes, without ducking the music.
+    const cue = slipstream(state.riders, me, state.time)
+    const rush = cue.pull * speed
+    wind(
+      0.073 + (airborne ? 0.13 * speed : 0) + 0.21 * rush,
+      300 + 140 * speed + 1150 * rush,
+      1 + 0.34 * rush,
+      0.24 * me.lean + (cue.leader ? 0.3 * rush * (cue.leader.x - me.x) : 0),
+    )
+    if (cue.passAt === state.time && state.time - lastPass > 0.9) {
+      lastPass = state.time
+      hit(1580, 265, 0.74 * speed, 0.52, 0.74 * cue.side, 0, noise)
+      hit(810, 215, 0.43 * speed, 0.35, -0.3 * cue.side, 0.055, noise)
+      chime([659, 988, 1318], 0.09, 0.36 * cue.side)
+    }
     if (me.skim) drag(0.61 * speed, 1900 + 1800 * speed, 0.6, -0.32 * me.lean)
     else drag(me.fall && contact ? 0.95 * speed : 0, 720 + 960 * speed, 0.7 + 0.34 * speed, -0.48 * me.lean)
     if (
@@ -388,6 +405,7 @@ export function createSound() {
     }
     if (focus !== focusId || state.time < lastTime || !rivals.size) {
       focus = focusId
+      slipstream = createSlipstream()
       lastPass = lastImpact = lastLanding = lastRoll = -1
       rivals.clear()
     }

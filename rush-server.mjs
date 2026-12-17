@@ -3,7 +3,7 @@ import { attachRush } from './rooms.mjs'
 
 // The standalone host serves no files, scores or credentials. Require the
 // web app's exact origins here, even when the proxy rewrites the Host header.
-export function createRushHost(allow = process.env.RUSH_ORIGINS, path = '/ws/rush', pinnedKey, vault) {
+export function createRushHost(allow = process.env.RUSH_ORIGINS, path = '/ws/rush', pinnedKey, vault, router) {
   const origins = (allow ?? '').split(',').map((value) => value.trim())
   for (const origin of origins) {
     const url = URL.parse(origin)
@@ -32,11 +32,11 @@ export function createRushHost(allow = process.env.RUSH_ORIGINS, path = '/ws/rus
   function rushKey() {
     if (pinnedKey) return pinnedKey
     return (pending ??= getKey().catch((error) => {
-      pending = null
+      setTimeout(() => { pending = null }, 5000).unref()
       throw error
     }))
   }
-  const stop = attachRush(server, { origins, path, rushKey, vault })
+  const stop = attachRush(server, { origins, path, rushKey, vault, router })
   return {
     server,
     shutdown() {

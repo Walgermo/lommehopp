@@ -1,10 +1,12 @@
 import { t } from '../i18n.js'
+import { finishClock } from './spectator.js'
 import { blendContact, sampleFinish } from './joints.js'
 // Keep just enough history to find the beginning of a two-second tumble,
 // even when the new high score arrives on the final tick of the fall.
 export function createHighlights() {
   let recent = [],
     best,
+    pass,
     finish,
     recording
 
@@ -13,7 +15,7 @@ export function createHighlights() {
     let prev = recent.at(-1)
     if (prev && (state.round !== prev.round || state.seed !== prev.seed)) {
       recent = []
-      prev = best = finish = undefined
+      prev = best = pass = finish = undefined
     }
     if (!state.riders.length || (prev && state.time <= prev.time)) return
 
@@ -25,7 +27,7 @@ export function createHighlights() {
     }
     recent.push(sample)
     while (recent.length > 2 && recent[1].time < state.time - 3.4) recent.shift()
-    for (const clip of [best, finish]) {
+    for (const clip of [best, pass, finish]) {
       if (clip && clip.frames.at(-1).time < clip.start + clip.duration * clip.rate) clip.frames.push(sample)
     }
     if (!prev) return
@@ -48,6 +50,22 @@ export function createHighlights() {
         best = cut(r, 'fall', t('Villeste fall · ') + r.name, onset - 1)
         best.score = r.stats.fall
       }
+      // Only film a close, clean change of order. A respawn, dropped
+      // connection or an already finished rival is not an overtake.
+      if (sample.time - prev.time > 0.25 || !running(before) || !running(r) || r.s < 15) continue
+      for (const other of sample.riders) {
+        if (r === other || r.s < other.s || !running(other)) continue
+        const speed = r.v - other.v
+        const dx = Math.abs(r.x - other.x)
+        if (speed < 1 || dx < 1 || dx > 4 || Math.abs(r.y - other.y) > 1.35) continue
+        const ahead = prev.riders.find((p) => p.id === other.id)
+        if (!running(ahead) || before.s >= ahead.s) continue
+        const score = speed / dx
+        if (pass && score <= pass.score) continue
+        pass = cut(r, 'pass', t('Forbikjøring · ') + r.name, sample.time - 2)
+        pass.score = score
+        pass.passedId = other.id
+      }
     }
     const winner = finish ? null : finishers(sample)[0]
     if (winner && winner.finish >= recent[0].time * 1000) {
@@ -58,6 +76,7 @@ export function createHighlights() {
   function pick(state) {
     record(state)
     const clips = best ? [best] : []
+    if (pass) clips.push(pass)
     if (finish) {
       const [a, b] = finishers(state)
       const marginMs = b && b.finish - a.finish
@@ -72,6 +91,8 @@ export function createHighlights() {
           title,
           marginMs,
           rivalId: b.id,
+          contact: a.finish / 1000,
+          secondContact: b.finish / 1000,
           start: Math.max(finish.start, a.finish / 1000 - 1.1),
           duration: 4,
           rate: 0.5,
@@ -81,25 +102,11 @@ export function createHighlights() {
     return clips
   }
 
-  async function save(canvas, draw, clip) {
+  async function save(canvas, draw, clip, available = () => true) {
     if (recording) throw new Error(t('Et klipp lagres allerede.'))
     recording = new AbortController()
     try {
-      const file = await capture(canvas, draw, clip, recording.signal)
-      if (navigator.canShare?.({ files: [file] }) && navigator.userActivation?.isActive) {
-        try {
-          await navigator.share({ files: [file], title: clip.title })
-          return true
-        } catch (e) {
-          if (e.name === 'AbortError') throw e
-        }
-      }
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(file)
-      a.download = file.name
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000)
-      return true
+      return await capture(canvas, draw, clip, recording.signal, available)
     } finally {
       recording = null
     }
@@ -108,10 +115,37 @@ export function createHighlights() {
   function dispose() {
     recording?.abort()
     recent = []
-    best = finish = undefined
+    best = pass = finish = undefined
   }
 
   return { record, pick, frame, save, dispose }
+}
+
+function running(r) {
+  return r && !r.fall && !r.dnf && r.finish == null
+}
+
+// One timeline for the in-game replay and the exported video.
+export function withReel(clips) {
+  if (clips.length < 2) return clips
+  const parts = [...clips].sort((a, b) => a.start - b.start)
+  const duration = parts.reduce((sum, clip) => sum + clip.duration, 0)
+  return [{ kind: 'reel', title: t('Høydepunkter'), parts, duration }, ...clips]
+}
+
+export function shotAt(clip, elapsed) {
+  if (clip.parts) {
+    for (const part of clip.parts) {
+      if (elapsed < part.duration || part === clip.parts.at(-1)) {
+        clip = part
+        break
+      }
+      elapsed -= part.duration
+    }
+  }
+  const sample = frame(clip, elapsed)
+  if (clip.passedId) sample.coverage = { angle: 'drone', partner: clip.passedId }
+  return { clip, frame: sample }
 }
 
 function finishers(state) {
@@ -119,7 +153,7 @@ function finishers(state) {
 }
 
 function frame(clip, elapsed) {
-  const time = clip.start + Math.max(0, Math.min(elapsed, clip.duration)) * clip.rate
+  const time = finishClock(clip, elapsed)
   const i = clip.frames.findLastIndex((s) => s.time <= time)
   const a = clip.frames[i],
     b = clip.frames[i + 1]
@@ -143,7 +177,7 @@ function frame(clip, elapsed) {
   return { ...a, riders, time }
 }
 
-async function capture(source, draw, clip, signal) {
+async function capture(source, draw, clip, signal, available) {
   if (!window.MediaRecorder || !source.captureStream) throw new Error(t('Nettleseren støtter ikke filmopptak.'))
   const canvas = document.createElement('canvas')
   const scale = Math.min(
@@ -159,7 +193,7 @@ async function capture(source, draw, clip, signal) {
   const filter = getComputedStyle(source).filter
   const stream = canvas.captureStream(30)
   const chunks = []
-  let raf, rec
+  let raf, rec, listen
   try {
     const mimeType = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm'].find((t) =>
       MediaRecorder.isTypeSupported(t),
@@ -172,11 +206,34 @@ async function capture(source, draw, clip, signal) {
       }
       rec.onerror = (e) => reject(e.error || new Error(t('Kunne ikke lage film.')))
       rec.onstop = resolve
-      const start = performance.now()
+      let start = performance.now(), paused
+      // Yield the only WebGL view for live play, even if a private room
+      // launches an immediate rematch. Don't count that wait in the film.
+      function sync() {
+        if (rec.state === 'inactive') return
+        if (!available() || document.hidden) {
+          if (paused == null) {
+            paused = performance.now()
+            rec.pause()
+          }
+        } else if (paused != null) {
+          start += performance.now() - paused
+          paused = undefined
+          rec.resume()
+        }
+      }
+      listen = sync
+      document.addEventListener('visibilitychange', listen)
       function render() {
         try {
+          sync()
+          if (paused != null) {
+            raf = requestAnimationFrame(render)
+            return
+          }
           const at = (performance.now() - start) / 1000
-          draw(frame(clip, at))
+          const shot = shotAt(clip, at)
+          draw(shot.frame, shot.clip)
           ctx.save()
           ctx.filter = filter
           ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
@@ -188,7 +245,7 @@ async function capture(source, draw, clip, signal) {
           ctx.shadowBlur = px * 0.35
           ctx.fillStyle = '#fff'
           ctx.fillText(
-            'FJORDRUSH  /  ' + clip.title.toUpperCase(),
+            'FJORDRUSH  /  ' + shot.clip.title.toUpperCase(),
             px,
             canvas.height - px,
             canvas.width - 2 * px,
@@ -204,6 +261,7 @@ async function capture(source, draw, clip, signal) {
       render()
     })
   } finally {
+    document.removeEventListener('visibilitychange', listen)
     cancelAnimationFrame(raf)
     if (rec?.state === 'recording') rec.stop()
     stream.getTracks().forEach((t) => t.stop())

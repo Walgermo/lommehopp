@@ -1,5 +1,6 @@
 import { decimal, t, translatePage } from '../i18n.js'
 import './map.css'
+import { inletBuoys } from './inlets.js'
 
 // The atlas uses the same coordinates as the simulation. Stretch across the
 // slope to separate nearby lines, keep downhill distance linear from start to sea.
@@ -60,6 +61,12 @@ function drawTerrain(course, image, w, h, x, y, dpr) {
   for (let px = -course.width; px <= course.width; px += 0.5) c.lineTo(x(px), y(course.iceEdge(px)))
   c.lineTo(w, shore)
   c.fill()
+  c.fillStyle = '#ec391b'
+  for (const buoy of inletBuoys(course)) {
+    c.beginPath()
+    c.arc(x(buoy.x), y(buoy.s), 2, 0, Math.PI * 2)
+    c.fill()
+  }
   for (const o of course.obstacles) {
     const a = x(o.x),
       b = y(o.s),
@@ -140,6 +147,11 @@ export function createMap(container, onSelect) {
   wrap.innerHTML =
     '<canvas aria-hidden="true"></canvas><section><strong>Følg løper</strong><div role="group" aria-label="Velg en løper på kartet"></div></section>'
   translatePage(wrap)
+  const auto = document.createElement('button')
+  auto.className = 'autoCamera'
+  auto.textContent = t('Automatisk kamera')
+  auto.onclick = () => onSelect(null)
+  wrap.querySelector('section').append(auto)
   container.append(wrap)
   const canvas = wrap.querySelector('canvas'),
     list = wrap.querySelector('[role=group]')
@@ -193,7 +205,8 @@ export function createMap(container, onSelect) {
     }
     if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true })
   }
-  function update(course, state, focusId) {
+  function update(course, state, focusId, canDirect = false) {
+    auto.hidden = !canDirect
     if (seed !== course.seed) image = terrain = null
     if (
       seed !== course.seed ||

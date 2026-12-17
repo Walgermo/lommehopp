@@ -205,6 +205,23 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
           rollSea = buoyancy * sea.roll * 0.32
         }
       }
+    } else if (state.coverage?.angle === 'drone') {
+      // Keep the chase visible even when the two skiers pick opposite
+      // sides of the ridge. Ease back towards a single subject as they split.
+      const other = riders.find((p) => p.id === state.coverage.partner && !p.dnf)
+      const dx = other ? other.x - x : 0
+      const ds = other ? other.s - s : 0
+      const span = Math.hypot(dx, ds)
+      const weight = 0.5 * (1 - T.MathUtils.smoothstep(span, 24, 43))
+      const midX = x + dx * weight
+      const midS = s + ds * weight
+      const midY = y + (other ? (other.y - y) * weight : 0)
+      const back = 10 + (4 + span * weight) / min(1, ratio)
+      const swing = reduced.matches ? 0 : 0.35 * sin(time * 0.53)
+      const floor = course.height(midX + back * swing, midS - back)
+      cam.fov = 65
+      cam.position.set(midX + back * swing, max(midY + back * 1.16, floor + 5), -midS + back)
+      target.set(midX, midY + 0.65, -midS - 2)
     } else if (clip?.kind === 'finish' && s > course.length - 55) {
       const side = clip.marginMs != null ? 10 : 6
       cam.position.set(x + side, max(y + 1.2, 3), -s - 5)
@@ -215,7 +232,10 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
       const aim = r.joints ? 0 : Math.atan2(r.vx, max(6, r.v)) * 0.62
       heading += follow * (aim - heading)
       bank += follow * (r.lean - bank)
-      const d = (close ? (far ? 5.1 : 4.15) + 0.46 * fast : 6.6) + (r.fall ? 1.6 : 0) + 1.45 * soar
+      const action = state.coverage?.angle === 'action'
+      if (action) cam.fov = 78
+      const pullback = action ? (far ? 3.45 : 2.65) : close ? (far ? 5.1 : 4.15) + 0.46 * fast : 6.6
+      const d = pullback + (r.fall ? 1.6 : 0) + 1.45 * soar
       const side =
         clip?.kind === 'fall'
           ? 4
@@ -231,9 +251,11 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
         T.MathUtils.smoothstep(s - back - course.length, 0, 12),
       )
       const chatter = reduced.matches || r.air || r.fall ? 0 : fast * 0.01 * sin(s * 1.8)
-      const eye = max(y + (close ? 2.15 : 3.1), ground + (close ? 1.63 : 2.3)) + chatter + 0.53 * soar
+      const eye =
+        max(y + (action ? 1.65 : close ? 2.15 : 3.1), ground + (action ? 1.3 : close ? 1.63 : 2.3)) +
+        chatter + 0.53 * soar
       cam.position.set(x + side, eye, -s + back)
-      const look = 6 + 2.3 * fast
+      const look = action ? 3 : 6 + 2.3 * fast
       target.set(
         x + look * sin(heading) + soar * (far ? 0.42 : 0.95),
         y + 0.73 + min(0.65, grade) - look * grade - min(1.3, r.air * 0.3),
@@ -292,7 +314,7 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     if (shift) bias = far ? 0 : 0.18
     cam.lookAt(target)
     if (pitchSea || rollSea) cam.rotateX(pitchSea).rotateZ(rollSea)
-    if (!reduced.matches && !preview && !wet && !clip) cam.rotateZ(bank * 0.068 * fast)
+    if (!reduced.matches && !preview && !wet && !clip && state.coverage?.angle !== 'drone') cam.rotateZ(bank * 0.068 * fast)
     cam.clearViewOffset()
     if (portrait || (far && shift))
       cam.setViewOffset(
@@ -309,7 +331,7 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     else world.update(s, time, x, y, riders, index)
     models.update(visible, slides, time, r.id, split ? 'left' : ownId(), state.looks)
     water.update(riders, time, renderer, cam)
-    const moving = !cut && !reduced.matches && !wet && !preview && !clip && mode === 'race'
+    const moving = !state.coverage && !cut && !reduced.matches && !wet && !preview && !clip && mode === 'race'
     const focal = launch ? visible[riders.indexOf(r)] : r
     lens(scene, cam, scout ? subject.copy(target) : subject.set(focal.x, focal.y, -s), time, !split && blur && moving ? fast : 0, {
       tier: split ? 0 : tier,

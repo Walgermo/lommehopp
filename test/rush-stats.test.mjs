@@ -43,3 +43,34 @@ test('A late read cannot replace new race counts or keep stale counts across mid
   await first
   assert.deepEqual(await stats.read(), { today: 0, week: 2 })
 })
+
+test('Repeat starts avoid storage traffic after a confirmed write and retry failures', async () => {
+  let calls = 0
+  const stats = raceStats({
+    update() {
+      if (++calls === 1) throw Error('unavailable')
+    },
+  }, Date.now)
+  await assert.rejects(stats.start(['a', 'b']))
+  await Promise.all(Array.from({ length: 12 }, () => stats.start(['b', 'a'])))
+  assert.equal(calls, 2)
+  await stats.start(['a', 'c'])
+  assert.equal(calls, 3)
+})
+
+test('Temporary storage errors do not cause an immediate retry per viewer', async () => {
+  let calls = 0, time = Date.now()
+  const stats = raceStats({
+    read() {
+      if (++calls === 1) throw Error('offline')
+      return null
+    },
+  }, () => time)
+  await assert.rejects(stats.read(), /offline/)
+  time += 4000
+  await assert.rejects(stats.read(), /offline/)
+  assert.equal(calls, 1)
+  time += 1000
+  assert.deepEqual(await stats.read(), { today: 0, week: 0 })
+  assert.equal(calls, 2)
+})

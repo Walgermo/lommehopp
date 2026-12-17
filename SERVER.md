@@ -32,7 +32,7 @@ Aktiver e-post med bekreftelse i Supabase Auth. Sett nettstedets URL til spillad
 
 `POST /api/profile` med `sendCode` starter bekreftelsen. Supabase Auth lagrer e-postadressen, også ved avbrutt registrering. Spillet knytter en unik Auth-ID til spillerprofilen først etter godkjent engangskode. Eldre profiler bruker `verify` før første tur i Fjordrush. Ikke logg forespørselskropper, koder eller e-postadresser.
 
-Spillerkoden er en privat nøkkel på 32 tilfeldige byte. Serveren avleder en egen HMAC for profilen. Innehaveren av koden kan laste eller endre profilen. Hold Authorization-headeren ute av logger. RLS og manglende klientprivilegier sperrer direktemodifikasjon. Bare spillets server kan oppdatere rekorder etter verifisert omspilling. Skytabellen har én rad per registrert spiller med navn, utstyrsvalg, personlige rekorder og dagsmål, begrenset til 8 KiB JSON. Ingen bilder, modeller, lyd, aktivitetsstrøm eller repriser lastes opp til Supabase.
+Spillerkoden er en privat nøkkel på 32 tilfeldige byte. Serveren avleder en egen HMAC for profilen. Innehaveren av koden kan laste eller endre profilen. Hold Authorization-headeren ute av logger. RLS og manglende klientprivilegier sperrer direktemodifikasjon. Bare spillets server kan oppdatere rekorder etter verifisert omspilling. Skytabellen har én rad per registrert spiller med navn, utstyrsvalg, personlige rekorder og dagsmål, begrenset til 8 KiB JSON. Bilder, modeller, lyd og repriser lagres ikke i Supabase. Fjordrush kan bruke Realtime til midlertidig overføring av løpstilstand mellom servere.
 
 Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig profiltjeneste fungerer solospill og topplister videre. Nye spillere kommer ikke inn i Fjordrush. Endringer i utstyr forsøkes synkronisert ved ny tilkobling. Resultater som ikke nådde profilen kan fremdeles stå på topplisten.
 
@@ -40,11 +40,11 @@ Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig p
 
 `npm start` og `npm run dev` tilbyr spillrom på `/ws/rush`. Åpne [Fjordrush lokalt](http://127.0.0.1:4173/fjordrush.html) i to vinduer for å teste. På et betrodd lokalnett kan du kjøre `HOST=0.0.0.0 DB_PATH=:memory: npm start` etter bygging. Åpne siden via maskinens lokale IP-adresse på port 4173 før du kopierer romlenken. Da kan andre på nettverket nå spillet og API-et.
 
-Hvert rom tilhører én Node-prosess. Serveren oppdaterer løpet 60 ganger i sekundet og sender løpstilstanden 15 ganger i sekundet. Hver oppdatering kjører to fysikksteg på 1/120 sekund med samme skimotor som i Frikjøring. Serveren beregner målpasseringen mellom stegene. Rom og seiersrekker ligger i minnet, separat fra topplistene for solospill. Ved brudd har samme fane fem sekunder på å koble til igjen. En omstart avslutter løpene.
+Hvert rom tilhører én Node-prosess. Serveren oppdaterer løpet 60 ganger i sekundet og sender løpstilstanden 15 ganger i sekundet. Hver oppdatering kjører to fysikksteg på 1/120 sekund med samme skimotor som i Frikjøring. Serveren beregner målpasseringen mellom stegene. Rom og seiersrekker ligger i minnet, separat fra topplistene for solospill. Ved brudd har samme fane 15 sekunder på å koble til igjen. En omstart avslutter løpene.
 
 Åpne løp og private rom krever profil med bekreftet e-post, også med invitasjon. På delt skjerm trenger bare spiller 1 bekreftet profil. Spiller 2 er en lokal gjest. Etter et lokalt bygg tester `node tools/check-rush-profile.mjs` registrering og felles start med to nettlesere.
 
-Åpent løp fyller ventende rom på samme instans med inntil 12 spillere. Verten starter når minst to er klare. Hvis verten kobler fra, overtar neste tilkoblede spiller. Private rom starter automatisk når to er klare.
+Åpent løp fyller ventende rom med inntil 12 spillere. Verten starter når minst to er klare. Hvis verten kobler fra, overtar neste tilkoblede spiller. Etter 20 sekunder uten aktivitet fra verten overtar neste klare spiller hvis noen venter. Private rom starter automatisk når to er klare. Spillerne må melde seg på neste løp på nytt.
 
 Pålogget og I løp gjelder tilkoblede spillere på rominstansen. Dags- og uketall teller unike profiler ved løpsstart etter norsk tid. Lagringen bruker én post med ukentlige pseudonymer og siste startdato. Lokalt brukes SQLite, i Vercel-produksjon brukes den eksisterende private Blob-lagringen når den er konfigurert. Frittstående romserver teller i minnet til omstart. Aktiviteten kan ligge opptil 30 sekunder etter på andre instanser. Ingen historiske løp importeres.
 
@@ -56,7 +56,14 @@ Sett `RUSH_BETA=1` kun i produksjon og bygg på nytt for å åpne Fjordrush på 
 
 Bruk en tilgangsbeskyttet Preview med Fluid Compute. Sett `RUSH_PREVIEW=1` både ved bygg og kjøring for å teste spillklienten mot `/api/rush`. Bruk eget testlager for profiler og sett `RUSH_PUBLIC_KEY` til testmiljøets offentlige PEM-nøkkel kodet som base64 hvis nøkkeladressen krever tilgang. Bruk aldri produksjonshemmeligheter i forhåndsvisninger. Vercels unike utrullingsadresse er tillatt som opphav. Ved test med ekstern klient må du angi dens eksakte opphav i `RUSH_ORIGINS`.
 
-[WebSocket-forbindelser på Vercel](https://vercel.com/docs/functions/websockets) kan havne på ulike instanser. Et rom lever foreløpig i én instans og forbindelsen varer maksimalt 300 sekunder. Klienten prøver på nytt hvis rommet mangler. Invitasjoner og gjenoppkobling kan likevel feile, og åpne løp kan bli fordelt på flere rom. Følg med på trafikk og forbruk utover kvoten.
+[WebSocket-forbindelser på Vercel](https://vercel.com/docs/functions/websockets) kan havne på ulike instanser. I produksjon med privat Blob-lager, `LH_SUPABASE_URL` og en servernøkkel av typen `sb_secret_` deler de kø, invitasjoner og rom via en privat, kryptert Supabase Realtime-kanal. Én instans eier simuleringen og fornyer en kort reservasjon i Blob. Spilltilstanden ligger i minnet og går tapt hvis eierprosessen stopper. Uten denne konfigurasjonen eller med `RUSH_SHARED=0` har hver instans egne rom. Da kan invitasjoner og gjenoppkobling på tvers av instanser feile.
+
+### Trafikk og kostnader
+
+- Serveren bekrefter spilleren før den kobler til felleskanalen. Den beregner posisjoner og resultat selv. Bare gyldige styrekommandoer går videre. Ny tilkobling bytter spillerens engangskode.
+- Hver prosess tillater inntil 240 samtidige forbindelser og 36 fra samme IP-adresse eller IPv6-nett (/64). Den begrenser nye tilkoblinger, innmeldinger og statistikkoppslag separat. En spiller kan sende meldinger på opptil 1 KiB, i snitt 15 per sekund med rom for korte topper. Etter fem minutter uten aktivitet i lobbyen frigjøres plassen.
+- Lobbyvisninger deler oppslag i 10 sekunder for rom og 30 sekunder for deltakere. Bare serverprosesser bruker Realtime. Antall mottakende instanser påvirker [meldingsforbruket](https://supabase.com/docs/guides/realtime/quotas). Verken løpsoppdateringer eller videoklipp skrives til Blob.
+- Lommehopp har en egen regel i Vercel Firewall for `GET /api/rush` med 120 forespørsler per IP-adresse per minutt. Ved egen installasjon må regelen settes opp separat. POST-regelen dekker ikke åpning av WebSocket. Prosessgrensene alene setter ingen øvre pris. Bruk [Vercel Spend Management](https://vercel.com/docs/spend-management) for prosjektvarsler og eventuell automatisk pause. En prosjektpause rammer også solospillet. Kontroller [Supabase Spend Cap](https://supabase.com/docs/guides/platform/spend-cap) og hvilke tjenester den dekker.
 
 ### Egen romserver
 

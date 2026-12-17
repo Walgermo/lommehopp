@@ -326,8 +326,10 @@ export function stepSki(r, terrain, steer, trim, hop) {
   r.hard = hard
   r.deep = deep
   r.load = 0
+  // Drafting and terrain shelter never stack.
+  const airflow = r.draft ? 0.5 : (terrain.windDrag?.(r) ?? 1)
   const drag =
-    (0.0033 + (flying ? 0.004 * r.trim * r.trim + 0.001 * r.bank * r.bank : 0)) * speed * (r.draft ? 0.5 : 1)
+    (0.0033 + (flying ? 0.004 * r.trim * r.trim + 0.001 * r.bank * r.bank : 0)) * speed * airflow
   r.vy -= g * t
   if (r.air === 0) {
     // Project the inward normal impulse (gravity plus curvature) onto the slope.

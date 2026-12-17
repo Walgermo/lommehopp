@@ -86,6 +86,7 @@ function crash(r, impact, hit) {
   r.fall = 2
   r.draft = false
   r.flight = r.turn = r.lastEdge = 0
+  r.carveS = undefined
   r.lastMove = -10
   r.spin = 0
   r.impact = impact
@@ -245,6 +246,14 @@ function raceTerrain(course) {
       if (s >= length) return 1
       const type = surface(x, s)
       return Number(type === 'ice' || type === 'dock')
+    },
+    // Less drag in the sheltered channel. A carved exit carries a tuck
+    // for 85 m, fading out over the next 50 m or as the ski leaves the bank.
+    windDrag(r) {
+      const cover = course.shelter?.(r.x, r.s)
+      if (!cover || r.air >= 1.2) return 1
+      const tuck = r.carveS == null ? 0 : clamp((r.carveS + 135 - r.s) / 50, 0, 1)
+      return 1 - (0.22 + 0.28 * tuck) * cover * clamp((1.2 - r.air) / 0.8, 0, 1)
     },
     alpine: true,
     shoots: [],
@@ -439,9 +448,15 @@ function move(r, input, race) {
       r.turn = 0
       r.edge = side
     }
-    if (abs(r.lean) > 0.45) r.turn += abs(r.vx) * SKI_DT
+    if (abs(r.lean) > 0.2 && r.vx * side > 0) r.turn += abs(r.vx) * SKI_DT
     if (r.turn > 3 && side !== r.lastEdge) {
-      style(r, time, 50)
+      // Alternating edges, actual lateral travel and a downhill cooldown
+      // prevent tapping left/right in place from chaining the exit bonus.
+      if (r.v > 15 && !r.deep && course.shelter?.(r.x, r.s) > 0.25 && r.s - (r.carveS ?? 0) >= 75) {
+        const points = style(r, time, 180)
+        if (!r.closeBonus) r.closeBonus = { points, until: time + 1.25, carve: true }
+        r.carveS = r.s
+      } else style(r, time, 50)
       r.lastEdge = side
     }
   }

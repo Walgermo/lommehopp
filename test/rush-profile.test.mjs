@@ -73,7 +73,9 @@ test('Two registered players share a standalone room. Codes, replays and forged 
   assert.equal((await join(code, { resume: true, token: 'fake' })).response.type, 'error')
   const two = await join(code)
   assert.equal((await two.enter(b)).room, code)
-  const state = await two.next()
+  // Wardrobe and activity can arrive before the first simulation snapshot.
+  let state
+  do { state = await two.next() } while (state.type !== 'state')
   assert.deepEqual(
     state.players.map((p) => p.name),
     ['Siri', 'Per'],

@@ -27,56 +27,100 @@ export function checkActivity(show) {
   return () => { received = true; ws.close() }
 }
 
-export function connect(join, { welcome, update, retry, error, authorize, activity }) {
+const grace = 15000
+const resumeKey = 'lh-rush-resume'
+
+// Only pagehide parks a seat. A shared link or a new tab must never take it.
+export function takeSeat(room, profileId, navigation) {
+  try {
+    const seat = JSON.parse(sessionStorage.getItem(resumeKey))
+    sessionStorage.removeItem(resumeKey)
+    if (
+      (navigation === 'reload' || navigation === 'back_forward') &&
+      profileId && seat?.profileId === profileId && room === seat.room &&
+      seat.server === endpoint().href && Date.now() < seat.until
+    ) return seat
+  } catch { /* Private browsing can disable storage. */ }
+}
+
+export function connect(join, { welcome, update, retry, error, authorize, activity, profileId, seat }) {
   const url = endpoint()
-  let looks
+  if (seat) join = { type: 'join', room: seat.room, token: seat.token, resume: true }
+  let looks, rivals
   let ws,
     attempt = 0,
+    until = seat?.until,
+    joined = false,
     timer,
     deadline,
     closed = false
-  function stop() {
+  function close() {
     closed = true
     clearTimeout(timer)
     clearTimeout(deadline)
     ws?.close()
   }
+  function stop() {
+    send({ type: 'leave' })
+    close()
+  }
+  function park() {
+    if (!closed && join.token && profileId) {
+      try {
+        sessionStorage.setItem(resumeKey, JSON.stringify({
+          room: join.room, token: join.token, profileId, server: url.href, until: until ?? Date.now() + grace,
+        }))
+      } catch { /* In-memory reconnect still works when storage is blocked. */ }
+    }
+    close()
+  }
   function fail(text) {
-    stop()
+    close()
     error(text)
   }
   function send(packet) {
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(packet))
+    if (joined && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(packet))
   }
   function open() {
+    if (closed) return
+    if (until && Date.now() >= until) return fail('Tiden for å koble til igjen er ute. Bli med på nytt.')
     try {
       ws = new WebSocket(url)
     } catch {
       return fail('Kan ikke åpne forbindelsen til romserveren.')
     }
     // A dead network may leave the browser socket OPEN for minutes. The room
-    // emits state at least every 250 ms. Resume without waiting for TCP close.
+    // emits state at least once a second. Resume without waiting for TCP close.
     function disconnect(e) {
       clearTimeout(deadline)
+      joined = false
       const stale = ws
       ws = null
       stale.onopen = stale.onmessage = stale.onclose = null
       stale.close()
       if (closed) return
-      if ((!join.token && !e?.missing) || e?.code === 1000 || ++attempt > 5)
+      attempt++
+      if ((!join.token && (!e?.missing || attempt > 5)) || e?.code === 1000)
         return fail(e?.missing ? 'Fant ikke rommet. Sjekk koden eller opprett et nytt rom.' : 'Mistet forbindelsen til rommet. Prøv å bli med på nytt.')
-      retry()
-      timer = setTimeout(open, attempt * 200)
+      if (join.token) until ??= Date.now() + grace
+      const left = until ? until - Date.now() : Infinity
+      if (left <= 0) return fail('Tiden for å koble til igjen er ute. Bli med på nytt.')
+      retry(until ? Math.ceil(left / 1000) : undefined)
+      timer = setTimeout(open, Math.min(attempt * 200, 1000, left))
     }
-    deadline = setTimeout(disconnect, attempt ? 1400 : 8000)
+    deadline = setTimeout(disconnect, until ? Math.min(2200, until - Date.now()) : attempt ? 1400 : 8000)
     ws.onclose = disconnect
-    ws.onopen = () => send(join)
+    ws.onopen = () => ws.send(JSON.stringify(join))
     ws.onmessage = (e) => {
       if (closed) return
       const m = JSON.parse(e.data)
       if (m.type === 'missing') return disconnect({ missing: true })
       if (m.type === 'error') return fail(m.message)
       if (m.type === 'stats') return activity?.(m)
+      if (m.type === 'rivals') {
+        rivals = m.rivals
+        return
+      }
       if (m.type === 'looks') {
         looks = m.looks
         return
@@ -88,7 +132,8 @@ export function connect(join, { welcome, update, retry, error, authorize, activi
         deadline = setTimeout(disconnect, 13500)
         authorize(m.challenge)
           .then((ticket) => {
-            if (!closed && ws === socket) send({ type: 'profile', ticket })
+            if (!closed && ws === socket && socket.readyState === WebSocket.OPEN)
+              socket.send(JSON.stringify({ type: 'profile', ticket }))
           })
           .catch((err) => {
             if (!closed && ws === socket) fail(err.message)
@@ -98,14 +143,19 @@ export function connect(join, { welcome, update, retry, error, authorize, activi
       deadline = setTimeout(disconnect, 2200)
       if (m.type === 'welcome') {
         attempt = 0
+        joined = true
+        until = undefined
         join = { ...join, room: m.room, token: m.token, resume: true }
         welcome(m)
       }
-      if (m.type === 'state') update({ ...m, looks })
+      if (m.type === 'state') {
+        if (m.phase !== 'results') rivals = undefined
+        update({ ...m, looks, rivals })
+      }
     }
   }
   open()
-  return { send, stop }
+  return { send, stop, park }
 }
 
 // Advance through two consecutive server snapshots. Never slide a fallen

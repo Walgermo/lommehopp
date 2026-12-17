@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { inletBuoys } from './inlets.js'
 import noise from '../noise.glsl?raw'
 
 // Adapted from glsl-studies terrain 29 (bubble rafts and thermal shear)
@@ -70,6 +71,38 @@ const sheen = `
   outgoingLight+=vec3(.025,.18,.2)*rind;
 `
 
+// Four soft race markers on the water side of the shortest crossings.
+// One instanced draw, including the white reflector bands.
+function markers(course) {
+  const sites = inletBuoys(course)
+  const profile = [
+    [0, -0.5],
+    [0.68, -0.12],
+    [0.68, 0.52],
+    [0.56, 0.84],
+    [0.56, 0.84],
+    [0.48, 1.18],
+    [0.48, 1.18],
+    [0.4, 1.52],
+    [0, 1.6],
+  ]
+  const geo = new T.LatheGeometry(
+    profile.map(([x, y]) => new T.Vector2(x, y)),
+    12,
+  )
+  const colors = []
+  const red = new T.Color(0xff3810)
+  for (let i = 0; i < geo.attributes.position.count; i++) {
+    const row = i % profile.length
+    if (row === 4 || row === 5) colors.push(1, 1, 1)
+    else colors.push(red.r, red.g, red.b)
+  }
+  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  const mesh = new T.InstancedMesh(geo, new T.MeshLambertMaterial({ vertexColors: true }), sites.length)
+  sites.forEach(({ x, s }, i) => mesh.setMatrixAt(i, new T.Matrix4().makeTranslation(x, 0, -s)))
+  return mesh
+}
+
 export function createIce(scene, course) {
   // Per-column depth interpolates linearly over both triangles, including
   // the sharp inlets. This is the same 50 cm polyline as the physics.
@@ -115,10 +148,14 @@ export function createIce(scene, course) {
   }
   const shelf = new T.Mesh(geo, material)
   shelf.receiveShadow = true
-  scene.add(shelf)
+  const buoys = markers(course)
+  scene.add(shelf, buoys)
   return {
     dispose() {
-      scene.remove(shelf)
+      scene.remove(shelf, buoys)
+      buoys.geometry.dispose()
+      buoys.material.dispose()
+      buoys.dispose()
       geo.dispose()
       material.dispose()
     },

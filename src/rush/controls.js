@@ -4,6 +4,7 @@ export function bindControls(onChange, enabled) {
     keys = new Set()
   const buttons = [...document.querySelectorAll('[data-key]')]
   const names = buttons.map((b) => b.dataset.key)
+  let lean, pitch = 0
   const has = (k) => keys.has(k) || [...pointers.values()].includes(k)
   function read(jump = false) {
     return {
@@ -19,7 +20,31 @@ export function bindControls(onChange, enabled) {
   function reset() {
     pointers.clear()
     keys.clear()
+    lean = undefined
+    pitch = 0
     notify()
+  }
+  // Preview only the local skier's pose using stepSki's 120 Hz lean response.
+  // Position, ski contact, crashes and finish always come from the room.
+  function predict(rider, dt) {
+    if (rider.fall || rider.joints || rider.dnf || rider.finish != null) {
+      lean = undefined
+      pitch = 0
+      return rider
+    }
+    const { steer, tilt } = read()
+    const response = 1 - (1 - 0.062) ** (120 * dt)
+    lean ??= rider.lean
+    lean += (steer - lean) * response
+    const offset = Math.max(-0.65, Math.min(0.65, lean - rider.lean))
+    // Small anticipatory tilt while airborne, never angle a planted ski.
+    pitch = rider.air > 0.05 ? pitch + (tilt * 0.025 - pitch) * response : 0
+    return {
+      ...rider,
+      lean: rider.lean + offset,
+      roll: rider.roll - (rider.air ? 0 : 0.065 * offset),
+      tilt: rider.tilt + pitch,
+    }
   }
   window.addEventListener('keydown', (e) => {
     if (!names.includes(e.code) || !enabled()) return
@@ -49,5 +74,5 @@ export function bindControls(onChange, enabled) {
         }
     button.oncontextmenu = (e) => e.preventDefault()
   }
-  return { reset, read }
+  return { reset, read, predict }
 }

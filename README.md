@@ -77,9 +77,9 @@ Select **Fjordrush** in the opening menu or [go straight to multiplayer](https:/
 
 The lobby shows connected players and active racers on this server. **Today** and **This week** count distinct profiles that started an online race, using Oslo time and a Monday week start. Practice and split screen stay out of the totals.
 
-**Online** requires an email-verified profile for each racer. Join a public race to find an open lobby. The first player hosts and starts once at least two are ready. New lobbies open as races start or fill up. You can practice while waiting. In a private room, copy the invite link and ready up. The countdown begins automatically when two are ready.
+**Online** requires an email-verified profile for each racer. Join a public race to find an open lobby. The first player hosts and starts once at least two are ready. If the host is idle for 20 seconds while a rival is ready, the next ready player gets the start button. New lobbies open as races start or fill up. You can practice while waiting. In a private room, copy the invite link and ready up. The countdown begins automatically when two are ready. Opt into each private rematch on the results screen.
 
-**Two players on one keyboard** choose **Split screen** for a side-by-side race. Only player one needs a verified profile. Player two can join as a guest, pick a local name and choose a skier saved on this device. The race runs locally after verification. Esc pauses both players. On a rematch, you swap starting lanes and keep your own side of the screen.
+**Two players on one keyboard** choose **Split screen** for a side-by-side race. Only player one needs a verified profile. Player two can join as a guest, pick a local name and choose a skier saved on this device. The race runs locally after verification. Esc pauses both players. Play best of three or choose a single race. Starting lanes alternate while controls and screen sides stay fixed.
 
 | Action | Left player | Right player | Laptop alternative for right player |
 | --- | --- | --- | --- |
@@ -89,11 +89,13 @@ The lobby shows connected players and active racers on this server. **Today** an
 
 In online rooms, use ← → to steer, Space to jump, ↑ ↓ to adjust pitch and **M** for the live map. On touchscreens use the on-screen arrows, **Hopp**, **Senk** and **Løft**. After finishing, select a rival on the map to follow them. Public rooms share **Dagens fjord**, which changes between heats at midnight in Oslo. Private rooms vote on the next mountain during the 15-second results screen.
 
-The crown marks the defending champion. Watch the gaps to the riders ahead and behind. A clean close pass earns style points. Water contact still decides the winner. Finish within 600 ms of the winner as runner-up to trigger a two-rider replay. Automatic replay respects reduced motion. Toggle **Filmatisk farge** in the Fjordrush menu.
+Hold a turn through the countdown to steer from the start. Carve the icy arcs, skirt deep powder and listen for the change in wind when you tuck into a rival’s tracks. A clean pass earns style points. Follow the buoys to open water.
 
-**Activity** shows connected room players and active racers on the current host. Today and this week count distinct profiles that started online races, using Oslo time and a Monday start. Split screen and practice stay local.
+Once you finish, drone and action cameras follow the closest battles. Pick a rider on the map to take over. The photo finish uses the server’s splash times. You can replay and export highlights of passes, crashes and close finishes. The latest reel stays in this tab when session storage is available.
 
-Beta rooms live in memory on a single server instance. An invitation or reconnect can fail if routed to another instance. Room records last for the session. See [hosting and network setup](SERVER.md#fjordrush).
+Daily bests, head-to-head records and winning streaks are personal to your profile on this device. If all racers accept a rematch, the results screen ends early. Public hosts still control the next start.
+
+A lost connection reserves your seat for 15 seconds. A normal refresh in the same tab can recover it with session storage enabled. Leaving deliberately releases it immediately. Idle lobbies disconnect inactive players after five minutes. A server restart ends its races. See [hosting and network setup](SERVER.md#fjordrush).
 
 ## Meet the jumpers
 

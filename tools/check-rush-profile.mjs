@@ -15,12 +15,24 @@ await once(app, 'listening')
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
 const errors = []
 const seen = []
+const seats = []
+const inputs = new Map()
 const outfit = { ...starter(), body: 2, skis: 2, gloves: 1 }
 try {
   async function player(name, width, height) {
     const page = await browser.newPage({ locale: width < 600 ? 'en-US' : 'nb-NO', viewport: { width, height }, hasTouch: width < 600 })
     page.setDefaultTimeout(12000)
     page.on('pageerror', (e) => errors.push(e.message))
+    page.on('websocket', ws => {
+      ws.on('framereceived', ({ payload }) => {
+        const packet = JSON.parse(payload)
+        if (name === 'Siri' && packet.type === 'welcome') seats.push(packet.id)
+      })
+      ws.on('framesent', ({ payload }) => {
+        const packet = JSON.parse(payload)
+        if (packet.type === 'input' && !inputs.has(name)) inputs.set(name, packet)
+      })
+    })
     await page.addInitScript(() => localStorage.setItem('sound', 'off'))
     if (name === 'Siri') await page.addInitScript(([key, outfit]) => {
       localStorage.setItem(key, JSON.stringify({ outfit, slots: [{ ...outfit, body: 1 }] }))
@@ -61,8 +73,27 @@ try {
   assert.equal(await b.textContent('#ready'), 'Not ready')
   await b.click('#roster button:first-child')
   assert.equal(await b.getAttribute('#roster button:first-child', 'aria-pressed'), 'true')
+  const touch = await b.context().newCDPSession(b)
   await a.click('#ready')
+  await Promise.all([a, b].map((p) => p.waitForSelector('body[data-view=countdown] #hud')))
+  const box = await b.locator('[data-key="ArrowLeft"]').boundingBox()
+  await a.keyboard.down('ArrowRight')
+  await a.keyboard.down('Space')
+  await touch.send('Input.dispatchTouchEvent', {
+    type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  })
   await Promise.all([a, b].map((p) => p.waitForSelector('body[data-view=race] #hud')))
+  await a.keyboard.up('Space')
+  await a.keyboard.up('ArrowRight')
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  assert.equal(inputs.get('Siri')?.steer, 1)
+  assert.equal(inputs.get('Siri')?.jump, false)
+  assert.equal(inputs.get('Ola')?.steer, -1)
+  await a.reload()
+  await a.waitForSelector('body[data-view=race] #hud')
+  assert.equal(seats.length, 2)
+  assert.equal(seats[1], seats[0])
+  assert.equal(a.url(), b.url())
   await a.goto('http://127.0.0.1:' + app.address().port + '/fjordrush.html')
   await a.waitForFunction(() => document.getElementById('today').textContent === '2')
   assert.equal(await a.textContent('#week'), '2')

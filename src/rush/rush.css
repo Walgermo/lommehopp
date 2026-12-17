@@ -396,7 +396,8 @@ small {
   backdrop-filter: blur(4px);
 }
 body[data-view='race'] #home,
-body[data-view='countdown'] #home {
+body[data-view='countdown'] #home,
+body[data-view='countdown'] #hud > :not(#controls) {
   display: none;
 }
 #hud {
@@ -950,3 +951,53 @@ body[data-view='lobby']::after {
 #gate select option { background: var(--ink); }
 #gate:has(#splitSetup:not([hidden])) { padding-top: var(--pad); }
 #gate:has(#splitSetup:not([hidden])) #activity { display: none; }
+
+/* Keep the previous heat in reach after the podium timer expires. */
+#lastClips {
+  border-top: 1px solid #c8e6ff38;
+  margin-top: 10px;
+}
+#lastClips summary {
+  color: #ffda70;
+  font-weight: 700;
+  padding-block: 14px;
+  cursor: pointer;
+}
+#lastClips .clips > div {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+#lastClips button {
+  font-size: 15px;
+  padding-inline: 9px;
+  overflow-wrap: anywhere;
+}
+#lastClips button:first-child::before {
+  content: '▶';
+  color: #ffda70;
+  font-size: 13px;
+}
+#gate:has(#splitSetup:not([hidden])) #lastClips,
+body.review:is([data-view='entry'],[data-view='lobby']) :is(#gate,#intro),
+body:not(:is([data-view='entry'],[data-view='lobby'],[data-view='results'])) #filmReady {
+  display: none;
+}
+#filmReady {
+  display: flex;
+  gap: 8px;
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: var(--top);
+  width: max-content;
+}
+#filmReady #shareFilm { background: #d42c17; }
+@media (max-width: 780px) {
+  #filmReady { top: calc(var(--top) + 55px); }
+}
+body.review:is([data-view='entry'],[data-view='lobby']) #replay {
+  max-width: 88vw;
+}
+body.review #filmReady { display: none; }

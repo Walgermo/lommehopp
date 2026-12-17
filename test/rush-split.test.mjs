@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createSplit } from '../src/rush/split.js'
+import { createDuel, createSplit } from '../src/rush/split.js'
 import { createCourse } from '../src/rush/course.js'
 import { createRace, stepRace } from '../src/rush/race.js'
 
@@ -90,4 +90,72 @@ test('Løpet avsluttes etter 20 sekunder om bare én når vannet', () => {
   game.advance(0.1)
   assert.equal(game.frame.phase, 'results')
   assert.equal(b.finish, null)
+})
+
+function scoreHeat(duel, game, left, right) {
+  const [a, b] = game.frame.riders
+  Object.assign(a, { finish: left })
+  Object.assign(b, { finish: right })
+  game.frame.phase = 'results'
+  return duel.score()
+}
+
+test('Best of three swaps lanes, keeps screen sides and resets after the deciding race', () => {
+  const duel = createDuel(course, players)
+  const lanes = (game) => game.frame.riders.map((r) => [r.id, r.x])
+  let game = duel.start()
+  assert.deepEqual(lanes(game), [
+    ['left', -2],
+    ['right', 2],
+  ])
+  assert.equal(duel.score(), undefined)
+  assert.equal(scoreHeat(duel, game, 35240, 35241).complete, false)
+  assert.equal(duel.score().winner.id, 'left')
+  assert.deepEqual(duel.wins, { left: 1, right: 0 })
+
+  game = duel.start()
+  assert.deepEqual(lanes(game), [
+    ['left', 2],
+    ['right', -2],
+  ])
+  game.advance(6)
+  game = duel.start() // Restart from pause doesn't consume a heat or change lanes.
+  assert.deepEqual(lanes(game), [
+    ['left', 2],
+    ['right', -2],
+  ])
+  assert.equal(scoreHeat(duel, game, null, 37800).complete, false)
+  assert.deepEqual(duel.wins, { left: 1, right: 1 })
+
+  game = duel.start()
+  assert.deepEqual(lanes(game), [
+    ['left', -2],
+    ['right', 2],
+  ])
+  const result = scoreHeat(duel, game, 35100, 35000)
+  assert.equal(result.winner.id, 'right')
+  assert.equal(result.complete, true)
+  assert.deepEqual(duel.wins, { left: 1, right: 2 })
+  assert.deepEqual(lanes(duel.start()), [
+    ['left', 2],
+    ['right', -2],
+  ])
+  assert.deepEqual(duel.wins, { left: 0, right: 0 })
+})
+
+test('Ties and timeouts give neither player a point, two straight wins settle the match', () => {
+  const duel = createDuel(course, players)
+  assert.equal(scoreHeat(duel, duel.start(), 34210, 34210).winner, null)
+  assert.equal(scoreHeat(duel, duel.start(), null, null).winner, null)
+  assert.deepEqual(duel.wins, { left: 0, right: 0 })
+  assert.equal(scoreHeat(duel, duel.start(), 38388, null).complete, false)
+  assert.equal(scoreHeat(duel, duel.start(), 34201, 34202).complete, true)
+  assert.deepEqual(duel.wins, { left: 2, right: 0 })
+})
+
+test('Single race offers immediate rematch and clears the score', () => {
+  const duel = createDuel(course, players, 1)
+  assert.equal(scoreHeat(duel, duel.start(), 37020, 37021).complete, true)
+  duel.start()
+  assert.deepEqual(duel.wins, { left: 0, right: 0 })
 })

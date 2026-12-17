@@ -1,4 +1,5 @@
 import { decimal, t } from '../i18n.js'
+import { recordHeat } from './rivalry.js'
 import './podium.css'
 
 function awards() {
@@ -55,7 +56,7 @@ function showAwards(riders) {
   }
   return list
 }
-function showClips(clips, replay, save) {
+export function showClips(clips, replay, save) {
   const group = el('div', null, 'clips')
   for (const clip of clips) {
     const row = el('div')
@@ -68,16 +69,25 @@ function showClips(clips, replay, save) {
   return group
 }
 
-export function createPodium(container, { vote, replay, save, ready }) {
-  // IDs only exist in the current room. Two identical nicknames need not
-  // belong to the same skier. Count a duel once per completed round.
-  const duels = new Map()
-  let lastRound, localId, countdown, ballots, timer, choices, auto
+function recordsStrip(records, daily) {
+  const strip = el('dl', null, 'personal-records')
+  function stat(label, value, cls) {
+    const cell = el('div', null, cls)
+    cell.append(el('dt', label), el('dd', value))
+    strip.append(cell)
+  }
+  if (daily) stat(records.improved ? t('Ny dagsrekord') : t('Dagens beste'),
+    records.best ? duration(records.best) : '–', records.improved && 'new-best')
+  stat(t('På rad'), records.streak)
+  stat(t('Beste rekke'), records.longest)
+  return strip
+}
+
+export function createPodium(container, { vote, replay, save, ready, rematch }) {
+  let lastRound, localId, countdown, ballots, timer, choices, auto, challenge
 
   function build(state, myId, clips) {
-    for (const id of duels.keys()) {
-      if (!state.players.some((p) => p.id === id)) duels.delete(id)
-    }
+    const records = recordHeat(state, myId)
     const ranked = [...state.riders].sort(
       (a, b) => (a.finish ?? Infinity) - (b.finish ?? Infinity) || b.s - a.s,
     )
@@ -101,7 +111,7 @@ export function createPodium(container, { vote, replay, save, ready }) {
     if (winner) title.append(el('span', duration(winner.finish)))
     header.append(title)
     const runner = ranked[1]
-    const streak = state.players.find((p) => p.id === winner?.id)?.streak
+    const streak = winner === me && records ? 0 : state.players.find((p) => p.id === winner?.id)?.streak
     if (!tied && (runner?.finish != null || streak > 1)) {
       const parts = []
       if (runner?.finish != null)
@@ -115,6 +125,13 @@ export function createPodium(container, { vote, replay, save, ready }) {
     }
     const choice = el('div', null, 'ballot')
     const prompt = el('div', state.daily ? t('Dagens fjord · Neste løp') : t('Stem på fjellet'))
+    challenge = null
+    if (me && rematch && state.rivals) {
+      challenge = button('', () => rematch(state.round, challenge.getAttribute('aria-pressed') !== 'true'))
+      challenge.className = 'challenge'
+      challenge.title = t('Når alle er med, avsluttes resultatvisningen tidlig.')
+      choice.append(challenge)
+    }
     if (ready) {
       const next = el('label')
       auto = el('input')
@@ -134,7 +151,7 @@ export function createPodium(container, { vote, replay, save, ready }) {
     })
     const nav = el('div', null, 'podium-nav')
     const results = el('ol', null, 'standings')
-    results.setAttribute('aria-label', t('Plassering og innbyrdes seire i dette rommet'))
+    results.setAttribute('aria-label', t('Plassering og innbyrdes seire'))
     for (const r of ranked) {
       const row = el('li', null, r === me ? 'mine' : '')
       const position = el(
@@ -145,21 +162,20 @@ export function createPodium(container, { vote, replay, save, ready }) {
       const name = el('strong', r.name + (r === me ? t(' (du)') : ''))
       if (r.finish != null && r.finish === winner.finish) name.classList.add('champion')
       row.append(position, name)
-      if (me && r !== me && (me.finish != null || r.finish != null)) {
-        const scores = duels.get(r.id) ?? [0, 0]
-        if (r.finish !== me.finish) scores[(me.finish ?? Infinity) < (r.finish ?? Infinity) ? 0 : 1]++
-        duels.set(r.id, scores)
+      const scores = records?.scores.get(r.id)
+      if (scores) {
         const duel = el('small', scores.join('–'))
-        duel.title = t('Seire i rommet · du mot ') + r.name
+        duel.title = t('Seire · du mot ') + r.name
         row.append(duel)
       }
       row.append(el('span', r.finish == null ? t('Brutt') : duration(r.finish)))
       results.append(row)
     }
     const table = el('div')
+    if (records) table.append(recordsStrip(records, state.daily))
     table.append(results)
     if (me && results.querySelector('small'))
-      table.append(el('p', t('Innbyrdes seire her i rommet · dine står først.')))
+      table.append(el('p', t('Innbyrdes seire på denne enheten · dine står først.')))
     const tabs = [
       [t('Resultat'), table],
       [t('Kåringer'), showAwards(ranked)],
@@ -182,7 +198,6 @@ export function createPodium(container, { vote, replay, save, ready }) {
     if (myId !== localId) {
       localId = myId
       lastRound = undefined
-      duels.clear()
     }
     if (state.round !== lastRound) {
       lastRound = state.round
@@ -191,10 +206,20 @@ export function createPodium(container, { vote, replay, save, ready }) {
     const seconds = Math.max(0, Math.ceil(state.remaining))
     if (timer !== seconds) {
       timer = seconds
-      countdown.textContent = (state.daily ? t('Om ') : t('Avgjøres om ')) + seconds + ' s'
+      countdown.textContent = (state.daily ? t('Til rommet om ') : t('Avgjøres om ')) + seconds + ' s'
     }
     const local = state.players.find((p) => p.id === myId)
     if (auto) auto.checked = !!local?.ready
+    if (challenge) {
+      const racers = state.players.filter((p) => p.connected && state.rivals[p.id])
+      const count = racers.filter((p) => p.rematch).length
+      const text = (local?.rematch ? t('Klar for revansj') : t('Revansj')) + ' · ' + count + '/' + racers.length
+      if (challenge.textContent !== text) {
+        challenge.textContent = text
+        challenge.setAttribute('aria-pressed', String(!!local?.rematch))
+        challenge.hidden = racers.length < 2
+      }
+    }
     const pick = local?.vote
     const votes = state.players.filter((p) => p.connected).map((p) => p.vote)
     const key = pick + '/' + votes.join(',')
@@ -208,7 +233,6 @@ export function createPodium(container, { vote, replay, save, ready }) {
   return {
     update,
     dispose() {
-      duels.clear()
       container.replaceChildren()
     },
   }

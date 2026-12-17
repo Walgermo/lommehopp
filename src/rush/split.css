@@ -4,7 +4,7 @@
   gap: 5px;
   font-size: clamp(14px, 4vw, 16px);
 }
-#splitSetup label::before {
+#splitSetup label[for]::before {
   content: '';
   display: inline-block;
   width: 12px;
@@ -15,6 +15,40 @@
 }
 #splitSetup small {
   margin: 6px 0 17px;
+}
+#splitFormat {
+  display: flex;
+  background: #04172e;
+  border-radius: 12px;
+  padding: 4px;
+  margin-bottom: 10px;
+}
+#splitSetup #splitFormat label {
+  position: relative;
+  flex: 1;
+  margin: 0;
+  cursor: pointer;
+}
+#splitFormat input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+#splitFormat span {
+  display: block;
+  text-align: center;
+  line-height: 44px;
+  border-radius: 9px;
+}
+#splitFormat input:checked + span {
+  color: var(--ink);
+  background: white;
+}
+#splitFormat input:focus-visible + span {
+  outline: 3px solid #9de6ff;
+  outline-offset: 1px;
 }
 [data-view='split'] #home {
   display: none;
@@ -57,7 +91,7 @@
   top: max(var(--top), 2.8vh);
 }
 #rightHud strong {
-  max-width: calc(100% - 2 * var(--edge) - 110px);
+  max-width: calc(100% - 2 * var(--edge) - 175px);
 }
 #splitHud span {
   bottom: calc(var(--bottom) + 5px);
@@ -80,6 +114,30 @@
   height: 6px;
   background: var(--dye);
 }
+#splitHud [data-wins]::before,
+#standings [data-wins]::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 12px;
+  transform: skew(-12deg);
+  border-radius: 2px;
+  margin-right: 20px;
+  background: var(--first, #7593b1);
+  box-shadow: 13px 0 var(--second, #7593b1);
+}
+:is(#splitHud, #standings) [data-wins='1'],
+:is(#splitHud, #standings) [data-wins='2'] {
+  --first: #ffda70;
+}
+:is(#splitHud, #standings) [data-wins='2'] {
+  --second: #ffda70;
+}
+#standings [data-wins] {
+  background: var(--ink);
+  padding: 0 3px 2px 9px;
+  border-radius: 6px;
+}
 #splitResults {
   position: fixed;
   bottom: max(var(--bottom), 6vh);
@@ -91,13 +149,36 @@
 #splitResults button {
   width: 100%;
 }
+#splitRound {
+  color: #c62814;
+  display: block;
+  margin-bottom: 5px;
+}
+#splitGap {
+  color: #315175;
+  margin: 5px 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #splitResults {
+    animation: line-in 220ms ease-out;
+  }
+  #standings li:first-child [data-wins]:not([data-wins='0']) {
+    animation: split-point 320ms 180ms both;
+  }
+  @keyframes split-point {
+    40% {
+      transform: scale(1.18);
+    }
+  }
+}
 #standings {
+  font-variant-numeric: tabular-nums;
   padding: 0;
 }
 #standings li {
   display: flex;
   gap: 8px;
-  justify-content: space-between;
+  align-items: center;
   border-left: 6px solid var(--dye);
   padding: 5px 8px;
 }
@@ -106,7 +187,25 @@
   overflow-wrap: anywhere;
 }
 #standings span {
+  margin-left: auto;
   white-space: nowrap;
+}
+@media (max-height: 480px) {
+  #splitResults {
+    bottom: var(--bottom);
+    max-height: calc(100dvh - var(--top) - var(--bottom) - 54px);
+    padding: 12px 18px;
+  }
+  #winner {
+    font-size: 25px;
+  }
+  #standings {
+    margin: 6px 0;
+  }
+  #splitResults button {
+    min-height: 44px;
+    margin-bottom: 2px;
+  }
 }
 @media (max-width: 800px) {
   #splitHud :is(strong, span, b) {

@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import { EventEmitter, once } from 'node:events'
+import { createServer } from 'node:http'
+import { test } from 'node:test'
+import { WebSocket } from 'ws'
+import { attachRush } from '../rooms.mjs'
+import { rushGuard } from '../rush-guard.mjs'
+
+const request = (remoteAddress, ip) => ({
+  socket: { remoteAddress }, headers: { 'x-vercel-forwarded-for': ip, 'x-forwarded-for': ip },
+})
+const join = { type: 'join', room: 'public', start: 0 }
+const input = { type: 'input', steer: 1, tilt: 0, jump: true }
+
+function session(guard) {
+  const entry = guard.allow(request('127.0.0.1'))
+  const socket = Object.assign(new EventEmitter(), {
+    readyState: 1, bufferedAmount: 0,
+    close(code) { this.code = code; this.readyState = 3; this.emit('close') },
+    terminate() { this.close(1006) },
+    pause() {}, resume() {}, send() {},
+  })
+  const seen = []
+  guard.attach(socket, entry).on('message', raw => seen.push(JSON.parse(raw)))
+  return { seen, socket, send: msg => socket.emit('message', JSON.stringify(msg), false) }
+}
+
+test('Only Vercel uses a single trusted forwarded IP, grouping IPv6 privacy addresses', () => {
+  const local = rushGuard(() => 0, false), hosted = rushGuard(() => 0, true)
+  const a = request('127.0.0.1', '192.0.2.1'), b = request('127.0.0.1', '192.0.2.2')
+  assert.equal(local.allow(a), local.allow(b))
+  assert.equal(local.allow(a), local.allow(request('::ffff:127.0.0.1')))
+  assert.notEqual(hosted.allow(a), hosted.allow(b))
+  const client = ip => hosted.allow(request('127.0.0.1', ip))
+  assert.equal(client('192.0.2.1, 192.0.2.2'), client(undefined))
+  assert.equal(client('2001:db8::1'), client('2001:0db8:0:0:ffff:ffff:ffff:ffff'))
+  assert.notEqual(client('2001:db8::1'), client('2001:db8:1::1'))
+})
+
+test('Upgrade budgets refill per address and per worker, then discard idle entries', () => {
+  let time = 0
+  const guard = rushGuard(() => time, false)
+  const a = request('192.0.2.1')
+  for (let i = 0; i < 96; i++) assert.ok(guard.allow(a))
+  assert.equal(guard.allow(a), undefined)
+  for (let i = 0; i < 144; i++) assert.ok(guard.allow(request('198.51.100.' + i)))
+  assert.equal(guard.allow(request('203.0.113.1')), undefined)
+  time += 500
+  const entry = guard.allow(a)
+  assert.ok(entry)
+  assert.equal(guard.allow(a), undefined)
+  time += 60000
+  guard.sweep()
+  assert.notEqual(guard.allow(a), entry)
+})
+
+test('Stats and new join budgets are independent and leave room for reconnects', () => {
+  const guard = rushGuard(() => 0)
+  function accepted(message) {
+    const { send, socket, seen } = session(guard)
+    send(message)
+    if (seen.length) socket.close(1000)
+    return seen.length > 0
+  }
+  for (let i = 0; i < 24; i++) assert.ok(accepted({ type: 'stats' }))
+  assert.ok(!accepted({ type: 'stats' }))
+  for (let i = 0; i < 30; i++) assert.ok(accepted(join))
+  assert.ok(!accepted(join))
+  assert.ok(accepted({ type: 'join', resume: true, room: 'ABC123', token: 'checked-by-router' }))
+})
+
+test('Only player intent survives the guard, malformed or excess packets stop before the relay', () => {
+  const guard = rushGuard(() => 0)
+  const { send, socket, seen } = session(guard)
+  send({ ...join, name: 'Forged', profile: 'fake', equipment: {} })
+  send({ type: 'profile', ticket: 'signed', id: 123 })
+  send({ ...input, id: 123, finish: 1, s: 100 })
+  assert.deepEqual(seen, [join, { type: 'profile', ticket: 'signed' }, input])
+  for (let i = 0; i < 58; i++) send(input)
+  assert.equal(seen.length, 60)
+  assert.equal(socket.code, 1008)
+
+  for (const msg of [{ ...input, steer: 2 }, { ...input, tilt: '0' }, { ...input, jump: 1 },
+    { type: 'ready', ready: true, start: 2 }, { type: 'finish' }, join]) {
+    const peer = session(guard)
+    peer.send(join)
+    peer.send(msg)
+    assert.deepEqual(peer.seen, [join])
+    assert.equal(peer.socket.code, 1008)
+  }
+  const peer = session(guard)
+  for (let i = 0; i < 9; i++) peer.socket.emit('ping')
+  assert.equal(peer.socket.code, 1006)
+})
+
+test('The real server allows a shared network and blocks excess concurrent upgrades', async t => {
+  const server = createServer()
+  const stop = attachRush(server)
+  t.after(() => { stop(); server.close() })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = 'ws://127.0.0.1:' + server.address().port + '/ws/rush'
+  const open = () => once(new WebSocket(url), 'open')
+  await Promise.all(Array.from({ length: 36 }, open))
+  await assert.rejects(open(), /429/)
+})

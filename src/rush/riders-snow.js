@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { contacts } from './snow-bed.js'
+import { createSlipstream } from './slipstream.js'
 const { abs, cos, sin, min, max, hypot, atan2 } = Math
 
 // Alpha fades to zero at both edges so the two snow tracks read as grooves.
@@ -72,6 +73,10 @@ export function createSnow(root, course) {
   const mist = layer(0.93, 12 * 96, 0.38)
   const specks = layer(0.11, 12 * 160, 0.89)
   const drifts = layer(3.8, 40 * 30, 0.6)
+  const wisps = layer(0.28, 96, 0.52)
+  wisps.name = 'slipstream'
+  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
+  const wakes = new Map()
   function point(layer, x, y, z) {
     const a = layer.geometry.attributes.position
     const range = layer.geometry.drawRange
@@ -80,7 +85,7 @@ export function createSnow(root, course) {
 
   const history = new Map()
   let lastTime = -1
-  function trace(r, time, focus) {
+  function trace(r, time, focus, cue) {
     const onIce = r.s >= course.length && r.s < course.iceEdge(r.x) && !r.air && r.finish == null
     let line = history.get(r.id)
     if (!line) history.set(r.id, (line = []))
@@ -130,8 +135,24 @@ export function createSnow(root, course) {
         if (age < 0.25) point(specks, b.x + 0.13 * sin(78 * b.s), b.y + 0.045, -b.s)
       }
       if (age > 0.62) continue
+      const wake = cue?.leader === r && b.s > focus.s && age < 0.36
+      const fan = cue && r === focus && b.time >= cue.passAt && b.time - cue.passAt < 0.15 && age < 0.23
       for (const p of b.samples) {
         const prev = a?.samples.find((c) => c.id === p.id)
+        // Curl two thin filaments along the lead skier's actual tracks.
+        // The passing skier throws a short, wider fan from the loaded edges.
+        if ((wake || fan) && p.side && prev && p.s > prev.s) {
+          const steps = min(6, Math.ceil((p.s - prev.s) * 4))
+          for (let i = 0; i < steps; i++) {
+            const u = i / steps
+            const life = age + u * (b.time - a.time)
+            const curl = sin(24 * life + p.side * 1.7)
+            const spread = fan ? 5 + curl : 2.5 + cue.pull * 1.3 + curl * 0.74
+            const x = p.x + u * (prev.x - p.x) + p.side * life * spread
+            const y = p.y + u * (prev.y - p.y) + 0.06 + life * ((fan ? 3.5 : 2.1) + 0.47 * curl - 4.9 * life)
+            point(wisps, x, y, -p.s + u * (p.s - prev.s))
+          }
+        }
         const powder = p.side ? b.plume * min(1, 28 * p.volume + 4 * p.depth) : 0
         const load = min(1.42, (0.14 + 22 * p.volume + 3 * p.depth + 0.63 * powder) * b.pace + 0.78 * b.shock)
         if (load < 0.06) continue
@@ -162,16 +183,25 @@ export function createSnow(root, course) {
     shadows.setMatrixAt(shadows.count++, temp.matrix)
   }
   function update(riders, slides, time, focus) {
-    if (time < lastTime - 0.12 || time - lastTime > 1 || !riders.length) history.clear()
-    else time = max(time, lastTime)
+    if (time < lastTime - 0.12 || time - lastTime > 1 || !riders.length) {
+      history.clear()
+      wakes.clear()
+    } else time = max(time, lastTime)
     lastTime = time
     for (const layer of layers) {
       if (layer.isPoints) layer.geometry.setDrawRange(0, 0)
       else layer.count = 0
     }
-    for (const rider of riders) {
-      if (abs(rider.s - focus.s) < 62) trace(rider, time, focus)
+    // Split screen draws the same instant twice with independent chasers.
+    let cue
+    if (!reduced?.matches && riders.length > 1) {
+      if (!wakes.has(focus.id)) wakes.set(focus.id, createSlipstream())
+      cue = wakes.get(focus.id)(riders, focus, time)
     }
+    for (const rider of riders) {
+      if (abs(rider.s - focus.s) < 62) trace(rider, time, focus, cue)
+    }
+    wisps.visible = wisps.geometry.drawRange.count > 0
     for (const slide of slides) {
       if (!focus || abs(slide.s - focus.s) > 100) continue
       for (let i = 0; i < 30; i++) {
@@ -183,6 +213,7 @@ export function createSnow(root, course) {
       }
     }
     for (const layer of layers) {
+      if (!layer.visible) continue
       if (layer.isPoints) layer.geometry.attributes.position.needsUpdate = true
       else layer.instanceMatrix.needsUpdate = true
     }
@@ -197,6 +228,7 @@ export function createSnow(root, course) {
     track.dispose()
     dot.dispose()
     history.clear()
+    wakes.clear()
   }
   return { update, dispose }
 }

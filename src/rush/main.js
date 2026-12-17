@@ -13,11 +13,13 @@ import { nickname } from '../nickname.js'
 import { mountainName, dailySeed } from '../freeride.js'
 import { createCourse } from './course.js'
 import { createRace, stepRace } from './race.js'
-import { connect, between } from './client.js'
-import { createHighlights } from './highlights.js'
+import { connect, between, takeSeat } from './client.js'
+import { createHighlights, withReel, shotAt } from './highlights.js'
+import { rememberReel, recallReel, downloadFilm } from './reel.js'
 import { createSound } from './sound.js'
 import { createMap } from './map.js'
-import { createPodium } from './podium.js'
+import { createSpectator } from './spectator.js'
+import { createPodium, showClips } from './podium.js'
 import { loadWorkshop, ridersReady } from './riders.js'
 import { makeView } from './view.js'
 import { bindControls } from './controls.js'
@@ -42,17 +44,23 @@ let received = 0,
   clips = [],
   replay,
   saving = false,
+  reelOwner,
   toastTimer,
   rosterKey = ''
+const director = createSpectator()
+let coverage
 const map = createMap($('atlas'), (id) => {
-  if (!watching()) {
+  if (training || !watching()) {
     toast(t('Du kan følge andre etter din egen målgang.'))
     return
   }
-  focus = id
+  director.select(id)
+  coverage = director.follow(state, myId, reduced.matches)
+  focus = coverage.id
   showMap(false)
 })
 const podium = createPodium($('podium'), {
+  rematch: (round, accept) => link.send({ type: 'rematch', round, accept }),
   vote: (seed) => link.send({ type: 'vote', seed }),
   replay: (clip) => play(clip),
   save,
@@ -60,7 +68,8 @@ const podium = createPodium($('podium'), {
 })
 const controls = bindControls(
   input,
-  () => !!(training || (state?.phase === 'race' && !watching())) && !$('settings').open,
+  () => !$('settings').open && (training || (state?.phase === 'countdown' && me()?.ready) ||
+    (state?.phase === 'race' && !watching())),
 )
 const me = () => state?.players.find((p) => p.id === myId)
 const racer = () => state?.riders.find((r) => r.id === myId)
@@ -89,10 +98,17 @@ function showMap(open) {
   $('atlas').hidden = !open
   $('showMap').setAttribute('aria-expanded', open)
   $('showMap').setAttribute('aria-label', open ? t('Lukk kart') : t('Vis kart'))
-  if (open) map.update(course, state, focus)
+  if (open) map.update(course, state, focus, watching() && !training && !reduced.matches)
 }
 function mode(name) {
   document.body.dataset.view = name
+  if (saving) {
+    if (canFilm()) toast(t('Lagrer filmen …'), 0)
+    else {
+      view.setCourse(course)
+      if (name !== 'race' || training) toast(t('Lagringen fortsetter etter løpet.'), 1800)
+    }
+  }
   const racing = name === 'race'
   $('gate').hidden = !['entry', 'lobby'].includes(name)
   $('join').hidden = name !== 'entry'
@@ -111,6 +127,14 @@ function mode(name) {
 }
 function showLobby() {
   const players = state.players
+  const timer = $('hostTimer')
+  const seconds = state.hostRemaining
+  timer.hidden = !(seconds > 0 && seconds <= 10)
+  if (!timer.hidden) timer.textContent = t('Ny vert om {0} s', seconds)
+  if (previous?.phase === 'lobby' && previous.hostId && previous.hostId !== state.hostId) {
+    const host = players.find(p => p.id === state.hostId)
+    if (host) toast(host.id === myId ? t('Du er ny vert!') : t('{0} er ny vert.', host.name))
+  }
   const key = state.seed + '/' + state.round + '/' + state.hostId + JSON.stringify(players)
   if (rosterKey !== key) {
     lineup()
@@ -168,7 +192,10 @@ function input(action) {
   if (training) training.input = { ...action, jump: action.jump || training.input.jump }
   else if (state?.phase === 'race' && !watching()) link.send({ type: 'input', ...action })
 }
+let laneTimer
 function ready(value) {
+  clearTimeout(laneTimer)
+  laneTimer = null
   link?.send({ type: 'ready', ready: value, start: Number($('start').value) })
 }
 function practice(on) {
@@ -181,36 +208,75 @@ function practice(on) {
     showLobby()
   }
 }
+function archive(shots) {
+  if (!shots.length) return
+  const panel = $('lastClips')
+  panel.querySelector('.clips')?.remove()
+  panel.append(showClips(withReel(shots), play, save))
+  panel.hidden = false
+  panel.open = false
+}
+function clipCourse(clip) {
+  const seed = (clip.parts?.[0] ?? clip).frames[0].seed
+  return seed === course.seed ? course : createCourse(seed)
+}
 function play(clip) {
-  if (saving) return
+  if (saving && clip) return toast(t('Et klipp lagres allerede.'))
   remaining = 0
-  replay = clip ? { clip, at: performance.now() } : null
+  if (clip) {
+    replay = { clip, at: performance.now() }
+    view.setCourse(clipCourse(clip))
+    $('replay').textContent = clip.title + t(' · Lukk ×')
+  } else if (replay) {
+    replay = null
+    view.setCourse(course)
+    invalidateEntry()
+  }
+  document.body.classList.toggle('review', !!clip)
   $('replay').hidden = !clip
-  if (clip) $('replay').textContent = clip.title + t(' · Lukk ×')
+}
+function canFilm() {
+  return !training && !split.active && (!state || state.phase === 'results' || state.phase === 'lobby')
 }
 async function save(clip) {
-  if (saving) return
-  // Recording runs in real time on the gameplay canvas. Never borrow
-  // it from the next heat, even if the last room packet is stale.
-  const left = state.remaining - (performance.now() - received) / 1000
-  if (state.phase !== 'results' || left < clip.duration + 0.5) {
-    toast(t('For kort tid til å lagre filmen før neste løp.'))
-    return
-  }
+  if (saving) return toast(t('Et klipp lagres allerede.'))
+  if (!canFilm()) return
   play(null)
   saving = true
+  $('filmReady').hidden = true
   toast(t('Lagrer filmen …'), 0)
   try {
-    await highlights.save($('view'), (s) => view.draw(s, clip.focusId, 'results', clip), clip)
+    const mountain = clipCourse(clip)
+    const file = await highlights.save($('view'), (frame, shot) => {
+      view.setCourse(mountain)
+      view.draw(frame, shot.focusId, 'results', shot)
+    }, clip, canFilm)
+    // Mobile share sheets need a fresh tap after the recorder finishes.
+    if (reelOwner !== currentProfile()?.id) return
+    if (navigator.canShare?.({ files: [file] })) {
+      const actions = $('filmReady')
+      actions.hidden = false
+      $('shareFilm').onclick = async () => {
+        try {
+          await navigator.share({ files: [file], title: clip.title })
+          actions.hidden = true
+        } catch (err) {
+          if (err.name !== 'AbortError') toast(t('Deling mislyktes. Prøv igjen.'))
+        }
+      }
+      $('downloadFilm').onclick = () => {
+        downloadFilm(file)
+        actions.hidden = true
+      }
+    } else downloadFilm(file)
     toast(t('Filmen er klar'))
   } catch (err) {
     if (err.name !== 'AbortError') toast(err.message)
-    else if (state)
-      toast(
-        state.phase === 'results' ? t('Lagringen ble avbrutt.') : t('Nytt løp startet. Filmen ble ikke lagret.'),
-      )
+    else if (state) toast(t('Lagringen ble avbrutt.'))
   } finally {
     saving = false
+    view.setCourse(course)
+    invalidateEntry()
   }
 }
 
@@ -226,14 +292,15 @@ function update(next) {
   if (training && training.race.course !== course) practice(false)
   if (changed) {
     training = null
+    director.select(null)
+    coverage = null
     focus = previewId = myId
-    controls.reset()
+    // Held turns and tilt cross GO. Only a new press during racing can jump.
+    if (previous?.phase === 'countdown' && state.phase === 'race' && !watching()) input(controls.read())
+    else controls.reset()
     mode(state.phase)
     $('settings').close()
-    if (state.phase !== 'results') {
-      if (saving) highlights.dispose()
-      play(null)
-    }
+    play(null)
     if (state.phase === 'countdown' || state.phase === 'lobby') lineup()
     if (state.phase === 'race' && watching()) {
       focus = state.riders[0]?.id
@@ -241,7 +308,12 @@ function update(next) {
       showMap(true)
     }
     if (state.phase === 'results') {
-      clips = highlights.pick(state)
+      const shots = highlights.pick(state)
+      if (reelOwner === currentProfile()?.id) {
+        rememberReel(reelOwner, shots)
+        archive(shots)
+      }
+      clips = withReel(shots)
       resultStart = received
       remaining = state.remaining
     }
@@ -256,6 +328,7 @@ function update(next) {
   }
   if (state.phase === 'countdown') {
     $('joinNow').hidden = me()?.ready
+    $('hud').hidden = $('controls').hidden = !me()?.ready
     if (
       previous?.players.length !== state.players.length ||
       previous?.players.some((p, i) => p.ready !== state.players[i]?.ready || p.connected !== state.players[i]?.connected)
@@ -264,8 +337,9 @@ function update(next) {
   } else $('joinNow').hidden = true
   if (state.phase === 'race') {
     highlights.record(state)
-    if (!state.riders.some((p) => p.id === focus && !p.dnf)) focus = state.riders.find((p) => !p.dnf)?.id
-    map.update(course, state, focus)
+    coverage = director.follow(state, myId, reduced.matches)
+    focus = coverage.id
+    map.update(course, state, focus, watching() && !reduced.matches)
     $('controls').hidden = watching()
     hud(state, focus)
   }
@@ -285,10 +359,16 @@ function rival(id, r, other) {
       : (id === 'ahead' ? '↑ ' : '↓ ') + distance.toFixed(1).replace('.', decimal) + ' m'
 }
 
+const touchInput = matchMedia('(pointer: coarse)')
 function raceCue(frame, r, rim, leading, watchingOther) {
   if (r.finish != null) {
     if (watchingOther) return t('I mål')
     return !training && leading ? t('Først i fjorden!') : t('I fjorden!')
+  }
+  if (!watchingOther && !r.fall && (r.skim || r.s > course.length - 45)) {
+    const touch = !split.active && touchInput.matches
+    const left = split.active && r.id === 'left'
+    return t('{0} for mål · {1} for å gli', touch ? t('Senk') : left ? 'W' : '↑', touch ? t('Løft') : left ? 'S' : '↓')
   }
   if (r.skim) return t('På vannski!')
   if (r.s >= course.length) return r.s < rim && r.air < 0.06 ? t('På fjordisen!') : t('Mot vannet!')
@@ -297,8 +377,8 @@ function raceCue(frame, r, rim, leading, watchingOther) {
   if (slide) return t('Skred!')
   if (r.draft) return t('Dragsug')
   if (r.air > 1) return t('I lufta · ') + r.air.toFixed(1).replace('.', decimal) + ' m'
+  if (r.s > course.length - 135) return t('Sikt mellom bøyene!')
   if (frame.remaining < 20) return Math.ceil(frame.remaining) + t(' s igjen')
-  if (r.s > course.length - 70) return t('Sikt mot åpent vann!')
   return ''
 }
 
@@ -324,7 +404,7 @@ function hud(frame, id) {
   rival('ahead', r, order[pos - 1])
   rival('behind', r, order[pos + 1])
   $('bonus').hidden = !r.closeBonus || !!r.fall || r.finish != null
-  if (!$('bonus').hidden) $('bonus').textContent = t('Hårfint! +') + r.closeBonus.points + t(' stilpoeng')
+  if (!$('bonus').hidden) $('bonus').textContent = (r.closeBonus.carve ? t('Rent skjær! +') : t('Hårfint! +')) + r.closeBonus.points + t(' stilpoeng')
   $('km').textContent = r.finish != null ? '0' : Math.round(Math.hypot(r.v, r.vx, r.vy) * 3.6)
   const rim = course.iceEdge(r.x)
   $('left').textContent =
@@ -375,7 +455,16 @@ function draw(now) {
   requestAnimationFrame(draw)
   const dt = Math.min(0.12, (now - last) / 1000)
   last = now
-  if (saving || document.hidden) return
+  if (document.hidden || (saving && canFilm())) return
+  if (replay) {
+    const at = (now - replay.at) / 1000
+    if (at < replay.clip.duration) {
+      const shot = shotAt(replay.clip, at)
+      view.draw(shot.frame, shot.clip.focusId, 'results', shot.clip, state?.phase === 'results')
+      return
+    }
+    play(null)
+  }
   if (split.active) return split.draw(dt)
   if (!training && (!state || state.phase === 'lobby')) {
     const shot = camera.sample(now, reduced.matches, drawnEntry === preview)
@@ -409,9 +498,11 @@ function draw(now) {
     if (frame.time > 120 || (end != null && frame.time > end / 1000 + 3)) practice(false)
   } else if (phase === 'race') {
     frame = between(previous, state, elapsed)
-    // Give immediate steering feedback while authoritative positions arrive.
-    const r = frame.riders.find((p) => p.id === myId)
-    if (r && !r.fall && r.finish == null && frame !== state) r.lean += 0.36 * (controls.read().steer - r.lean)
+    const i = frame.riders.findIndex((p) => p.id === myId)
+    if (i >= 0 && !watching()) {
+      if (frame === state) frame = { ...frame, riders: [...frame.riders] }
+      frame.riders[i] = controls.predict(frame.riders[i], dt)
+    }
   } else if (phase === 'results') {
     const since = (now - resultStart) / 1000
     frame = { ...state, time: state.time + since }
@@ -419,20 +510,13 @@ function draw(now) {
       active = frame.riders.find((r) => !r.dnf)?.id
     if (remaining > 10 && since > 1.8 && clips.length) {
       remaining = 0
-      if (!replay && !matchMedia('(prefers-reduced-motion: reduce)').matches) play(clips[0])
-    }
-    if (replay) {
-      const position = (now - replay.at) / 1000
-      if (position > replay.clip.duration) play(null)
-      else {
-        active = replay.clip.focusId
-        frame = highlights.frame(replay.clip, position)
-      }
+      if (!replay && !matchMedia('(prefers-reduced-motion: reduce)').matches) play(clips.find(c => c.kind !== 'reel'))
     }
   }
   if (!training && (phase === 'countdown' || phase === 'race'))
     frame = launchFrame(frame, phase, state.remaining - elapsed)
-  view.draw(frame, active, phase, replay?.clip, phase === 'results')
+  if (!training && phase === 'race' && coverage?.angle && !reduced.matches) frame = { ...frame, coverage }
+  view.draw(frame, active, phase, null, phase === 'results')
 }
 function muteUI() {
   $('mute')
@@ -504,11 +588,16 @@ async function enter(room, register = false) {
     $('message').textContent = err.status ? t(err.message) : t('Kunne ikke bekrefte profilen.')
     return
   }
-  $('message').textContent = t('Kobler til …')
+  joinRoom(room, name)
+}
+function joinRoom(room, name, seat) {
+  $('message').textContent = seat ? t('Prøver å koble til igjen …') : t('Kobler til …')
   link = connect(
     { type: 'join', name, color, room, start: 0 },
     {
       activity: showActivity,
+      profileId: currentProfile()?.id,
+      seat,
       async authorize(challenge) {
         try {
           const { model, outfit } = playableWardrobe()
@@ -518,7 +607,7 @@ async function enter(room, register = false) {
           throw Error(err.status ? t(err.message) : 'Kunne ikke bekrefte profilen. Prøv på nytt.')
         }
       },
-      retry: () => toast(t('Prøver å koble til igjen …'), 0),
+      retry: (left) => toast(left ? t('Prøver å koble til igjen … {0} s', left) : t('Prøver å koble til igjen …'), 0),
       welcome(m) {
         myId = m.id
         $('roomId').textContent = m.room
@@ -614,13 +703,21 @@ function setup() {
   }
   $('joinNow').onclick = () => ready(true)
   $('ready').onclick = () => {
-    if (state.hostId === myId && me().ready) link.send({ type: 'start' })
-    else ready(!me().ready)
+    if (state.hostId === myId && me().ready) {
+      if (laneTimer) ready(true)
+      link.send({ type: 'start' })
+    } else ready(!me().ready)
   }
   $('start').oninput = () => {
     previewId = myId
     camera.reset()
-    ready(me().ready)
+    // A dragged range can emit at display refresh rate. Sample the latest
+    // lane, and let an explicit ready/start action flush it immediately.
+    const room = link
+    laneTimer ??= setTimeout(() => {
+      laneTimer = null
+      if (room === link && state?.phase === 'lobby' && me()) ready(me().ready)
+    }, 100)
   }
   $('practice').onclick = () => practice(true)
   $('endPractice').onclick = () => practice(false)
@@ -657,8 +754,24 @@ function setup() {
     location.replace('/fjordrush.html')
   }
   $('replay').onclick = () => play(null)
+  reelOwner = currentProfile()?.id
+  function checkOwner() {
+    if (reelOwner === currentProfile()?.id) return
+    $('lastClips').hidden = $('filmReady').hidden = true
+    if (!state) {
+      play(null)
+      reelOwner = currentProfile()?.id
+    }
+  }
+  window.addEventListener('profilechange', checkOwner)
+  window.addEventListener('storage', checkOwner)
+  const lastClips = recallReel(reelOwner)
+  if (lastClips.length) {
+    archive(lastClips)
+    if (lastClips[0].frames[0].looks) loadWorkshop().catch(() => {})
+  }
   window.addEventListener('keydown', (e) => {
-    if ((!state && !split.active) || e.repeat || $('settings').open) return
+    if ((!state && !split.active && !replay) || e.repeat || $('settings').open) return
     if (e.code === 'Escape') {
       e.preventDefault()
       if (!$('atlas').hidden) showMap(false)
@@ -668,7 +781,7 @@ function setup() {
     if (e.code === 'KeyM' && !$('showMap').hidden) $('showMap').click()
   })
   window.addEventListener('pagehide', () => {
-    link?.stop()
+    link?.park()
     sound.dispose()
     highlights.dispose()
   })
@@ -683,7 +796,14 @@ try {
   lineup()
   await Promise.all([ridersReady, view.ready])
   setup()
-  formDisabled(false)
+  const profile = currentProfile()
+  const seat = takeSeat(invited, profile?.id, performance.getEntriesByType('navigation')[0]?.type)
+  if (seat && profile?.emailVerified) {
+    // Restoring a room skips the normal sound-unlocking Join gesture.
+    window.addEventListener('pointerdown', sound.unlock, { once: true })
+    window.addEventListener('keydown', sound.unlock, { once: true })
+    joinRoom(invited, profile.name, seat)
+  } else formDisabled(false)
   toast('')
   requestAnimationFrame(draw)
 } catch (err) {
