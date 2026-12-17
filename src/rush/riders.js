@@ -1,3 +1,5 @@
+import { toyFinish } from '../toy-finish.js'
+import { reflectToy } from '../toy-reflection.js'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -53,20 +55,44 @@ function distant(geometry) {
   return sharedGeometry(geometry, indices)
 }
 
+// The model and the fitted outfits survive course changes. Point every
+// material at the current world's snapshot, including crash and far batches.
+const raceSky = { value: null, snowNormal: { value: new T.Vector3(0, 1, 0) } }
+function enamel() {
+  const material = new T.MeshStandardMaterial({ vertexColors: true })
+  material.customProgramCacheKey = () => 'rush-toy'
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'attribute vec2 finish; varying vec2 vFinish;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish=finish;')
+    shader.fragmentShader =
+      'varying vec2 vFinish;\n' +
+      shader.fragmentShader
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vFinish.x;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vFinish.y;')
+    reflectToy(shader, raceSky)
+  }
+  return material
+}
+
 function prepare(scene) {
   const batches = {}
   const bucket = (name, geometry, material, part) => {
     const batch = (batches[name] ??= { parts: [], material })
     batch.parts.push({ geometry, part })
   }
-  const enamel = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.31 })
-  const trim = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 })
+  const trim = enamel()
   scene.updateMatrixWorld(true)
   scene.traverse((mesh) => {
     if (!mesh.isMesh) return
     const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld)
     const mat = mesh.material
+    const [roughness, metalness] = toyFinish(mesh.parent.name, mat)
     if (mat.map) {
+      if (mat.name === 'Lacquer') {
+        Object.assign(mat, { roughness, metalness })
+        mat.onBeforeCompile = (shader) => reflectToy(shader, raceSky)
+      }
       mat.map.anisotropy = 4
       bucket(mat.name, geo, mat, mesh.parent.name)
       return
@@ -77,15 +103,18 @@ function prepare(scene) {
     const tint = dye ? new T.Color(0xffffff) : mat.color
     if (mat.name === 'Aurora') tint.set(0xff800c)
     const colors = new T.BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3)
+    const finish = new T.BufferAttribute(new Uint8Array(colors.count * 2), 2, true)
     const ao = geo.attributes.color
     for (let i = 0; i < colors.count; i++) {
+      finish.setXY(i, roughness, metalness)
       colors.setXYZ(i, tint.r * (ao?.getX(i) ?? 1), tint.g * (ao?.getY(i) ?? 1), tint.b * (ao?.getZ(i) ?? 1))
     }
     geo.setAttribute('color', colors)
+    geo.setAttribute('finish', finish)
     const part = mesh.parent.name
     if (part === 'ski') bucket('ski', geo, trim, part)
     else if (part.startsWith('boot')) bucket('boots', geo, trim, part)
-    else if (dye) bucket('suit', geo, enamel, part)
+    else if (dye) bucket('suit', geo, trim, part)
     else bucket('stripes', geo, trim, part)
   })
   return { batches, articulated: bindRiders(scene, batches) }
@@ -143,13 +172,12 @@ function bindRiders(scene, batches) {
 
 // Reuse a bounded pool of rigs through room changes. Standard riders still
 // use the shared instanced meshes. Load workshop assets only when needed.
-function dress(createJumper) {
+function dress(createJumper, sky) {
   const rig = createJumper(
     {
       bounceTint: { value: new T.Color() },
-      daylight: { value: new T.Vector3(-0.5, 0.74, 0.45).normalize() },
-      night: { value: 0 },
-      weather: { value: new T.Vector3() },
+      toySky: raceSky,
+      weather: sky.weather,
     },
     { obstacles: [] },
   )
@@ -310,7 +338,9 @@ function poseRider(r, time, course, near, add, racers, dressed) {
   add(near ? 'ski' : 'skiFar', temp.matrix)
 }
 
-export function createRiders(scene, course) {
+export function createRiders(scene, course, sky) {
+  sky.toySky.capture()
+  raceSky.value = sky.toySky.value
   const root = new T.Group()
   root.name = 'Fjordrush'
   scene.add(root)
@@ -346,6 +376,12 @@ export function createRiders(scene, course) {
     }
     for (const mesh of Object.values(meshes)) mesh.count = 0
     const focus = riders.find((r) => r.id === focusId) ?? riders[0]
+    if (!focus) return
+    // Split cameras share batches, so centre the local snow plane on the
+    // current subject and sample across a ski length to soften small bumps.
+    const { x, s } = focus
+    const grade = (course.height(x, s + 1) - course.height(x, s - 1)) * 0.5
+    raceSky.snowNormal.value.set(0, 1, grade).normalize()
     const visible = riders.filter((r) => !r.dnf && abs(r.s - focus.s) < 180)
     visible.sort((a, b) => hypot(a.x - focus.x, a.s - focus.s) - hypot(b.x - focus.x, b.s - focus.s))
     if (visible.length > capacity) visible.length = capacity
@@ -358,7 +394,7 @@ export function createRiders(scene, course) {
       if (look && factory) {
         dressed = assigned.get(r.id)
         if (!dressed) {
-          dressed = pool.pop() ?? dress(factory)
+          dressed = pool.pop() ?? dress(factory, sky)
           assigned.set(r.id, dressed)
           root.add(dressed.root)
         }
@@ -375,6 +411,7 @@ export function createRiders(scene, course) {
     snow.update(visible, slides, time, focus)
   }
   function dispose() {
+    if (raceSky.value === sky.toySky.value) raceSky.value = null
     for (const rig of assigned.values()) {
       rig.root.removeFromParent()
       pool.push(rig)

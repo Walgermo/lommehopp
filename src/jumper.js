@@ -1,3 +1,5 @@
+import { toyFinish } from './toy-finish.js'
+import { reflectToy } from './toy-reflection.js'
 import { createGear } from './skistua/equipment.js'
 import { palette } from './wardrobe.js'
 import { makeRig } from './rig.js'
@@ -61,6 +63,7 @@ function batch(template, outfit) {
       const color = new T.BufferAttribute(new Float32Array(count * 3), 3)
       const pbr = new T.BufferAttribute(new Float32Array(count * 3), 3)
       const ao = g.attributes.color
+      const [roughness, metalness] = toyFinish(part.name, m)
       const dye = m.name === 'Rubber' && !(outfit && part.name === 'head') ? 1 : m.name === 'Twin' ? -1 : 0
       const tint = dye ? new T.Color(1, 1, 1) : m.color
       const glove =
@@ -72,8 +75,8 @@ function batch(template, outfit) {
         // Classic mittens are moulded into the forearm below the cuff.
         if (glove && g.attributes.position.getY(i) < 0.684) {
           color.setXYZ(i, glove.r, glove.g, glove.b)
-          pbr.setXYZ(i, m.roughness, m.metalness, 0)
-        } else pbr.setXYZ(i, m.roughness, m.metalness, dye)
+          pbr.setXYZ(i, roughness, metalness, 0)
+        } else pbr.setXYZ(i, roughness, metalness, dye)
       }
       geo.setAttribute('color', color)
       geo.setAttribute('pbr', pbr)
@@ -91,7 +94,7 @@ for (const template of templates) batch(template)
 
 function finish(color, deck, optics) {
   const material = new T.MeshStandardMaterial({ vertexColors: true })
-  material.customProgramCacheKey = () => 'molded-rubber'
+  material.customProgramCacheKey = () => (optics.trees ? 'molded-rubber-trees' : 'molded-rubber')
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, optics)
     shader.uniforms.rubber = { value: color }
@@ -104,7 +107,7 @@ function finish(color, deck, optics) {
       )
     shader.fragmentShader =
       noise +
-      'uniform vec3 rubber,deck,daylight,weather; uniform float wear,frostLoad,night,pattern; uniform vec3 trees[6]; varying vec3 vPbr,mould;\n' +
+      'uniform vec3 rubber,deck; uniform float wear,frostLoad,pattern; varying vec3 vPbr,mould;\n' +
       shader.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -124,65 +127,19 @@ function finish(color, deck, optics) {
           'float roughnessFactor=clamp(mix(vPbr.x+.14*nick+.2*scuff-.13*load,.84,frozen),.085,1.);',
         )
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vPbr.y*(1.-frozen);')
-        .replace(
-          '#include <opaque_fragment>',
-          `
-        vec3 eye = normalize(vViewPosition);
-        float rim = pow(1.0 - saturate(dot(eye,normal)), 4.0);
-        float h = inverseTransformDirection(reflect(-eye,normal),viewMatrix).y;
-        vec3 snow = vec3(.78,.88,1.);
-        vec3 sky = mix(vec3(.96,.97,1.),vec3(.14,.41,.92),smoothstep(.1,.8,h));
-        vec3 landscape = mix(snow,sky,smoothstep(-.1,.2,h));
-        vec3 rayDir=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
-        float forest=0.;
-        for(int i=0;i<6;i++){
-          vec3 tree=trees[i];
-          float a=length(normalize(rayDir.xz)-tree.xy);
-          forest=max(forest,1.-smoothstep(.012,tree.z,a));
-        }
-        landscape*=1.-.74*forest*smoothstep(-.28,.1,h)*(1.-smoothstep(.55,.92,h));
-        landscape=mix(landscape,vec3(.67,.76,.87),weather.x*.44);
-        landscape*=mix(vec3(1.),vec3(1.16,.63,.42),max(weather.y,0.)*.65);
-        landscape+=vec3(1.,.83,.64)*pow(max(0.,dot(daylight,rayDir)),88.)*(1.-weather.x);
-        landscape*=mix(vec3(1.),vec3(.136,.205,.34),max(night,-weather.y*.64));
-        vec3 coat = landscape * (.012+.24*rim);
-        coat += vec3(1.,.95,.91)*(.05*smoothstep(.07,.21,h)*(1.-smoothstep(.21,.44,h)));
-        outgoingLight += (coat+.068*rubber*(1.-.85*night))*max(0.,vPbr.z);
-        outgoingLight += landscape*.07*max(0.,-vPbr.z);
-        outgoingLight += landscape * (.31+.24*rim)*step(.6,vPbr.y)*(1.-frozen);
-        #include <opaque_fragment>
-      `,
-        )
+    reflectToy(shader, optics.toySky, optics.trees)
   }
   return material
 }
 
-function lens(material) {
-  material.customProgramCacheKey = () => 'aurora'
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
-      vec3 mirror = inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-      float h = mirror.y;
-      float peaks = .10+.034*sin(mirror.x*18.0)+.019*cos(mirror.x*37.0);
-      vec3 landscape = mix(vec3(.78,.88,1.),vec3(.14,.41,.92),smoothstep(.1,.8,h));
-      landscape *= mix(.13,1.0,smoothstep(.0,.03,abs(h-peaks)-.085));
-      outgoingLight += mix(vec3(1.,.14,.01),vec3(1.,.72,.13),smoothstep(.1,.35,h))*landscape*.8;
-      outgoingLight += vec3(.95,.86,.64)*smoothstep(.63,.83,h);
-      #include <opaque_fragment>
-    `,
-    )
-  }
-}
-
-function rig(template, surface) {
+function rig(template, surface, coating) {
   const result = makeRig(template)
   const { root } = result
   root.traverse((mesh) => {
     if (!mesh.isMesh) return
     if (mesh.material.name === 'Finish') mesh.material = surface
-    if (mesh.material.name === 'Aurora') lens(mesh.material)
+    if (mesh.material.name === 'Aurora' || mesh.material.name === 'Lacquer')
+      mesh.material = coating(mesh.material)
     if (mesh.material.map) mesh.material.map.anisotropy = 8
     mesh.receiveShadow = true
     mesh.castShadow = mesh.material === surface
@@ -196,16 +153,30 @@ export function createJumper(sky, terrain) {
     joints = {}
   const color = sky.bounceTint.value.set('#f32418')
   const deck = new T.Color()
+  const initialTrees = terrain.obstacles.filter((o) => o[2] === 'pine')
   const optics = {
     pattern: { value: 0 },
     wear: { value: 0 },
     frostLoad: { value: 0 },
-    trees: { value: Array.from({ length: 6 }, () => new T.Vector3(0, 0, 0.1)) },
-    night: sky.night,
-    weather: sky.weather,
-    daylight: sky.daylight,
+    toySky: sky.toySky,
   }
-  const initialTrees = terrain.obstacles.filter((o) => o[2] === 'pine')
+  if (terrain.endless || initialTrees.length)
+    optics.trees = { value: Array.from({ length: 6 }, () => new T.Vector3(0, 0, 0.1)) }
+  // Keep GLB source materials pristine for Skistua and other live rigs.
+  const coatings = new WeakMap()
+  function coating(source) {
+    if (!coatings.has(source)) {
+      const material = source.clone()
+      const [roughness, metalness] = toyFinish('', source)
+      Object.assign(material, { roughness, metalness })
+      material.customProgramCacheKey = () => (optics.trees ? 'toy-coating-trees' : 'toy-coating')
+      material.onBeforeCompile = (shader) => reflectToy(shader, sky.toySky, optics.trees)
+      coatings.set(source, material)
+    }
+    const material = coatings.get(source)
+    material.color.copy(source.color)
+    return material
+  }
   const surface = finish(color, deck, optics)
   function polish(r, frames, post) {
     let load = 0
@@ -218,6 +189,7 @@ export function createJumper(sky, terrain) {
       0.92,
       0.76 * load + 0.16 * sky.weather.value.z + (r.status === 'crash' ? 0.7 * Math.min(1, post) : 0),
     )
+    if (!optics.trees) return
     // Reproject the six closest pine crowns into a local reflection probe.
     const d = (o) => (o[0] - r.x) ** 2 + (o[1] - r.s) ** 2
     const nearby = terrain.endless ? terrain.trees : initialTrees
@@ -264,10 +236,10 @@ export function createJumper(sky, terrain) {
       // the light rig are reused for every subsequent configuration.
       band.removeFromParent()
       custom?.root.traverse((mesh) => mesh.geometry?.dispose())
-      custom = rig(batch(gear.template(outfit), outfit), surface)
+      custom = rig(batch(gear.template(outfit), outfit), surface, coating)
       signature = key
     }
-    const next = outfit ? custom : (rigs[index] ??= rig(templates[index], surface))
+    const next = outfit ? custom : (rigs[index] ??= rig(templates[index], surface, coating))
     if (current === next) return
     if (current) root.remove(current.root)
     current = next

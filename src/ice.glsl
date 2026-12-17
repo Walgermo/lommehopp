@@ -7,7 +7,12 @@ vec3 reflected=reflect(-V,N);
 float glint=max(.0,dot(reflected,daylight));
 float grazing=pow(1.-clamp(dot(N,V),0.,1.),3.);
 outgoingLight+=vec3(.13,.237,.31)*swept*(grazing+faces*.16)*(1.-night*.72);
-outgoingLight+=sunlit*vec3(1.,.91,.748)*(.08+.48*swept)*pow(glint,26.+swept*63.);
+// The cut face takes a narrower highlight than the loose powder above it.
+float burnished=compact*smoothstep(.01,.22,abs(wall))*(1.-swept);
+float powder=clamp(fluff+rim,0.,1.)*(1.-compact)*(1.-swept);
+float backlight=clamp(.5-.5*dot(V,daylight),0.,1.);
+outgoingLight+=vec3(.11,.12,.14)*powder*backlight*backlight*sunlit*(1.-.85*night);
+outgoingLight+=sunlit*vec3(1.,.91,.748)*(.08+.48*swept+.18*burnished)*pow(glint,26.+swept*63.+burnished*50.-powder*14.);
 outgoingLight+=vec3(.038,.060,.112)*(1.-sunlit)*(.53+.52*wind);
 if(night>.5)outgoingLight-=vec3(.038,.060,.112)*(1.-sunlit)*(.53+.52*wind)*.83;
 vec3 high=max(outgoingLight-.69,vec3(0.));

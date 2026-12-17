@@ -355,6 +355,7 @@ export async function makeView(canvas, history = pisteHistory()) {
     uniforms.daylight.value.set(0.76, 0.52, -0.36).normalize()
     uniforms.solar.value.copy(uniforms.daylight.value)
   }
+  uniforms.toySky.capture(sky.rotation.y)
   const sun = new T.DirectionalLight(light, power)
   sun.castShadow = !evening || tier === 2
   sun.shadow.mapSize.setScalar(mobile || tier === 0 ? 1024 : 2048)
@@ -369,7 +370,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   const wave = park(scene, mobile || tier === 0, evening)
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
   const spray = powder(scene, mobile || tier === 0, evening)
-  const rider = createJumper({ ...uniforms, daylight: { value: direction } }, { obstacles: [] })
+  const rider = createJumper(uniforms, { obstacles: [] })
   let outfitChanged = true
   window.addEventListener('wardrobechange', () => {
     outfitChanged = true
@@ -432,6 +433,7 @@ export async function makeView(canvas, history = pisteHistory()) {
     const grade = air
       ? lerp(r.launchTilt, Math.atan(slope(length)), ease(r.flight, 0, 1.25))
       : Math.atan(slope(s))
+    uniforms.toySky.snowNormal.value.set(0, cos(grade), sin(grade))
     // Keep the boots over the simulated contact point in either direction.
     const stance = 0.32 * lerp(cos(yaw), 1, soar)
     pivot.position.set(

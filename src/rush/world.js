@@ -3,14 +3,16 @@ import { horizon } from '../alpine.js'
 import { makeSky } from '../sky.js'
 import noise from '../noise.glsl?raw'
 import { populate } from './world-props.js'
+import { frozenLight, pisteLight } from './snow-light.js'
 import { snowBed, closeSnow, relief } from './snow-bed.js'
 
 const light = new T.Vector3(-0.71, 0.56, -0.35).normalize()
 
 // Keep the surface stationary in world space as strips change resolution.
 // Vertex colour carries ice, soft snow and bedrock coverage respectively.
-function snow(bed) {
+function snow(bed, tier) {
   const mat = new T.MeshLambertMaterial({ vertexColors: true })
+  if (tier) mat.defines = { PISTE_LIGHT: 1 }
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.tracks = { value: bed.map }
     shader.uniforms.trackFocus = bed.focus
@@ -33,6 +35,7 @@ function snow(bed) {
       noise +
       library +
       shader.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + frozenLight)
         .replace(
           '#include <color_fragment>',
           `
@@ -40,7 +43,8 @@ function snow(bed) {
       vec2 patchOffset=vec2(p.x,-p.y)-patchOrigin;
       if(vColor.b>=0. && all(greaterThan(patchOffset,vec2(.22))) && all(lessThan(patchOffset,vec2(9.78,13.78))))discard;
       float broad=fb3(p*vec2(.19,.34));
-      float crust=valueNoise(p*vec2(1.7,4.1)+broad);
+      vec3 crustField=valueNoiseD(p*vec2(1.7,4.1)+broad);
+      float crust=crustField.x;
       float dust=1.-smoothstep(.014,.08,max(length(dFdx(p)),length(dFdy(p))));
       float grit=valueNoise(R*p*35.);
       float ice=smoothstep(.14,.81,vColor.r+.25*(broad-.5));
@@ -50,7 +54,8 @@ function snow(bed) {
       vec3 glass=mix(vec3(.38,.63,.83),vec3(.70,.88,.99),.43*broad+.37*crust);
       vec3 cliff=mix(vec3(.05,.08,.13),vec3(.38,.48,.57),broad);
       vec3 albedo=mix(snow,glass,ice);
-      albedo=mix(albedo,cliff,smoothstep(.25,.74,vColor.b+.42*(broad-.5)));
+      float rock=smoothstep(.25,.74,vColor.b+.42*(broad-.5));
+      albedo=mix(albedo,cliff,rock);
 
       // Dye in the snow, aligned with all of the two-metre starting slots.
       if(abs(p.x)<22. && abs(p.y)<3.){
@@ -62,6 +67,7 @@ function snow(bed) {
         albedo=mix(albedo,vec3(.94,.06,.018),(.62+.25*crust)*stripe);
       }
       vec3 grooveNormal=vec3(0.);
+      float compressed=0.;
       float visibility=1.-smoothstep(43.,62.,abs(p.y+trackFocus));
       if(visibility>0. && abs(p.x)<67. && ice<.99){
         vec2 uv=snowUV(p);
@@ -70,6 +76,9 @@ function snow(bed) {
         float ds=heightOffset(uv+vec2(0.,spacing.y))-heightOffset(uv-vec2(0.,spacing.y));
         float influence=visibility*(1.-ice);
         grooveNormal=vec3(-dx*7.5,0.,ds*4.)*influence;
+        // Only the cut side of a steep track wall is burnished. Raised
+        // powder on its outside stays loose even at the same gradient.
+        compressed=smoothstep(.001,.014,-level)*smoothstep(.001,.035,dot(grooveNormal,grooveNormal));
         albedo=mix(albedo,vec3(.19,.36,.60),min(.81,max(0.,-level)*19.)*influence);
         shade+=min(.20,max(0.,level)*5.6)*influence;
       }
@@ -80,12 +89,20 @@ function snow(bed) {
           '#include <normal_fragment_begin>',
           `
           #include <normal_fragment_begin>
+          #ifdef PISTE_LIGHT
+            // The same crust noise supplies filtered, world-anchored facets.
+            grooveNormal.xz-=crustField.yz*vec2(.028,.067)*dust*(1.-rock);
+          #endif
           normal=normalize(normal+mat3(viewMatrix)*grooveNormal);`,
         )
         .replace(
           '#include <opaque_fragment>',
           `
-      outgoingLight+=vec3(.23,.30,.43)*(ice*.32+max(0.,grit-.84)*dust);
+      #ifdef PISTE_LIGHT
+        ${pisteLight}
+      #else
+        outgoingLight+=vec3(.23,.30,.43)*(ice*.32+max(0.,grit-.84)*dust);
+      #endif
       #include <opaque_fragment>`,
         )
   }
@@ -142,7 +159,7 @@ function shoreline(xs, end, positions, docks) {
   return mesh
 }
 
-function slopes(root, course, mobile) {
+function slopes(root, course, mobile, tier) {
   const strips = []
   // Extend the ridges into broad coastal shoulders beyond the playable area.
   function elevation(x, s) {
@@ -194,7 +211,7 @@ function slopes(root, course, mobile) {
   const beds = []
   function addBed() {
     const bed = snowBed(course)
-    bed.material = snow(bed)
+    bed.material = snow(bed, tier)
     bed.patch = closeSnow(root, bed.material, geo, cols, start, mobile)
     beds.push(bed)
     return bed
@@ -291,7 +308,7 @@ export function createWorld(scene, course, renderer, tier) {
   backdrop.children.find((mesh) => mesh.material.uniforms.mirrored).visible = false
   // Fill only the pixels still visible beyond terrain, riders and water.
   backdrop.children.find((mesh) => mesh.geometry.type === 'SphereGeometry').renderOrder = 6
-  const terrain = slopes(root, course, mobile)
+  const terrain = slopes(root, course, mobile, tier)
   const props = populate(root, course, mobile, terrain.elevation)
   function update(s, time, x = 0, y, riders = [], index = 0) {
     terrain.show(s, time, x, riders, index)

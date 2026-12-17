@@ -138,6 +138,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const n = name === 'natt'
     sky.setNight(n, index)
     skyUniforms.weather.value.set(cloud, dusk, snow)
+    skyUniforms.toySky.capture()
     sun.color.setHex(light)
     sun.intensity = power
     hemi.color.setHex(ambient)
@@ -235,9 +236,11 @@ export function makeScene(canvas, jump = false, mountain) {
       if (!jump) skiPitch += 0.19 * r.trim
       skiY += min(0.085, max(0, 0.5 * (nose + heel) - ground))
     }
+    const [slopeX, slopeS] = slope(x, s)
+    skyUniforms.toySky.snowNormal.value.set(-slopeX, 1, slopeS).normalize()
     if (jump && air > 0 && r.took && s > EDGE + 2 && air < 0.45) {
       // Do not let the pitched shovel or heel dip through the landing.
-      const contact = Math.atan(slope(x, s)[1])
+      const contact = Math.atan(slopeS)
       skiPitch = contact + (pitch - contact) * ease(air / 0.45)
     }
     const fall = crash && !hard ? ease(post * 2.9) : 0

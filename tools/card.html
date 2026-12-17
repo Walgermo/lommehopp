@@ -33,6 +33,7 @@
       scene.add(sun, new T.HemisphereLight(0xa5ceff, 0xb7d2ff, 2.4))
       scene.fog = new T.FogExp2(0xb5cee8, 0.012)
       const { uniforms } = makeSky(renderer)
+      uniforms.toySky.capture()
       const sky = horizon(scene, false, uniforms)
       const { parts } = piste(scene, false, mountain, uniforms)
       const forest = scenery(scene, false, mountain)

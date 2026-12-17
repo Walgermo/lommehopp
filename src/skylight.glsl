@@ -3,8 +3,16 @@ uniform float seconds;
 uniform vec3 solar,lunar;
 uniform vec2 radii;
 uniform sampler2D scatterMap;
+#ifdef TOY_SKY
+uniform mat3 domeRotation;
+#endif
 void main(){
- vec3 d=normalize(p);
+ #ifdef TOY_SKY
+   vec2 oct=.5*vec2(p.x+p.y,p.x-p.y);
+   vec3 d=domeRotation*normalize(vec3(oct.x,1.-abs(oct.x)-abs(oct.y),oct.y));
+ #else
+   vec3 d=normalize(p);
+ #endif
  float px=max(length(dFdx(d)),length(dFdy(d)));
  float theta=acos(clamp(dot(normalize(d.xz),normalize(daylight.xz)),-1.,1.));
  float mu=clamp(dot(d,daylight),-1.,1.);

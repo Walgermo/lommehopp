@@ -83,7 +83,7 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     world = createWorld(scene, course, renderer, tier)
     water = createWater(scene, course)
     ice = createIce(scene, course)
-    models = createRiders(scene, course)
+    models = createRiders(scene, course, world.sky)
   }
   function drawSplit(state) {
     if (!split) {

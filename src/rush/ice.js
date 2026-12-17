@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { frozenLight } from './snow-light.js'
 import { inletBuoys } from './inlets.js'
 import noise from '../noise.glsl?raw'
 
@@ -54,7 +55,8 @@ const frost = `
 // Reflect the existing fjord atlas without sampling the active water mirror pass.
 const sheen = `
   vec3 eye=normalize(cameraPosition-shelf);
-  vec3 ray=reflect(-eye,normalize(vec3(.018*(glass-.5),1.,.035*(drift-.5))));
+  vec3 sheetNormal=normalize(vec3(.018*(glass-.5),1.,.035*(drift-.5)));
+  vec3 ray=reflect(-eye,sheetNormal);
   vec3 sky=mix(vec3(.70,.82,1.),vec3(.13,.33,.59),smoothstep(0.,.81,ray.y));
   float u=atan(ray.x,-ray.z)/3.6+.5;
   if(hasPeaks && u>.0 && u<1.){
@@ -68,6 +70,11 @@ const sheen = `
   float film=(1.-rime*.9)*(1.-.5*rind)*step(0.,toRim);
   float grazing=pow(1.-clamp(abs(eye.y),0.,1.),3.);
   outgoingLight=mix(outgoingLight,sky,film*(.16+.57*grazing));
+  #if NUM_DIR_LIGHTS > 0
+    float roughness=mix(.23,.55,min(1.,rime+.55*cut+.35*rind));
+    float sun=frozenGlint(mat3(viewMatrix)*sheetNormal,geometryViewDir,directLight.direction,roughness);
+    outgoingLight+=directLight.color*film*sun;
+  #endif
   outgoingLight+=vec3(.025,.18,.2)*rind;
 `
 
@@ -143,6 +150,7 @@ export function createIce(scene, course) {
       varying +
       'uniform sampler2D peaks;uniform bool hasPeaks;\n' +
       shader.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + frozenLight)
         .replace('#include <color_fragment>', frost)
         .replace('#include <opaque_fragment>', sheen + '\n#include <opaque_fragment>')
   }

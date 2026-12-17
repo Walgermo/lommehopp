@@ -184,7 +184,9 @@ export const relief = `
   vec2 snowUV(vec2 p){return vec2(.5,0.)+spacing*(vec2(${SX}.,-${SS}.)*p+.5);}
   float heightOffset(vec2 uv){
     vec2 groove=texture2D(tracks,uv).rg*.255;
-    return groove.r>0. ? -groove.r : groove.g;
+    // Filtering mixes a cut and its raised lip at the wall. Fade the lip
+    // over the first 12 mm of the cut so a trace of red cannot erase it.
+    return groove.g*(1.-smoothstep(0.,.012,groove.r))-groove.r;
   }`
 
 // A travelling subdivision of the original terrain, with the same triangle

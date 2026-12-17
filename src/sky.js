@@ -1,3 +1,4 @@
+import { toySky } from './toy-reflection.js'
 import * as T from 'three'
 import records from './sky.json'
 import scatter from './scattering.glsl?raw'
@@ -14,6 +15,7 @@ export function makeSky(renderer) {
     radii: { value: new T.Vector2() },
     scatterMap: { value: null },
   }
+  uniforms.toySky = toySky(renderer, uniforms)
   const maps = []
   function setNight(n, i = +n) {
     const { sun, moon } = records[i]
