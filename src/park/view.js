@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { compression, landingLoad } from './snow.js'
+import { powder } from './powder.js'
 import { spectators } from './spectators.js'
 import { horizon, rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
@@ -7,7 +9,8 @@ import { makeSky } from '../sky.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { storage } from '../storage.js'
-import { tiers } from '../graphics.js'
+import { floodlights } from './lighting.js'
+import { skies, tiers } from '../graphics.js'
 import noise from '../noise.glsl?raw'
 import { height, slope, lips, length, HZ } from './physics.js'
 
@@ -48,8 +51,10 @@ function piste(scene) {
   g.computeVertexNormals()
   const mat = new T.MeshLambertMaterial()
   const track = { value: new T.Vector2() }
+  const landings = lips.map(() => new T.Vector3())
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.skier = track
+    shader.uniforms.landings = { value: landings }
     shader.uniforms.lips = { value: new T.Vector3(...lips) }
     shader.uniforms.finishLine = { value: length }
     shader.vertexShader =
@@ -60,19 +65,23 @@ function piste(scene) {
       )
     shader.fragmentShader =
       noise +
-      '\nvarying vec2 snowUV;uniform vec2 skier;uniform vec3 lips;uniform float finishLine;\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
+      '\nvarying vec2 snowUV;uniform vec2 skier;uniform vec3 lips;uniform vec3 landings[3];uniform float finishLine;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `
     vec2 p=snowUV;
     float d=abs(p.x),s=p.y;
     float soft=fb3(p*vec2(.71,.32)),crust=valueNoise(p*vec2(10.,6.));
-    float px=max(fwidth(p.x),fwidth(p.y));
+    // Limit the comb to resolvable frequencies, especially at grazing angles.
+    float dx=fwidth(p.x),px=max(dx,fwidth(p.y));
+    float comb=p.x*88.+.22*crust;
+    float groom=1.-smoothstep(.011,.041,dx);
     float grit=valueNoise(R*p*73.);
     float powder=smoothstep(2.25,3.8,d+.32*soft);
-    float ridge=cos(p.x*88.+.38*crust)*(1.-smoothstep(.009,.049,fwidth(p.x)));
+    groom*=1.-powder;
     float shade=.83+.12*soft+.056*crust+.16*(grit-.5)*(1.-smoothstep(.009,.046,px));
-    shade+=.06*ridge*(1.-powder);
+
     vec3 snow=mix(vec3(.88,.948,1.),vec3(.69,.81,.97),powder)*shade;
 
     // Blue course dye, countdown chevrons, a bright lip and chequered finish.
@@ -87,18 +96,51 @@ function piste(scene) {
     snow=mix(snow,blue,max(side,arrow)*(.66+.21*crust));
     snow=mix(snow,red,stripe*(1.-powder)*(.8+.2*crust));
     if(abs(s-finishLine)<.8 && d<2.3) snow*=.25+.75*mod(floor(p.x*2.5)+floor((s-finishLine)*2.5),2.);
-    float groove=1.-smoothstep(.035,.071,abs(d-.105));
-    float trail=smoothstep(-.8,.6,skier.x-s)*exp(-skier.y*2.);
+    // Preserve previous tracks while airborne. Each takeoff leaves a gap
+    // up to the measured touchdown, even if the player later tumbles.
+    float track=smoothstep(-.15,.12,skier.x-s)*smoothstep(-.28,.1,s);
+    float dent=0.,slide=0.;
+    for(int i=0;i<3;i++){
+      vec3 hit=landings[i];
+      float z=s-hit.x;
+      track*=1.-smoothstep(-.08,.12,s-lips[i])*(1.-smoothstep(-.17,.17,z));
+      dent+=hit.y*(1.-smoothstep(.25,2.4,abs(z-.52)));
+      slide+=smoothstep(-.2,.15,z)*(1.-smoothstep(-1.,0.,z-hit.z))*step(.1,hit.z);
+    }
+    // Collapsed bed and displaced edge, inspired by glsl-studies ice/10.
+    float width=.196+.092*dent+slide*(.27+.07*sin(s*2.4))+.052*(crust-.5);
+    float edge=d-width;
+    float bank=(1.-smoothstep(.012,.084+.08*dent,abs(edge-.036)))*track;
+    float bed=(1.-smoothstep(-.044,.018,edge))*track;
+    float grooves=(1.-smoothstep(.032,.085,abs(d-.102)))*(1.-slide);
+    groom*=1.-bed;
     float contact=max(0.,1.-length(vec2(p.x*2.2,(s-skier.x)*.72)));
-    snow*=1.-exp(-skier.y*4.)*.57*contact-.22*groove*trail;
+    snow*=1.-exp(-skier.y*4.)*.55*contact-bed*(.087+.105*grooves+.13*dent+.16*slide);
+    snow+=vec3(.14,.17,.19)*bank*(.38+crust+.5*dent);
+    snow*=1.+groom*(.062*cos(comb)+.019*cos(2.*comb));
     diffuseColor.rgb=snow;
   `,
-      )
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
+        // Tilt the actual lighting normal across comb ribs and packed edges.
+        float flank=.22*groom*sin(comb)+.31*sign(p.x)*bank*sign(edge-.036);
+        normal=normalize(normal+viewMatrix[0].xyz*flank);
+        `,
+        )
   }
   const mesh = new T.Mesh(g, mat)
   mesh.receiveShadow = true
   scene.add(mesh)
-  return track.value
+  return (r) => {
+    track.value.set(r.s, r.air)
+    for (let i = 0; i < landings.length; i++) {
+      const hit = r.landings[i]
+      if (hit) landings[i].set(hit.s, landingLoad(hit), hit.skid)
+      else landings[i].set(length + 100, 0, 0)
+    }
+  }
 }
 
 function flagMap() {
@@ -121,7 +163,7 @@ function flagMap() {
   return map
 }
 
-function park(scene, mobile) {
+function park(scene, mobile, evening) {
   const random = rng(116)
   const { fir, leaves, depth, trunk, distantTrunk, wood, time } = forestKit(mobile, {})
   const close = fir(false, mobile),
@@ -187,6 +229,7 @@ function park(scene, mobile) {
         a - 0.49,
       )
   }
+  const illuminate = evening && floodlights(scene, snowLevel, add, box, post, mobile)
   for (const { g, items } of groups.values()) {
     const trees = g === close || g === far
     const mesh = new T.InstancedMesh(
@@ -202,48 +245,10 @@ function park(scene, mobile) {
     mesh.castShadow = mesh.receiveShadow = g !== far && g !== distantTrunk
     scene.add(mesh)
   }
-  return (t) => {
+  return (t, s) => {
+    if (illuminate) illuminate(s)
     time.value = t
     for (const update of cloth) update(t)
-  }
-}
-
-// Ski tails throw a continuous wake. Impacts open a much wider fan of snow
-// that travels forward with a fraction of the rider's momentum.
-function powder(scene) {
-  const random = rng(380),
-    count = 450
-  const cloud = new T.InstancedMesh(
-    new T.IcosahedronGeometry(1, 0),
-    new T.MeshLambertMaterial({ color: 0xf5fcff, emissive: 0x444f61 }),
-    count,
-  )
-  cloud.frustumCulled = false
-  scene.add(cloud)
-  const temp = new T.Object3D()
-  const specs = Array.from({ length: count }, () => [random(), random(), random(), random()])
-  return (r) => {
-    const since = (r.tick - r.landedAt) / HZ
-    let n = 0
-    for (let i = 0; i < count; i++) {
-      const [u, v, w, b] = specs[i]
-      const burst = i >= 198
-      const age = burst ? since - u * 0.1 : (r.tick / HZ + u) % 0.41
-      if ((burst && !(age >= 0 && age < 0.76)) || (!burst && (age < r.flight || age > r.tick / HZ))) continue
-      const force = burst ? (r.crash ? 1.42 : 1) : r.crash ? 1.38 : r.flight ? 0.99 : 0.68
-      const s0 = r.s - r.v * age - (burst ? 0.78 * w : 0.91)
-      const s = s0 + r.v * age * (burst ? 0.2 + 0.69 * w : 0.25 * w)
-      const y = height(s0) + 0.048 + (v * 6 * force - 6 * age) * age
-      if (y < height(s)) continue
-      const radius = (0.012 + 0.056 * b) * min(1, force + 0.16) * max(0, 1 - age / (burst ? 0.76 : 0.41))
-      temp.position.set((w - 0.5) * (0.34 + age * force * 4), y, -s)
-      temp.scale.set(radius, radius, radius * 1.8)
-      temp.rotation.x = age * 8
-      temp.updateMatrix()
-      cloud.setMatrixAt(n++, temp.matrix)
-    }
-    cloud.count = n
-    cloud.instanceMatrix.needsUpdate = true
   }
 }
 
@@ -299,35 +304,53 @@ function twinTips(ski) {
 export async function makeView(canvas) {
   const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const choice = tiers.indexOf(storage.getItem('graphics'))
+  const params = new URLSearchParams(location.search)
+  const choice = tiers.indexOf(params.get('grafikk') || storage.getItem('graphics'))
   const tier = choice < 0 ? (mobile ? 0 : 1) : choice
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const cam = new T.PerspectiveCamera(43, 1, 0.07, 5700)
   const scene = new T.Scene()
-  scene.fog = new T.FogExp2(0xc4d6ee, 0.021)
-  const { uniforms } = makeSky(renderer)
+  const stored = storage.getItem('light')
+  const skyName = params.has('natt')
+    ? 'natt'
+    : params.has('dag')
+      ? 'sol'
+      : params.get('vaer') || (stored === 'night' ? 'natt' : stored)
+  const evening = skyName === 'natt' || skyName === 'blaatime'
+  const [index, light, power, ambient, bounce, fill, haze, density, cloud, dusk, snow] = Object.hasOwn(
+    skies,
+    skyName,
+  )
+    ? skies[skyName]
+    : skies.sol
+  scene.fog = new T.FogExp2(haze, Math.max(0.018, density))
+  const { uniforms, setNight } = makeSky(renderer)
+  setNight(skyName === 'natt', index)
+  uniforms.quality.value = tier
   const sky = horizon(scene, mobile || tier === 0, uniforms)
   sky.rotation.y = 1.66
   sky.children[0].renderOrder = 5
-  uniforms.weather.value.set(0.01, 0.24, 0)
-  uniforms.daylight.value.set(0.76, 0.52, -0.36).normalize()
-  uniforms.solar.value.copy(uniforms.daylight.value)
-  const sun = new T.DirectionalLight(0xffdfb7, 3.75)
-  sun.castShadow = true
+  uniforms.weather.value.set(cloud, dusk, snow)
+  if (!evening) {
+    uniforms.daylight.value.set(0.76, 0.52, -0.36).normalize()
+    uniforms.solar.value.copy(uniforms.daylight.value)
+  }
+  const sun = new T.DirectionalLight(light, power)
+  sun.castShadow = !evening || tier === 2
   sun.shadow.mapSize.setScalar(mobile || tier === 0 ? 1024 : 2048)
   Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 1, far: 90 })
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias = -0.00014
   sun.shadow.normalBias = 0.021
   sun.shadow.radius = 2
-  scene.add(sun, sun.target, new T.HemisphereLight(0xadcfff, 0xfff2ff, 1.97))
+  scene.add(sun, sun.target, new T.HemisphereLight(ambient, bounce, evening ? fill + 0.44 : fill))
   const direction = uniforms.daylight.value.clone().applyAxisAngle(new T.Vector3(0, 1, 0), sky.rotation.y)
   const track = piste(scene)
-  const wave = park(scene, mobile || tier === 0)
+  const wave = park(scene, mobile || tier === 0, evening)
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
-  const spray = powder(scene)
+  const spray = powder(scene, mobile || tier === 0, evening)
   const rider = createJumper({ ...uniforms, daylight: { value: direction } }, { obstacles: [] })
   let outfitChanged = true
   window.addEventListener('wardrobechange', () => {
@@ -342,8 +365,10 @@ export async function makeView(canvas) {
   pivot.add(rider.root)
   scene.add(pivot)
   const contacts = [
+    new T.Vector3(0, 0.1, 1.06),
     new T.Vector3(0, 0.005, 0.76),
     new T.Vector3(0, 0.03, -1.26),
+    new T.Vector3(0, 0.19, -1.59),
     new T.Vector3(0, 1.53, -0.97),
     new T.Vector3(0, 1.24, -1.19),
   ]
@@ -376,12 +401,16 @@ export async function makeView(canvas) {
     const { s, y, air, pitch, yaw, crash } = r
     const t = phase === 'ready' ? time : r.tick / HZ
     const touch = (r.tick - r.landedAt) / HZ
-    const shock = touch >= 0 ? max(0, 1 - touch * 3) ** 2 : 0
+    const shock = compression(r)
     const soar = ease(air, 0, 0.96)
     const tumble = ease(crash, 0, 0.23) * ease(touch, 0, 0.08)
     const tuck = min(1, abs(r.flipRate) * 0.85 + abs(r.spinRate) * 0.31)
-    rider.pose(soar * 0.24 * sin(yaw), soar * tuck, t, shock)
-    stretch(soar, tuck, tumble, t)
+    // Load the boots in the curvature leading up to each takeoff, then
+    // unload at the lip. Preserve full control of the rotation in the air.
+    const toLip = lips[r.results.length] - s
+    const preload = !air && toLip > 0 ? ease(toLip, 0, 2.2) * (1 - ease(toLip, 4, 10)) : 0
+    rider.pose(soar * 0.24 * sin(yaw), soar * tuck, t, shock + 0.65 * preload)
+    stretch(soar, tuck, tumble + shock * 0.32, t)
     pivot.rotation.set(pitch, yaw, 0.67 * tumble * sin(crash * 7), 'XYZ')
     // Centre the somersault at the hips, with exact ski contact at rest.
     const grade = air
@@ -404,10 +433,10 @@ export async function makeView(canvas) {
       }
       pivot.position.y += rise
     }
-    track.set(s, air)
-    wave(t)
+    track(r)
+    wave(t, s)
     cheer(r, touch, reduced.matches)
-    spray(r)
+    spray(r, canvas.height)
     const start = 1 - ease(s, 0, 20)
     const portrait = 1 - ease(cam.aspect, 0.5, 1.25)
     const flying = ease(air, 0, 7)

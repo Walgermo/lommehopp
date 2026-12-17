@@ -58,6 +58,7 @@ export function createRun() {
     flipRelease: 0,
     spinRelease: 0,
     landedAt: -HZ,
+    landings: [],
     pitchError: 0,
     yawError: 0,
     launchTilt: 0,
@@ -100,7 +101,11 @@ function ski(r) {
   }
   r.y = height(r.s)
   r.vy = slope(r.s) * r.v
-  if (r.crash > 0) r.crash = max(0, r.crash - DT)
+  if (r.crash > 0) {
+    const contact = r.landings.at(-1)
+    contact.skid = r.s - contact.s
+    r.crash = max(0, r.crash - DT)
+  }
   const rest = r.crash ? (r.crash / tumbleTime) ** 2 : max(0, 1 - (r.tick - r.landedAt) / 20) ** 2
   r.pitch = r.basePitch + atan(slope(r.s)) + r.pitchError * rest
   r.yaw = r.baseYaw + r.yawError * rest
@@ -208,6 +213,19 @@ function land(r, flips, spins) {
   r.basePitch += tau * (flips - (crash ? 1 : 0))
   r.pitchError = r.pitch - r.basePitch - atan(slope(r.s))
   r.yawError = r.yaw - r.baseYaw
+  // Keep the normal impact before snapping velocity to the runout. The
+  // contact patch and ballistic spray use the same sub-tick touchdown.
+  const grade = slope(r.s)
+  const closing = max(0, grade * r.v - r.vy)
+  const rewind = min(DT, -r.air / max(0.001, closing))
+  r.landings.push({
+    s: r.s - rewind * r.v,
+    time: r.tick * DT - rewind,
+    v: r.v,
+    impact: closing / Math.hypot(1, grade),
+    crash,
+    skid: 0,
+  })
   r.landedAt = r.tick
   r.y = height(r.s)
   r.vy = slope(r.s) * r.v

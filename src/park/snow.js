@@ -1,0 +1,50 @@
+import { HZ, height, slope } from './physics.js'
+
+const { min, max, sin, exp } = Math
+
+// Drive both the body and the displaced snow from the normal velocity,
+// not downhill speed. The compression peaks ~85 ms after contact.
+export function landingLoad(landing) {
+  return min(1.4, landing.impact / 15 + (landing.crash ? 0.22 : 0))
+}
+
+export function compression(r) {
+  const landing = r.landings.at(-1)
+  if (!landing || r.air) return 0
+  const x = (r.tick / HZ - landing.time) / 0.085
+  return min(1, landingLoad(landing) * x * exp(1 - x))
+}
+
+// Recover each emission site from the simulation clock. No history tied to
+// render FPS. The same particles appear in a photo and as play resumes.
+export function grain(p, r, burst, u, v, w, b) {
+  const time = r.tick / HZ
+  const landing = r.landings.at(-1)
+  const age = burst ? time - (landing?.time ?? -1) - u * 0.095 : (time + u) % 0.37
+  const life = burst ? 0.83 : 0.37
+  if (age < 0 || age >= life || age > time || age < r.flight) return false
+  const side = w < 0.5 ? -1 : 1
+  const speed = burst ? landing.v : r.v
+  const tail = Math.cos(r.baseYaw) < 0 ? 1.21 : 0.75
+  const origin = burst ? landing.s + u * 0.095 * speed + (w - 0.5) * 1.7 : r.s - speed * age - tail
+  // The board must travel far enough for the trailing edge to reach the
+  // pressed snow. A separate burst covers initial contact at the bindings.
+  if (!burst && origin < (landing?.s ?? 0)) return false
+  const skid = landing?.crash && (burst || origin <= landing.s + landing.skid)
+  const pressure = burst ? landingLoad(landing) : skid ? 0.74 : 0.24 + speed * 0.008
+  // Launch vertically relative to the local tangent. Gravity then brings
+  // chips back to the slope rather than letting them pass through a kicker.
+  const along = speed * (burst ? 0.14 + 0.67 * b : 0.08 + 0.3 * b)
+  const s = origin + along * age
+  const lift = pressure * (0.66 + 3.8 * v * v)
+  const y = height(origin) + 0.022 + (slope(origin) * along + lift - 4.905 * age) * age
+  if (y < height(s)) return false
+  const lateral = 0.14 + (skid ? 0.33 : 0.03) * sin(origin * 2.4) + (0.36 + 3.2 * u) * age * pressure
+  p.x = side * lateral
+  p.y = y
+  p.z = -s
+  p.radius = (0.009 + 0.038 * b * b) * min(1, pressure + 0.22) * (1 - age / life)
+  p.age = age
+  p.mist = pressure * (1 - age / life)
+  return true
+}
