@@ -195,10 +195,12 @@ async function exercise(browser, base, { width, height, dpr, top, bottom }) {
     await page.waitForSelector('#private:enabled')
     await targets('#mute, #home', 2)
     await tap('#private')
+    if (await page.isVisible('#rushRegister')) await tap('#rushRegister')
     await page.waitForSelector('#practice')
     await targets('#mute, #menu, #home', 3)
     await tap('#practice')
     await page.waitForSelector('#endPractice')
+    await page.waitForSelector('#count[data-go=true]')
     await thumbs('[data-key]', '[data-key].active', 5, 3)
     await sample('rush', '#left')
     for (const landscape of [false, true]) {

@@ -9,7 +9,7 @@
 
 **Remember the little rubber ski jumper?** You packed a ramp out of snow, lined up the metal ski and let go. Lommehopp brings that Norwegian winter toy to the browser. This time you can lean into a turn, save a landing and watch the whole disaster from a drone.
 
-The game is in Norwegian. Play with a keyboard or touch in a WebGL 2 browser. Pick a public nickname for your first run. No account required.
+The game is in Norwegian. Play with a keyboard or touch in a WebGL 2 browser. Pick a public nickname for your first run. All four solo modes work without a profile. [Fjordrush multiplayer](https://lommehopp.com/fjordrush.html) requires a free player profile.
 
 ## Pick a line
 
@@ -65,15 +65,17 @@ Press **P** to replay, **F** to revisit a crash or **K** to watch highlights. **
 
 </details>
 
-## Fjordrush · local multiplayer preview
+**Triksparken** counts half-turns in both directions. Land a left 180° followed by a right 180° in the same jump to bank a full turn. The piste keeps your tracks until you leave or reload. Choose **Reprise** for the full run or **Høydepunkter** for the three jumps, with the best one in slow motion. Switch between drone, action and side cameras with **C**.
+
+## Fjordrush · multiplayer beta
 
 Race 2–12 jumpers down 1,050 m of mountain in the same browser-based heat. Draft behind someone, steal a line across a cabin roof and slide across the shore ice or aim for open water. The first body to splash down wins, even mid-tumble. A loose ski cannot win the race.
 
 Fjordrush and solo Frikjøring share a 120 Hz ski simulation for carving, takeoff, air control, landing, six-point snow contact and articulated falls. Fjordrush adds drafting, bumps between racers and a two-second recovery on snow. A hard landing compresses the snow under the loaded edge. If you tumble, each body part leaves a mark when it touches down. At speed, a shallow entry lets you skim the surface. Raise the tip with ↓ to stay up or dip it with ↑ for an earlier splash. Once you splash into the fjord, the jumper resurfaces and the loose metal ski sinks. The server times every finish at the same water level.
 
-Run the [local server](#run-locally) and open **Meny → Fjordrush** or `/fjordrush.html`. Create a private room and copy its link, or join a public race with a player profile. Open races use the registered name. Private rooms and split screen welcome guests. The countdown begins when two are ready. The gondola drops you onto the snow before the start signal. You can practice alone while you wait.
+Open [Fjordrush](https://lommehopp.com/fjordrush.html) or run the [local server](#run-locally) and choose **Meny → Fjordrush**. Create a private room and copy its link, or join an open race. Both require a registered profile. The countdown begins when two are ready. The gondola drops you onto the snow before the start signal. You can practice alone while you wait.
 
-**Two players on one keyboard** choose **Delt skjerm** for a side-by-side race. Each player gets a separate camera on the same mountain. Local races run in the browser without a room code. Esc pauses both players. On a rematch, you swap starting lanes and keep your own side of the screen.
+**Two players on one keyboard** choose **Delt skjerm** for a side-by-side race. Each player gets a separate camera on the same mountain. Both players need separate profiles. Player two can enter a private player code or register and copy a new code before leaving the page. The race runs locally after verification. Esc pauses both players. On a rematch, you swap starting lanes and keep your own side of the screen.
 
 | Action | Left player | Right player | Laptop alternative for right player |
 | --- | --- | --- | --- |
@@ -85,7 +87,7 @@ In online rooms, use ← → to steer, Space to jump, ↑ ↓ to adjust pitch an
 
 The crown marks the defending champion. Watch the gaps to the riders ahead and behind. A clean close pass earns style points. Water contact still decides the winner. Finish within 600 ms of the winner as runner-up to trigger a two-rider replay. Automatic replay respects reduced motion. Toggle **Filmatisk farge** in the Fjordrush menu.
 
-Room records last for the session. See [hosting and network setup](SERVER.md#fjordrush).
+Beta rooms live in memory on a single server instance. An invitation or reconnect can fail if routed to another instance. Room records last for the session. See [hosting and network setup](SERVER.md#fjordrush).
 
 ## Meet the jumpers
 
@@ -103,7 +105,7 @@ Open the jumper selector at the start to try all seven designs, from the woolly 
 
 ## Dress your jumper
 
-Open **Skistua** before a run. Drag to rotate the skier. Pinch, scroll or use the magnifying glass to zoom in. Change the suit, helmet, goggles, headlamp, gloves, boots, bindings and skis. Save up to three outfits locally and select **Bruk hopper**. Guests have access to every public course, leaderboard and original outfit.
+Open **Skistua** before a run. Drag to rotate the skier. Pinch, scroll or use the magnifying glass to zoom in. Change the suit, helmet, goggles, headlamp, gloves, boots, bindings and skis. Save up to three outfits locally and select **Bruk hopper**. Guests have access to every solo course, leaderboard and original outfit.
 
 Choose **Meny → Profil** to register using a private player code. Copy it somewhere safe. It is the only way to restore the profile on another device. New verified bests and the wardrobe sync across devices. The first result, three disciplines and three daily goals each unlock a cosmetic color.
 

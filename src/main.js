@@ -1,3 +1,4 @@
+import './drop.css'
 import { setupProfile } from './profile.js'
 import { modeHelp } from './mode-help.js'
 import { cmToEdge, timingPhase, timingResult } from './timing.js'
@@ -97,7 +98,7 @@ if (__RUSH_ENABLED__) {
   const link = $('rushLink')
   link.href = '/fjordrush.html'
   link.removeAttribute('aria-disabled')
-  link.querySelector('.coming').remove()
+  link.querySelector('.coming').textContent = 'Beta'
 }
 modes.find((link) => link.dataset.sport === (free ? 'tur' : sport)).setAttribute('aria-current', 'page')
 if (free || jump) $('modeHelp').innerHTML = modeHelp(jump, free && !endless)
@@ -1495,7 +1496,7 @@ function loop(now) {
     if (!resized) return
     resized = false
     if (innerWidth >= 900 && innerHeight > 540) {
-      scene.draw(r, 'paused', elapsed)
+      scene.draw(r, 'paused', elapsed, 0, false, [], '', 0, 0, null, jump ? null : dropFrame(0, 2.65, quietMotion.matches, true))
     } else {
       scene.draw(r, 'ready', elapsed)
     }
@@ -1713,7 +1714,7 @@ if (import.meta.env.DEV) {
     },
   }
 }
-requestAnimationFrame(loop)
+Promise.resolve(scene.ready).then(() => requestAnimationFrame(loop))
 
 // Moderators view the same 120 Hz reconstruction with the normal replay camera.
 // Never submit, claim a name or overwrite a local best while reviewing a run.

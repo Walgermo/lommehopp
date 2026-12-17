@@ -29,13 +29,13 @@ test('Standalone rooms serve only health and accept only configured browser orig
     await once(peer, 'open')
     peer.send(JSON.stringify({ type: 'join', room: 'new', name: 'Siri' }))
     const welcome = JSON.parse((await once(peer, 'message'))[0])
-    assert.equal(welcome.type, 'welcome')
+    assert.equal(welcome.type, 'profile')
     const invalid = new WebSocket(url, { origin })
     await once(invalid, 'open')
     invalid.send(
-      JSON.stringify({ type: 'join', room: welcome.room, name: 'Siri', token: 'expired', resume: true }),
+      JSON.stringify({ type: 'join', room: 'ABCDEF', name: 'Siri', token: 'expired', resume: true }),
     )
-    assert.equal(JSON.parse((await once(invalid, 'message'))[0]).type, 'error')
+    assert.equal(JSON.parse((await once(invalid, 'message'))[0]).type, 'missing')
   }
 })
 

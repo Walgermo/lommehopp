@@ -152,9 +152,9 @@ test('Leaving before the signal cancels countdown. Reclaiming a slot requires it
   b.peer.close()
   await a.state((m) => m.phase === 'lobby')
   const c = await join('Ola', a.room, 'invalid')
-  assert.notEqual(c.id, b.id)
-  const lobby = await c.state((m) => m.phase === 'lobby')
-  assert.equal(lobby.players.find((p) => p.id === c.id).name, 'Ola-2')
+  assert.equal(c.type, 'error')
+  const lobby = await a.state((m) => m.phase === 'lobby')
+  assert.equal(lobby.players.length, 2)
   assert.equal(lobby.players.find((p) => p.id === b.id).connected, false)
 })
 

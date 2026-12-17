@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { compression, landingLoad } from './snow.js'
+import { compression, landingLoad, pisteHistory } from './snow.js'
+import { positionReplay } from './replay-camera.js'
 import { powder } from './powder.js'
 import { spectators } from './spectators.js'
 import { horizon, rng } from '../alpine.js'
@@ -30,14 +31,18 @@ function snowLevel(x, s) {
     max(0, d - 6) * (0.22 + 0.09 * cos(0.038 * s + 0.05 * x))
   )
 }
-function piste(scene) {
+function piste(scene, history) {
   const xs = [
     -145, -100, -70, -53, -42, -33, -26, -20, -16, -13, -11, -10, -9, -8, -7, -6, -5, -4, -3.5, -3, -2.75, -2,
-    0, 2, 2.75, 3, 3.5, 4, 5, 6, 7, 10, 16,
+    0, 2, 2.75, 3, 3.5, 4, 5, 6, 7, 10, 16, 26, 42, 70, 100, 145,
   ]
   const pos = [],
     idx = []
-  for (let s = -35; s <= length + 35; s += lips.some((l) => abs(l - s) <= 25) ? 0.25 : 0.5) {
+  function spacing(s) {
+    if (s < -35 || s >= length + 35) return 5
+    return lips.some((l) => abs(l - s) <= 25) ? 0.25 : 0.5
+  }
+  for (let s = -150; s <= length + 150; s += spacing(s)) {
     for (const x of xs) {
       const i = pos.length / 3,
         j = i - xs.length
@@ -50,9 +55,12 @@ function piste(scene) {
   g.setIndex(idx)
   g.computeVertexNormals()
   const mat = new T.MeshLambertMaterial()
+  const packed = new T.DataTexture(history.data, history.data.length / 4, 1)
+  packed.minFilter = packed.magFilter = T.LinearFilter
   const track = { value: new T.Vector2() }
   const landings = lips.map(() => new T.Vector3())
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.packedSnow = { value: packed }
     shader.uniforms.skier = track
     shader.uniforms.landings = { value: landings }
     shader.uniforms.lips = { value: new T.Vector3(...lips) }
@@ -65,7 +73,7 @@ function piste(scene) {
       )
     shader.fragmentShader =
       noise +
-      '\nvarying vec2 snowUV;uniform vec2 skier;uniform vec3 lips;uniform vec3 landings[3];uniform float finishLine;\n' +
+      '\nvarying vec2 snowUV;uniform sampler2D packedSnow;uniform vec2 skier;uniform vec3 lips;uniform vec3 landings[3];uniform float finishLine;\n' +
       shader.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -107,15 +115,21 @@ function piste(scene) {
       dent+=hit.y*(1.-smoothstep(.25,2.4,abs(z-.52)));
       slide+=smoothstep(-.2,.15,z)*(1.-smoothstep(-1.,0.,z-hit.z))*step(.1,hit.z);
     }
+    vec3 old=texture2D(packedSnow,vec2(s/finishLine,.5)).rgb;
+    old*=smoothstep(-.1,.1,s)*(1.-smoothstep(finishLine-.1,finishLine+.1,s));
+    float fresh=track*(1.-slide);
+    track=max(track,old.r);
+    dent=max(dent,1.4*old.g);
+    slide=max(slide,old.b);
     // Collapsed bed and displaced edge, inspired by glsl-studies ice/10.
-    float width=.196+.092*dent+slide*(.27+.07*sin(s*2.4))+.052*(crust-.5);
+    float width=.196+.032*old.r+.092*dent+slide*(.27+.07*sin(s*2.4))+.052*(crust-.5);
     float edge=d-width;
     float bank=(1.-smoothstep(.012,.084+.08*dent,abs(edge-.036)))*track;
     float bed=(1.-smoothstep(-.044,.018,edge))*track;
-    float grooves=(1.-smoothstep(.032,.085,abs(d-.102)))*(1.-slide);
+    float grooves=(1.-smoothstep(.032,.085,abs(d-.102)))*(1.-slide*(1.-.7*fresh));
     groom*=1.-bed;
     float contact=max(0.,1.-length(vec2(p.x*2.2,(s-skier.x)*.72)));
-    snow*=1.-exp(-skier.y*4.)*.55*contact-bed*(.087+.105*grooves+.13*dent+.16*slide);
+    snow*=1.-exp(-skier.y*4.)*.55*contact-bed*(.087+.045*old.r+.105*grooves+.13*dent+.16*slide);
     snow+=vec3(.14,.17,.19)*bank*(.38+crust+.5*dent);
     snow*=1.+groom*(.062*cos(comb)+.019*cos(2.*comb));
     diffuseColor.rgb=snow;
@@ -134,6 +148,10 @@ function piste(scene) {
   mesh.receiveShadow = true
   scene.add(mesh)
   return (r) => {
+    if (history.dirty) {
+      packed.needsUpdate = true
+      history.dirty = false
+    }
     track.value.set(r.s, r.air)
     for (let i = 0; i < landings.length; i++) {
       const hit = r.landings[i]
@@ -182,14 +200,14 @@ function park(scene, mobile, evening) {
     if (!groups.has(key)) groups.set(key, { g, items: [] })
     groups.get(key).items.push([temp.matrix.clone(), new T.Color(color)])
   }
-  for (let i = 0; i < 630; i++) {
+  for (let i = 0; i < 840; i++) {
     const s = random() * (length + 100) - 50
-    const x = -9 - random() ** 1.5 * 85
-    if (x > -21 && cos(0.144 * s - 0.93) > 0.02) continue
+    const x = i < 630 ? -9 - random() ** 1.5 * 85 : 11 + random() ** 1.5 * 32
+    if (abs(x) < 21 && cos(0.144 * s - 0.93) > 0.02) continue
     const h = 3.8 + random() * (x < -24 ? 9 : 5.2)
     const y = snowLevel(x, s) - 0.55
     const w = h * (0.63 + random() * 0.28)
-    const distant = x < -26
+    const distant = x < -26 || x > 0
     add(distant ? far : close, white, x, y, s, w, h, w, 0, random() * 6)
     add(distant ? distantTrunk : trunk, white, x, y, s, h, h, h)
   }
@@ -301,7 +319,7 @@ function twinTips(ski) {
   })
 }
 
-export async function makeView(canvas) {
+export async function makeView(canvas, history = pisteHistory()) {
   const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const params = new URLSearchParams(location.search)
@@ -329,7 +347,7 @@ export async function makeView(canvas) {
   const { uniforms, setNight } = makeSky(renderer)
   setNight(skyName === 'natt', index)
   uniforms.quality.value = tier
-  const sky = horizon(scene, mobile || tier === 0, uniforms)
+  const sky = horizon(scene, mobile || tier === 0, uniforms, false, true)
   sky.rotation.y = 1.66
   sky.children[0].renderOrder = 5
   uniforms.weather.value.set(cloud, dusk, snow)
@@ -347,7 +365,7 @@ export async function makeView(canvas) {
   sun.shadow.radius = 2
   scene.add(sun, sun.target, new T.HemisphereLight(ambient, bounce, evening ? fill + 0.44 : fill))
   const direction = uniforms.daylight.value.clone().applyAxisAngle(new T.Vector3(0, 1, 0), sky.rotation.y)
-  const track = piste(scene)
+  const track = piste(scene, history)
   const wave = park(scene, mobile || tier === 0, evening)
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
   const spray = powder(scene, mobile || tier === 0, evening)
@@ -375,7 +393,7 @@ export async function makeView(canvas) {
   const offset = new T.Vector3()
   const target = new T.Vector3()
   let width, heightPx
-  return function draw(r, time, phase, photo) {
+  return function draw(r, time, phase, photo, camera) {
     if (outfitChanged && (phase === 'ready' || (phase === 'run' && !r.tick))) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)
@@ -387,8 +405,6 @@ export async function makeView(canvas) {
       width = innerWidth
       heightPx = innerHeight
       cam.aspect = width / heightPx
-      cam.fov = cam.aspect < 0.8 ? 54 : 43
-      cam.updateProjectionMatrix()
       renderer.setPixelRatio(
         min(
           devicePixelRatio,
@@ -437,28 +453,33 @@ export async function makeView(canvas) {
     wave(t, s)
     cheer(r, touch, reduced.matches)
     spray(r, canvas.height)
-    const start = 1 - ease(s, 0, 20)
-    const portrait = 1 - ease(cam.aspect, 0.5, 1.25)
-    const flying = ease(air, 0, 7)
-    const distance = lerp(8.35, 10.55, portrait) - start * 2.4 + flying * 0.97
-    const lead = lerp(2.15, 0.8, portrait) * (1 - 0.66 * start - 0.52 * flying)
-    const angle = 0.29 + 0.47 * start - 0.07 * flying
-    target.set(0, y + 1.17 - 0.57 * flying - 0.14 * start, -s - lead)
-    cam.position.set(
-      distance * cos(angle),
-      y + 2.28 - 0.47 * flying - 0.72 * start,
-      target.z - distance * sin(angle),
-    )
-    if (!reduced.matches) cam.position.y += shock * (crash ? 0.17 : 0.08) * sin(42 * touch)
-    if (photo) {
-      target.copy(pivot.position)
-      const d = max(5.2, 3.55 / cam.aspect) / photo.zoom
-      const arc = photo.azimuth + angle
-      const range = cos(photo.elevation) * d
-      cam.position.set(range * cos(arc), target.y + d * sin(photo.elevation), target.z - range * sin(arc))
-      cam.position.y = max(cam.position.y, height(-cam.position.z) + 0.35)
+    if (camera) positionReplay(cam, target, r, camera, shock, reduced.matches)
+    else {
+      const start = 1 - ease(s, 0, 20)
+      const portrait = 1 - ease(cam.aspect, 0.5, 1.25)
+      const flying = ease(air, 0, 7)
+      const distance = lerp(8.35, 10.55, portrait) - start * 2.4 + flying * 0.97
+      const lead = lerp(2.15, 0.8, portrait) * (1 - 0.66 * start - 0.52 * flying)
+      const angle = 0.29 + 0.47 * start - 0.07 * flying
+      target.set(0, y + 1.17 - 0.57 * flying - 0.14 * start, -s - lead)
+      cam.position.set(
+        distance * cos(angle),
+        y + 2.28 - 0.47 * flying - 0.72 * start,
+        target.z - distance * sin(angle),
+      )
+      if (!reduced.matches) cam.position.y += shock * (crash ? 0.17 : 0.08) * sin(42 * touch)
+      if (photo) {
+        target.copy(pivot.position)
+        const d = max(5.2, 3.55 / cam.aspect) / photo.zoom
+        const arc = photo.azimuth + angle
+        const range = cos(photo.elevation) * d
+        cam.position.set(range * cos(arc), target.y + d * sin(photo.elevation), target.z - range * sin(arc))
+        cam.position.y = max(cam.position.y, height(-cam.position.z) + 0.35)
+      }
+      cam.fov = cam.aspect < 0.8 ? 54 : 43
+      cam.updateProjectionMatrix()
+      cam.lookAt(target)
     }
-    cam.lookAt(target)
     sky.position.copy(cam.position)
     sky.position.z += 0.33 * s
     sky.userData.seconds.value = t

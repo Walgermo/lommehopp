@@ -30,38 +30,31 @@ Bruk aldri `VITE_` for hemmeligheter. Ikke legg nøkler eller tilknytningsfiler 
 
 Spillerkoden er en privat nøkkel på 32 tilfeldige byte. Serveren avleder en egen HMAC for profilen. Innehaveren av koden kan laste, endre eller slette den. Hold Authorization-headeren ute av logger. Ingen e-post eller Supabase Auth kreves. RLS og manglende klientprivilegier sperrer direktemodifikasjon. Bare spillets server kan oppdatere rekorder etter verifisert omspilling. Skytabellen har én rad per registrert spiller med navn, utstyrsvalg, personlige rekorder og dagsmål, begrenset til 8 KiB JSON. Ingen bilder, modeller, lyd, aktivitetsstrøm eller repriser lastes opp til Supabase.
 
-Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig profiltjeneste fungerer spillet og topplisten videre. Endringer i utstyr forsøkes synkronisert ved ny tilkobling. Resultater som ikke nådde profilen kan fremdeles stå på topplisten.
+Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig profiltjeneste fungerer solospill og topplister videre. Nye spillere kommer ikke inn i Fjordrush. Endringer i utstyr forsøkes synkronisert ved ny tilkobling. Resultater som ikke nådde profilen kan fremdeles stå på topplisten.
 
 ## Fjordrush
 
 `npm start` og `npm run dev` tilbyr spillrom på `/ws/rush`. Åpne [Fjordrush lokalt](http://127.0.0.1:4173/fjordrush.html) i to vinduer for å teste. På et betrodd lokalnett kan du kjøre `HOST=0.0.0.0 DB_PATH=:memory: npm start` etter bygging. Åpne siden via maskinens lokale IP-adresse på port 4173 før du kopierer romlenken. Da kan andre på nettverket nå spillet og API-et.
 
-Én Node-prosess eier alle rommene. Serveren oppdaterer løpet 60 ganger i sekundet og sender løpstilstanden 15 ganger i sekundet. Hver oppdatering kjører to fysikksteg på 1/120 sekund med samme skimotor som i Frikjøring. Serveren beregner målpasseringen mellom stegene. Rom og seiersrekker ligger i minnet, separat fra topplistene for solospill. Ved brudd har samme fane fem sekunder på å koble til igjen. En omstart avslutter løpene.
+Hvert rom tilhører én Node-prosess. Serveren oppdaterer løpet 60 ganger i sekundet og sender løpstilstanden 15 ganger i sekundet. Hver oppdatering kjører to fysikksteg på 1/120 sekund med samme skimotor som i Frikjøring. Serveren beregner målpasseringen mellom stegene. Rom og seiersrekker ligger i minnet, separat fra topplistene for solospill. Ved brudd har samme fane fem sekunder på å koble til igjen. En omstart avslutter løpene.
 
-Åpne løp krever spillerprofil, også ved invitasjon med romkode. Bruk to separate nettleserprofiler til testen. Privatrom og delt skjerm tillater gjester. Etter et lokalt bygg tester `node tools/check-rush-profile.mjs` registrering og felles start med to nettlesere.
+Åpne løp og private rom krever spillerprofil, også med invitasjon. Delt skjerm krever to forskjellige profiler. Den andre spilleren kan bruke en spillerkode eller opprette profil og kopiere koden før fanen lukkes. Etter et lokalt bygg tester `node tools/check-rush-profile.mjs` registrering og felles start med to nettlesere.
 
 Ved innmelding sender rommet en tilfeldig utfordring. Spilleren bruker sin vanlige spillerkode kun mot spillets eget `POST /api/profile`. Tjenesten leser profilen og signerer utfordringen, en avledet ID og profilnavnet med Ed25519. Rommet godtar svaret én gang på samme forbindelse innen 15 sekunder. Romserveren henter offentlig nøkkel fra `/api/profile?rush=key` på første adresse i `RUSH_ORIGINS`. Den private nøkkelen ligger i spillets private lager. Start romserveren på nytt ved nøkkelbytte.
 
-### Lukket test på Vercel
+### Beta på Vercel
 
-Bruk en tilgangsbeskyttet Preview med Fluid Compute. Sett `RUSH_PREVIEW=1` både ved bygg og kjøring for å teste spillklienten mot `/api/rush`. Bruk eget testlager for profiler og sett `RUSH_PUBLIC_KEY` til testmiljøets offentlige PEM-nøkkel kodet som base64 hvis nøkkeladressen krever tilgang. Bruk aldri produksjonshemmeligheter i forhåndsvisninger. Vercels unike utrullingsadresse er tillatt som opphav. Ved test med ekstern klient må du angi dens eksakte opphav i `RUSH_ORIGINS`. Funksjonen er stengt i produksjon.
+Sett `RUSH_BETA=1` kun i produksjon og bygg på nytt for å åpne Fjordrush på lommehopp.com. Klienten og funksjonen bruker `/api/rush`. Ved egen installasjon må du tilpasse tillatte adresser i `api/rush.mjs`. Fjern variabelen og bygg på nytt for å stenge betaen.
 
-[WebSocket-forbindelser på Vercel](https://vercel.com/docs/functions/websockets) kan havne på ulike instanser. Et rom lever foreløpig i én instans og forbindelsen varer maksimalt 300 sekunder. Før åpen lansering må spillere i samme rom alltid nå samme simulering, også ved gjenoppkobling. Kontroller overføringsmengde og kostnadsgrenser før åpning.
+Bruk en tilgangsbeskyttet Preview med Fluid Compute. Sett `RUSH_PREVIEW=1` både ved bygg og kjøring for å teste spillklienten mot `/api/rush`. Bruk eget testlager for profiler og sett `RUSH_PUBLIC_KEY` til testmiljøets offentlige PEM-nøkkel kodet som base64 hvis nøkkeladressen krever tilgang. Bruk aldri produksjonshemmeligheter i forhåndsvisninger. Vercels unike utrullingsadresse er tillatt som opphav. Ved test med ekstern klient må du angi dens eksakte opphav i `RUSH_ORIGINS`.
+
+[WebSocket-forbindelser på Vercel](https://vercel.com/docs/functions/websockets) kan havne på ulike instanser. Et rom lever foreløpig i én instans og forbindelsen varer maksimalt 300 sekunder. Klienten prøver på nytt hvis rommet mangler. Invitasjoner og gjenoppkobling kan likevel feile, og åpne løp kan bli fordelt på flere rom. Følg med på trafikk og forbruk utover kvoten.
 
 ### Egen romserver
 
 Bruk én vedvarende Node.js 24-prosess når selve spillet ligger på en statisk vert eller Vercel. [Romserveren](rush-server.mjs) trenger bare spillkoden og pakkene `three` og `ws`. Den bruker ingen database, Blob-nøkkel eller spillerkoder. Bygg klient og romserver fra samme revisjon.
 
-For lokal test etter `npm ci` starter du serveren i én terminal og kjører [belastningstesten](tools/rush-load.mjs) i en annen.
-
-```sh
-RUSH_ORIGINS=http://127.0.0.1:5173 node rush-server.mjs
-```
-
-```sh
-curl -fsS http://127.0.0.1:4174/healthz
-node tools/rush-load.mjs
-```
+Etter `npm ci` kjører du [belastningstesten](tools/rush-load.mjs) med `node tools/rush-load.mjs`. Den starter en lokal server med en midlertidig signeringsnøkkel uten å opprette ekte spillerprofiler.
 
 Testen åpner et privat rom med 12 WebSocket-klienter i sanntid, kobler én fra og til igjen og sammenligner alle resultatlistene. Den rapporterer målgang, datamengde og tidsrom mellom oppdateringene. Det planlagte avbruddet er utelatt fra intervallene. Et løp varer i opptil to minutter.
 
@@ -89,9 +82,9 @@ rush.example.org {
 
 ### Åpne Fjordrush i det offentlige bygget
 
-1. Kontroller TLS og `https://rush.example.org/healthz`. Prøv et helt løp mot en egen testvert med `node tools/rush-load.mjs wss://rush.example.org/ws/rush https://lommehopp.com`. Bekreft også at to nettlesere kan dele en romlenke og fullføre løpet.
+1. Kontroller TLS og `https://rush.example.org/healthz`. Bekreft at to nettlesere kan dele en romlenke og fullføre løpet.
 2. Sett `VITE_RUSH_URL=wss://rush.example.org/ws/rush` i byggmiljøet når verten virker. Bruk hele adressen uten brukernavn, passord, søkeparametere eller fragment. Ved ekstern romserver og `npm start` må samme verdi være satt ved oppstart for at sidens sikkerhetspolicy skal tillate forbindelsen.
-3. Bygg på nytt med `npm run build -- --mode public`. Uten `VITE_RUSH_URL` står Fjordrush som «Kommer snart» og `fjordrush.html` utelates. Bygget validerer adressen, men sjekker ikke tilgjengeligheten. Fjern variabelen og bygg på nytt for å stenge modusen. Triksparken er uavhengig av denne innstillingen.
+3. Bygg på nytt med `npm run build -- --mode public`. Uten `VITE_RUSH_URL`, aktiv beta eller forhåndsvisning står Fjordrush som «Kommer snart» og `fjordrush.html` utelates. Bygget validerer adressen, men sjekker ikke tilgjengeligheten. Fjern variabelen og bygg på nytt for å stenge modusen. Triksparken er uavhengig av denne innstillingen.
 
 ## Vercel
 

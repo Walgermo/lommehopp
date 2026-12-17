@@ -4,8 +4,9 @@ export const stands = [74, 183, 307]
 
 export function intensity(result) {
   if (!result?.points || result.crash) return 0
-  const turns = Math.abs(result.flips) + Math.abs(result.spins)
-  const combined = result.flips && result.spins ? 0.11 : 0
+  const spins = result.turns ?? Math.abs(result.spins)
+  const turns = Math.abs(result.flips) + spins
+  const combined = result.flips && spins ? 0.11 : 0
   const clean = result.quality === 'Perfekt' ? 0.18 : result.quality === 'Stødig' ? 0.09 : 0
   return Math.min(
     1,

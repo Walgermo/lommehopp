@@ -55,6 +55,9 @@ export function createRun() {
     ready: false,
     flips: 0,
     spins: 0,
+    left: 0,
+    right: 0,
+    firstSpin: 0,
     flipRelease: 0,
     spinRelease: 0,
     landedAt: -HZ,
@@ -143,6 +146,14 @@ function fly(r, mask, dt) {
   r.spinRate = rotate(r.spins, r.spinRate, spin, spinLimit, nearestSpin(r.spins))
   r.flips += r.flipRate * dt
   r.spins += r.spinRate * dt
+  // Keep yaw signed for landing. Bank half-turns in each direction only
+  // near a real half-turn crossing, so tapping opposite keys earns nothing.
+  const delta = r.spins - (r.left - r.right)
+  if (abs(delta) >= 0.44) {
+    if (delta > 0) r.left += 0.5
+    else r.right += 0.5
+    r.firstSpin ||= Math.sign(delta)
+  }
   // Grade where each key was released, before the assist levels the skis.
   if (flip) r.flipRelease = r.flips
   if (spin) r.spinRelease = r.spins
@@ -151,30 +162,36 @@ function fly(r, mask, dt) {
   r.yaw = r.baseYaw + tau * r.spins
   const flips = round(r.flips) || 0,
     spins = nearestSpin(r.spins) || 0
-  r.ready = Boolean(flips || spins) && aligned(r.flips, flips) && aligned(r.spins, spins)
-  r.trick = describe(flips, spins)
-  r.pending = value(r, flips, spins).points
-  if (r.air <= 0 && r.flight > 0) land(r, flips, spins)
+  // Include the projected landing in the live estimate, without erasing
+  // the outbound turn as the skis come back through the original heading.
+  const left = max(r.left, r.right + spins)
+  const right = max(r.right, r.left - spins)
+  const turns = left + right
+  r.ready = Boolean(flips || turns) && aligned(r.flips, flips) && aligned(r.spins, spins)
+  r.trick = describe(flips, left, right, r.firstSpin)
+  r.pending = value(r, flips, turns).points
+  if (r.air <= 0 && r.flight > 0) land(r, flips, spins, turns)
 }
 
-function describe(flips, spins) {
+function describe(flips, left, right, firstSpin) {
   const prefix = ['', '', 'Dobbel ', 'Trippel '][abs(flips)]
   const flip = flips > 0 ? 'baklengs salto' : 'forlengs salto'
-  const spin = abs(spins) * 360 + '° ' + (spins > 0 ? 'venstre' : 'høyre')
-  const text = [flips && prefix + flip, spins && spin].filter(Boolean).join(' + ')
+  const turns = [left && left * 360 + '° venstre', right && right * 360 + '° høyre']
+  if (firstSpin < 0) turns.reverse()
+  const text = [flips && prefix + flip, ...turns].filter(Boolean).join(' + ')
   return text ? text[0].toUpperCase() + text.slice(1) : 'Rett hopp'
 }
 
-function value(r, flips, spins) {
-  if (!flips && !spins) return { points: 0, variety: false }
+function value(r, flips, turns) {
+  if (!flips && !turns) return { points: 0, variety: false }
   const variety =
     r.results.some((p) => p.points) &&
-    !r.results.some((p) => p.points && p.flips === flips && p.spins === spins)
-  const base = abs(flips) * 500 + abs(spins) * 350 + (flips && spins ? 250 : 0)
+    !r.results.some((p) => p.points && p.label === r.trick)
+  const base = abs(flips) * 500 + turns * 350 + (flips && turns ? 250 : 0)
   return { points: (base + (variety ? 150 : 0)) * r.combo, variety }
 }
 
-function land(r, flips, spins) {
+function land(r, flips, spins, turns) {
   const heading = r.baseYaw + tau * spins
   const backwards = Math.cos(heading) < 0
   // Less room for error in the blind landing. Keep the same flip timing.
@@ -185,7 +202,7 @@ function land(r, flips, spins) {
   const release = max(abs(flips - r.flipRelease), abs(spins - r.spinRelease) / yawTolerance)
   const clean = release <= 0.135 && error < 0.022 && rate < 0.24
   const stable = release <= 0.205 && error < 0.078 && rate < 0.75
-  const { points: raw, variety } = value(r, flips, spins)
+  const { points: raw, variety } = value(r, flips, turns)
   const bonus = backwards && stable && raw > 0 ? switchBonus : 0
   const points = crash ? 0 : round(raw * (clean ? 1.25 : stable ? 1 : 0.6) * (1 + bonus / 100))
   const quality = crash ? 'Fall' : !raw ? 'Rett hopp' : clean ? 'Perfekt' : stable ? 'Stødig' : 'Ustø'
@@ -203,6 +220,7 @@ function land(r, flips, spins) {
       switchBonus: bonus,
       flips,
       spins,
+      turns,
       pop: r.pop,
       variety: variety && !crash,
     }),
@@ -230,6 +248,7 @@ function land(r, flips, spins) {
   r.y = height(r.s)
   r.vy = slope(r.s) * r.v
   r.air = r.flight = r.pending = r.flips = r.spins = r.flipRate = r.spinRate = 0
+  r.left = r.right = r.firstSpin = 0
   r.flipRelease = r.spinRelease = 0
   r.pop = r.ready = false
   r.trick = ''

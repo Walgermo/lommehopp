@@ -212,7 +212,7 @@ function granite(values) {
   return tile
 }
 
-export function horizon(scene, mobile, skyUniforms, alpine = false) {
+export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = false) {
   const dome = new T.Group()
   scene.add(dome)
   const seconds = { value: 0 }
@@ -290,8 +290,14 @@ export function horizon(scene, mobile, skyUniforms, alpine = false) {
   const [samples, bands] = mobile ? [410, 27] : [770, 51]
   for (let layer = 0; layer < 3; layer++) {
     const geo = grid(samples, bands, (i, j) => {
-      const a = (i - 0.5) * 3.6,
-        u = a + 0.08 * sin(a * 11 + 2 * layer) * j
+      // The park's wide chase lens can see behind the normal side view.
+      // Keep the original peaks and sample density there, then wrap the
+      // outer slopes around the eye, meeting at the same ridge at ±π.
+      const angle = (i - 0.5) * 3.6
+      const wrap = panorama ? clamp((abs(angle) - 1) / 0.8) ** 2 : 0
+      const a = angle + Math.sign(angle) * (Math.PI - 1.8) * wrap
+      const ridge = abs(a) > 1.8 ? Math.sign(a) * (Math.PI - abs(a)) * 1.8 / (Math.PI - 1.8) : a
+      const u = ridge + 0.08 * sin(ridge * 11 + 2 * layer) * j
       let profile = -0.05
       for (const [ang, high] of peaks) profile = max(profile, high - abs(ang - u + layer * 0.115) * 0.82)
       if (layer === 1) profile = 0.14 * min(1, abs(a + 0.18) * 1.55) - 0.135 + 0.035 * cos(13 * u)

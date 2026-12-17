@@ -3,6 +3,8 @@ import { currentProfile } from '../rewards.js'
 import { photoMode } from '../photo.js'
 import { storage, sessionOnly } from '../storage.js'
 import { nickname } from '../nickname.js'
+import { pisteHistory } from './snow.js'
+import { player } from './player.js'
 import { makeAudio } from './audio.js'
 import { leaders, startRun, saveRun } from './board.js'
 import { HZ, createRun, step, height, lips, length, popWindow } from './physics.js'
@@ -51,7 +53,10 @@ function change(next) {
   for (const id of ['points', 'live', 'pause']) $(id).hidden = !run
   for (const id of ['brand', 'help', 'leaders', 'intro']) $(id).hidden = phase !== 'ready'
   $('progress').hidden = !run && phase !== 'ready'
-  $('sound').hidden = phase === 'result'
+  for (const id of ['film', 'filmTitle', 'exitReplay']) $(id).hidden = phase !== 'replay'
+  if (phase === 'result') $('resultAudio').append($('audioControls'))
+  else $('exitReplay').before($('audioControls'))
+  if (phase === 'replay') return
   audio.update(r, phase)
   last = performance.now()
   draw?.(r, last / 1000, phase)
@@ -148,7 +153,10 @@ async function begin() {
   document.activeElement.blur()
   hud()
 }
-function ready() {
+const snow = pisteHistory()
+function ready(fresh = false) {
+  if (fresh) snow.clear()
+  else snow.record(r)
   r = createRun()
   markers.forEach((m) => m.setAttribute('fill', '#102843'))
   $('trick').hidden = true
@@ -156,8 +164,14 @@ function ready() {
   change('ready')
   $('drop').focus({ preventScroll: true })
 }
+// Back navigation may restore the whole document, including the old GPU texture.
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close()
+  ready(true)
+})
 let dirty = false
-const drawStill = () => draw(r, performance.now() / 1000, phase, photo())
+const drawStill = () => phase === 'replay' ? film.redraw() : draw(r, performance.now() / 1000, phase, photo())
 const photo = photoMode(
   $('view'),
   () => {
@@ -166,12 +180,16 @@ const photo = photoMode(
   drawStill,
 )
 function pause() {
+  if (phase === 'replay') return film.pause()
   if (phase !== 'run') return
   change('pause')
   $('pauseMenu').showModal()
 }
 $('pauseMenu').onclose = () => {
-  if (phase === 'pause') change('run')
+  if (phase === 'pause') {
+    audio.unlock()
+    change('run')
+  }
 }
 $('pause').onclick = pause
 $('resume').onclick = () => $('pauseMenu').close()
@@ -183,6 +201,20 @@ $('drop').onclick = begin
 $('help').onclick = $('instructions').onclick = () => $('guide').showModal()
 document.querySelector('.closeGuide').onclick = () => $('guide').close()
 for (const b of document.querySelectorAll('.close')) b.onclick = () => b.closest('dialog').close()
+let music = storage.getItem('music') !== 'off'
+function updateMusic() {
+  audio.music(music)
+  $('music').setAttribute('aria-pressed', String(music))
+  $('music').ariaLabel = $('music').title = music ? 'Slå av musikk' : 'Slå på musikk'
+}
+$('music').onclick = () => {
+  music = !music
+  storage.setItem('music', music ? 'on' : 'off')
+  updateMusic()
+  if (music && !muted) audio.unlock()
+}
+updateMusic()
+$('music').hidden = false
 function sound() {
   const silentReturn = muted && (sessionOnly('sound') || silentHandoff)
   for (const link of document.querySelectorAll('a[href^="/#modus"]'))
@@ -215,6 +247,11 @@ for (const b of buttons) {
 }
 window.addEventListener('keydown', (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey) return
+  if (e.code === 'KeyB' && !document.querySelector('dialog[open]:not(#results)')) {
+    if (!e.repeat) $('music').click()
+    return
+  }
+  if (phase === 'replay') return film.key(e)
   if (document.querySelector('dialog[open]')) {
     if ($('pauseMenu').open && !photo() && !$('guide').open && e.code === 'KeyF' && !e.repeat)
       $('photoMode').click()
@@ -373,8 +410,22 @@ function finish() {
   }
   saveRun(ticket, inputs, r, status).then(status)
 }
+const film = player(audio, reduced, () => {
+  if (phase !== 'replay') return
+  change('result')
+  $('results').showModal()
+  $('again').focus()
+})
+function watch(highlights) {
+  if (phase !== 'result') return
+  $('results').close()
+  change('replay')
+  film.start(r, inputs, highlights, draw)
+}
+$('highlights').onclick = () => watch(true)
+$('replay').onclick = () => watch(false)
 $('results').onclose = () => {
-  if (phase === 'result') ready()
+  if (phase === 'result' && !$('results').open) ready()
 }
 $('again').onclick = () => {
   $('results').close()
@@ -416,6 +467,7 @@ if (location.hash === '#toppliste') showBoard()
 function loop(now) {
   requestAnimationFrame(loop)
   if (document.hidden) return
+  if (phase === 'replay') return film.advance(now)
   if (phase === 'pause' && dirty) {
     dirty = false
     return drawStill()
@@ -453,7 +505,7 @@ function loop(now) {
 async function load() {
   try {
     const { makeView } = await import('./view.js')
-    draw = await makeView($('view'))
+    draw = await makeView($('view'), snow)
     draw(r, 0, phase)
     window.addEventListener('resize', drawStill)
     $('drop').querySelector('span').textContent = 'Slipp hopperen'

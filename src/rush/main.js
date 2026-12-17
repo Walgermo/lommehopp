@@ -1,5 +1,6 @@
+import '../drop.css'
 import { profileRequest, initialWardrobe } from '../profile-api.js'
-import { currentProfile, cacheProfile } from '../rewards.js'
+import { currentProfile, cacheProfile, forgetProfile } from '../rewards.js'
 import { storage } from '../storage.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { wardrobeKey } from '../wardrobe.js'
@@ -137,7 +138,7 @@ function ready(value) {
   link?.send({ type: 'ready', ready: value, start: Number($('start').value) })
 }
 function practice(on) {
-  training = on ? { race: createRace(course, [me()]), input: controls.read(), elapsed: 0 } : null
+  training = on ? { race: createRace(course, [me()]), input: controls.read(), elapsed: -3 } : null
   controls.reset()
   mode(on ? 'race' : 'lobby')
   if (on) ready(false)
@@ -258,7 +259,7 @@ function raceCue(frame, r, rim, leading, watchingOther) {
   if (r.air > 1) return 'I lufta · ' + r.air.toFixed(1).replace('.', ',') + ' m'
   if (frame.remaining < 20) return Math.ceil(frame.remaining) + ' s igjen'
   if (r.s > course.length - 70) return 'Sikt mot åpent vann!'
-  return training && frame.time < 1 ? 'Kjør!' : ''
+  return ''
 }
 
 function hud(frame, id) {
@@ -342,14 +343,17 @@ function draw(now) {
     phase = state?.phase ?? 'entry'
   if (training) {
     training.elapsed += dt
+    const waiting = training.elapsed < 0
+    if (waiting) training.input.jump = false
     const inputs = new Map([[myId, training.input]])
     while (training.elapsed >= 1 / 60) {
       stepRace(training.race, inputs)
       training.input.jump = false
       training.elapsed -= 1 / 60
     }
-    frame = { ...state, ...training.race, phase: 'race', remaining: 120 - training.race.time }
-    phase = 'race'
+    phase = waiting ? 'countdown' : 'race'
+    const remaining = waiting ? -training.elapsed : 120 - training.race.time
+    frame = launchFrame({ ...state, ...training.race, phase, remaining }, phase, remaining)
     hud(frame, myId)
     sound.update(frame, myId, course)
     map.update(course, frame, myId)
@@ -395,8 +399,10 @@ let registerRoom
 function profileHint() {
   const profile = currentProfile()
   $('profileHint').textContent = profile
-    ? 'Åpent løp som ' + profile.name + ' · Valgfritt navn i privat rom.'
-    : 'Åpent løp krever profil. Spill som gjest i privat rom eller på delt skjerm.'
+    ? 'Du spiller som ' + profile.name + '. Rom kan forsvinne hvis forbindelsen brytes.'
+    : 'Fjordrush krever gratis spillerprofil. På delt skjerm trenger begge en profil.'
+  $('nick').readOnly = !!profile
+  if (profile) $('nick').value = profile.name
   $('rushRegister').hidden = true
 }
 function offerRegistration(room) {
@@ -412,13 +418,13 @@ async function enter(room, register = false) {
     $('nick').focus()
     return
   }
-  if (room !== 'public' && room !== 'new' && !/^[A-Z0-9]{6}$/.test(room)) {
+  if (room !== 'public' && room !== 'new' && room !== 'split' && !/^[A-Z0-9]{6}$/.test(room)) {
     $('message').textContent = 'Skriv inn romkoden på seks tegn.'
     $('code').focus()
     return
   }
   profileHint()
-  if (room === 'public' && !register && !currentProfile()) return offerRegistration(room)
+  if (!register && !currentProfile()) return offerRegistration(room)
   if (!currentProfile()) storage.setItem('nick', name)
   storage.setItem('rush-color', color)
   sound.unlock()
@@ -435,6 +441,24 @@ async function enter(room, register = false) {
       return
     }
   }
+  if (room === 'split') {
+    try {
+      const profile = register ? currentProfile() : await profileRequest('read')
+      cacheProfile(profile)
+      $('message').textContent = ''
+      split.setup(profile)
+    } catch (err) {
+      if (err.status === 404) {
+        forgetProfile()
+        profileHint()
+        offerRegistration(room)
+      }
+      $('message').textContent = err.status ? err.message : 'Kunne ikke bekrefte profilen.'
+    } finally {
+      formDisabled(false)
+    }
+    return
+  }
   $('message').textContent = 'Kobler til …'
   link = connect(
     { type: 'join', name, color, room, start: 0 },
@@ -443,7 +467,7 @@ async function enter(room, register = false) {
         try {
           return await profileRequest('rush', { challenge })
         } catch (err) {
-          if (err.status === 404) throw Error('Åpent løp krever spillerprofil.')
+          if (err.status === 404) throw Error('Fjordrush krever spillerprofil.')
           throw Error(err.status ? err.message : 'Kunne ikke bekrefte profilen. Prøv på nytt.')
         }
       },
@@ -467,7 +491,11 @@ async function enter(room, register = false) {
         lineup()
         $('settings').close()
         $('message').textContent = message
-        if (message === 'Åpent løp krever spillerprofil.') offerRegistration(room)
+        if (message === 'Fjordrush krever spillerprofil.') {
+          forgetProfile()
+          profileHint()
+          offerRegistration(room)
+        }
         toast('')
       },
     },
@@ -527,6 +555,7 @@ function setup() {
     enter($('code').value.trim().toUpperCase() || 'public')
   }
   $('private').onclick = () => enter('new')
+  $('split').onclick = () => enter('split')
   $('enter').onclick = () => {
     if ($('code').value) {
       $('code').value = ''
@@ -597,7 +626,7 @@ try {
   view = makeView($('view'), $('tags'), () => myId ?? 'preview')
   makeCourse(dailySeed())
   lineup()
-  await ridersReady
+  await Promise.all([ridersReady, view.ready])
   setup()
   formDisabled(false)
   toast('')

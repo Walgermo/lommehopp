@@ -2,8 +2,16 @@
 import assert from 'node:assert/strict'
 import { WebSocket } from 'ws'
 
-const url = process.argv[2] || 'ws://127.0.0.1:4174/ws/rush'
-const origin = process.argv[3] || 'http://127.0.0.1:5173'
+import { once } from 'node:events'
+import { createRushHost } from '../rush-server.mjs'
+import { rushIssuer } from '../rush-auth.mjs'
+
+const origin = 'http://127.0.0.1:5173'
+const issuer = rushIssuer({ update: (_, fn) => fn(null) })
+const host = createRushHost(origin, '/ws/rush', await issuer.publicKey())
+host.server.listen(0, '127.0.0.1')
+await once(host.server, 'listening')
+const url = 'ws://127.0.0.1:' + host.server.address().port + '/ws/rush'
 const sockets = new Set()
 const gaps = []
 let bytes = 0,
@@ -31,8 +39,12 @@ function player(i, room) {
     socket.on('close', (code) => {
       if (sockets.has(peer)) throw new Error('Unexpected disconnect ' + code)
     })
-    socket.on('message', (raw) => {
+    socket.on('message', async (raw) => {
       const msg = JSON.parse(raw)
+      if (msg.type === 'profile') {
+        const ticket = await issuer.issue({ id: String(i), name: 'Test ' + i }, msg.challenge)
+        return send({ type: 'profile', ticket })
+      }
       if (msg.type === 'error') throw new Error(msg.message)
       if (msg.type === 'welcome') {
         if (id) {
@@ -106,4 +118,5 @@ try {
   clearTimeout(timeout)
   for (const socket of sockets) socket.terminate()
   sockets.clear()
+  host.shutdown()
 }

@@ -49,6 +49,11 @@
         <path d="M2 9h4l5-5v16l-5-5H2zM15 8q4 4 0 8M18 5q7 7 0 14" />
       </symbol>
       <symbol id="off" viewBox="0 0 24 24"><path d="M2 9h4l5-5v16l-5-5H2zM16 9l6 6m0-6-6 6" /></symbol>
+      <symbol id="note" viewBox="0 0 24 24">
+        <path d="M9 17V5l12-2v12M9 9l12-2" /><ellipse cx="6" cy="17" rx="3" ry="2.6" /><ellipse cx="18" cy="15" rx="3" ry="2.6" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="M6 4l13 8-13 8z" fill="currentColor" /></symbol>
+      <symbol id="bars" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4" /></symbol>
       <symbol id="go" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9-14 7 7-7 7" stroke-width="3" /></symbol>
       <symbol id="spin" viewBox="0 0 24 24"><path d="M7 8H2V3m1 5a10 10 0 1 1 1 10" /></symbol>
       <symbol id="exit" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></symbol>
@@ -60,13 +65,22 @@
         ><img src="/peak.svg" alt="" />LOMMEHOPP</a
       >
       <div id="points" hidden><small>Poeng</small><b id="score">0</b><em id="combo">×1</em></div>
+      <div id="filmTitle" hidden><b></b><span></span></div>
       <nav>
         <button id="leaders" title="Toppliste" aria-label="Toppliste">
           <svg><use href="#trophy" /></svg>
         </button>
         <button id="help" title="Slik spiller du" aria-label="Slik spiller du">?</button>
-        <button id="sound" hidden aria-label="Lyd">
-          <svg><use href="#on" /></svg>
+        <div id="audioControls">
+          <button id="music" hidden aria-label="Musikk" aria-keyshortcuts="b">
+            <svg><use href="#note" /></svg>
+          </button>
+          <button id="sound" hidden aria-label="Lyd">
+            <svg><use href="#on" /></svg>
+          </button>
+        </div>
+        <button id="exitReplay" hidden title="Avslutt reprise (Esc)" aria-label="Avslutt reprise">
+          <svg><use href="#exit" /></svg>
         </button>
         <button id="pause" hidden title="Pause (Esc)" aria-label="Pause">
           <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4" /></svg>
@@ -106,6 +120,16 @@
         </button>
       </div>
     </div>
+    <section id="film" hidden aria-label="Reprise">
+      <div id="caption"><small id="jumpNumber"></small><b id="jumpTitle"></b></div>
+      <div id="transport">
+        <button id="replayPause"><svg><use href="#bars" /></svg></button>
+        <input id="timeline" type="range" min="0" step="0.01" value="0" aria-label="Spol i reprisen" />
+        <span id="clock"></span>
+        <button id="speed" aria-label="Halv hastighet" aria-pressed="false">1×</button>
+        <button id="replayCamera" aria-keyshortcuts="c"><svg><use href="#cameraIcon" /></svg><span></span></button>
+      </div>
+    </section>
     <dialog id="player" aria-labelledby="playerTitle">
       <form id="identity">
         <button type="button" class="close" aria-label="Lukk">
@@ -136,7 +160,7 @@
         begge samtidig!
       </p>
       <p>
-        Slipp når poengfeltet blir grønt. En halv skru (180°) gir 175 poeng og lar deg lande baklengs.
+        Slipp når poengfeltet blir grønt. En halv skru (180°) gir 175 poeng og lar deg lande baklengs. Snur du i lufta, teller skruene begge veier.
         Du får 350 for en hel skru og 500 for en salto. Kombiner dem for 250
         ekstra og varier fra hopp til hopp for 150 i bonus.
       </p>
@@ -144,6 +168,7 @@
         En perfekt landing gir 25 % ekstra. Baklengs må skiene treffe rettere. Stødig eller perfekt baklengslanding gir 20 % ekstra på trikset. Land flere triks på rad for opptil doble poeng. Fall og rette hopp
         bryter serien.
       </p>
+      <p>Etter målgang kan du se høydepunktene eller hele reprisen. Velg kamera med kameraknappen eller C. Trykk 1× for halv fart.</p>
       <button class="primary closeGuide">Til bakken</button>
     </dialog>
     <dialog id="pauseMenu" aria-labelledby="pauseTitle">
@@ -160,10 +185,15 @@
       <button class="close" aria-label="Til start">
         <svg><use href="#exit" /></svg>
       </button>
+      <div id="resultAudio"></div>
       <small id="verdict"></small>
       <h2 id="total"></h2>
       <ol id="jumps"></ol>
       <p id="status" role="status"></p>
+      <div id="films">
+        <button id="highlights"><svg><use href="#play" /></svg>Høydepunkter</button>
+        <button id="replay"><svg><use href="#redo" /></svg>Reprise</button>
+      </div>
       <button id="again" class="primary">Nytt forsøk<kbd>Space</kbd></button>
       <button id="ranking">
         <svg><use href="#trophy" /></svg>Toppliste

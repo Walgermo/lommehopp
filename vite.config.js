@@ -7,13 +7,14 @@ export default defineConfig(({ mode }) => {
   const local = mode !== 'public' && !process.env.VERCEL && !process.env.VERCEL_ENV
   const remote = rushOrigin(loadEnv(mode, process.cwd()).VITE_RUSH_URL)
   const preview = !remote && process.env.VERCEL_ENV === 'preview' && process.env.RUSH_PREVIEW === '1'
-  const rush = local || preview || Boolean(remote)
+  const hosted = preview || (!remote && process.env.VERCEL_ENV === 'production' && process.env.RUSH_BETA === '1')
+  const rush = local || hosted || Boolean(remote)
   const input = ['index.html', 'spillguide.html', 'triksparken.html']
   if (rush) input.push('fjordrush.html')
   return {
     define: {
       __RUSH_ENABLED__: JSON.stringify(rush),
-      ...(preview && { 'import.meta.env.VITE_RUSH_URL': JSON.stringify('/api/rush') }),
+      ...(hosted && { 'import.meta.env.VITE_RUSH_URL': JSON.stringify('/api/rush') }),
     },
     build: { rolldownOptions: { input } },
     plugins: [

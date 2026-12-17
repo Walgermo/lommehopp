@@ -161,20 +161,23 @@ function brassPlate(scene, root) {
     },
   }
 }
-function atmosphere(scene, time, light, canvas) {
+async function atmosphere(scene, time, light, canvas) {
   const loader = new T.TextureLoader()
-  const layer = (name) => {
-    const t = loader.load(canvas.dataset[name])
+  const layer = async (name) => {
+    const t = await loader.loadAsync(canvas.dataset[name])
     t.colorSpace = T.SRGBColorSpace
     return { value: t }
   }
+  // Don't show floating bulbs and coffee while the lodge is still decoding.
+  const [warm, cool] = await Promise.all([layer('warm'), layer('cool')])
   const wall = place(
     scene,
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
       uniforms: {
-        warm: layer('warm'),
-        cool: layer('cool'),
+        warm,
+        cool,
+        time,
         light,
         scale: { value: new T.Vector2(1, 1) },
         shift: { value: new T.Vector2() },
@@ -182,14 +185,95 @@ function atmosphere(scene, time, light, canvas) {
       depthTest: false,
       depthWrite: false,
       vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-      fragmentShader: `varying vec2 v;uniform sampler2D warm,cool;uniform float light;uniform vec2 shift,scale;
-    void main(){
-     vec2 p=(v-shift)*scale+.5;
-     vec3 col=mix(texture2D(cool,p).rgb,texture2D(warm,p).rgb,light);
-     col*=1.-smoothstep(.47,.64,abs(p.x-.5));
-     gl_FragColor=vec4(col,1.);
-     #include <colorspace_fragment>
-    }`,
+      fragmentShader: `
+        varying vec2 v;
+        uniform sampler2D warm,cool;
+        uniform float time,light;
+        uniform vec2 shift,scale;
+
+        // Work in the original Blender frame, before any device crop or zoom.
+        // Bulb centres along the cord in lodge.py. Two hide behind the lamp.
+        const vec2 bulbs[28]=vec2[](
+          vec2(0,124),vec2(104,159),vec2(208,193),vec2(310,220),
+          vec2(410,236),vec2(509,237),vec2(607,224),vec2(704,199),
+          vec2(801,166),vec2(899,130),vec2(998,97),vec2(1097,74),
+          vec2(1197,63),vec2(1297,67),vec2(1398,85),vec2(1498,114),
+          vec2(1597,149),vec2(1695,184),vec2(1793,213),vec2(1891,232),
+          vec2(1990,238),vec2(2089,229),vec2(2190,207),vec2(2291,176),
+          vec2(2394,141),vec2(2497,106),vec2(2600,79),vec2(2703,64)
+        );
+        float hash(vec2 p){
+          vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
+          q+=dot(q,q.yzx+19.19);
+          return fract((q.x+q.y)*q.z);
+        }
+        float flakes(vec2 p,float density,float speed){
+          p.y+=speed*time;
+          p.x+=.02*sin(time*.51+p.y*4.)+speed*.17*time;
+          vec2 g=p*density,cell=floor(g);
+          float seed=hash(cell);
+          vec2 f=fract(g)-vec2(.18+.64*seed,.2+.6*hash(cell+16.));
+          f.x+=.095*sin(time*.64+25.*seed);
+          return (1.-smoothstep(.005,.046+.065*seed,length(f)))*(.21+.64*seed);
+        }
+        float glass(vec2 p){
+          float x=p.x,y=p.y;
+          float frame=min(min(x-443.-.08*y,1520.-.025*y-x),min(y-39.,453.-y));
+          float bars=min(abs(x-712.-.055*y)-24.,abs(x-1148.-.03*y)-21.);
+          float flask=max(195.-y,abs(x-730.-.046*(y-200.))-80.);
+          // Interpolate the cord between sockets so snow passes behind the wire too.
+          int i=clamp(int((x-10.)*.01),3,15);
+          if(x>bulbs[i+1].x) i++;
+          vec2 a=bulbs[i],b=bulbs[i+1];
+          float cord=mix(a.y,b.y,(x-a.x)/(b.x-a.x))-17.;
+          float stringDistance=min(abs(y-cord)-5.,min(distance(a,p),distance(b,p))-17.);
+          return smoothstep(0.,8.,min(min(frame,bars),min(flask,stringDistance)));
+        }
+        vec3 garland(vec2 p){
+          int i=clamp(int((p.x+50.)*.01),0,27);
+          if(i==18 || i==19) return vec3(0.);
+          float r=length(p-bulbs[i]);
+          float phase=float(i)*2.4;
+          float glow=.81+.13*sin(time*1.38+phase)+.06*sin(time*2.31-phase);
+          float halo=1.-smoothstep(8.,41.,r);
+          float core=1.-smoothstep(6.,16.,r);
+          if(i==7) glow*=1.-smoothstep(195.,203.,p.y);
+          return glow*(.36+.64*light)*(vec3(1.,.40,.092)*halo*halo*.62+vec3(.35,.26,.12)*core);
+        }
+        vec3 coffee(vec2 p,vec3 col){
+          // The enamel lip is slightly tilted in perspective.
+          vec2 q=p-vec2(890.,603.);
+          q.y+=.038*q.x;
+          q/=vec2(78.,17.5);
+          float r=length(q);
+          float ripple=.015*sin(14.*q.x+time*.88)+.018*sin(7.*q.x-time*.66);
+          vec3 brew=mix(vec3(.018,.005,.002),vec3(.085,.023,.006),.5+.5*q.y);
+          // Broken crema at the edge and a thin reflection of the window.
+          float edge=smoothstep(.76,.96,r+ripple+.045*sin(23.*q.x+q.y*11.));
+          brew+=vec3(.26,.102,.026)*edge*(.55+.45*sin(q.x*4.+q.y*3.));
+          float glint=1.-smoothstep(.01,.19,abs(q.y+.52-.29*q.x*q.x+ripple));
+          glint*=.8-.59*exp(-230.*(q.x+.12)*(q.x+.12));
+          brew+=mix(vec3(.32,.42,.57),vec3(.62,.35,.15),light)*glint*(1.-smoothstep(.2,.81,abs(q.x+.25)));
+          return mix(col,brew*(.68+.32*light),1.-smoothstep(.91,1.04,r));
+        }
+        void main(){
+          vec2 uv=(v-shift)*scale+.5;
+          vec3 col=mix(texture2D(cool,uv).rgb,texture2D(warm,uv).rgb,light);
+          vec2 p=vec2(uv.x,1.-uv.y)*vec2(2760.,1227.);
+          if(p.y<455. && p.x>440. && p.x<1520.){
+            float mask=glass(p);
+            if(mask>0.){
+              vec2 w=p*vec2(.001,-.001);
+              float a=flakes(w,22.,.042)*.55+flakes(w+2.,14.,.066)*.73+flakes(w+3.,8.,.105)*.86;
+              col=mix(col,vec3(.89,.95,1.),mask*min(a,.95));
+            }
+          }
+          if(p.y<280.) col+=garland(p);
+          if(abs(p.x-890.)<84. && abs(p.y-603.)<23.) col=coffee(p,col);
+          col*=1.-smoothstep(.47,.64,abs(uv.x-.5));
+          gl_FragColor=vec4(col,1.);
+          #include <colorspace_fragment>
+        }`,
     }),
     0,
     0,
@@ -197,7 +281,6 @@ function atmosphere(scene, time, light, canvas) {
   )
   wall.renderOrder = -100
   wall.frustumCulled = false
-  // Animate flakes in the glass plane, clipped against the timber mullions.
   const vert = `varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`
   const effect = (width, height, x, y, z, shader) =>
     place(
@@ -218,31 +301,6 @@ function atmosphere(scene, time, light, canvas) {
       y,
       z,
     )
-  effect(
-    1.1,
-    0.95,
-    -0.38,
-    0.475,
-    -0.962,
-    `
- float layer(vec2 p,float scale,float speed){
-   p.y+=speed*time;
-   p.x+=.02*sin(time*.51+p.y*4.)+speed*.17*time;
-   vec2 g=p*scale,cell=floor(g);
-   float seed=hash(cell);
-   vec2 f=fract(g)-vec2(.18+.64*seed,.2+.6*hash(cell+16.));
-   f.x+=.095*sin(time*.64+25.*seed);
-   return (1.-smoothstep(.005,.046+.065*seed,length(f)))*(.21+.64*seed);
- }
- void main(){
-   vec2 p=v*vec2(1.10,.95);
-
-   float mask=smoothstep(.018,.032,min(min(abs(p.y-.42),abs(p.y-.86)),min(abs(p.x-.34),abs(p.x-.726))));
-   mask*=smoothstep(.038,.065,min(p.x,1.1-p.x))*smoothstep(.01,.07,p.y);
-   float a=layer(p,22.,.042)*.65+layer(p+2.,14.,.066)*.8+layer(p+3.,8.,.105);
-   gl_FragColor=vec4(.94,.97,1.,min(a*mask,.95));
- }`,
-  )
   // GLSL Studies, volumes 02: expanding column and entrained filaments.
   // Fold the advected field into two thin sheets rather than marching a volume.
   effect(
@@ -276,7 +334,7 @@ function atmosphere(scene, time, light, canvas) {
   )
   return wall.material.uniforms
 }
-export function workshop(canvas, control) {
+export async function workshop(canvas, control) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.04
@@ -296,7 +354,7 @@ export function workshop(canvas, control) {
   const time = { value: 0 },
     light = { value: 1 }
   const scope = canvas.getRootNode()
-  const bg = atmosphere(scene, time, light, scope.getElementById('studioMaps')),
+  const bg = await atmosphere(scene, time, light, scope.getElementById('studioMaps')),
     switcher = brassPlate(scene, root)
   const { ctx, map } = surface(1024, 512)
   ctx.fillStyle = '#473526'

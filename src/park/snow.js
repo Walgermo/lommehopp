@@ -1,4 +1,4 @@
-import { HZ, height, slope } from './physics.js'
+import { HZ, height, slope, length, lips } from './physics.js'
 
 const { min, max, sin, exp } = Math
 
@@ -6,6 +6,41 @@ const { min, max, sin, exp } = Math
 // not downhill speed. The compression peaks ~85 ms after contact.
 export function landingLoad(landing) {
   return min(1.4, landing.impact / 15 + (landing.crash ? 0.22 : 0))
+}
+
+// The park has a single line. Keep just the pressed bed, landing load and
+// skid along it for this visit, independent of the number of attempts.
+export function pisteHistory() {
+  const samples = 4096
+  const data = new Uint8Array(samples * 4)
+  const scale = samples / length
+  return {
+    data,
+    dirty: true,
+    clear() {
+      data.fill(0)
+      this.dirty = true
+    },
+    record(run) {
+      for (let section = 0; section <= run.landings.length; section++) {
+        const hit = run.landings[section - 1]
+        const from = hit?.s ?? 0
+        const end = min(run.s, lips[section] ?? length)
+        const load = hit ? landingLoad(hit) / 1.4 : 0
+        for (let i = Math.ceil(from * scale - 0.5); i + 0.5 <= end * scale; i++) {
+          const k = i * 4
+          data[k] += Math.round((255 - data[k]) * 0.68)
+          if (!hit) continue
+          const z = (i + 0.5) / scale - from
+          const t = min(1, max(0, (2.4 - Math.abs(z - 0.52)) / 2.15))
+          data[k + 1] = max(data[k + 1], Math.round(255 * load * t * t * (3 - 2 * t)))
+          if (z < hit.skid)
+            data[k + 2] = max(data[k + 2], Math.round(255 * min(1, hit.skid - z)))
+        }
+      }
+      this.dirty = true
+    },
+  }
 }
 
 export function compression(r) {

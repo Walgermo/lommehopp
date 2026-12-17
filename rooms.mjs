@@ -73,7 +73,7 @@ class Room {
   }
 
   join(peer, data, now, profile) {
-    let player = [...this.players.values()].find((p) => p.token === data.token)
+    let player = data.resume && [...this.players.values()].find((p) => p.token === data.token)
     if (player && player.until <= now) player = null
     if (data.resume && !player) return 'Tiden for å koble til igjen er ute. Bli med på nytt.'
     if (player) {
@@ -82,9 +82,9 @@ class Room {
       player.until = Infinity
       previous?.close(1000, 'Ny tilkobling')
     } else {
-      if (this.isPublic && !profile) return 'Åpent løp krever spillerprofil.'
+      if (!profile) return 'Fjordrush krever spillerprofil.'
       if (this.players.size >= CAPACITY) return 'Rommet er fullt.'
-      const base = nickname(profile?.name ?? data.name)
+      const base = nickname(profile.name)
       if (!base) return 'Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.'
       let name = base
       for (
@@ -98,7 +98,7 @@ class Room {
         typeof data.color === 'string' && /^#[a-f\d]{6}$/i.test(data.color) ? data.color : '#ef3720'
       player = {
         id: randomBytes(8).toString('hex'),
-        profile: profile?.id,
+        profile: profile.id,
         token: randomBytes(24).toString('base64url'),
         name,
         color,
@@ -352,7 +352,7 @@ export function attachRush(
         try {
           profile = verifyRush(await rushKey(), challenge, msg.ticket)
         } catch {
-          if (open(peer)) reject('Kunne ikke bekrefte profilen. Prøv igjen eller lag et privat rom.')
+          if (open(peer)) reject('Kunne ikke bekrefte profilen. Prøv igjen.')
           return
         }
         if (!open(peer)) return
@@ -369,8 +369,14 @@ export function attachRush(
       } else {
         if (msg.type !== 'join' || typeof msg.room !== 'string') return peer.close(1008)
         if (msg.resume && (msg.room === 'new' || msg.room === 'public')) return peer.close(1008)
-        if (!msg.resume && (msg.room === 'public' || rooms.get(msg.room.toUpperCase())?.isPublic)) {
-          if (!rushKey) return reject('Åpent løp krever spillerprofil.')
+        // Vercel may route an invitation or reconnect to a different instance.
+        // Let the client retry before asking the profile service for a ticket.
+        if (msg.room !== 'new' && msg.room !== 'public' && !rooms.has(msg.room.toUpperCase())) {
+          peer.send(JSON.stringify({ type: 'missing' }))
+          return peer.close(1008)
+        }
+        if (!msg.resume) {
+          if (!rushKey) return reject('Fjordrush krever spillerprofil.')
           pendingJoin = msg
           challenge = randomBytes(24).toString('hex')
           return peer.send(JSON.stringify({ type: 'profile', challenge }))

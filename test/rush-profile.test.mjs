@@ -75,9 +75,14 @@ test('Two registered players share a standalone room. Codes, replays and forged 
   assert.ok(!JSON.stringify(state).includes(JSON.parse(body).id))
   const resumed = await join(code, { resume: true, token: welcome.token })
   assert.equal(resumed.response.id, welcome.id)
-  const guest = await join('new')
-  assert.equal(guest.response.type, 'welcome')
-  assert.equal((await join(guest.response.room)).response.type, 'welcome')
+  const privateRoom = await join('new')
+  assert.equal(privateRoom.response.type, 'profile')
+  await profile('c'.repeat(64), 'register', { name: 'Liv' })
+  const invite = await privateRoom.enter('c'.repeat(64))
+  assert.equal(invite.type, 'welcome')
+  const guest = await join(invite.room)
+  assert.equal(guest.response.type, 'profile')
+  assert.equal((await guest.next({ type: 'profile', ticket: invite.ticket })).type, 'error')
 })
 
 test('The Vercel WebSocket stays closed in production even with the preview flag set', async (t) => {
@@ -86,9 +91,10 @@ test('The Vercel WebSocket stays closed in production even with the preview flag
   try {
     process.env.VERCEL_ENV = 'production'
     process.env.RUSH_PREVIEW = '1'
+    delete process.env.RUSH_BETA
     server = (await import('../api/rush.mjs?prod')).default
   } finally {
-    for (const key of ['VERCEL_ENV', 'RUSH_PREVIEW']) {
+    for (const key of ['VERCEL_ENV', 'RUSH_PREVIEW', 'RUSH_BETA']) {
       if (old[key] == null) delete process.env[key]
       else process.env[key] = old[key]
     }

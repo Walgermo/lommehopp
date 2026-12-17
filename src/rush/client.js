@@ -37,8 +37,8 @@ export function connect(join, { welcome, update, retry, error, authorize }) {
       stale.onopen = stale.onmessage = stale.onclose = null
       stale.close()
       if (closed) return
-      if (!join.token || e?.code === 1000 || ++attempt > 5)
-        return fail('Mistet forbindelsen til rommet. Prøv å bli med på nytt.')
+      if ((!join.token && !e?.missing) || e?.code === 1000 || ++attempt > 5)
+        return fail(e?.missing ? 'Fant ikke rommet. Sjekk koden eller opprett et nytt rom.' : 'Mistet forbindelsen til rommet. Prøv å bli med på nytt.')
       retry()
       timer = setTimeout(open, attempt * 200)
     }
@@ -48,10 +48,11 @@ export function connect(join, { welcome, update, retry, error, authorize }) {
     ws.onmessage = (e) => {
       if (closed) return
       const m = JSON.parse(e.data)
+      if (m.type === 'missing') return disconnect({ missing: true })
       if (m.type === 'error') return fail(m.message)
       clearTimeout(deadline)
       if (m.type === 'profile') {
-        if (!authorize || join.token) return fail('Åpent løp krever spillerprofil.')
+        if (!authorize || join.token) return fail('Fjordrush krever spillerprofil.')
         const socket = ws
         deadline = setTimeout(disconnect, 13500)
         authorize(m.challenge)

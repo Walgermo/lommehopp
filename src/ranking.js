@@ -1,12 +1,15 @@
 import { currentProfile, receiveProgress, forgetProfile } from './rewards.js'
 import { storage, sessionOnly } from './storage.js'
 const storageKey = 'lh-player-v1'
+export function newPlayerKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(
+    '',
+  )
+}
 export function player() {
   let id = storage.getItem(storageKey)
   if (!/^[a-f0-9]{64}$/.test(id)) {
-    id = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(
-      '',
-    )
+    id = newPlayerKey()
     storage.setItem(storageKey, id)
     const info = sessionOnly(storageKey) && globalThis.document?.getElementById('nameInfo')
     if (info) info.textContent += ' Nettleseren lagrer ikke spillerkoden. Kopier den før du lukker fanen.'

@@ -48,7 +48,7 @@
       </div>
     </header>
     <section id="intro">
-      <b>Frikjøring &nbsp; / &nbsp; 2–12 spillere</b>
+      <b>Beta &nbsp; / &nbsp; 2–12 spillere</b>
       <h1>Fjord<span>rush</span></h1>
       <p>Førstemann i fjorden. Uansett hvordan.</p>
     </section>
@@ -103,12 +103,15 @@
         <h2>Delt skjerm</h2>
         <p>To spillere på ett tastatur. Først i fjorden vinner!</p>
         <label for="leftName">Venstre · Spiller 1</label>
-        <input id="leftName" placeholder="Spiller 1" maxlength="16" autocomplete="off" />
+        <input id="leftName" readonly placeholder="Spiller 1" maxlength="16" autocomplete="off" />
         <small>Styr med A / D, vipp med W / S og hopp med mellomrom.</small>
         <label for="rightName">Høyre · Spiller 2</label>
-        <input id="rightName" placeholder="Spiller 2" maxlength="16" autocomplete="off" />
+        <input id="rightName" placeholder="Navn på ny spillerprofil" maxlength="16" autocomplete="off" />
+        <button type="button" id="switchProfile">Bruk spillerkode i stedet</button>
+        <p id="splitMessage" role="status"></p>
+        <button type="button" id="copySecond" hidden>Kopier spillerkode for spiller 2</button>
         <small>Styr med 4 / 6, vipp med 8 / 2 og hopp med 0 på talltastaturet. Du kan også bruke piltastene og Enter.</small>
-        <button id="splitStart" class="primary"><svg><use href="#go" /></svg>Start løpet</button>
+        <button id="splitStart" class="primary">Opprett profil for spiller 2</button>
         <button id="splitBack" type="button">Tilbake</button>
       </form>
       <section id="lobby" hidden>

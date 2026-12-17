@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 
 // PUBLIC_BUILD=1 exercises the public build, with Fjordrush gated separately.
 const publicBuild = process.env.PUBLIC_BUILD === '1'
-const rush = !publicBuild || !!process.env.VITE_RUSH_URL
+const rush = !publicBuild || !!process.env.VITE_RUSH_URL || (process.env.VERCEL_ENV === 'production' && process.env.RUSH_BETA === '1')
 let base = process.env.GAME_URL
 let app
 if (!base) {
@@ -266,7 +266,7 @@ try {
     assert.equal(await p.getAttribute('[data-sky=' + (mobile ? 'natt' : 'sol') + ']', 'aria-pressed'), 'true')
     assert.ok((await p.isHidden('#welcome')) && (await p.isHidden('#modePicker')))
     if (mobile) {
-      assert.equal(await p.isVisible('#rushLink .coming'), !rush)
+      assert.equal(await p.textContent('#rushLink .coming'), rush ? 'Beta' : 'Kommer snart')
       assert.equal(await p.getAttribute('#rushLink', 'href'), rush ? '/fjordrush.html' : null)
       for (const [width, height] of [[320, 568], [390, 844], [640, 320], [740, 375], [1920, 1080], [2560, 1080], [430, 844]]) {
         await p.setViewportSize({ width, height })

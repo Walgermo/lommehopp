@@ -8,12 +8,12 @@ import { createRun, step, HZ } from '../src/park/physics.js'
 const adminKey = 'park-test'
 const skier = { name: 'Pia', model: 'modern', start: 0 }
 
-function play(jumps) {
+function play(jumps, trick = (r) => (r.flight < 1 ? 2 : 0)) {
   const run = createRun()
   const inputs = []
   let previous = 0
   while (!run.done && run.tick < HZ * 60) {
-    const mask = run.results.length < jumps && run.air && run.flight < 1 ? 2 : 0
+    const mask = run.results.length < jumps && run.air ? trick(run) : 0
     if (mask !== previous) inputs.push([run.tick, mask])
     previous = mask
     step(run, mask)
@@ -158,4 +158,14 @@ test('Triksparken flags runs faster than wall time and keeps the replay for revi
   assert.deepEqual((await admin('replay', row.id)).inputs, tricks.inputs)
   await admin('approve', row.id)
   assert.equal((await list()).scores[0].ms, tricks.score)
+})
+
+test('Server replay credits a left and a right rotation on the same jump', async (t) => {
+  const { submit } = await fixture(t)
+  const run = play(1, (r) => r.flight < 0.45 ? 4 : r.flight < 0.9 ? 8 : 0)
+  const response = await submit(run)
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.equal(result.ms, 438)
+  assert.deepEqual(result.details.results, run.results)
 })

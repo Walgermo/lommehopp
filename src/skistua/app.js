@@ -310,8 +310,10 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
   }
   let loop, renderer
   async function studio() {
-    const models = await loadModels()
-    const { rig, render, renderer: webgl } = workshop(canvas, $('motor'))
+    const [models, { rig, render, renderer: webgl }] = await Promise.all([
+      loadModels(),
+      workshop(canvas, $('motor')),
+    ])
     renderer = webgl
     studioRig = rig
     gear = createGear(models, rig, palette, sounds?.land)

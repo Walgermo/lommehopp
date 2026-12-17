@@ -192,3 +192,18 @@ test('Baklengs krever rettere ski. Bare stødig eller perfekt landing gir bonus'
   assert.equal(atContact(1 - 0.13).crash, false)
   assert.equal(atContact(0.5 - 0.13).crash, true)
 })
+
+test('Motsatte skruer teller hver for seg uten å endre landingsretningen', () => {
+  for (const [a, b, label] of [[4, 8, '180° venstre + 180° høyre'], [8, 4, '180° høyre + 180° venstre']]) {
+    const { r } = run((r, i) => i ? 0 : r.flight < 0.45 ? a : r.flight < 0.9 ? b : 0)
+    const first = r.results[0]
+    assert.equal(first.label, label)
+    assert.equal(first.spins, 0)
+    assert.equal(first.turns, 1)
+    assert.equal(first.points, 438)
+    assert.equal(first.backwards, false)
+    assert.equal(r.score, first.points)
+  }
+  assert.equal(run((r) => r.flight < 0.12 ? 4 : r.flight < 0.24 ? 8 : 0).r.score, 0)
+  assert.equal(run((r) => r.flight < 0.8 ? 4 : r.flight < 1.6 ? 8 : 0).r.results[0].points, 875)
+})

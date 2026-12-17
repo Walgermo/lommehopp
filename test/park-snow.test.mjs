@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene } from 'three'
 import { floodlights } from '../src/park/lighting.js'
-import { createRun, HZ, height, length, step } from '../src/park/physics.js'
-import { compression, grain, landingLoad } from '../src/park/snow.js'
+import { createRun, HZ, height, length, lips, step } from '../src/park/physics.js'
+import { compression, grain, landingLoad, pisteHistory } from '../src/park/snow.js'
 
 function advance(r, until, input = () => 0) {
   while (!until() && !r.done) step(r, input())
@@ -86,4 +86,38 @@ test('To lys følger bakken uten sprang fra første til siste meter, med enklere
       previous = lights.map((light) => ({ z: light.position.z, intensity: light.intensity }))
     }
   }
+})
+
+test('Sporet pakkes mellom forsøk, med åpne svev og ny snø ved neste besøk', () => {
+  const r = createRun()
+  const snow = pisteHistory()
+  const sample = (s, channel = 0) => snow.data[Math.floor((s / length) * snow.data.length / 4) * 4 + channel]
+  advance(r, () => r.flight > 0.5)
+  snow.record(r)
+  const first = sample(20)
+  assert.ok(first > 0)
+  assert.equal(sample(lips[0] + 1), 0)
+  advance(r, () => r.done)
+  snow.record(r)
+  assert.ok(sample(20) > first)
+  for (const [i, hit] of r.landings.entries()) {
+    assert.equal(sample((lips[i] + hit.s) / 2), 0)
+    assert.ok(sample(hit.s + 0.5, 1) > 0)
+    assert.equal(sample(hit.s + 0.5, 2), 0)
+  }
+  for (let i = 0; i < 20; i++) snow.record(r)
+  assert.equal(sample(20), 255)
+  assert.ok(pisteHistory().data.every((v) => v === 0))
+  snow.clear()
+  assert.ok(snow.data.every((v) => v === 0))
+})
+
+test('Avbrutt fall etterlater bare merker fram til der hopperen kom', () => {
+  const r = createRun()
+  const snow = pisteHistory()
+  advance(r, () => r.landings[0]?.skid > 2, () => (r.flight < 0.5 ? 2 : 0))
+  snow.record(r)
+  const at = (s) => Math.floor((s / length) * snow.data.length / 4) * 4
+  assert.ok(snow.data[at(r.s - 1) + 2] > 0)
+  assert.ok(snow.data.subarray(at(r.s + 0.1)).every((v) => v === 0))
 })

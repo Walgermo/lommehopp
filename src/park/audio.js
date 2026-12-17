@@ -1,4 +1,5 @@
 import { createSkiMix, filter } from '../ski-sound.js'
+import { parkMusic } from './music.js'
 import { intensity, makeApplause, stands } from './crowd.js'
 import { lips, popWindow, slope } from './physics.js'
 
@@ -6,22 +7,32 @@ const { abs, floor, hypot, min, max, random, sign, sin } = Math
 const clamp = (x) => min(1, max(0, x))
 
 export function makeAudio() {
-  let ctx, master, bus, ski, rush, bell, applause
+  let ctx, master, bus, ski, rush, bell, applause, soundtrack
   let muted = false,
+    musicOn = true,
     run,
-    phase,
+    phase = 'ready',
+    camera,
+    pitch = 1,
     airborne,
     inWindow,
     landed,
     lastFlip,
     lastSpin,
     lastPass,
+    lastCut = -1,
     approach,
     impact
   const voices = new Set()
 
+  function perspective() {
+    // Pull back from the skis on the wide shot. The music stays up front.
+    const distance = camera === 'drone' ? 0.54 : camera === 'action' ? 1.17 : 1
+    bus.gain.setTargetAtTime(distance, ctx.currentTime, 0.048)
+  }
+
   function unlock() {
-    if (muted || !window.AudioContext) return
+    if (muted || document.hidden || !window.AudioContext) return
     if (!ctx) {
       ctx = new AudioContext()
       master = ctx.createGain()
@@ -32,11 +43,19 @@ export function makeAudio() {
       comp.knee.value = 10
       comp.ratio.value = 5
       comp.release.value = 0.14
+      // Keep peaks under control when the landing, crowd and drums coincide.
+      const ceiling = ctx.createWaveShaper()
+      ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => {
+        const x = (i - 1024) / 1024
+        return abs(x) < 0.64 ? x : sign(x) * (0.64 + 0.3 * Math.tanh((abs(x) - 0.64) / 0.3))
+      })
       bus
         .connect(filter(ctx, 'highpass', 45, -0.5))
         .connect(comp)
         .connect(master)
+        .connect(ceiling)
         .connect(ctx.destination)
+      soundtrack = parkMusic(ctx, master)
       applause = makeApplause(ctx)
       ski = createSkiMix(ctx, bus, comp)
       rush = ski.bed(ski.air, 1.4)
@@ -58,6 +77,8 @@ export function makeAudio() {
       ])
     }
     if (ctx.state !== 'running') ctx.resume().catch(() => {})
+    perspective()
+    soundtrack(musicOn, phase)
   }
 
   function hush() {
@@ -66,19 +87,29 @@ export function makeAudio() {
     voices.clear()
   }
 
+  function music(value) {
+    musicOn = value
+    soundtrack?.(musicOn && !muted && !document.hidden, phase)
+  }
+
   function mute(value) {
     muted = value
-    if (!muted) unlock()
     if (!ctx) return
-    master.gain.setTargetAtTime(muted ? 0 : 0.84, ctx.currentTime, 0.004)
-    if (muted) hush()
+    const silent = muted || document.hidden
+    master.gain.setTargetAtTime(silent ? 0 : 0.84, ctx.currentTime, 0.004)
+    if (silent) {
+      hush()
+      soundtrack(false)
+    } else unlock()
   }
+
+  document.addEventListener('visibilitychange', () => mute(muted))
 
   function strike(buffer, level, rate = 1, delay = 0, pan = 0, sweep) {
     const t = ctx.currentTime + delay
     const src = ctx.createBufferSource()
     src.buffer = buffer
-    src.playbackRate.value = rate
+    src.playbackRate.value = rate * pitch
     const gain = ctx.createGain(),
       side = ctx.createStereoPanner()
     side.pan.value = pan
@@ -124,14 +155,14 @@ export function makeAudio() {
     lastPass = ctx.currentTime
     const pan = (half % 2 ? -1 : 1) * (spin ? 0.74 : 0.32)
     const force = clamp(speed / 1.15)
-    const pitch = (spin ? 1.23 : 1) * (0.87 + force * 0.15 + random() * 0.08)
+    const whistle = pitch * (spin ? 1.23 : 1) * (0.87 + force * 0.15 + random() * 0.08)
     // Low pressure pulse, narrow steel edge whistle, then the turbulent wake.
-    strike(ski.air, 0.82 * force, 1, 0, pan, [525 * pitch, 110, 0.36, 0.085, 0.74, -pan])
-    strike(ski.air, 0.24 * force, 1, 0.023, pan, [2420 * pitch, 810, 0.23, 0.055, 5.1, -pan])
-    strike(ski.air, 0.29 * force, 1, 0.054, pan * 0.4, [1590 * pitch, 320, 0.32, 0.058, 0.82, -pan])
+    strike(ski.air, 0.82 * force, 1, 0, pan, [525 * whistle, 110, 0.36, 0.085, 0.74, -pan])
+    strike(ski.air, 0.24 * force, 1, 0.023, pan, [2420 * whistle, 810, 0.23, 0.055, 5.1, -pan])
+    strike(ski.air, 0.29 * force, 1, 0.054, pan * 0.4, [1590 * whistle, 320, 0.32, 0.058, 0.82, -pan])
   }
 
-  function land(r) {
+  function land(r, replay) {
     const result = r.results.at(-1)
     impact = ctx.currentTime
     if (result.crash) {
@@ -154,53 +185,83 @@ export function makeAudio() {
     const notes = quality === 'Perfekt' ? [523, 659, 784] : quality === 'Stødig' ? [523, 784] : [523]
     if (multiplier >= 1.5) notes.push(1047)
     if (multiplier >= 2) notes.push(1319)
-    chime(notes, 0.14, 0.095)
+    if (!replay) chime(notes, 0.14, 0.095)
     const level = intensity(result)
     strike(applause(level, r.s - stands[r.results.length - 1], r.v), 0.34 + 0.27 * level)
   }
 
-  function motion(r, flying) {
+  function motion(r, flying, cut) {
     const lip = lips[r.results.length]
     const time = lip == null ? Infinity : (lip - r.s) / r.v
     const ramp = flying ? 0 : clamp(1 - time) ** 2
     const load = flying ? 0 : r.crash ? 0.25 : 0.88 + ramp * 0.4
-    ski.motion(impact, hypot(r.v, r.vy), load, r.crash ? 0.5 : 0, 0, 0, 1, r.s, flying)
+    ski.motion(
+      impact,
+      hypot(r.v, r.vy),
+      load,
+      r.crash ? 0.5 : 0,
+      0,
+      0,
+      pitch,
+      r.s,
+      flying,
+      0,
+      camera === 'action' ? 1 : camera === 'drone' ? 0 : 0.5,
+    )
     if (flying) {
       approach = max(0, slope(r.s) * r.v - r.vy)
       const dive = clamp(approach / 14)
       const spin = abs(r.spinRate) > abs(r.flipRate)
       // Whichever axis is moving faster leads the mix on a combined trick.
-      if (spin) pass(lastSpin, r.spins, r.spinRate, true)
-      else pass(lastFlip, r.flips, r.flipRate, false)
-      rush(0.085 + dive * 0.17, 350 + dive * 740, 1, -sin(r.yaw) * 0.35, 0.038)
+      if (!cut) {
+        if (spin) pass(lastSpin, r.spins, r.spinRate, true)
+        else pass(lastFlip, r.flips, r.flipRate, false)
+      }
+      rush(0.085 + dive * 0.17, (350 + dive * 740) * pitch, pitch, -sin(r.yaw) * 0.35, 0.038)
     } else {
-      rush(r.crash ? 0.4 : 0.25 * ramp, 480 + 1850 * ramp, 1, 0)
+      rush(r.crash ? 0.4 : 0.25 * ramp, (480 + 1850 * ramp) * pitch, pitch, 0)
     }
     return !flying && time <= popWindow
   }
 
-  function update(r, next) {
-    if (run !== r) {
-      if (ctx) hush()
+  function update(r, next, shot) {
+    const replay = next === 'replay'
+    const cut = replay && (shot?.cut || run !== r)
+    const changedCamera = camera !== shot?.camera
+    camera = shot?.camera
+    pitch = replay ? Math.sqrt(shot?.speed ?? 1) : 1
+    if (ctx && (run !== r || cut || (next !== phase && next !== 'run'))) hush()
+    if (run !== r || cut) {
       run = r
-      phase = 'ready'
-      airborne = inWindow = false
-      landed = lastFlip = lastSpin = approach = 0
+      airborne = r.air > 0
+      inWindow = false
+      landed = r.results.length
+      lastFlip = r.flips
+      lastSpin = r.spins
+      approach = 0
       lastPass = -1
       impact = -1
     }
-    const play = ctx && !muted
-    if (ctx && next !== phase && next !== 'run') hush()
-    if (next === 'run') {
+    const play = ctx && !muted && !document.hidden
+    if (ctx && next !== phase) soundtrack(play && musicOn, next)
+    if (next === 'run' || replay) {
       const flying = r.air > 0
       if (play) {
-        if (phase === 'ready') {
+        if (changedCamera || next !== phase) perspective()
+        // Scrubbing can deliver dozens of cuts in one second.
+        if (replay && (changedCamera || cut) && ctx.currentTime - lastCut > 0.38) {
+          lastCut = ctx.currentTime
+          const side = camera === 'action' ? 0.72 : -0.72
+          strike(ski.air, 0.74, 1, 0, side, [1750, 180, 0.38, 0.055, 0.84, -side])
+          if (cut) strike(ski.rubber, 0.58, 0.82, 0.06)
+        }
+        if (!replay && phase === 'ready') {
           strike(ski.latch, 0.28)
           chime([392, 784], 0.17, 0.025)
         }
-        if (r.results.length > landed) land(r)
-        const cue = motion(r, flying)
-        if (cue && !inWindow) strike(ski.latch, 0.35, 1.25)
+        if (r.results.length > landed) land(r, replay)
+        const cue = motion(r, flying, cut)
+        if (!replay && cue && !inWindow) strike(ski.latch, 0.35, 1.25)
         inWindow = cue
         if (flying && !airborne) {
           const power = r.pop ? 1 : 0.64
@@ -224,5 +285,5 @@ export function makeAudio() {
     phase = next
   }
 
-  return { unlock, mute, update }
+  return { unlock, mute, music, update }
 }

@@ -1,4 +1,6 @@
+import { newPlayerKey } from '../ranking.js'
 import { createRace, stepRace } from './race.js'
+import { profileRequest } from '../profile-api.js'
 import { nickname } from '../nickname.js'
 
 const codes = [
@@ -78,10 +80,20 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
   let game,
     colors,
     round = 0
-  $('split').onclick = () => {
+  let host, second, useCode = false
+  function setup(profile) {
+    if (host && host.id !== profile.id) {
+      second = null
+      right.readOnly = toggle.hidden = false
+      copy.hidden = true
+      copy.onclick = null
+      useCode = true
+      toggle.click()
+    }
+    host = profile
     $('join').hidden = true
     $('splitSetup').hidden = false
-    fields[0].value ||= nickname($('nick').value)
+    fields[0].value = profile.name
     const first = getColor()
     colors = [first, ['#ed3019', '#f79d00'].includes(first) ? '#1260ea' : '#ed3019']
     fields.forEach((field, i) => field.labels[0].style.setProperty('--dye', colors[i]))
@@ -92,7 +104,23 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
     $('join').hidden = false
     $('split').focus()
   }
+  const right = fields[1]
+  const message = $('splitMessage')
+  const submit = $('splitStart')
+  const toggle = $('switchProfile')
+  const copy = $('copySecond')
+  toggle.onclick = () => {
+    useCode = !useCode
+    right.value = message.textContent = ''
+    right.type = useCode ? 'password' : 'text'
+    right.maxLength = useCode ? 64 : 16
+    right.placeholder = useCode ? 'Hemmelig spillerkode' : 'Navn på ny spillerprofil'
+    toggle.textContent = useCode ? 'Opprett ny profil i stedet' : 'Bruk spillerkode i stedet'
+    submit.textContent = useCode ? 'Hent profil for spiller 2' : 'Opprett profil for spiller 2'
+    right.focus()
+  }
   function start() {
+    if (!host || !second || host.id === second) return
     const players = fields.map((field, i) => ({
       id: i ? 'right' : 'left',
       name: nickname(field.value) || field.placeholder,
@@ -109,9 +137,48 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
     panels.forEach((panel, i) => panel.style.setProperty('--dye', colors[i]))
     sound.unlock()
   }
-  $('splitSetup').onsubmit = (e) => {
+  // The second skier never replaces the browser owner's key or wardrobe.
+  // Keep a newly issued code only for this page and offer an explicit backup.
+  $('splitSetup').onsubmit = async (e) => {
     e.preventDefault()
-    start()
+    if (!host || submit.disabled) return
+    if (second) return start()
+    const name = nickname(right.value)
+    const key = useCode ? right.value.trim() : newPlayerKey()
+    if (useCode ? !/^[a-f0-9]{64}$/.test(key) : !name) {
+      message.textContent = useCode ? 'Sjekk spillerkoden på 64 tegn.' : 'Velg et navn for spiller 2.'
+      return
+    }
+    submit.disabled = toggle.disabled = right.disabled = $('splitBack').disabled = true
+    try {
+      const profile = await profileRequest(useCode ? 'read' : 'register', useCode ? {} : { name }, key)
+      if (profile.id === host.id) {
+        message.textContent = 'Velg en annen profil enn spiller 1.'
+        return
+      }
+      second = profile.id
+      right.value = profile.name
+      right.type = 'text'
+      right.readOnly = toggle.hidden = true
+      submit.textContent = 'Start løpet'
+      message.textContent = useCode ? 'Begge er klare!' : 'Ta vare på koden før du forlater siden.'
+      if (!useCode) {
+        copy.hidden = false
+        copy.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(key)
+            message.textContent = 'Spillerkode kopiert. Hold den hemmelig.'
+          } catch {
+            prompt('Kopier den hemmelige spillerkoden', key)
+          }
+        }
+      }
+    } catch (err) {
+      message.textContent = err.status ? err.message : 'Kunne ikke bekrefte profilen.'
+    } finally {
+      if (useCode && !second) right.value = ''
+      submit.disabled = toggle.disabled = right.disabled = $('splitBack').disabled = false
+    }
   }
   $('rematch').onclick = start
   $('restartSplit').onclick = () => {
@@ -187,6 +254,7 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
     })
   }
   return {
+    setup,
     get active() {
       return !!game
     },

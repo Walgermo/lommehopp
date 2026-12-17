@@ -15,7 +15,7 @@ import * as T from 'three'
 import { horizon, piste } from './alpine.js'
 import { summit } from './summit.js'
 import { scenery, raceKit } from './forest.js'
-import { createDrop, dropTail } from './drop.js'
+import { cableway, createDrop, dropFrame, dropTail } from './drop.js'
 import { createJumper } from './jumper.js'
 import { collision, beginFall } from './fall.js'
 import { jumpField, EDGE, HILL } from './jump.js'
@@ -158,6 +158,7 @@ export function makeScene(canvas, jump = false, mountain) {
   const jumper = createJumper(skyUniforms, terrain)
   scene.add(jumper.root)
   const gondola = jump ? null : createDrop(scene)
+  const line = jump ? null : cableway(scene, height, 13.8, Math.min(LENGTH, 840))
   const shoots = jump || alpine ? null : lowBranches(scene, mobile, terrain)
   const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
   const imprint = tracks(parts, nx, ny, terrain),
@@ -203,6 +204,8 @@ export function makeScene(canvas, jump = false, mountain) {
     const extra = hard ? post / 3 : won ? (jump ? runoutTime(post) : skateTime(post)) : post
     if (won) r = slideAt(frames.at(-1), extra, terrain)
     const ready = mode === 'ready'
+    if (ready && gondola) launch = dropFrame(0, 2.65, reduced.matches, true)
+    if (line) line.structure.visible = r.s < 45
     imprint(r, frames, extra)
     spray.update(frames, r, extra, canvas.height, contact?.hit, ready ? time : null, orbit)
     const { x, y, s, yaw, air, lean, pitch, roll, tick, shock } = r
@@ -213,9 +216,9 @@ export function makeScene(canvas, jump = false, mountain) {
     const chasing = !jump && !replay && (mode === 'run' || launch)
     const f = chasing ? 1 : ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
     let skiY = ready ? ground + 0.008 : y + 0.016 - r.sink * 0.64
-    gondola?.update(launch, x, ground, s)
-    if (launch) skiY += launch.lift
-    else if (chasing && air && !reduced.matches) skiY += dropTail(tick / 120)
+    const lift = gondola?.update(launch, x, ground, line)
+    if (launch) skiY = ground + 0.496 + lift
+    else if (chasing && air) skiY += dropTail(tick / 120)
     let skiPitch = pitch * (launch?.tilt ?? 1)
     if (!ready && air === 0 && !hard && !(jump && !r.took)) {
       const ahead = cos(pitch) * 0.94
@@ -234,7 +237,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const cut = ease((s - LENGTH + 17) / 16)
 
     jumper.polish(r, frames, post)
-    jumper.root.position.set(x + (launch?.dx ?? 0), skiY, -s)
+    jumper.root.position.set(x, skiY, -s - (launch?.approach ?? 0))
     jumper.root.rotation.set(
       skiPitch,
       -yaw + fall * 0.5,
@@ -244,7 +247,7 @@ export function makeScene(canvas, jump = false, mountain) {
     if (!tumble)
       jumper.pose(
         lean - (r.snowRoll || 0) * 1.75,
-        ready ? 0 : clamp(air * 1.6),
+        ready && !launch ? 0 : clamp(air * 1.6),
         hard ? tick / 120 : time,
         shock,
       )
@@ -569,7 +572,7 @@ export function makeScene(canvas, jump = false, mountain) {
       focus = centre.clone()
       focus.y -= 0.58
     }
-    if (intro > 0 && ready) {
+    if (intro > 0 && ready && !launch) {
       // A slow shoulder-level opening shot that pulls back to the real gate.
       const weight = ease(intro)
       const drift = reduced.matches ? 0 : 0.18 * sin(0.31 * time)
@@ -583,15 +586,16 @@ export function makeScene(canvas, jump = false, mountain) {
       camera.fov += ((portrait ? 50 : 44) - camera.fov) * weight
       camera.updateProjectionMatrix()
     }
-    if (launch && !paused && !reduced.matches) {
+    if (launch && !paused) {
       // Frame the cabin from below, then settle into the exact release shot.
-      const blend = ease(launch.left / 0.91)
-      const angle = (x > 0 ? -1 : 1) * (0.4 + 0.17 * launch.left)
+      const blend = reduced.matches ? 1 : ease(launch.left / 0.91)
+      const angle = (reduced.matches ? .36 : .66 + .06 * Math.min(2, launch.left)) - x * .069
       const distance = portrait ? 8.8 : 8.2
-      const eye = new T.Vector3(x + distance * sin(angle), ground + 3.4, -s + distance * cos(angle))
+      const station = ground + line.profile(launch.approach)
+      const eye = new T.Vector3(x + distance * sin(angle), station + 3.4, -s - launch.approach + distance * cos(angle))
       eye.y = max(eye.y, height(eye.x, -eye.z) + 1.2)
       camera.position.lerp(eye, blend)
-      target.lerp(new T.Vector3(x, ground + 4.96, -s), blend)
+      target.lerp(new T.Vector3(x, station + (reduced.matches ? 3.95 : 4.55), -s - launch.approach), blend)
       camera.lookAt(target)
       camera.fov += ((portrait ? 58 : 52) - camera.fov) * blend
       camera.updateProjectionMatrix()
@@ -609,7 +613,7 @@ export function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
-    contactPoint.value.set(focus.x, focus.z, yaw, tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
+    contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
     sun.target.position.copy(focus).add(new T.Vector3(0, -2, -7))
     sun.position.copy(sun.target.position).addScaledVector(skyUniforms.daylight.value, 56)
     if (lamp.intensity) {
@@ -689,6 +693,7 @@ export function makeScene(canvas, jump = false, mountain) {
     return snowMix
   }
   return {
+    ready: gondola?.ready,
     draw,
     renderer,
     settings,

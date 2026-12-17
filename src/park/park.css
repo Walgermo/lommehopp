@@ -401,6 +401,7 @@ dialog .close {
   box-shadow: none;
 }
 #results h2 {
+  margin-bottom: 10px;
   font-size: 55px;
 }
 #results {
@@ -528,7 +529,7 @@ li.me {
     min-height: 44px;
   }
   #brand {
-    font-size: clamp(17px, 5.6vw, 24px);
+    font-size: clamp(17px, 5.1vw, 24px);
   }
   #results {
     margin: auto;
@@ -635,9 +636,6 @@ body:has(#photo[open])::before {
   }
 }
 @media (max-width: 360px) {
-  #brand {
-    font-size: 17px;
-  }
   #controls button {
     font-size: 12px;
     min-width: 0;
@@ -650,4 +648,189 @@ body:has(#photo[open])::before {
 #nameError {
   color: #ad2112;
   font-weight: 700;
+}
+
+#audioControls {
+  display: flex;
+  gap: inherit;
+}
+#music[aria-pressed='false']::after {
+  content: '';
+  position: absolute;
+  background: currentColor;
+  width: 2px;
+  height: 28px;
+  transform: rotate(-45deg);
+  box-shadow: -2px 0 var(--ink);
+}
+#resultAudio {
+  position: absolute;
+  right: 56px;
+  top: 10px;
+}
+#resultAudio button {
+  margin: 0;
+  padding: 0;
+  width: 44px;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+}
+#resultAudio #music::after {
+  box-shadow: -2px 0 white;
+}
+#verdict {
+  display: block;
+  padding-right: 108px;
+  letter-spacing: 0.08em;
+}
+#films {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 8px;
+}
+#films button {
+  padding: 8px 4px;
+  font-size: clamp(14px, 4.1vw, 17px);
+  gap: 6px;
+  margin: 0;
+}
+#films svg {
+  width: 18px;
+}
+#highlights svg {
+  color: var(--gold);
+}
+#results a {
+  min-height: 40px;
+  margin-top: 4px;
+}
+body[data-phase='replay']::before {
+  background: linear-gradient(#061a3255, transparent 23%, transparent 60%, #00152ada);
+}
+#filmTitle {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--glass);
+  font: var(--sport);
+  font-size: 20px;
+  text-transform: uppercase;
+}
+#filmTitle b {
+  font-weight: inherit;
+  background: #db2b18;
+  padding: 10px 14px;
+}
+#filmTitle span {
+  padding: 0 14px;
+}
+#film {
+  position: fixed;
+  bottom: var(--bottom);
+  left: var(--left);
+  right: var(--right);
+}
+#caption {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 13px;
+  text-shadow: 0 2px 5px #031b33;
+}
+#jumpNumber {
+  color: var(--gold);
+}
+#jumpTitle {
+  font: var(--sport);
+  text-transform: uppercase;
+  font-size: clamp(23px, 3vw, 42px);
+  text-wrap: balance;
+}
+#transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#timeline {
+  flex: 1;
+  min-width: 40px;
+  padding: 0;
+  border: none;
+  height: 44px;
+  accent-color: #ff462b;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+#clock {
+  font-variant-numeric: tabular-nums;
+  padding: 0 6px;
+}
+#replayCamera {
+  width: 123px;
+  padding: 0;
+}
+#speed {
+  width: 62px;
+  padding: 0;
+}
+#speed[aria-pressed='true'] {
+  color: var(--gold);
+}
+@media (max-width: 700px) {
+  #filmTitle {
+    display: grid;
+    font-size: 17px;
+  }
+  #filmTitle b,
+  #filmTitle span {
+    padding: 6px 10px;
+  }
+  #clock {
+    display: none;
+  }
+  #replayCamera {
+    width: 87px;
+    gap: 4px;
+  }
+  #replayCamera svg {
+    width: 18px;
+  }
+  #speed {
+    width: 46px;
+  }
+  #transport {
+    font-size: 15px;
+    gap: 5px;
+  }
+  #replayPause {
+    width: 44px;
+    padding: 0;
+  }
+}
+@media (max-height: 480px) {
+  #caption {
+    gap: 2px;
+    margin-bottom: 4px;
+  }
+  #jumpTitle {
+    font-size: 20px;
+  }
+  #jumpNumber {
+    font-size: 13px;
+  }
+}
+@media (max-width: 385px) {
+  #brand {
+    font-size: 15px;
+  }
+  body[data-phase='ready'] nav {
+    gap: 1px;
+  }
+  body[data-phase='ready'] nav button {
+    width: 40px;
+  }
+  #verdict {
+    font-size: 14px;
+  }
 }
