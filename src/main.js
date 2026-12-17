@@ -95,6 +95,12 @@ if (free) {
   setupRideMusic($('rideMusic'), $('rideVolume'), $('ridePercent'))
   document.querySelector('.meta').innerHTML = '<b>' + mountain.name + '</b> <i></i> 67,2 m'
   $('route').hidden = false
+  if (__LOCAL_MODES__) {
+    const rush = $('rushLink')
+    rush.href = '/fjordrush.html'
+    rush.removeAttribute('aria-disabled')
+    rush.querySelector('.coming').remove()
+  }
   $('rid').textContent = (seed === dailySeed() ? 'Dagens fjell' : 'Fjell') + ' · ' + seed
   $('reroll').href = '/?fri=' + (100000 + ((seed - 100000 + 1 + Math.floor(Math.random() * 899999)) % 900000))
   $('best').textContent = '– p'
@@ -239,12 +245,25 @@ function showWelcome() {
   resized = true
 }
 const chooseMode = modePicker(picker, all('#sports > a'), quietMotion, showStart, showWelcome)
+const atPickerHome = home && !jump && !free
+if (atPickerHome) {
+  document.querySelector('.brand').onclick = (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    chooseMode(event)
+  }
+  if (location.hash === '#modus' && !reviewing) {
+    history.replaceState(history.state, '', location.pathname + location.search)
+    welcome.hidden = true
+    chooseMode()
+  }
+}
 function enterGame(event) {
   if (welcome.hidden) return
   sound.pauseMusic(false)
   sound.unlock()
   welcome.hidden = true
-  if (home && !jump && !free) chooseMode(event)
+  if (atPickerHome) chooseMode(event)
   else showStart()
 }
 welcome.onclick = enterGame
@@ -960,7 +979,7 @@ function openBoard(board) {
   setBoard(mode === 'result' && !$('crashScore').hidden ? 'fall' : 'normal')
 }
 $('leaders').onclick = $('ranking').onclick = () => openBoard(currentBoard)
-for (const button of all('[data-leaders]'))
+for (const button of all('[data-leaders]:not([data-leaders=park])'))
   button.onclick = () => openBoard(boardFor(button.dataset.leaders, dailySeed()))
 $('fallRank').onclick = () => $('ranking').click()
 function refreshBoard() {
@@ -973,9 +992,10 @@ async function showToday() {
     const res = await fetch('/api/scores?stats=today', { cache: 'no-store' })
     if (!res.ok) throw Error()
     const { rounds, players, partial } = await res.json()
-    const total = rounds.race + rounds.jump + rounds.tur
+    $('parkCount').parentElement.hidden = !__LOCAL_MODES__
+    const total = rounds.race + rounds.jump + rounds.tur + (__LOCAL_MODES__ ? rounds.park ?? 0 : 0)
     $('todaySummary').textContent = 'Spillere i dag: ' + players + ' · Runder: ' + total
-    for (const mode of ['race', 'jump', 'tur']) $(mode + 'Count').textContent = rounds[mode]
+    for (const mode of ['race', 'jump', 'tur', 'park']) $(mode + 'Count').textContent = rounds[mode] ?? 0
     $('statsNote').textContent = 'Alle grener · Norsk tid' + (partial ? ' · Delvis historikk fra før oppdateringen' : '')
     stats.hidden = false
   } catch { stats.hidden = true }
@@ -1402,7 +1422,7 @@ function loop(now) {
   requestAnimationFrame(loop)
   const dt = clamp((now - last) / 1000, 0, 0.12)
   last = now
-  // The three small clips replace the live scene while the picker is open.
+  // The preview clips replace the live scene while the picker is open.
   if (picker.open && !document.hidden) {
     sound.gateWind(jump, free, start)
     if ($('board').open) menuSnow(now)

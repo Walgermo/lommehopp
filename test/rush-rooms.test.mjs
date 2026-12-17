@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { WebSocket } from 'ws'
+import { dailySeed } from '../src/freeride.js'
+import { attachRush } from '../rooms.mjs'
+
+async function fixture(t, wallTime) {
+  let offset = 0
+  const server = createServer()
+  const stop = attachRush(server, { wallTime, now: () => performance.now() + offset })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    stop()
+    server.close()
+  })
+  const host = '127.0.0.1:' + server.address().port
+  const url = 'ws://' + host + '/ws/rush'
+  async function join(name, room = 'new', token) {
+    const peer = new WebSocket(url, { origin: 'http://' + host })
+    const send = (msg) => peer.send(JSON.stringify(msg))
+    const next = async (match) => {
+      const signal = AbortSignal.timeout(6000)
+      while (true) {
+        const [raw] = await once(peer, 'message', { signal })
+        const msg = JSON.parse(raw)
+        if (match(msg)) return msg
+      }
+    }
+    await once(peer, 'open')
+    send({ type: 'join', room, name, color: '#aabbcc', token })
+    const welcome = await next((m) => m.type === 'welcome' || m.type === 'error')
+    return { ...welcome, peer, send, state: (match) => next((m) => m.type === 'state' && match(m)) }
+  }
+  return { url, join, advance: (ms) => (offset += ms) }
+}
+
+test('Two real sockets share a clock, race state, results, vote and rematch', async (t) => {
+  const { join, advance } = await fixture(t)
+  const a = await join('Siri')
+  assert.match(a.room, /^[A-Z0-9]{6}$/)
+  const b = await join('Bo', a.room)
+  const ready = { type: 'ready', ready: true, start: 0 }
+  a.send(ready)
+  b.send({ ...ready, start: 0.75 })
+  await b.state((m) => m.phase === 'countdown')
+  advance(3000)
+  const race = await a.state((m) => m.phase === 'race')
+  assert.equal(race.riders.length, 2)
+  assert.equal(race.players[1].start, 0.75)
+  assert.equal(race.players[1].color, '#aabbcc')
+  assert.ok(!JSON.stringify(race).includes(b.token))
+  a.send({ type: 'input', steer: 1, tilt: 0, jump: true, finish: 1, s: 1051 })
+  const moving = await b.state((m) => m.riders[0]?.lean > 0)
+  assert.equal(moving.riders[0].finish, null)
+  assert.ok(moving.riders[0].s < 20)
+  advance(121000)
+  const [x, y] = await Promise.all([a, b].map((client) => client.state((m) => m.phase === 'results')))
+  assert.deepEqual(x.riders, y.riders)
+  assert.deepEqual(x.players, y.players)
+  assert.ok(x.riders.every((r) => r.dnf || r.finish > 0))
+  const best = Math.min(...x.riders.map((r) => r.finish ?? Infinity))
+  for (const r of x.riders) {
+    const p = x.players.find((p) => p.id === r.id)
+    assert.equal(p.wins, Number(r.finish === best))
+    assert.equal(p.streak, p.wins)
+  }
+  assert.equal(x.choices[0], race.seed)
+  assert.notEqual(x.choices[1], race.seed)
+  b.send({ type: 'vote', seed: x.choices[1] })
+  await a.state((m) => m.players.some((p) => p.vote === x.choices[1]))
+  advance(15000)
+  const rematch = await b.state((m) => m.phase === 'countdown')
+  assert.equal(rematch.seed, x.choices[1])
+  assert.equal(rematch.round, 2)
+  assert.deepEqual(rematch.riders, [])
+})
+
+test('Reconnect preserves the rider for five seconds and late joiners only spectate', async (t) => {
+  const { join, advance } = await fixture(t)
+  const a = await join('Siri', 'public')
+  const b = await join('Ola', 'public')
+  assert.equal(a.room, b.room)
+  for (const p of [a, b]) p.send({ type: 'ready', ready: true })
+  await a.state((m) => m.phase === 'countdown')
+  advance(3000)
+  await a.state((m) => m.phase === 'race')
+  b.peer.close()
+  await a.state((m) => m.players.some((p) => p.id === b.id && !p.connected))
+  advance(2000)
+  const resumed = await join('Other', a.room, b.token)
+  assert.equal(resumed.id, b.id)
+  const late = await join('Ada', a.room)
+  const state = await late.state((m) => m.phase === 'race')
+  assert.equal(state.players.find((p) => p.id === late.id).spectator, true)
+  assert.deepEqual(
+    state.riders.map((r) => r.name),
+    ['Siri', 'Ola'],
+  )
+  resumed.peer.close()
+  await a.state((m) => m.players.some((p) => p.id === b.id && !p.connected))
+  advance(5100)
+  await a.state((m) => m.riders.some((r) => r.id === b.id && r.dnf))
+})
+
+test('Public matchmaking, capacity and cross-origin checks keep rooms isolated', async (t) => {
+  const { join, url, advance } = await fixture(t)
+  const bad = new WebSocket(url, { origin: 'https://other.invalid' })
+  const [error] = await once(bad, 'error')
+  assert.match(error.message, /403/)
+  assert.equal((await join('<Bad>')).type, 'error')
+  const a = await join('Siri')
+  const b = await join('Liv', 'public')
+  assert.notEqual(a.room, b.room)
+  const others = await Promise.all(Array.from({ length: 11 }, (_, i) => join('Siri' + i, a.room)))
+  assert.ok(others.every((c) => c.room === a.room))
+  assert.equal((await join('Tom', a.room)).type, 'error')
+  const full = await a.state((m) => m.players.length === 12)
+  assert.equal(new Set(full.players.map((p) => p.id)).size, 12)
+  for (const p of [a, ...others]) p.send({ type: 'ready', ready: true })
+  await a.state((m) => m.phase === 'countdown' && m.players.every((p) => p.ready))
+  advance(3000)
+  const state = await a.state((m) => m.phase === 'race')
+  assert.equal(state.riders.length, 12)
+  assert.equal(new Set(state.riders.map((r) => r.x)).size, 12)
+  advance(121000)
+  const [first, last] = await Promise.all([a, others[10]].map((p) => p.state((m) => m.phase === 'results')))
+  assert.deepEqual(first.riders, last.riders)
+  assert.ok(first.riders.every((r) => r.dnf || r.finish > 0))
+  assert.ok(first.riders.some((r) => r.finish > 0))
+})
+
+test('Leaving before the signal cancels countdown. Reclaiming a slot requires its token.', async (t) => {
+  const { join } = await fixture(t)
+  const a = await join('Siri')
+  const b = await join('Ola', a.room)
+  for (const p of [a, b]) p.send({ type: 'ready', ready: true })
+  await a.state((m) => m.phase === 'countdown')
+  b.peer.close()
+  await a.state((m) => m.phase === 'lobby')
+  const c = await join('Ola', a.room, 'invalid')
+  assert.notEqual(c.id, b.id)
+  const lobby = await c.state((m) => m.phase === 'lobby')
+  assert.equal(lobby.players.find((p) => p.id === c.id).name, 'Ola-2')
+  assert.equal(lobby.players.find((p) => p.id === b.id).connected, false)
+})
+
+test('Public heats share the Oslo daily course and change it only between heats', async (t) => {
+  let ms = Date.parse('2026-12-17T22:59:59Z')
+  const { join, advance } = await fixture(t, () => ms)
+  const a = await join('Ada', 'public')
+  const b = await join('Liv', 'public')
+  for (const client of [a, b]) client.send({ type: 'ready', ready: true })
+  const lobby = await a.state((m) => m.phase === 'countdown')
+  assert.ok(lobby.daily)
+  assert.equal(lobby.seed, dailySeed(new Date(ms)))
+  ms += 2000
+  advance(3100)
+  assert.equal((await a.state((m) => m.phase === 'race')).seed, lobby.seed)
+  advance(121000)
+  const final = await b.state((m) => m.phase === 'results')
+  assert.deepEqual(final.choices, [])
+  assert.equal(final.seed, lobby.seed)
+  advance(15000)
+  const next = await b.state((m) => m.round === 2)
+  assert.notEqual(next.seed, lobby.seed)
+  assert.equal(next.seed, dailySeed(new Date(ms)))
+})

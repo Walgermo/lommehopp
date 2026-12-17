@@ -1,0 +1,279 @@
+import * as T from 'three'
+import { makeLens } from '../lens.js'
+import { tiers } from '../graphics.js'
+import { storage } from '../storage.js'
+import { createWorld } from './world.js'
+import { createRiders } from './riders.js'
+import { waterline } from './buoyancy.js'
+import { drift } from './waves.js'
+import { createIce } from './ice.js'
+import { createWater } from './water.js'
+
+const { min, max, cos, sin } = Math
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+export function makeView(canvas, tags) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  const cam = new T.PerspectiveCamera(56, 1, 0.08, 5700)
+  const scene = new T.Scene(),
+    target = new T.Vector3(),
+    label = new T.Vector3()
+  const mobile = matchMedia('(pointer: coarse)').matches || innerWidth < 760
+  const profile = tiers.indexOf(storage.getItem('graphics'))
+  const tier = profile >= 0 ? profile : mobile || navigator.hardwareConcurrency <= 4 ? 0 : 1
+  const close = storage.getItem('camera') !== 'wide'
+  const shutter = storage.getItem('shutter')
+  const blur = shutter === 'yes' || (!mobile && shutter !== 'no')
+  // The lens owns render targets. Reuse them when voting in a new mountain.
+  const subject = new T.Vector3()
+  const lens = makeLens(renderer, mobile, { height: (x, s) => course.height(x, s) })
+  const lamp = { visible: false }
+  let world,
+    water,
+    ice,
+    models,
+    course,
+    ratio = 1,
+    previous = -100,
+    lastTime = 0,
+    lastId,
+    heading = 0,
+    bank = 0,
+    grade = 0,
+    soar = 0,
+    film = storage.getItem('rush-film') !== 'off',
+    tagNodes = []
+  function resize() {
+    ratio = innerWidth / innerHeight
+    cam.aspect = ratio
+    renderer.setPixelRatio(
+      min(
+        devicePixelRatio,
+        [1, mobile ? 1.55 : 1.65, 2][tier],
+        Math.sqrt(
+          (mobile ? [740000, 1200000, 1800000] : [1600000, 3100000, 5600000])[tier] /
+            (innerWidth * innerHeight),
+        ),
+      ),
+    )
+    renderer.setSize(innerWidth, innerHeight, false)
+  }
+  // Lightweight tier renders straight to the canvas, without a lens pass.
+  function setFilm(value) {
+    film = value
+    canvas.classList.toggle('film-light', film && tier === 0)
+  }
+  setFilm(film)
+  window.addEventListener('resize', resize)
+  resize()
+  function setCourse(next) {
+    if (course === next) return
+    models?.dispose()
+    water?.dispose()
+    ice?.dispose()
+    world?.dispose()
+    previous = -100
+    course = next
+    world = createWorld(scene, course, renderer, tier)
+    water = createWater(scene, course)
+    ice = createIce(scene, course)
+    models = createRiders(scene, course)
+  }
+  function draw(state, focusId, mode, clip, shift = false) {
+    const { time, riders, slides } = state
+    const r = riders.find((p) => p.id === focusId) ?? riders[0]
+    if (!r) return
+    const { x, y } = r
+    const wet = r.finish != null,
+      age = wet ? time - r.finish / 1000 : 0
+    const s = wet ? r.finishS + drift(r, age) : r.s
+    const far = ratio < 0.8
+    const preview = mode === 'entry' || mode === 'lobby'
+    const fast = r.joints ? 0 : T.MathUtils.smoothstep(r.v, 9, 34)
+    const cut = r.id !== lastId || Math.abs(s - previous) > 7 || time < lastTime - 0.12
+    const follow = cut ? 1 : 1 - Math.exp(-15 * max(0, time - lastTime))
+    const fov = preview ? 46 : wet ? 58 : (far ? 62 : 57) + (reduced.matches ? 6 : 12 * fast)
+    const rival = clip?.rivalId && riders.find((p) => p.id === clip.rivalId)
+    const lift =
+      reduced.matches || wet || preview || r.fall || rival ? 0 : T.MathUtils.smoothstep(r.air, 1.15, 5)
+    const ease = cut ? 1 : 1 - Math.exp(-(lift > soar ? 6 : 9) * max(0, time - lastTime))
+    soar += (lift - soar) * ease
+    cam.fov = fov + 5 * soar
+    let bias = 0,
+      pitchSea = 0,
+      rollSea = 0
+    if (preview) {
+      const side = mode === 'entry' ? 3.3 : 2.3
+      const dist = far ? 7.6 : 5.7
+      cam.position.set(x + side, y + dist * 0.6 + 1.45, -s + dist)
+      target.set(x, y + 1.1, -s)
+      bias = far ? 0 : 0.16
+    } else if (rival) {
+      // Track the pair through both contacts, even when the room stops
+      // sending positions on the exact tick of the second splash.
+      const otherS = rival.finish == null ? rival.s : rival.finishS + drift(rival, time - rival.finish / 1000)
+      const span = Math.hypot(x - rival.x, s - otherS)
+      const framing = shift ? (far ? 0.76 : 0.53) : 0.86
+      const distance = max(6, (span * 0.5 + 1.9) / (min(1, ratio) * framing))
+      const angle = reduced.matches ? 0.35 : 0.55 - 0.4 * T.MathUtils.smoothstep(time - clip.start, 0, 2)
+      cam.fov = 55
+      target.set((x + rival.x) * 0.5, max(0.58, (y + rival.y) * 0.5 + 0.58), -(s + otherS) * 0.5)
+      cam.position.set(
+        target.x + sin(angle) * distance,
+        target.y + distance * 0.42,
+        target.z - cos(angle) * distance,
+      )
+    } else if (wet) {
+      // Hold the wide shot for other incoming racers instead of diving
+      // below the surface just as the chasing pack reaches the water.
+      let left = x,
+        right = x,
+        near = s,
+        deep = s
+      for (const other of riders) {
+        if (other === r || other.dnf || Math.abs(other.x - x) > 13) continue
+        if (
+          other.finish != null
+            ? Math.abs(other.finish - r.finish) > 1000
+            : other.s < course.length || Math.abs(other.s - s) > 14 || age > 1
+        )
+          continue
+        left = min(left, other.x)
+        right = max(right, other.x)
+        near = min(near, other.s)
+        deep = max(deep, other.s)
+      }
+      const spread = Math.hypot(right - left, deep - near)
+      const t = reduced.matches ? 2 : age
+      if (spread > 0) {
+        const d = max(7, (spread * 0.5 + 1.75) / min(0.84, ratio * 0.8))
+        const a = reduced.matches ? 0 : 0.32 * cos(t * 0.7)
+        target.set((left + right) / 2, 0.45, -(near + deep) / 2)
+        cam.position.set(target.x + d * sin(a), 0.82 + d * 0.48, target.z - d * cos(a))
+      } else if (t >= 0.32 && t < 0.92) {
+        cam.position.set(x + 1.65, -2.16, -s - 2)
+        target.set(x, -0.82, -s)
+      } else {
+        const a = 1.1 + min(3, max(0, t - 1) * 0.33)
+        cam.position.set(x + cos(a) * 6, 1.4 + min(1.5, t * 0.6), -s - sin(a) * 6)
+        target.set(x, 0.42, -s)
+        if (!reduced.matches) {
+          // A wide virtual hull damps ripples and takes the surge after
+          // re-emerging. Keep the skier in frame even during a group finish.
+          const sea = waterline(cam.position.x, -cam.position.z, a + Math.PI / 2, 1.6, 0.9, time, riders)
+          const buoyancy = T.MathUtils.smoothstep(t, 0.92, 1.55)
+          cam.position.y += buoyancy * sea.height
+          pitchSea = buoyancy * sea.pitch * 0.16
+          rollSea = buoyancy * sea.roll * 0.32
+        }
+      }
+    } else if (clip?.kind === 'finish' && s > course.length - 55) {
+      const side = clip.marginMs != null ? 10 : 6
+      cam.position.set(x + side, max(y + 1.2, 3), -s - 5)
+      target.set(x, y + 0.7, -s)
+    } else {
+      // Aim into the turn and sample the landing slope, so the horizon
+      // follows a ridge without tracking every contact of the ski.
+      const aim = r.joints ? 0 : Math.atan2(r.vx, max(6, r.v)) * 0.62
+      heading += follow * (aim - heading)
+      bank += follow * (r.lean - bank)
+      const d = (close ? (far ? 5.1 : 4.15) + 0.46 * fast : 6.6) + (r.fall ? 1.6 : 0) + 1.45 * soar
+      const side =
+        clip?.kind === 'fall'
+          ? 4
+          : -d * sin(heading) - (reduced.matches ? 0 : bank * 0.27 + soar * (far ? 0.45 : 1.1))
+      const back = d * cos(heading)
+      const here = course.height(x, min(s, course.length))
+      const ahead = course.height(x + 14 * sin(heading), min(course.length, s + 14))
+      grade += follow * ((here - ahead) / 14 - grade)
+      // Ease over the exposed bank without dropping the camera four metres in a frame.
+      const ground = T.MathUtils.lerp(
+        course.height(x + side, min(s - back, course.length)),
+        course.iceY,
+        T.MathUtils.smoothstep(s - back - course.length, 0, 12),
+      )
+      const chatter = reduced.matches || r.air || r.fall ? 0 : fast * 0.01 * sin(s * 1.8)
+      const eye = max(y + (close ? 2.15 : 3.1), ground + (close ? 1.63 : 2.3)) + chatter + 0.53 * soar
+      cam.position.set(x + side, eye, -s + back)
+      const look = 6 + 2.3 * fast
+      target.set(
+        x + look * sin(heading) + soar * (far ? 0.42 : 0.95),
+        y + 0.73 + min(0.65, grade) - look * grade - min(1.3, r.air * 0.3),
+        -s - look,
+      )
+    }
+    lastId = r.id
+    lastTime = time
+    previous = preview ? -100 : s
+    if (shift) bias = far ? 0 : 0.18
+    cam.lookAt(target)
+    if (pitchSea || rollSea) cam.rotateX(pitchSea).rotateZ(rollSea)
+    if (!reduced.matches && !preview && !wet && !clip) cam.rotateZ(bank * 0.068 * fast)
+    cam.clearViewOffset()
+    if (far && (preview || shift))
+      cam.setViewOffset(
+        innerWidth,
+        innerHeight,
+        0,
+        innerHeight * (shift ? 0.235 : 0.165),
+        innerWidth,
+        innerHeight,
+      )
+    else if (bias) cam.setViewOffset(innerWidth, innerHeight, innerWidth * bias, 0, innerWidth, innerHeight)
+    cam.updateProjectionMatrix()
+    world.update(s, time, x, y, riders)
+    models.update(riders, slides, time, r.id)
+    water.update(riders, time, renderer, cam)
+    const moving = !cut && !reduced.matches && !wet && !preview && !clip && mode === 'race'
+    lens(scene, cam, subject.set(x, y, -s), time, blur && moving ? fast : 0, {
+      tier,
+      tunnelSpeed: moving && !r.fall ? r.v : 0,
+      fjordFilm: film && tier > 0,
+      lamp,
+      sun: world.sun,
+      sky: world.sky,
+      windTime: time,
+      clock: time,
+      macro: wet || preview ? 0.005 : 0.009,
+      splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
+    })
+    let used = 0
+    if (!clip && mode !== 'entry') {
+      for (const other of riders) {
+        if (other === r || other.dnf || Math.abs(other.s - s) > 78 || other.finish != null) continue
+        label.set(other.x, other.y + 2.25, -other.s).project(cam)
+        if (label.z < 0 || label.z >= 1 || Math.abs(label.x) > 0.95 || Math.abs(label.y) > 0.9) continue
+        let node = tagNodes[used++]
+        if (!node) {
+          node = document.createElement('span')
+          tags.append(node)
+          tagNodes.push(node)
+        }
+        const streak = state.players.find((p) => p.id === other.id)?.streak
+        node.classList.toggle('champion', !!streak)
+        const title = (streak > 1 ? streak + ' · ' : '') + other.name
+        if (node.textContent !== title) node.textContent = title
+        node.hidden = false
+        node.style.setProperty('--dye', other.color)
+        node.style.transform =
+          'translate(' +
+          ((label.x + 1) * innerWidth) / 2 +
+          'px,' +
+          ((1 - label.y) * innerHeight) / 2 +
+          'px) translate(-50%,-100%)'
+      }
+    }
+    for (let i = used; i < tagNodes.length; i++) tagNodes[i].hidden = true
+  }
+  return {
+    setCourse,
+    draw,
+    get film() {
+      return film
+    },
+    set film(value) {
+      setFilm(value)
+    },
+  }
+}

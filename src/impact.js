@@ -20,10 +20,10 @@ function scroll(data, dx, dz, channels) {
   }
 }
 
-export function impactBed(terrain, snapshot) {
+export function impactBed(terrain, snapshot, render = true) {
   const bed = snapshot?.bed ?? new Float32Array(N * N),
     loose = snapshot?.loose ?? new Float32Array(N * N)
-  const pixels = snapshot ? null : new Uint8Array(N * N * 2)
+  const pixels = snapshot || !render ? null : new Uint8Array(N * N * 2)
   let fixed = null,
     x0 = snapshot?.x0 ?? 0,
     z0 = snapshot?.z0 ?? 0,

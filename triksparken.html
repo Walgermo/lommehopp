@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#102843" />
+    <title>Triksparken – tre hopp på ski | Lommehopp</title>
+    <meta
+      name="description"
+      content="Ta saltoer og skruer på tre stadig større hopp. Land triksene, bygg en serie og kjemp om en plass på topplisten i Lommehopp."
+    />
+    <meta name="robots" content="noindex" />
+    <meta property="og:image" content="https://lommehopp.com/modus/triksparken.webp" />
+    <meta property="og:title" content="Triksparken · Lommehopp" />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/park/park.css" />
+  </head>
+  <body data-phase="ready">
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="cameraIcon" viewBox="0 0 24 24">
+        <path d="M2 7h5l2-3h6l2 3h5v13H2Z" />
+        <circle cx="12" cy="13" r="4" />
+      </symbol>
+      <symbol id="left" viewBox="0 0 24 24">
+        <path d="M20 12H4m7-7-7 7 7 7" />
+      </symbol>
+      <symbol id="redo" viewBox="0 0 24 24">
+        <path d="M3 5v6h6m-5 0a8 8 0 1 1 2 7" />
+      </symbol>
+      <symbol id="trophy" viewBox="0 0 24 24">
+        <path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 6m11-6h4q0 7-5 6M12 14v6m-5 1h10" />
+      </symbol>
+      <symbol id="on" viewBox="0 0 24 24">
+        <path d="M2 9h4l5-5v16l-5-5H2zM15 8q4 4 0 8M18 5q7 7 0 14" />
+      </symbol>
+      <symbol id="off" viewBox="0 0 24 24"><path d="M2 9h4l5-5v16l-5-5H2zM16 9l6 6m0-6-6 6" /></symbol>
+      <symbol id="go" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9-14 7 7-7 7" stroke-width="3" /></symbol>
+      <symbol id="spin" viewBox="0 0 24 24"><path d="M7 8H2V3m1 5a10 10 0 1 1 1 10" /></symbol>
+      <symbol id="exit" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></symbol>
+      <symbol id="turn" viewBox="0 0 24 24"><path d="M7 17q-5-1-5-5a10 6 0 1 1 10 6m4-4-4 4 4 4" /></symbol>
+    </svg>
+    <canvas id="view" aria-label="Triksparken med tre hopp"></canvas>
+    <header>
+      <a id="brand" href="/#modus" aria-label="Lommehopp – velg modus"
+        ><img src="/peak.svg" alt="" />LOMMEHOPP</a
+      >
+      <div id="points" hidden><small>Poeng</small><b id="score">0</b><em id="combo">×1</em></div>
+      <nav>
+        <button id="leaders" title="Toppliste" aria-label="Toppliste">
+          <svg><use href="#trophy" /></svg>
+        </button>
+        <button id="help" title="Slik spiller du" aria-label="Slik spiller du">?</button>
+        <button id="sound" aria-label="Slå av lyd">
+          <svg><use href="#on" /></svg>
+        </button>
+        <button id="pause" hidden title="Pause (Esc)" aria-label="Pause">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4" /></svg>
+        </button>
+      </nav>
+    </header>
+    <section id="progress" aria-label="Løypeprofil"><svg id="profile" viewBox="0 0 356 66"></svg></section>
+    <main id="intro">
+      <div>
+        <small>Tre hopp · Én serie</small>
+        <h1>Triksparken</h1>
+        <p>Hold en pil i lufta for salto eller skru. Slipp når poengfeltet blir grønt.</p>
+      </div>
+      <div id="start">
+        <button id="name" hidden></button>
+        <button class="primary" id="drop" disabled>
+          <svg><use href="#go" /></svg><span>Laster bakken …</span><kbd>Space</kbd>
+        </button>
+      </div>
+    </main>
+    <div id="live" hidden>
+      <div id="hint" role="status"></div>
+      <div id="trick" hidden><b id="move"></b><span id="reward"></span></div>
+      <div id="controls">
+        <button data-bit="4">
+          <svg><use href="#turn" /></svg>Venstre<kbd>←</kbd>
+        </button>
+        <button data-bit="8">
+          <svg class="mirror"><use href="#turn" /></svg>Høyre<kbd>→</kbd>
+        </button>
+        <button data-bit="16" id="pop">Sats<kbd>Space</kbd></button>
+        <button data-bit="2">
+          <svg><use href="#spin" /></svg>Bakover<kbd>↓</kbd>
+        </button>
+        <button data-bit="1">
+          <svg class="mirror"><use href="#spin" /></svg>Forover<kbd>↑</kbd>
+        </button>
+      </div>
+    </div>
+    <dialog id="player" aria-labelledby="playerTitle">
+      <form id="identity">
+        <button type="button" class="close" aria-label="Lukk">
+          <svg><use href="#exit" /></svg>
+        </button>
+        <h2 id="playerTitle"><label for="nick">Navnet på skiløper</label></h2>
+        <input
+          id="nick"
+          required
+          maxlength="16"
+          autocomplete="nickname"
+          placeholder="F.eks. Snøfres"
+          aria-describedby="nameInfo nameError"
+        />
+        <p id="nameError" role="alert" hidden></p>
+        <p id="nameInfo">Navnet vises på topplisten.</p>
+        <button class="primary" id="confirm">Slipp hopperen</button>
+      </form>
+    </dialog>
+    <dialog id="guide" aria-labelledby="guideTitle">
+      <button class="close" aria-label="Lukk">
+        <svg><use href="#exit" /></svg>
+      </button>
+      <h2 id="guideTitle">Slik spiller du</h2>
+      <p>Du hopper automatisk. Trykk <b>Sats</b> like før kanten for mer tid i lufta.</p>
+      <p>
+        Hold <b>Bakover ↓</b> eller <b>Forover ↑</b> for salto. Hold <b>←</b> eller <b>→</b> for skru. Prøv
+        begge samtidig!
+      </p>
+      <p>
+        Slipp når poengfeltet blir grønt. Du får 500 poeng per salto og 350 per skru. Kombiner dem for 250
+        ekstra og varier fra hopp til hopp for 150 i bonus.
+      </p>
+      <p>
+        En perfekt landing gir 25 % ekstra. Land flere triks på rad for opptil doble poeng. Fall og rette hopp
+        bryter serien.
+      </p>
+      <button class="primary closeGuide">Til bakken</button>
+    </dialog>
+    <dialog id="pauseMenu" aria-labelledby="pauseTitle">
+      <h2 id="pauseTitle">Pause</h2>
+      <button class="primary" id="resume">Fortsett<kbd>Esc</kbd></button>
+      <button id="reset">Start på nytt</button>
+      <button id="photoMode" aria-keyshortcuts="f" aria-haspopup="dialog">
+        <svg><use href="#cameraIcon" /></svg>Fotomodus<kbd>F</kbd>
+      </button>
+      <button id="instructions">Slik spiller du</button>
+      <a href="/#modus">Velg modus</a>
+    </dialog>
+    <dialog id="results" aria-labelledby="total">
+      <button class="close" aria-label="Til start">
+        <svg><use href="#exit" /></svg>
+      </button>
+      <small id="verdict"></small>
+      <h2 id="total"></h2>
+      <ol id="jumps"></ol>
+      <p id="status" role="status"></p>
+      <button id="again" class="primary">Nytt forsøk<kbd>Space</kbd></button>
+      <button id="ranking">
+        <svg><use href="#trophy" /></svg>Toppliste
+      </button>
+      <a href="/#modus">Velg modus</a>
+    </dialog>
+    <dialog id="board" aria-labelledby="boardTitle">
+      <button class="close" aria-label="Lukk">
+        <svg><use href="#exit" /></svg>
+      </button>
+      <small>Triksparken · Topp 100</small>
+      <h2 id="boardTitle">Toppliste</h2>
+      <div id="tabs">
+        <button data-period="day">I dag</button><button data-period="week">Denne uka</button
+        ><button data-period="all">Alle tider</button>
+      </div>
+      <p id="message" role="status"></p>
+      <ol id="scores"></ol>
+    </dialog>
+    <script type="module" src="/src/park/main.js"></script>
+  </body>
+</html>

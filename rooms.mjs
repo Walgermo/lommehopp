@@ -1,0 +1,361 @@
+import { randomBytes, randomInt } from 'node:crypto'
+import { WebSocket, WebSocketServer } from 'ws'
+import { nickname } from './src/nickname.js'
+import { dailySeed } from './src/freeride.js'
+import { createCourse } from './src/rush/course.js'
+import { createRace, stepRace } from './src/rush/race.js'
+
+const CAPACITY = 12
+const GRACE = 5000
+const axis = (n) => Number.isFinite(n) && Math.abs(n) <= 1
+const seed = () => randomInt(100000, 1000000)
+const code = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('')
+const open = (peer) => peer?.readyState === WebSocket.OPEN
+
+// Only the room sees connections, reconnect credentials and raw inputs.
+function publicPlayer({ id, name, color, start, ready, spectator, peer, wins, streak, vote }) {
+  return { id, name, color, start, ready, spectator, connected: open(peer), wins, streak, vote }
+}
+// Keep centimetre-scale movement smooth without sending full floating-point
+// strings for every coordinate of every rider. Finish times stay exact.
+const compact = (v) => Math.round(v * 1000) / 1000
+function publicRider(r) {
+  return {
+    id: r.id,
+    name: r.name,
+    color: r.color,
+    x: compact(r.x),
+    y: compact(r.y),
+    s: compact(r.s),
+    v: compact(r.v),
+    vx: compact(r.vx),
+    vy: compact(r.vy),
+    lean: compact(r.lean),
+    tilt: compact(r.tilt),
+    yaw: compact(r.yaw),
+    roll: compact(r.roll),
+    shock: compact(r.shock),
+    load: compact(r.load),
+    snowRoll: compact(r.snowRoll ?? 0),
+    sink: compact(r.sink),
+    edgeDepth: compact(r.edgeDepth),
+    throwL: compact(r.throwL),
+    throwR: compact(r.throwR),
+    ...(r.joints && { joints: r.joints, touch: r.touch }),
+    air: compact(r.air),
+    fall: compact(r.fall),
+    draft: r.draft,
+    finish: r.finish,
+    finishX: r.finishX,
+    finishS: r.finishS,
+    ...(r.skim && { skim: compact(r.skim) }),
+    ...(r.wake && { wake: compact(r.wake) }),
+    stats: r.stats,
+    ...(r.closeBonus && { closeBonus: r.closeBonus }),
+    spin: compact(r.spin ?? 0),
+    dnf: !!r.dnf,
+  }
+}
+
+class Room {
+  constructor(key, isPublic, today) {
+    this.key = key
+    this.isPublic = isPublic
+    this.players = new Map()
+    this.inputs = new Map()
+    this.phase = 'lobby'
+    this.round = 1
+    this.today = today
+    this.seed = isPublic ? today() : seed()
+    this.choices = []
+    this.nextUpdate = 0
+  }
+
+  join(peer, data, now) {
+    let player = [...this.players.values()].find((p) => p.token === data.token)
+    if (player && player.until <= now) player = null
+    if (player) {
+      const previous = player.peer
+      player.peer = peer
+      player.until = Infinity
+      previous?.close(1000, 'Ny tilkobling')
+    } else {
+      if (this.players.size >= CAPACITY) return 'Rommet er fullt.'
+      const base = nickname(data.name)
+      if (!base) return 'Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.'
+      let name = base
+      for (
+        let i = 2;
+        [...this.players.values()].some((p) => p.name.toLowerCase() === name.toLowerCase());
+        i++
+      ) {
+        name = base.slice(0, 13) + '-' + i
+      }
+      const color =
+        typeof data.color === 'string' && /^#[a-f\d]{6}$/i.test(data.color) ? data.color : '#ef3720'
+      player = {
+        id: randomBytes(8).toString('hex'),
+        token: randomBytes(24).toString('base64url'),
+        name,
+        color,
+        start: axis(data.start) ? data.start : 0,
+        peer,
+        until: Infinity,
+        ready: this.phase === 'results',
+        spectator: this.phase === 'race',
+        streak: 0,
+        wins: 0,
+        vote: null,
+      }
+      this.players.set(player.id, player)
+    }
+    this.inputs.delete(player.id)
+    peer.send(JSON.stringify({ type: 'welcome', room: this.key, id: player.id, token: player.token }))
+    this.nextUpdate = 0
+    return player
+  }
+
+  receive(player, msg) {
+    if (msg.type === 'input' && this.phase === 'race' && !player.spectator) {
+      const { steer, tilt, jump } = msg
+      if (!axis(steer) || !axis(tilt) || typeof jump !== 'boolean') return
+      // Preserve a short jump press across multiple packets in a simulation step.
+      this.inputs.set(player.id, { steer, tilt, jump: jump || !!this.inputs.get(player.id)?.jump })
+    } else if (msg.type === 'ready' && this.phase !== 'race' && typeof msg.ready === 'boolean') {
+      player.ready = msg.ready
+      if (axis(msg.start)) player.start = msg.start
+    } else if (msg.type === 'vote' && this.phase === 'results' && this.choices.includes(msg.seed)) {
+      player.vote = msg.seed
+    }
+  }
+
+  finish(now) {
+    const riders = this.race.riders
+    const best = Math.min(...riders.map((r) => r.finish ?? Infinity))
+    for (const r of riders) {
+      if (r.finish === null) r.dnf = true
+      const p = this.players.get(r.id)
+      if (!p) continue
+      if (r.finish === best) {
+        p.wins++
+        p.streak++
+      } else p.streak = 0
+    }
+    this.phase = 'results'
+    this.end = now + 15000
+    this.nextUpdate = 0
+    for (const p of this.players.values()) p.ready = open(p.peer)
+    if (this.isPublic) return
+    let challenger = seed()
+    while (challenger === this.seed) challenger = seed()
+    this.choices = [this.seed, challenger]
+  }
+
+  advance(now) {
+    for (const p of this.players.values()) {
+      if (p.until > now) continue
+      const rider = this.race?.riders.find((r) => r.id === p.id)
+      if (rider && rider.finish === null) rider.dnf = true
+      this.players.delete(p.id)
+      this.inputs.delete(p.id)
+      this.nextUpdate = 0
+    }
+    if (!this.players.size) return
+    const players = [...this.players.values()]
+    const ready = players.filter((p) => p.ready && open(p.peer))
+    if (this.phase === 'results' && now >= this.end) {
+      const votes = (which) => players.filter((p) => open(p.peer) && p.vote === this.choices[which]).length
+      if (votes(1) > votes(0)) this.seed = this.choices[1]
+      for (const p of players) {
+        p.vote = null
+        p.spectator = false
+      }
+      this.choices = []
+      this.race = null
+      this.round++
+      this.phase = 'lobby'
+      this.nextUpdate = 0
+    }
+    // Freeze the course from countdown through results, even across midnight.
+    if (this.isPublic && this.phase === 'lobby') this.seed = this.today()
+    if (this.phase === 'lobby' && ready.length >= 2) {
+      this.phase = 'countdown'
+      this.end = now + 3000
+      this.nextUpdate = 0
+    }
+    if (this.phase === 'countdown') {
+      if (ready.length < 2) {
+        this.phase = 'lobby'
+        this.nextUpdate = 0
+      } else if (now >= this.end) {
+        for (const p of players) {
+          p.spectator = !ready.includes(p)
+          if (p.spectator) p.streak = 0
+        }
+        this.phase = 'race'
+        this.race = createRace(createCourse(this.seed), ready.map(publicPlayer))
+        this.inputs.clear()
+        this.start = this.end
+        this.end = this.start + 120000
+        this.nextUpdate = 0
+      }
+    }
+    if (this.phase === 'race') {
+      const race = this.race
+      // Anchor to the monotonic clock. Bound catch-up work per loop after a stall.
+      const target = Math.min(Math.floor(((now - this.start) * 60) / 1000), race.tick + 60)
+      while (race.tick < target) {
+        stepRace(race, this.inputs)
+        for (const input of this.inputs.values()) input.jump = false
+        for (const r of race.riders) {
+          if (r.finish !== null) this.end = Math.min(this.end, this.start + r.finish + 20000)
+        }
+        if (
+          race.time * 1000 >= this.end - this.start ||
+          race.riders.every((r) => r.dnf || r.finish !== null)
+        ) {
+          this.finish(now)
+          break
+        }
+      }
+    }
+    if (this.nextUpdate > now) return
+    const interval = this.phase === 'race' ? 1000 / 15 : this.phase === 'lobby' ? 250 : 100
+    this.nextUpdate = (this.nextUpdate < now - interval ? now : this.nextUpdate) + interval
+    const frame = JSON.stringify({
+      type: 'state',
+      phase: this.phase,
+      seed: this.seed,
+      daily: this.isPublic,
+      round: this.round,
+      time: this.race?.time ?? 0,
+      remaining: this.phase === 'lobby' ? 0 : Math.max(0, (this.end - now) / 1000),
+      choices: this.choices,
+      players: players.map(publicPlayer),
+      riders: this.race?.riders.map(publicRider) ?? [],
+      slides: this.race?.slides.map(({ x, s, r }) => ({ x, s, r })) ?? [],
+    })
+    for (const { peer } of players) {
+      if (open(peer) && peer.bufferedAmount < 65536) peer.send(frame)
+    }
+  }
+}
+
+// Keep this endpoint independent of the solo score store and Vite's HMR socket.
+export function attachRush(server, { now = () => performance.now(), wallTime = Date.now } = {}) {
+  const ws = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false })
+  const rooms = new Map()
+  const origins = (process.env.RUSH_ORIGINS ?? '').split(',').map((s) => s.trim())
+  function upgrade(req, socket, head) {
+    if (req.url.split('?')[0] !== '/ws/rush' || req.headers['sec-websocket-protocol'] === 'vite-hmr') {
+      if (server.listenerCount('upgrade') === 1) socket.destroy()
+      return
+    }
+    const origin = req.headers.origin
+    const host = req.headers.host
+    if (origin && origin !== 'https://' + host && origin !== 'http://' + host && !origins.includes(origin)) {
+      return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+    }
+    if (ws.clients.size >= 240) return socket.end('HTTP/1.1 503 Busy\r\nConnection: close\r\n\r\n')
+    ws.handleUpgrade(req, socket, head, connect)
+  }
+  // Share the Oslo calendar lookup across rooms and simulation ticks.
+  let minute, mountain
+  function today() {
+    const ms = wallTime()
+    if (minute !== Math.floor(ms / 60000)) {
+      minute = Math.floor(ms / 60000)
+      mountain = dailySeed(new Date(ms))
+    }
+    return mountain
+  }
+  function choose(key) {
+    if (key === 'public') {
+      const candidates = [...rooms.values()].filter((r) => r.isPublic && r.players.size < CAPACITY)
+      const existing = candidates.find((r) => r.phase === 'lobby') ?? candidates[0]
+      if (existing) return existing
+    } else if (key !== 'new') return rooms.get(key.toUpperCase())
+    if (rooms.size >= 64) return
+    let id = code()
+    while (rooms.has(id)) id = code()
+    const room = new Room(id, key === 'public', today)
+    rooms.set(id, room)
+    return room
+  }
+  function connect(peer) {
+    let room,
+      player,
+      received = 0,
+      windowStart = now()
+    const deadline = setTimeout(() => peer.terminate(), 10000).unref()
+    peer.alive = true
+    peer.on('pong', () => {
+      peer.alive = true
+    })
+    peer.on('error', () => peer.terminate())
+    peer.on('close', () => {
+      clearTimeout(deadline)
+      if (!player || player.peer !== peer) return
+      player.peer = null
+      player.until = now() + GRACE
+      room.inputs.delete(player.id)
+      room.nextUpdate = 0
+    })
+    peer.on('message', (raw, binary) => {
+      const time = now()
+      if (time - windowStart >= 1000) {
+        windowStart = time
+        received = 0
+      }
+      if (++received > 180 || binary || !open(peer)) return peer.terminate()
+      let msg
+      try {
+        msg = JSON.parse(raw)
+      } catch {
+        return peer.close(1007)
+      }
+      if (!msg || typeof msg !== 'object') return peer.close(1008)
+      if (player) {
+        if (player.peer === peer) room.receive(player, msg)
+        return
+      }
+      if (msg.type !== 'join' || typeof msg.room !== 'string') return peer.close(1008)
+      room = choose(msg.room)
+      const result = room?.join(peer, msg, time) ?? 'Fant ikke ledig rom. Kontroller romkoden.'
+      if (typeof result === 'string') {
+        peer.send(JSON.stringify({ type: 'error', message: result }))
+        return peer.close(1008)
+      }
+      player = result
+      clearTimeout(deadline)
+    })
+  }
+  server.on('upgrade', upgrade)
+  const loop = setInterval(() => {
+    const time = now()
+    for (const room of rooms.values()) {
+      room.advance(time)
+      if (!room.players.size) rooms.delete(room.key)
+    }
+  }, 16).unref()
+  const heartbeat = setInterval(() => {
+    for (const peer of ws.clients) {
+      if (!peer.alive) peer.terminate()
+      else if (open(peer)) {
+        peer.alive = false
+        peer.ping()
+      }
+    }
+  }, 10000).unref()
+  function shutdown() {
+    server.off('upgrade', upgrade)
+    server.off('close', shutdown)
+    clearInterval(loop)
+    clearInterval(heartbeat)
+    for (const peer of ws.clients) peer.terminate()
+    ws.close()
+    rooms.clear()
+  }
+  server.once('close', shutdown)
+  return shutdown
+}

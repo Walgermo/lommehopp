@@ -1,0 +1,20 @@
+<dialog id="photo" aria-label="Fotomodus" aria-describedby="photoHint">
+  <button class="dismiss" aria-label="Tilbake til pause" title="Tilbake til pause (Esc)">
+    <svg aria-hidden="true"><use href="#left" /></svg>
+  </button>
+  <button id="photoReset" aria-label="Tilbakestill kamera" title="Tilbakestill kamera (R)">
+    <svg aria-hidden="true"><use href="#redo" /></svg>
+  </button>
+  <div id="photoTools">
+    <span id="photoHint" role="status"></span>
+    <button id="photoOut" aria-label="Zoom ut" title="Zoom ut (−)">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
+    </button>
+    <button id="photoSave" autofocus>
+      <svg aria-hidden="true"><use href="#cameraIcon" /></svg>Lagre bilde
+    </button>
+    <button id="photoIn" aria-label="Zoom inn" title="Zoom inn (+)">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
+    </button>
+  </div>
+</dialog>

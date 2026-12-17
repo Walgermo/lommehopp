@@ -1,0 +1,247 @@
+import * as T from 'three'
+import { jointNames } from './joints.js'
+const { abs, round, hypot, max, min } = Math
+const radii = jointNames.map((name) =>
+  /belly/.test(name)
+    ? 0.25
+    : /head|shoulder|hip/.test(name)
+      ? 0.17
+      : /tip|mount|heel/.test(name)
+        ? 0.09
+        : 0.115,
+)
+
+// The same support samples feed the snow surface and the airborne plume.
+// The centre of a tumbling body can be airborne while its shoulder is loaded.
+export function contacts(r, course) {
+  const samples = []
+  if (r.finish != null || r.dnf || r.s <= 0 || r.s > course.length + 2) return samples
+  function add(id, x, s, radius, depth, volume, side) {
+    if (s >= course.length || s < 0) return
+    const type = course.surface(x, s)
+    if (type === 'dock' || type === 'ice') return
+    const y = course.height(x, s)
+    if (!r.fall && abs(r.y - y) > 0.47) return // roof or raised obstacle
+    const deep = type === 'powder'
+    const shock = r.shock || 0
+    depth ??= r.fall ? (0.034 + 0.061 * shock + 0.026 * +deep) * min(1, radius * 6) : deep ? 0.058 : 0.017
+    if (depth <= 0) return
+    samples.push({
+      id,
+      x,
+      y,
+      s,
+      radius,
+      depth,
+      volume: volume ?? depth * 0.57,
+      side,
+    })
+  }
+  if (r.fall) {
+    if (r.joints) {
+      for (let i = 0; i < radii.length; i++) {
+        if (!(r.touch & (1 << i))) continue
+        const x = r.x + r.joints[i * 3] * 0.01
+        const s = r.s - r.joints[i * 3 + 2] * 0.01
+        if (s < course.length && r.y + r.joints[i * 3 + 1] * 0.01 - course.height(x, s) > 0.48) continue
+        add(i, x, s, radii[i])
+      }
+    } else if (!r.air) add(0, r.x, r.s, 0.29)
+  } else if (!r.air) {
+    const heading = r.yaw ?? Math.atan2(r.vx, max(2, r.v))
+    for (const side of [-1, 1]) {
+      const x = r.x + side * 0.126 * Math.cos(heading),
+        s = r.s - side * 0.126 * Math.sin(heading)
+      const depth = r.sink == null ? null : r.sink + side * 0.5 * (r.edgeDepth || 0)
+      add(
+        side === -1 ? -1 : -2,
+        x,
+        s,
+        0.099 + 0.025 * abs(r.lean),
+        depth,
+        side < 0 ? r.throwL : r.throwR,
+        side,
+      )
+    }
+  }
+  return samples
+}
+
+// 128 m circular strip across the full face. One metre is 15 texels across
+// and 8 downhill. RG store cut and heave, in millimetres. Recycle rows as
+// the spectator moves. Upload only changed spans, not the full 8 MiB.
+const W = 2048,
+  H = 1024,
+  SX = 15,
+  SS = 8
+export function snowBed(course) {
+  const bytes = new Uint8Array(W * H * 4)
+  const map = new T.DataTexture(bytes, W, H)
+  map.wrapT = T.RepeatWrapping
+  map.magFilter = map.minFilter = T.LinearFilter
+  map.needsUpdate = true
+  let full = true
+  map.onUpdate = () => {
+    full = false
+  }
+  const first = new Int32Array(H).fill(W),
+    last = new Int32Array(H),
+    dirty = []
+  function mark(row, x0, x1) {
+    if (first[row] === W) dirty.push(row)
+    first[row] = min(first[row], x0)
+    last[row] = max(last[row], x1)
+  }
+  function stamp(a, b) {
+    const dx = b.x - a.x,
+      ds = b.s - a.s
+    const len = dx * dx + ds * ds
+    const reach = b.radius + 0.123
+    const x0 = max(0, Math.floor((min(a.x, b.x) - reach) * SX + W / 2))
+    const x1 = min(W - 1, Math.ceil((max(a.x, b.x) + reach) * SX + W / 2))
+    if (x1 < x0) return
+    const start = Math.floor((min(a.s, b.s) - reach) * SS)
+    const end = Math.ceil((max(a.s, b.s) + reach) * SS)
+    for (let j = start; j <= end; j++) {
+      const row = j & (H - 1)
+      const z = j / SS - a.s
+      mark(row, x0, x1)
+      for (let i = x0; i <= x1; i++) {
+        const x = (i - W / 2) / SX - a.x
+        const t = len ? max(0, min(1, (x * dx + z * ds) / len)) : 1
+        const u = x - t * dx,
+          v = z - t * ds
+        const d = Math.sqrt(u * u + v * v)
+        if (d >= reach) continue
+        const k = (row * W + i) * 4
+        if (d < b.radius) {
+          const cut = (a.depth + (b.depth - a.depth) * t) * min(1, (b.radius - d) * 19)
+          bytes[k] = max(bytes[k], min(240, round(1000 * cut)))
+        } else if (!b.side || b.side * u > 0) {
+          const lip = 1 - abs((d - b.radius) * 16 - 1)
+          const ridge = lip * b.volume * (b.side ? 1.18 : 0.92)
+          bytes[k + 1] = max(bytes[k + 1], min(135, round(1000 * ridge)))
+        }
+      }
+    }
+  }
+  const history = new Map()
+  const focus = { value: 0 }
+  let prevTime = -1,
+    center = 0
+  function update(s, time, riders) {
+    const row = round(s * SS)
+    const reset =
+      time < prevTime - 0.1 ||
+      time > prevTime + 1 ||
+      abs(row - center) >= H / 2 ||
+      (!riders.length && history.size)
+    focus.value = s
+    if (reset) {
+      bytes.fill(0)
+      full = true
+      map.clearUpdateRanges()
+      map.needsUpdate = true
+      history.clear()
+    } else {
+      for (let i = min(center, row); i < max(center, row); i++) {
+        const j = (i + H / 2) & (H - 1)
+        bytes.fill(0, j * W * 4, (j + 1) * W * 4)
+        mark(j, 0, W - 1)
+      }
+    }
+    center = row
+    prevTime = time
+    for (const r of riders) {
+      if (abs(r.s - s) > 59) {
+        history.delete(r.id)
+        continue
+      }
+      const samples = contacts(r, course)
+      const old = history.get(r.id)
+      for (const b of samples) {
+        const a = old?.find((p) => p.id === b.id)
+        if (a && a.x === b.x && a.s === b.s && a.depth === b.depth) continue
+        stamp(a && hypot(a.x - b.x, a.s - b.s) < 4 ? a : b, b)
+      }
+      history.set(r.id, samples)
+    }
+    for (const j of dirty) {
+      if (!full) map.addUpdateRange(4 * (j * W + first[j]), 4 * (last[j] - first[j] + 1))
+      first[j] = W
+      last[j] = 0
+    }
+    if (dirty.length) map.needsUpdate = true
+    dirty.length = 0
+  }
+  return { map, focus, update }
+}
+
+export const relief = `
+  uniform sampler2D tracks;
+  uniform float trackFocus;
+  const vec2 spacing=vec2(1./${W}.,1./${H}.);
+  vec2 snowUV(vec2 p){return vec2(.5,0.)+spacing*(vec2(${SX}.,-${SS}.)*p+.5);}
+  float heightOffset(vec2 uv){
+    vec2 groove=texture2D(tracks,uv).rg*.255;
+    return groove.r>0. ? -groove.r : groove.g;
+  }`
+
+// A travelling subdivision of the original terrain, with the same triangle
+// diagonals and edge heights. Only the close-up region needs actual relief;
+// farther away the same height field still supplies normals and occlusion.
+export function closeSnow(root, material, geo, cols, firstRow, mobile) {
+  const n = mobile ? 8 : 12
+  const w = 10 * n,
+    h = 14 * n
+  const grid = new T.PlaneGeometry(1, 1, w, h)
+  const { position, normal } = grid.attributes
+  // PlaneGeometry's first row is the furthest downhill.
+  const color = new T.BufferAttribute(new Float32Array(position.count * 3), 3)
+  grid.setAttribute('color', color)
+  const patch = new T.Mesh(grid, material)
+  patch.receiveShadow = true
+  patch.frustumCulled = false
+  root.add(patch)
+  const origin = new T.Vector2(10000, 10000)
+  const names = ['position', 'normal', 'color']
+  for (const key of names) grid.attributes[key].setUsage(T.DynamicDrawUsage)
+  const courseEnd = firstRow + geo.attributes.position.count / cols - 1
+  function update(x, s) {
+    const start = Math.min(courseEnd - 14, Math.round(s / 3) * 3 - 9)
+    const left = max(-67, min(57, Math.round(x / 3) * 3 - 5))
+    patch.visible = s <= courseEnd + 9
+    if (!patch.visible) {
+      origin.set(10000, 10000)
+      return
+    }
+    if (origin.x === left && origin.y === start) return
+    origin.set(left, start)
+    for (let j = 0; j <= h; j++)
+      for (let i = 0; i <= w; i++) {
+        const xx = left + i / n,
+          ss = start + (h - j) / n
+        const a = Math.floor(xx),
+          b = Math.min(courseEnd - 1, Math.floor(ss))
+        const u = xx - a,
+          v = ss - b
+        const k = (b - firstRow) * cols + a + (cols >> 1)
+        const m = k + (u > v ? 1 : cols),
+          z = k + cols + 1
+        const wa = 1 - max(u, v),
+          wb = abs(u - v),
+          wc = min(u, v)
+        const index = j * (w + 1) + i
+        for (const key of names) {
+          const from = geo.attributes[key].array
+          const to = grid.attributes[key].array
+          for (let c = 0; c < 3; c++)
+            to[3 * index + c] = wa * from[3 * k + c] + wb * from[3 * m + c] + wc * from[3 * z + c]
+        }
+        // Reserve a negative rock channel for the near subdivision.
+        color.array[3 * index + 2] = -1
+      }
+    position.needsUpdate = normal.needsUpdate = color.needsUpdate = true
+  }
+  return { origin, update }
+}

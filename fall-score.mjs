@@ -1,6 +1,5 @@
-import { Group, Object3D } from 'three'
 import data from './rig-data.json' with { type: 'json' }
-import { makeRig } from './src/rig.js'
+import { physicsRig } from './src/rig.js'
 import { collision, fallPose, simulateFall } from './src/fall.js'
 import { impactBed } from './src/impact.js'
 import { clamp } from './src/physics.js'
@@ -14,15 +13,7 @@ export function replayFall(run, model = 'modern', mountain) {
   if (!contact?.dynamic) return null
   const id = model === 'modern' ? 'hopper' : ['gold', 'nineties'].includes(model) ? 'retro' : model
   if (typeof id !== 'string' || !Object.hasOwn(data, id)) return null
-  const group = new Group()
-  for (const [name, translation, rotation] of data[id]) {
-    const part = new Object3D()
-    part.name = name
-    if (translation) part.position.fromArray(translation)
-    if (rotation) part.quaternion.fromArray(rotation)
-    group.add(part)
-  }
-  const rig = makeRig(group)
+  const rig = physicsRig(data[id])
   const { x, y, s, yaw, pitch, roll, lean, snowRoll = 0, sink, air, tick, shock } = run
   rig.root.position.set(x, y + 0.016 - sink * 0.64, -s)
   rig.root.rotation.set(pitch, -yaw, roll + snowRoll * 0.31, 'YXZ')

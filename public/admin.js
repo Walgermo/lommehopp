@@ -1,5 +1,11 @@
 const $ = (id) => document.getElementById(id)
-const labels = { race: 'Fjellside', points: 'Hoppbakke', jump: 'Hoppbakke · lengde', fall: 'Beste fall' }
+const labels = {
+  race: 'Fjellside',
+  points: 'Hoppbakke',
+  jump: 'Hoppbakke · lengde',
+  fall: 'Beste fall',
+  park: 'Triksparken',
+}
 const statuses = { pending: 'Til kontroll', live: 'Publisert', hidden: 'Skjult' }
 function item(tag, text) {
   const element = document.createElement(tag)
@@ -46,10 +52,14 @@ function entry(row, kind) {
         (row.replay ? '' : ' · Eldre resultat uten reprise'),
     ),
   )
+  if (kind === 'park') {
+    for (const { label, quality, points } of row.details.results)
+      info.append(item('small', [label, quality === label ? '' : quality, points + ' p'].filter(Boolean).join(' · ')))
+  }
   if (row.reasons.length) info.append(item('p', row.reasons.join(' · ')))
   const actions = document.createElement('div')
   actions.className = 'actions'
-  if (row.replay) {
+  if (row.replay && row.sport !== 'park') {
     const a = item('a', 'Se reprise ↗')
     const params = new URLSearchParams({ review: row.id, board: kind })
     if (row.sport === 'jump') params.set('hopp', '')

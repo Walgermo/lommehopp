@@ -7,10 +7,8 @@ function player() {
       '',
     )
     storage.setItem(storageKey, id)
-    if (sessionOnly(storageKey)) {
-      document.getElementById('nameInfo').textContent +=
-        ' Nettleseren lagrer ikke spillerkoden. Kopier den før du lukker fanen.'
-    }
+    const info = sessionOnly(storageKey) && globalThis.document?.getElementById('nameInfo')
+    if (info) info.textContent += ' Nettleseren lagrer ikke spillerkoden. Kopier den før du lukker fanen.'
   }
   return id
 }

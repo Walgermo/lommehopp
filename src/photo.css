@@ -1,0 +1,79 @@
+body:has(#photo[open]) :is(#shade, #pauseMenu) {
+  visibility: hidden;
+}
+body:has(#photo[open]) #pauseMenu::backdrop,
+#photo::backdrop {
+  background: none;
+  backdrop-filter: none;
+}
+#photo {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#photo.dragging {
+  cursor: grabbing;
+}
+#photo.dragging > * {
+  opacity: 0;
+}
+#photo button {
+  width: auto;
+  min-width: 48px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0;
+  color: white;
+  background: #0d2645e8;
+  box-shadow: 0 2px 10px #06204230;
+}
+#photo > button {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(16px, env(safe-area-inset-left));
+}
+#photo #photoReset {
+  left: auto;
+  right: max(16px, env(safe-area-inset-right));
+}
+#photoTools {
+  position: absolute;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  white-space: nowrap;
+}
+#photo #photoSave {
+  padding-inline: 18px;
+  height: 52px;
+  background: var(--accent, #f63720);
+  box-shadow: 0 4px #bf2419;
+}
+#photoHint:not(:empty) {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 13px;
+  border-radius: 18px;
+  font-size: 15px;
+  color: white;
+  background: #0d2645ce;
+}

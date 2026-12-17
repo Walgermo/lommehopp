@@ -320,92 +320,10 @@ function rock(mobile) {
   g.computeVertexNormals()
   return g
 }
-export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain)) {
-  const { height, center, width, obstacles } = terrain
-  const list = [],
-    far = [],
-    rocks = []
-  const add = (arr, x, s, w, h, rot = random() * 6, y = height(x, s), d = w) =>
-    arr.push([x, y, -s, w, h, d, rot])
-  if (!terrain.endless)
-    for (const [x, s, k, r, h] of obstacles)
-      if (k === 'pine') {
-        // Trunk at the snow line matches the collision cylinder. These
-        // young spruces are mixed in with much older, taller edge trees.
-        const full = s % 3 !== 0
-        add(list, x, s, full ? r / 0.042 : h, full ? h * 3.4 : h)
-      } else add(rocks, x, s, r, h, 0, height(x, s) - 0.16)
-  if (!terrain.endless)
-    for (const sign of [-1, 1]) {
-      for (let i = 0; i < 99; i++) {
-        const s = terrain.free
-            ? terrain.treeline + random() * (terrain.LENGTH + 46 - terrain.treeline)
-            : random() * 478 - 8,
-          x = center(s) + sign * (width(s) + 2 + random() * 11),
-          h = 3 + random() * 9
-        if (i % 7 === 0) add(rocks, x, s, h * 0.36, h * 0.28)
-        else if (i % 3 === 1) add(list, x, s, h * 3.6, h * 9)
-        else add(list, x, s, h * 1.22, h * 2.06)
-      }
-      for (let i = 0; i < 272; i++) {
-        const s = terrain.free
-            ? terrain.treeline + random() * (terrain.LENGTH + 46 - terrain.treeline)
-            : random() * 480 - 5,
-          h = 4 + random() * 12
-        add(far, center(s) + sign * (width(s) + 12 + random() * 61), s, h * 2.65, h * 6)
-      }
-    }
-  // Mature trunks frame the clearing; leave the skyline open.
-  for (const [x, s, h] of terrain.free
-    ? []
-    : terrain.jump
-      ? [
-          [-11, 6, 86],
-          [14, 11, 94],
-          [-18, 34, 76],
-          [18, 62, 76],
-          [-12, 94, 91],
-        ]
-      : [
-          [-13, 8, 89],
-          [15, 16, 106],
-          [-19, 63, 85],
-          [18, 165, 98],
-          [-18, 197, 86],
-        ]) {
-    if (terrain.jump || Math.abs(x - center(s)) > width(s) + 1) add(list, x, s, h * 0.38, h)
-  }
-  const data = [],
-    tmp = new T.Object3D()
+// Shared by the solo terrain streamer and the fixed multiplayer course.
+// One set of materials per world, including the matching shadow passes.
+export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
   const rockDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })
-  function batch(
-    arr,
-    geo,
-    mat,
-    shadow = true,
-    lo = 0,
-    hi = terrain.free ? Math.ceil((terrain.LENGTH + 70) / 44) : 12,
-  ) {
-    if (terrain.endless) return
-    for (let i = lo; i < hi; i++) {
-      const items = arr.filter((v) => Math.floor((-v[2] + 10) / 44) === i)
-      if (!items.length) continue
-      const mesh = new T.InstancedMesh(geo, mat, items.length)
-      items.forEach(([x, y, z, w, h, d, a], j) => {
-        tmp.position.set(x, y, z)
-        tmp.rotation.y = a
-        tmp.scale.set(w, h, d)
-        tmp.updateMatrix()
-        mesh.setMatrixAt(j, tmp.matrix)
-      })
-      if (mat === leaves && shadow) mesh.customDepthMaterial = depth
-      if (geo.attributes.capDir) mesh.customDepthMaterial = rockDepth
-      mesh.castShadow = shadow
-      mesh.receiveShadow = shadow
-      scene.add(mesh)
-      data.push([i * 44 + 12, mesh, shadow])
-    }
-  }
   const clearance = { value: 0 }
   const time = { value: 0 }
   const alpine = terrain.endless && terrain.treeline === Infinity
@@ -464,12 +382,6 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
     mobile ? 7 : 10,
   )
   const distantTrunk = new T.CylinderGeometry(0.01, 0.029, 0.98, 5, 1, true).translate(0, 0.425, 0)
-  if (!terrain.endless) {
-    batch(list, fir(false, mobile, terrain.jump), leaves)
-    batch(list, trunk, wood)
-    batch(far, fir(true, mobile), leaves, false)
-    batch(far, distantTrunk, wood, false)
-  }
   const granite = new T.MeshLambertMaterial({ side: T.DoubleSide })
   const map = new T.DataTexture(caps.pixels, caps.N, caps.N * caps.slots, T.RGFormat)
   map.magFilter = map.minFilter = T.LinearFilter
@@ -561,6 +473,103 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
   `,
         )
   }
+  granite.addEventListener('dispose', () => map.dispose())
+  return { clearance, time, leaves, depth, wood, trunk, distantTrunk, granite, rockDepth, map, fir, rock }
+}
+
+export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain)) {
+  const { height, center, width, obstacles } = terrain
+  const list = [],
+    far = [],
+    rocks = []
+  const add = (arr, x, s, w, h, rot = random() * 6, y = height(x, s), d = w) =>
+    arr.push([x, y, -s, w, h, d, rot])
+  if (!terrain.endless)
+    for (const [x, s, k, r, h] of obstacles)
+      if (k === 'pine') {
+        // Trunk at the snow line matches the collision cylinder. These
+        // young spruces are mixed in with much older, taller edge trees.
+        const full = s % 3 !== 0
+        add(list, x, s, full ? r / 0.042 : h, full ? h * 3.4 : h)
+      } else add(rocks, x, s, r, h, 0, height(x, s) - 0.16)
+  if (!terrain.endless)
+    for (const sign of [-1, 1]) {
+      for (let i = 0; i < 99; i++) {
+        const s = terrain.free
+            ? terrain.treeline + random() * (terrain.LENGTH + 46 - terrain.treeline)
+            : random() * 478 - 8,
+          x = center(s) + sign * (width(s) + 2 + random() * 11),
+          h = 3 + random() * 9
+        if (i % 7 === 0) add(rocks, x, s, h * 0.36, h * 0.28)
+        else if (i % 3 === 1) add(list, x, s, h * 3.6, h * 9)
+        else add(list, x, s, h * 1.22, h * 2.06)
+      }
+      for (let i = 0; i < 272; i++) {
+        const s = terrain.free
+            ? terrain.treeline + random() * (terrain.LENGTH + 46 - terrain.treeline)
+            : random() * 480 - 5,
+          h = 4 + random() * 12
+        add(far, center(s) + sign * (width(s) + 12 + random() * 61), s, h * 2.65, h * 6)
+      }
+    }
+  // Mature trunks frame the clearing; leave the skyline open.
+  for (const [x, s, h] of terrain.free
+    ? []
+    : terrain.jump
+      ? [
+          [-11, 6, 86],
+          [14, 11, 94],
+          [-18, 34, 76],
+          [18, 62, 76],
+          [-12, 94, 91],
+        ]
+      : [
+          [-13, 8, 89],
+          [15, 16, 106],
+          [-19, 63, 85],
+          [18, 165, 98],
+          [-18, 197, 86],
+        ]) {
+    if (terrain.jump || Math.abs(x - center(s)) > width(s) + 1) add(list, x, s, h * 0.38, h)
+  }
+  const data = [],
+    tmp = new T.Object3D()
+  const { clearance, time, leaves, depth, wood, trunk, distantTrunk, granite, rockDepth, map } =
+    forestKit(mobile, terrain, caps)
+  function batch(
+    arr,
+    geo,
+    mat,
+    shadow = true,
+    lo = 0,
+    hi = terrain.free ? Math.ceil((terrain.LENGTH + 70) / 44) : 12,
+  ) {
+    if (terrain.endless) return
+    for (let i = lo; i < hi; i++) {
+      const items = arr.filter((v) => Math.floor((-v[2] + 10) / 44) === i)
+      if (!items.length) continue
+      const mesh = new T.InstancedMesh(geo, mat, items.length)
+      items.forEach(([x, y, z, w, h, d, a], j) => {
+        tmp.position.set(x, y, z)
+        tmp.rotation.y = a
+        tmp.scale.set(w, h, d)
+        tmp.updateMatrix()
+        mesh.setMatrixAt(j, tmp.matrix)
+      })
+      if (mat === leaves && shadow) mesh.customDepthMaterial = depth
+      if (geo.attributes.capDir) mesh.customDepthMaterial = rockDepth
+      mesh.castShadow = shadow
+      mesh.receiveShadow = shadow
+      scene.add(mesh)
+      data.push([i * 44 + 12, mesh, shadow])
+    }
+  }
+  if (!terrain.endless) {
+    batch(list, fir(false, mobile, terrain.jump), leaves)
+    batch(list, trunk, wood)
+    batch(far, fir(true, mobile), leaves, false)
+    batch(far, distantTrunk, wood, false)
+  }
   if (!terrain.endless) batch(rocks, rock(mobile), granite)
   if (terrain.endless) {
     // Share materials and geometry across streamed patches. Per-instance
@@ -575,8 +584,8 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
       return mesh
     }
     const crags = [pool(rock(mobile), granite, 480)]
-    const firs = alpine ? [] : [pool(fir(false, mobile), leaves, 320), pool(trunk, wood, 320)]
-    const distant = alpine ? [] : [pool(fir(true, mobile), leaves, 520), pool(distantTrunk, wood, 520)]
+    const firs = !leaves ? [] : [pool(fir(false, mobile), leaves, 320), pool(trunk, wood, 320)]
+    const distant = !leaves ? [] : [pool(fir(true, mobile), leaves, 520), pool(distantTrunk, wood, 520)]
     for (const mesh of distant) mesh.castShadow = false
     const groups = [...crags, ...firs, ...distant]
     let last

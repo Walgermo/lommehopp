@@ -13,10 +13,10 @@ The game is in Norwegian. Play with a keyboard or touch in a WebGL 2 browser. Pi
 
 ## Pick a line
 
-| [Fjellside](https://lommehopp.com/duell/6343) | [Hoppbakke](https://lommehopp.com/?hopp) | [Frikjøring](https://lommehopp.com/?fri) |
-| :--- | :--- | :--- |
-| <a href="https://lommehopp.com/duell/6343"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fjellside.webp"><img src="public/modus/fjellside.webp" alt="Carving through the spruce forest at dawn"></picture></a> | <a href="https://lommehopp.com/?hopp"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/hoppbakke.webp"><img src="public/modus/hoppbakke.webp" alt="Taking off from a handmade snow ramp"></picture></a> | <a href="https://lommehopp.com/?fri"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fri.webp"><img src="public/modus/fri.webp" alt="Dropping into fresh powder above the fjord"></picture></a> |
-| **Downhill** · Race the clock through 33.6 m of snow, ice and trees in Granskaret. | **Ski jumping** · Pick one of 19 gates. Time a single push and land on your ski. | **Freeride** · Link turns, close passes and jumps above a fjord for up to ten minutes. |
+| [Fjellside](https://lommehopp.com/duell/6343) | [Hoppbakke](https://lommehopp.com/?hopp) | [Frikjøring](https://lommehopp.com/?fri) | [Triksparken · local preview](#run-locally) |
+| :--- | :--- | :--- | :--- |
+| <a href="https://lommehopp.com/duell/6343"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fjellside.webp"><img src="public/modus/fjellside.webp" alt="Carving through the spruce forest at dawn"></picture></a> | <a href="https://lommehopp.com/?hopp"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/hoppbakke.webp"><img src="public/modus/hoppbakke.webp" alt="Taking off from a handmade snow ramp"></picture></a> | <a href="https://lommehopp.com/?fri"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fri.webp"><img src="public/modus/fri.webp" alt="Dropping into fresh powder above the fjord"></picture></a> | [![Flipping above the park](public/modus/triksparken.webp)](#run-locally) |
+| **Downhill** · Race the clock through 33.6 m of snow, ice and trees in Granskaret. | **Ski jumping** · Pick one of 19 gates. Time a single push and land on your ski. | **Freeride** · Link turns, close passes and jumps above a fjord for up to ten minutes. | **Trick park** · Three jumps. Combine flips and spins and stick the last landing for double points. |
 
 **Your first challenge** · [Can you beat 6.343 seconds without steering?](https://lommehopp.com/duell/6343) That's the time from a dead-centre drop in Granskaret. Move the start a few centimetres and let gravity do the rest.
 
@@ -39,6 +39,7 @@ Tap **Trykk for å starte** or press **Enter**. Choose a preview by tapping it o
 | Hop off the snow | Space | **Hopp** beside the right arrow |
 | Take off in Hoppbakke | Tap Space once just before the edge | Tap **Sats** once |
 | Lower / raise the ski tip | ↑ / ↓ | Hold **Hopp** to raise, slide up to lower. In Hoppbakke use **Senk** / **Løft**. |
+| Flip / spin in Triksparken | Hold ↑ ↓ / ← → and release on green | Hold the corresponding buttons together for a combination |
 | Pause or skip a replay | Esc | Pause or **Hopp over** |
 | Return to the start | R | Circular arrow |
 
@@ -47,7 +48,8 @@ Tap **Trykk for å starte** or press **Enter**. Choose a preview by tapping it o
 
 - **Hoppbakke** rewards distance, style and wind compensation. Start at gate 10 and aim to push about 10 cm before the edge. The red 3 m line earns 60 distance points. Each centimetre adds or costs 0.3 points. Five judges score your takeoff, flight and landing. The middle three marks count. Only upright landings qualify.
 - **Frikjøring** gets a new mountain at midnight in Oslo. Share its six-digit code to ride the same terrain. Each mountain has separate points and **Lengste hopp** rankings, so a shorter run can still win the longest landed jump.
-- **Beste fall** is one crash leaderboard across all three modes. The game measures tumble distance, rotation, impact speed, height and distance in the air after the crash. A qualifying headfirst impact multiplies the score by **1.5**.
+- **Triksparken** launches the toy automatically. Tap **Sats** or Space in the last 0.35 seconds before a lip for extra airtime. A flip earns 500 points, a full spin 350, combining both adds 250 and varying a previous successful trick adds 150. Perfect landings earn 25% extra. Land consecutive tricks to raise the multiplier to 1.5× and then 2×. A fall or straight jump breaks the streak.
+- **Beste fall** is one crash leaderboard across Fjellside, Hoppbakke and Frikjøring. The game measures tumble distance, rotation, impact speed, height and distance in the air after the crash. A qualifying headfirst impact multiplies the score by **1.5**.
 
 </details>
 
@@ -61,6 +63,20 @@ Press **P** to replay, **F** to revisit a crash or **K** to watch highlights. **
 **G** opens weather and graphics at the start. In freeride, **Låt i bakken** lets you choose “Fjord Breakbeat” or either version of “Half-Down the Slope”. Automatic mode rotates through all three. “Fjorden at Dusk” plays in the lobby and after a run. **B** toggles music separately from sound effects.
 
 </details>
+
+## Fjordrush · local multiplayer preview
+
+Race 2–12 jumpers down 1,050 m of mountain in the same browser-based heat. Draft behind someone, steal a line across a cabin roof and slide across the shore ice or aim for open water. The first body to splash down wins, even mid-tumble. A loose ski cannot win the race.
+
+Fjordrush and solo Frikjøring share a 120 Hz ski simulation for carving, takeoff, air control, landing, six-point snow contact and articulated falls. Fjordrush adds drafting, bumps between racers and a two-second recovery on snow. A hard landing compresses the snow under the loaded edge. If you tumble, each body part leaves a mark when it touches down. At speed, a shallow entry lets you skim the surface. Raise the tip with ↓ to stay up or dip it with ↑ for an earlier splash. Once you splash into the fjord, the jumper resurfaces and the loose metal ski sinks. The server times every finish at the same water level.
+
+Run the [local server](#run-locally) and open **Frikjøring → Fjordrush** or `/fjordrush.html`. Create a private room and copy its link, or join a public race. Both players can use separate windows on the same machine. Everyone picks a nickname and a start position. The countdown begins when two are ready. You can practice alone while you wait.
+
+Use ← → to steer, Space to jump, ↑ ↓ to adjust pitch and **M** for the live map. On touchscreens use the on-screen arrows, **Hopp**, **Senk** and **Løft**. After finishing, select a rival on the map to follow them. Public rooms share **Dagens fjord**, which changes between heats at midnight in Oslo. Private rooms vote on the next mountain during the 15-second results screen.
+
+The crown marks the defending champion. Watch the gaps to the riders ahead and behind. A clean close pass earns style points. Water contact still decides the winner. Finish within 600 ms of the winner as runner-up to trigger a two-rider replay. Automatic replay respects reduced motion. Toggle **Filmatisk farge** in the Fjordrush menu.
+
+Room records last for the session. See [hosting and network setup](SERVER.md#fjordrush).
 
 ## Meet the jumpers
 

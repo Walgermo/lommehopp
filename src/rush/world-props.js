@@ -1,0 +1,298 @@
+import * as T from 'three'
+import noise from '../noise.glsl?raw'
+import { rng } from '../alpine.js'
+import { forestKit } from '../forest.js'
+import { flutter } from '../cloth.js'
+
+const white = 0xe8eff6,
+  post = 0x432f28,
+  slate = 0x27384d,
+  red = 0xde311a
+const { cos, sin } = Math
+
+// The banking chase camera looks ahead of the jumper. Keep the skier's
+// projected silhouette clear, even when it is well below screen centre.
+function clearSightline(material, rider) {
+  const compile = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  material.customProgramCacheKey = () => key + '-rush'
+  material.onBeforeCompile = (shader) => {
+    compile(shader)
+    shader.uniforms.rider = rider
+    shader.fragmentShader =
+      'uniform vec3 rider;\n' +
+      shader.fragmentShader.replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+       if(vViewPosition.z<12.){
+         vec3 centre=-(viewMatrix*vec4(rider,1.)).xyz;
+         if(vViewPosition.z<centre.z+.4){
+           float z=vViewPosition.z/max(centre.z,.1);
+           vec2 delta=(vViewPosition.xy-centre.xy*z)*vec2(1.,.58);
+           float coverage=smoothstep(.16+.53*z,.28+.98*z,length(delta));
+           if(coverage<fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))))discard;
+         }
+       }`,
+      )
+  }
+}
+
+// Use the same metre scale across all instances. Vertical cladding runs
+// continuously into the gables, dock boards run across the take-off.
+function timberMaterial() {
+  const mat = new T.MeshLambertMaterial()
+  mat.customProgramCacheKey = () => 'rush-cladding'
+  mat.onBeforeCompile = (shader) => {
+    const varyings = 'varying vec3 timber;\n'
+    shader.vertexShader =
+      varyings +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+       vec3 w = (instanceMatrix * vec4(position, 1.)).xyz;
+       // Weathering accumulates near the water and the ends of each plank.
+       bool dock = instanceMatrix[3].z <= -1030.;
+       timber = dock ? vec3(w.z, w.x, position.x) :
+           vec3(abs(normal.x)>.5?w.z:w.x, w.y, -1.);`,
+      )
+    shader.fragmentShader =
+      noise +
+      varyings +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+       float pixel = fwidth(timber.x);
+       float detail = 1. - smoothstep(.018,.14,pixel);
+       if (detail>.0){
+         float dock=step(-.5,timber.z);
+         float u=timber.x*mix(5.,4.,dock);
+         float seam=abs(fract(u)-.5);
+         float board=hash12(vec2(floor(u),0.));
+         float rough=valueNoise(timber.xy*vec2(9.,1.7));
+         float grain=valueNoise(timber.xy*vec2(57.,4.)+rough*1.6);
+         float wood=.82+.24*board+.21*(grain-.5)+.19*rough;
+         wood*=1.-.33*smoothstep(.416,.488,seam);
+         diffuseColor.rgb*=mix(.92,wood,detail);
+         if(dock>.5) {
+           float rime=smoothstep(.36,.56,abs(timber.z)+.25*(valueNoise(timber.xy*7.)-.5)+.11*(grain-.5));
+           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.73,.83,.95),rime*detail);
+         }
+       }`,
+      )
+  }
+  return mat
+}
+
+export function populate(root, course, mobile, elevation) {
+  const random = rng(course.seed)
+  const cube = new T.BoxGeometry()
+  const boards = new T.BoxGeometry()
+  const pane = new T.BoxGeometry()
+  const cladding = timberMaterial()
+  const glass = new T.MeshLambertMaterial({ emissive: 0xa15b1e })
+  const pole = new T.CylinderGeometry(0.44, 0.5, 1, 7)
+  const gable = new T.BoxGeometry()
+  const vertices = gable.attributes.position
+  for (let i = 0; i < vertices.count; i++) if (vertices.getY(i) > 0) vertices.setZ(i, 0)
+  gable.computeVertexNormals()
+  const { fir, rock, time, leaves, depth, wood, trunk, distantTrunk, granite, rockDepth } = forestKit(
+    mobile,
+    course,
+  )
+  const rider = { value: new T.Vector3() }
+  clearSightline(leaves, rider)
+  clearSightline(wood, rider)
+  const pine = fir(false, mobile)
+  const distant = fir(true, true)
+  const boulder = rock(mobile)
+  const wall = new T.MeshLambertMaterial()
+  const batches = new Map(),
+    cloth = []
+  const temp = new T.Object3D()
+  // Group the world along the fall line for shadow and view frustum culling.
+  function add(g, color, x, y, s, w, h, d, rx = 0, ry = 0, rz = 0) {
+    const key = g.id + '-' + Math.floor(s / 96)
+    if (!batches.has(key)) batches.set(key, { g, instances: [] })
+    temp.position.set(x, y, -s)
+    temp.scale.set(w, h, d)
+    temp.rotation.set(rx, ry, rz)
+    temp.updateMatrix()
+    batches.get(key).instances.push([temp.matrix.clone(), new T.Color(color)])
+  }
+  const box = (...args) => add(cube, ...args)
+  function cabin(o) {
+    const { x, s, r, h } = o
+    const peak = course.roof(o, s),
+      eave = course.roof(o, s + r)
+    const timber = [0x9c3026, 0xbd3d28, 0xd59946, 0x3e5966][Math.floor(random() * 4)]
+    const wallHeight = h + 4
+    add(boards, timber, x, eave - wallHeight / 2 - 0.13, s, 2 * r, wallHeight, 2 * r)
+    add(gable, timber, x, (peak + eave) * 0.5 - 0.2, s, 2 * r, peak - eave, 2 * r)
+    for (const side of [-1, 1]) {
+      const pitch = Math.atan((peak - eave) / r) * side
+      const z = s + r * side * 0.5
+      const deck = (peak + eave) * 0.5
+      for (const [color, offset] of [
+        [slate, -0.27],
+        [white, -0.095],
+      ])
+        box(color, x, deck + offset, z, 2 * r + 0.46, 0.19, (r + 0.27) / cos(pitch), -pitch)
+      const end = x + side * (r + 0.045)
+      for (const a of [-1, 1]) {
+        box(white, end, eave - 1.4, s + a * r * 0.42, 0.11, 1.63, 1.26)
+        add(pane, 0xffd191, end + 0.08 * side, eave - 1.4, s + a * r * 0.42, 0.1, 1.4, 1)
+        box(white, end + 0.14 * side, eave - 1.4, s + a * r * 0.42, 0.07, 0.08, 1)
+        box(white, end + 0.14 * side, eave - 1.4, s + a * r * 0.42, 0.07, 1.4, 0.07)
+        box(white, end + 0.1 * side, eave - 2.2, s + a * r * 0.42, 0.24, 0.12, 1.43)
+      }
+      box(white, end, eave + 0.45, s, 0.12, 1.08, 1.08)
+      box(slate, end + 0.045 * side, eave + 0.45, s, 0.1, 0.88, 0.88)
+      const face = s + side * (r + 0.035)
+      box(white, x, eave - 0.46, face, 2 * r, 0.15, 0.12)
+      for (const dx of [-0.96, 0.96]) box(white, x + dx * r, eave - 2.8, face, 0.14, 4.7, 0.13)
+      for (const dx of [-0.55, 0.55]) {
+        box(white, x + dx * r, eave - 1.56, face, 1.45, 1.45, 0.13)
+        for (const a of [-1, 1])
+          for (const b of [-1, 1])
+            add(
+              pane,
+              0xffc87e,
+              x + dx * r + 0.31 * a,
+              eave - 1.56 + 0.31 * b,
+              face + side * 0.09,
+              0.54,
+              0.52,
+              0.09,
+            )
+      }
+      box(white, x, eave - 2.07, face, 1.46, 2.72, 0.15)
+      add(boards, slate, x, eave - 2.09, face + 0.12 * side, 1.23, 2.47, 0.15)
+      add(pane, 0xffca75, x, eave - 1.43, face + 0.21 * side, 0.75, 0.58, 0.05)
+      box(white, x, eave - 1.43, face + 0.25 * side, 0.06, 0.58, 0.05)
+      box(white, x, eave - 1.43, face + 0.25 * side, 0.75, 0.06, 0.05)
+      box(0xe8ac55, x + 0.42, eave - 2.18, face + 0.22 * side, 0.23, 0.05, 0.12)
+      for (const a of [-1, 1]) {
+        box(
+          white,
+          x + side * r,
+          (peak + eave) * 0.5 - 0.28,
+          s + a * r * 0.48,
+          0.18,
+          0.18,
+          r * 1.16,
+          -pitch * a * side,
+        )
+      }
+    }
+  }
+  for (const o of course.obstacles) {
+    const { x, s, r, h, type } = o
+    const y = course.height(x, s)
+    if (type === 'cabin') cabin(o)
+    if (type === 'rock') add(boulder, 0xffffff, x, y, s, r, h / 0.92, r, 0, random() * 6.28)
+    if (type === 'pine') {
+      const width = h * (0.74 + 0.14 * sin(x + s))
+      add(trunk, 0xffffff, x, y, s, r / 0.042, h, r / 0.042)
+      add(pine, 0xffffff, x, y, s, width, h, width, 0, random() * 6.28)
+    }
+    if (type === 'wood') {
+      for (let i = 0; i < 4; i++) {
+        const radius = h * 0.24
+        add(pole, 0x835334, x, y + radius * i + 0.12, s, radius, 2 * r, radius, 0, 0, Math.PI / 2)
+      }
+      box(white, x, y + h * 0.94, s, 2 * r, h * 0.12, 0.78)
+    }
+    if (type === 'fence') {
+      for (const side of [-1, 1]) box(post, x + side * r * 0.92, y + h * 0.38, s, 0.21, h * 1.24, 0.22)
+      for (const k of [0.35, 0.81]) box(0xb04828, x, y + k * h, s, 2 * r, 0.22, 0.18)
+      box(white, x, y + h * 0.81 + 0.15, s, 2 * r, 0.09, 0.22)
+    }
+  }
+  // Distant tree bands stop above the water. Only trunks on the playable face collide.
+  for (let i = 0; i < (mobile ? 410 : 800); i++) {
+    const s = 600 + random() * 408
+    const x = (i % 2 ? 1 : -1) * (71 + random() * 87)
+    const h = 6 + random() * 8
+    const y = elevation(x, s) - 0.8
+    add(distant, 0xffffff, x, y, s, h * 0.72, h, h * 0.72, 0, random() * 6.28)
+    add(distantTrunk, 0xffffff, x, y, s, h, h, h)
+  }
+  for (const { x, s, w, end } of course.docks) {
+    for (let a = s; a < end; a += 0.5) {
+      const y = course.height(x, a),
+        b = course.height(x, a + 0.5)
+      const angle = Math.atan2(b - y, 0.5)
+      add(
+        boards,
+        a % 1 ? 0x936040 : 0x835534,
+        x,
+        (y + b) / 2 - 0.05,
+        a + 0.25,
+        w,
+        0.17,
+        0.48 / cos(angle),
+        angle,
+      )
+    }
+    const lip = course.height(x, end)
+    box(post, x, lip - 0.19, end + 0.17, w, 0.33, 0.35)
+    for (const side of [-1, 1]) {
+      // Timber braces against the rock face, visible on the finish orbit.
+      const piling = x + side * (w / 2 - 0.35)
+      add(pole, post, piling, lip / 2 - 0.5, end + 0.43, 0.44, lip + 0.93, 0.44)
+      for (const h of [0.65, lip - 0.48]) add(pole, slate, piling, h, end + 0.43, 0.47, 0.14, 0.47)
+      box(0x714631, x + side * 1.33, lip - 1.37, end + 0.38, 0.2, 3.5, 0.22, 0, 0, side * 0.89)
+      const u = x + side * (w * 0.5 - 0.12)
+      for (let a = s; a < end; a += 4) {
+        const h = course.height(x, a)
+        add(pole, post, u, h - 0.77, a, 0.25, 2, 0.25)
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    for (let s = 0; s < course.length; s += 21) {
+      const x = side * course.width
+      const y = course.height(x, s)
+      add(pole, slate, x, y + 0.89, s, 0.095, 1.99, 0.095)
+      add(pole, red, x, y + 1.76, s, 0.11, 0.62, 0.11)
+    }
+    for (const [x, s] of [
+      [22, 0],
+      [23, 16],
+      [65, course.length - 1],
+      [8, course.length - 1],
+      [36, course.length - 1],
+    ]) {
+      const y = course.height(x * side, s)
+      add(pole, slate, side * x, y + 2.25, s, 0.15, 4.6, 0.15)
+      cloth.push(flutter(root, side * x, y + 3.95, s, 2.7, 1.14, { color: red }))
+    }
+  }
+  const materials = new Map([
+    [pine, leaves],
+    [distant, leaves],
+    [trunk, wood],
+    [distantTrunk, wood],
+    [boulder, granite],
+    [boards, cladding],
+    [gable, cladding],
+    [pane, glass],
+  ])
+  for (const { g, instances } of batches.values()) {
+    const mat = materials.get(g) ?? wall
+    const mesh = new T.InstancedMesh(g, mat, instances.length)
+    if (g === pine) mesh.customDepthMaterial = depth
+    if (g === boulder) mesh.customDepthMaterial = rockDepth
+    instances.forEach(([matrix, color], i) => {
+      mesh.setMatrixAt(i, matrix)
+      if (mat === wall || mat === cladding || mat === glass) mesh.setColorAt(i, color)
+    })
+    mesh.castShadow = mesh.receiveShadow = g !== distant && g !== distantTrunk
+    root.add(mesh)
+  }
+  return (s, seconds, x = 0, y = course.height(x, s)) => {
+    rider.value.set(x, y + 0.85, -s)
+    time.value = seconds
+    cloth.forEach((update) => update(seconds))
+  }
+}

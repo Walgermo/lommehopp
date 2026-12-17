@@ -8,9 +8,13 @@ The [MIT license](LICENSE) covers the original Lommehopp code and assets, includ
 | --- | --- | --- |
 | [Three.js](https://github.com/mrdoob/three.js) | Scene rendering, loaders and geometry utilities | MIT |
 | [shader-skills](https://github.com/gokayfem/shader-skills) by gokayfem | GLSL adaptations for atmospheric scattering, noise, light shafts, [water optics and wave filtering](https://github.com/gokayfem/shader-skills/blob/main/skills/shader-art-coding/glsl/water.glsl) and camera effects | MIT |
-| [glsl-studies](https://github.com/gokayfem/glsl-studies) by Gökay Aydoğan | [Terrain studies 01, 28–30 and 51](https://github.com/gokayfem/glsl-studies#terrain) for glacial relief, wind-loaded snow, shoreline ice and valley mist, wind, foliage, [Alpine Valley ripples and height fog](https://github.com/gokayfem/glsl-studies/blob/main/showcases/examples/example-alpine-valley.glsl) and material studies | MIT |
+| [glsl-studies](https://github.com/gokayfem/glsl-studies) by Gökay Aydoğan | [Terrain studies 01, 28–30 and 51](https://github.com/gokayfem/glsl-studies#terrain) and [liquids 01, 02 and 12](https://github.com/gokayfem/glsl-studies/tree/main/liquids/lib) for water entry, dispersing ripples, swell, glacial relief, wind-loaded snow, shoreline ice and valley mist, wind, foliage, [Alpine Valley ripples and height fog](https://github.com/gokayfem/glsl-studies/blob/main/showcases/examples/example-alpine-valley.glsl) and material studies | MIT |
 | [Barlow and Barlow Condensed](https://github.com/jpt/barlow) by the Barlow Project Authors | Interface typefaces, packaged by Fontsource | SIL Open Font License 1.1 |
 | [Racing Sans One](https://fonts.google.com/specimen/Racing+Sans+One) by Pablo Impallari and Rodrigo Fuenzalida | Display typeface, packaged by Fontsource | SIL Open Font License 1.1 |
+
+The [Nazaré Waves Simulator](https://github.com/pwittchen/nazarewav.es) by Piotr Wittchen was a visual reference for crossing swells, crest lighting and foam breakup in Fjordrush. Its code and assets are not bundled.
+
+[AnyWater](https://github.com/apekshik/anywater) by apekshik and its [Breakwater](https://github.com/apekshik/anywater/tree/main/interactions) study informed Fjordrush’s wave sampling, slope-dependent highlights, underwater refraction, motion-stretched spray and returning foam. Lommehopp implements these effects independently using its own real-time wave field. No AnyWater code, assets or simulation caches are bundled.
 
 The [Norwegian guide](docs/GUIDE.md) links individual shaders, rendering references and examples of vintage ski toys that inspired the 3D models. The project includes its own renders. Linked product photographs belong to their respective owners.
 

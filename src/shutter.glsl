@@ -4,7 +4,8 @@ uniform sampler2D frame,deviceDepth,mist,gain;
 uniform mat4 backProject;
 uniform vec2 resolution,subject,movement;
 uniform vec3 sunUV,weather;
-uniform float exposure,aspect,quality,aperture,focal,focusDepth,splash,clock,night;
+uniform float exposure,tunnel,aspect,quality,aperture,focal,focusDepth,splash,clock,night;
+uniform bool fjordFilm;
 varying vec2 tex;
 float linearDepth(float z){return .08/(1.-z*(1.-.08/5700.));}
 float getD(vec2 uv){return linearDepth(texture2D(deviceDepth,uv).x);}
@@ -32,13 +33,18 @@ void main(){
              (1.-smoothstep(.57,1.76,abs(d-focusDepth)));
   float feather=smoothstep(.07,1.,length(clip));
   vec2 path=mix(travel*feather,movement*.57,mask)*resolution*exposure;
+  // Very short radial streaks on passing terrain. Reuse the depth-tested
+  // shutter taps and leave the centre, the skier and the skyline alone.
+  float edge=tunnel*smoothstep(.58,1.12,length(clip))*(1.-mask)*(1.-smoothstep(10.,48.,d));
+  float stretch=edge*min(4.,resolution.y*.0037);
+  path-=clip*ratio*(stretch/max(.5,length(clip*ratio)));
   float pixels=length(path);
   // CoC radius = projected lens radius * disparity, simulation units.
   float coc=min(.009*resolution.y,aperture*focal*resolution.y*abs(1./d-1./focusDepth));
   coc*=1.-mask*.72;
   if(pixels>.46||coc>.47){
     int count=quality>1.5?14:(aperture>0.?8:4);
-    vec2 motion=path*min(1.,min(15.,resolution.y*.016)/max(.01,pixels));
+    vec2 motion=path*min(1.,(min(15.,resolution.y*.016)+stretch)/max(.01,pixels));
     float total=1.;
     for(int i=1;i<=14;i++){
       if(i>count)break;
@@ -93,6 +99,15 @@ void main(){
   }
   float k=5.4/(5.4+dot(clip,clip));
   col*=mix(1.,k*k,.21);
+  if(fjordFilm){
+    // Linear light, after exposure. A graduated sky and a luminance curve
+    // preserve hue in saturated suits and leave detail in sunlit snow.
+    float light=dot(col,vec3(.2126,.7152,.0722));
+    col*=1.-.13*smoothstep(.58,1.,tex.y)*smoothstep(.22,.86,light);
+    col*=1.+.33*(light-.42)*(1.-light);
+    col+=vec3(.002,.004,.007)*(1.-smoothstep(.0,.3,light));
+    col*=mix(vec3(.964,1.,1.025),vec3(1.009,.998,.978),smoothstep(.15,.84,light));
+  }
   gl_FragColor=vec4(col,1.);
   #include <colorspace_fragment>
 }

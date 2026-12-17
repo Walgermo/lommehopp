@@ -269,18 +269,20 @@ export function createRun(start = 0, terrain = course) {
     touchdown: 0,
   }
 }
-export function step(r, dir = 0, terrain = course) {
-  const { height, ice, powder, obstacles, width, center, gate, LENGTH, shoots } = terrain
-  if (r.status !== 'running') return
+function skiSupport(r, x, s, height) {
+  return skiBase(x, s, r.yaw, r.pitch, height)
+}
+
+// A single 120 Hz integration step. Courses supply the running surface.
+// Clock conversion, hazards, scoring and finish rules belong to each mode.
+export function stepSki(r, terrain, steer, trim, hop) {
+  const { height, ice, powder, shoots, support = skiSupport } = terrain
   const t = DT,
     g = 9.81,
-    oldFlight = r.flight,
     oldS = r.s
   r.tick++
-  r.ms = Math.round(r.tick * t * SECOND * 1000)
   // Short impulse normal to the snow. One edge per press; no mid-air thrust.
-  if (dir >= 11) {
-    dir -= 16
+  if (hop) {
     if (r.air === 0 && r.support && r.tick - (r.hopTick ?? -200) >= 134) {
       const { hx, hs } = r.support
       const impulse = 1.56 / hypot(1, hx, hs)
@@ -291,8 +293,7 @@ export function step(r, dir = 0, terrain = course) {
       r.air = 0.003
     }
   }
-  const trim = Math.round(dir / 4)
-  r.lean += (dir - trim * 4 - r.lean) * 0.062
+  r.lean += (steer - r.lean) * 0.062
   const flying = r.air > 0 && r.s > 1
   r.touchdown *= 0.91
   if (flying) {
@@ -315,7 +316,7 @@ export function step(r, dir = 0, terrain = course) {
     r.trimRate = r.bankRate = 0
   }
   r.shock *= 0.91
-  const contact = r.support ?? skiBase(r.x, r.s, r.yaw, r.pitch, height)
+  const contact = r.support ?? support(r, r.x, r.s, height)
   const { hx, hs } = contact
   const n = hypot(hx, 1, hs),
     speed = hypot(r.vx, r.v, r.vy)
@@ -325,11 +326,12 @@ export function step(r, dir = 0, terrain = course) {
   r.hard = hard
   r.deep = deep
   r.load = 0
-  const drag = (0.0033 + (flying ? 0.004 * r.trim * r.trim + 0.001 * r.bank * r.bank : 0)) * speed
+  const drag =
+    (0.0033 + (flying ? 0.004 * r.trim * r.trim + 0.001 * r.bank * r.bank : 0)) * speed * (r.draft ? 0.5 : 1)
   r.vy -= g * t
   if (r.air === 0) {
     // Project the inward normal impulse (gravity plus curvature) onto the slope.
-    const gap = (skiBase(r.x + r.vx * t, r.s + r.v * t, r.yaw, r.pitch, height).base - r.y) / t - r.vy
+    const gap = (support(r, r.x + r.vx * t, r.s + r.v * t, height).base - r.y) / t - r.vy
     const impulse = max(0, gap / n)
     r.vx -= (hx * impulse) / n
     r.v -= (hs * impulse) / n
@@ -344,7 +346,10 @@ export function step(r, dir = 0, terrain = course) {
     r.v *= 1 - loss
     r.vy *= 1 - loss
     // The ski resists side slip. A tilted edge converts some forward momentum to yaw.
-    const grip = (1 - 0.85 * (r.snowLoad || 0)) * (1 - hard * 0.66) * min(1, (impulse / (g * t)) * 1.6)
+    const grip =
+      (1 - 0.85 * max(r.snowLoad || 0, r.pressure || 0)) *
+      (1 - hard * 0.66) *
+      min(1, (impulse / (g * t)) * 1.6)
     const angle =
       (1 + min(0.18, abs(r.edgeDepth) * 6)) *
       clamp(15.6 / max(8, speed), 0, 1.25) *
@@ -380,10 +385,10 @@ export function step(r, dir = 0, terrain = course) {
   r.x += r.vx * t
   r.s += r.v * t
   r.y += r.vy * t
-  r.support = skiBase(r.x, r.s, r.yaw, r.pitch, height)
+  r.support = support(r, r.x, r.s, height)
   const floor = r.support.base
   r.air = max(0, r.y - floor)
-  if (r.air < 0.002 && r.vy <= hx * r.vx + hs * r.v + 0.08) {
+  if (!r.support.unsupported && r.air < 0.002 && r.vy <= hx * r.vx + hs * r.v + 0.08) {
     const hit = max(0, (hx * r.vx + hs * r.v - r.vy) / n)
     if (hit > 0.45) {
       r.shock = min(1, hit / 6)
@@ -411,7 +416,7 @@ export function step(r, dir = 0, terrain = course) {
     if (!terrain.alpine) r.longest = max(r.longest, r.flight)
   }
   brush(r, oldS, shoots)
-  snowContact(r, speed)
+  snowContact(r, speed, terrain.variedSnow)
   r.yaw += (Math.atan2(r.vx, max(3, r.v)) - r.yaw) * 0.15
   const target =
     r.air > 0.03 && r.s > 1
@@ -419,6 +424,19 @@ export function step(r, dir = 0, terrain = course) {
       : Math.atan(hs * cos(r.yaw) + hx * sin(r.yaw))
   r.pitch += (target - r.pitch) * 0.16
   r.roll += ((r.air > 0.05 ? r.bank : Math.atan(hx) - 0.065 * r.lean) - r.roll) * 0.12
+  return speed
+}
+
+export function step(r, dir = 0, terrain = course) {
+  const { obstacles, width, center, gate, LENGTH } = terrain
+  if (r.status !== 'running') return
+  const oldFlight = r.flight,
+    oldS = r.s
+  const hop = dir >= 11
+  if (hop) dir -= 16
+  const trim = Math.round(dir / 4)
+  const speed = stepSki(r, terrain, dir - trim * 4, trim, hop)
+  r.ms = Math.round(r.tick * DT * SECOND * 1000)
   if (terrain.free && !terrain.endless) {
     // Preserve historical challenge scoring.
     for (const [x, s, type, rad, h] of obstacles) {
@@ -451,7 +469,7 @@ export function step(r, dir = 0, terrain = course) {
 // Each half of the base sees three 60 cm cells. The skier moves across
 // fresh snow, so carry packed depth from tip to binding to tail, not the
 // other way round. Replacing the six values preserves old replay samples.
-export function snowContact(r, speed) {
+export function snowContact(r, speed, varied = true) {
   if (r.air > 0) {
     r.bed = null
     r.sink = r.edgeDepth = r.throwL = r.throwR = r.resistance = 0
@@ -473,13 +491,14 @@ export function snowContact(r, speed) {
     const t = 0.6 * (1 - station)
     const x = r.x + sin(r.yaw) * t + side * 0.125,
       s = r.s + cos(r.yaw) * t
-    const drift =
-      1 +
-      0.18 * sin(0.58 * s + 0.94 * x) +
-      0.14 * sin(0.92 * x - 0.24 * s) * cos(0.48 * s) +
-      0.055 * cos(3.7 * s + 2.6 * x)
+    const drift = !varied
+      ? 1
+      : 1 +
+        0.18 * sin(0.58 * s + 0.94 * x) +
+        0.14 * sin(0.92 * x - 0.24 * s) * cos(0.48 * s) +
+        0.055 * cos(3.7 * s + 2.6 * x)
     const h = powderDepth * drift * crust
-    const gap = (r.support?.gaps[i] ?? 0) + (1 - station) * 0.79 * r.trim + side * 0.134 * r.bank
+    const gap = (r.support?.gaps?.[i] ?? 0) + (1 - station) * 0.79 * r.trim + side * 0.134 * r.bank
     const bearing = clamp(1 - gap / max(0.012, h), 0, 1.85)
     const p = load * bearing * (1 + side * 0.85 * edge) * (station === 1 ? 1.25 : station === 0 ? 0.75 : 0.94)
     const prior = prev ? prev[i] * (1 - flow) + (station ? prev[i - 2] * flow : 0) : 0

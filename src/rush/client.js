@@ -1,0 +1,78 @@
+import { blendContact, sampleFinish } from './joints.js'
+// Reconnect only this tab, never copy the bearer token into an invitation.
+export function connect(join, { welcome, update, retry, error }) {
+  const url = new URL(import.meta.env.VITE_RUSH_URL || '/ws/rush', location.href)
+  if (url.protocol === 'http:') url.protocol = 'ws:'
+  if (url.protocol === 'https:') url.protocol = 'wss:'
+  let ws,
+    attempt = 0,
+    timer,
+    deadline,
+    closed = false
+  function stop() {
+    closed = true
+    clearTimeout(timer)
+    clearTimeout(deadline)
+    ws?.close()
+  }
+  function fail(text) {
+    stop()
+    error(text)
+  }
+  function send(packet) {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(packet))
+  }
+  function open() {
+    try {
+      ws = new WebSocket(url)
+    } catch {
+      return fail('Kan ikke åpne forbindelsen til romserveren.')
+    }
+    deadline = setTimeout(() => ws.close(), attempt ? 1400 : 8000)
+    ws.onopen = () => send(join)
+    ws.onmessage = (e) => {
+      if (closed) return
+      const m = JSON.parse(e.data)
+      if (m.type === 'error') return fail(m.message)
+      if (m.type === 'welcome') {
+        clearTimeout(deadline)
+        attempt = 0
+        join = { ...join, room: m.room, token: m.token }
+        welcome(m)
+      }
+      if (m.type === 'state') update(m)
+    }
+    ws.onclose = (e) => {
+      clearTimeout(deadline)
+      if (closed) return
+      if (!join.token || e.code === 1000 || ++attempt > 5)
+        return fail('Mistet forbindelsen til rommet. Prøv å bli med på nytt.')
+      retry()
+      timer = setTimeout(open, attempt * 200)
+    }
+  }
+  open()
+  return { send, stop }
+}
+
+// Advance through two consecutive server snapshots. Never slide a fallen
+// player backwards across the course on respawn or interpolate past contact.
+export function between(previous, current, dt) {
+  if (!previous || previous.round !== current.round || previous.phase !== 'race') return current
+  const span = current.time - previous.time
+  if (span <= 0 || span > 0.24) return current
+  const t = Math.min(1, dt / span)
+  const time = previous.time + span * t
+  const riders = current.riders.map((r, i) => {
+    const a = previous.riders[i]
+    if (!a || r.id !== a.id) return r
+    if (r.finish != null) return sampleFinish(a, r, previous.time, time)
+    if ((r.s < a.s && !r.joints) || !!r.joints !== !!a.joints) return r
+    const out = { ...r }
+    for (const k of ['x', 'y', 's', 'tilt', 'lean', 'vx', 'vy', 'v', 'air']) out[k] = a[k] + (r[k] - a[k]) * t
+    blendContact(out, a, r, t)
+    if (r.fall && a.fall) out.spin = a.spin + (r.spin - a.spin) * t
+    return out
+  })
+  return { ...current, riders, time }
+}

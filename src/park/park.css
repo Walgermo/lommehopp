@@ -1,0 +1,649 @@
+@import '@fontsource/barlow/latin-600.css';
+@import '@fontsource/barlow/latin-700.css';
+@import '@fontsource/barlow-condensed/latin-800-italic.css';
+@import '@fontsource/barlow-condensed/latin-700.css';
+@import '@fontsource/racing-sans-one/latin-400.css';
+
+:root {
+  --ink: #102843;
+  --glass: #0c2645eb;
+  --gold: #ffda65;
+  --edge: clamp(16px, 3.4vw, 64px);
+  --left: max(var(--edge), env(safe-area-inset-left));
+  --right: max(var(--edge), env(safe-area-inset-right));
+  --top: max(2.8dvh, 14px, env(safe-area-inset-top));
+  --bottom: max(4dvh, 18px, env(safe-area-inset-bottom));
+  --sport: italic 800 36px/0.98 'Barlow Condensed', sans-serif;
+  font:
+    600 17px/1.35 Barlow,
+    sans-serif;
+  background: var(--ink);
+  color: white;
+  font-synthesis: none;
+  -webkit-text-size-adjust: 100%;
+}
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  height: 100dvh;
+  margin: 0;
+  overscroll-behavior: none;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#view,
+body::before {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+body::before {
+  content: '';
+  z-index: 1;
+  background: linear-gradient(#00173558, transparent 22%, transparent 70%, #09203b50);
+}
+body[data-phase='ready']::before {
+  background: linear-gradient(#00173577, transparent 22%, transparent 56%, #061932e6);
+}
+body > *:not(#view) {
+  z-index: 2;
+}
+button,
+a,
+input {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
+input {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #acc3dd;
+  border-radius: 12px;
+  background: white;
+  user-select: text;
+  -webkit-user-select: text;
+}
+button,
+a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-weight: 700;
+  text-decoration: none;
+  min-height: 46px;
+  cursor: pointer;
+}
+button {
+  border: none;
+  border-radius: 13px;
+  background: var(--glass);
+  padding: 8px 16px;
+  color: white;
+  box-shadow:
+    0 4px 14px #0d29421a,
+    inset 0 1px #ffffff42;
+}
+button:active,
+button.held {
+  transform: translateY(2px);
+}
+button:disabled {
+  opacity: 0.68;
+  cursor: wait;
+}
+:focus-visible {
+  outline: 3px solid #159cef;
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  button:hover {
+    filter: brightness(1.16);
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+}
+svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+kbd {
+  font:
+    700 13px/1 Barlow,
+    sans-serif;
+  padding: 5px 7px;
+  border: 1px solid #ffffff94;
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  text-transform: none;
+}
+.primary {
+  background: linear-gradient(#ff4b30, #f32614);
+  box-shadow:
+    0 5px #bb1e10,
+    0 6px 23px #6e120b38,
+    inset 0 1px #ffb9ab;
+  border-radius: 15px;
+  font: var(--sport);
+  font-size: 26px;
+  min-height: 62px;
+  padding: 10px 25px;
+  gap: 15px;
+  text-transform: uppercase;
+}
+.primary svg {
+  width: 27px;
+  height: 27px;
+}
+header {
+  position: fixed;
+  top: var(--top);
+  left: var(--left);
+  right: var(--right);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+#brand {
+  font: 400 clamp(24px, 3vw, 44px)/1 'Racing Sans One';
+  gap: 0.2em;
+  filter: drop-shadow(0 3px var(--ink)) drop-shadow(0 4px 6px #0d23468c);
+}
+#brand img {
+  width: 1.5em;
+}
+nav {
+  display: flex;
+  gap: 8px;
+}
+nav button,
+.close {
+  width: 46px;
+  padding: 0;
+}
+#help {
+  font: 700 22px Barlow;
+}
+#leaders,
+#ranking svg {
+  color: var(--gold);
+}
+#intro {
+  position: fixed;
+  inset: auto var(--right) var(--bottom) var(--left);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  text-shadow: 0 2px 8px var(--ink);
+}
+h1,
+h2,
+b,
+small,
+p {
+  margin: 0;
+}
+small {
+  font: 700 16px 'Barlow Condensed';
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+#intro small {
+  color: var(--gold);
+}
+h1 {
+  font: var(--sport);
+  font-size: clamp(50px, min(8vw, 13dvh), 124px);
+  text-transform: uppercase;
+  text-shadow: 0 0.06em var(--ink);
+  margin: 3px 0 12px;
+}
+#intro p {
+  font-size: clamp(16px, 1.45vw, 22px);
+  text-wrap: balance;
+}
+#start {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+#drop {
+  min-width: clamp(270px, 27vw, 425px);
+  font-size: clamp(24px, 2.4vw, 35px);
+  min-height: clamp(58px, 8vh, 82px);
+}
+#name {
+  background: #102843a6;
+  min-height: 44px;
+  font-size: 16px;
+}
+#name::after {
+  content: 'Endre';
+  color: #cae5ff;
+  font-size: 14px;
+}
+#points,
+#progress {
+  border-radius: 15px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px #fff3,
+    0 4px 14px #0d29421a;
+}
+#points {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 16px;
+  padding: 9px 18px 13px;
+  font: var(--sport);
+}
+#points small {
+  grid-column: span 2;
+  font-size: 12px;
+}
+#combo {
+  color: var(--gold);
+  font-size: 24px;
+  align-self: end;
+}
+#progress {
+  position: fixed;
+  top: var(--top);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(29vw, 410px);
+  padding: 5px 14px;
+}
+#profile {
+  width: 100%;
+  height: auto;
+  display: block;
+  stroke-width: 2.5;
+  overflow: visible;
+}
+#profile text {
+  stroke: none;
+  fill: white;
+  font: 700 16px Barlow;
+  text-anchor: middle;
+}
+#hint,
+#trick {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+#hint {
+  bottom: calc(var(--bottom) + 78px);
+  padding: 7px 14px;
+  background: #0c2645d9;
+  border-radius: 11px;
+  max-width: 90%;
+  width: max-content;
+}
+#hint:empty {
+  display: none;
+}
+#trick {
+  top: calc(var(--top) + 104px);
+  width: max-content;
+  max-width: 92%;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+#move {
+  font: var(--sport);
+  font-size: clamp(27px, 3vw, 46px);
+  text-transform: uppercase;
+  filter: drop-shadow(0 3px 1px #091f38);
+  paint-order: stroke;
+  -webkit-text-stroke: 5px #0d2745;
+}
+#reward {
+  border-radius: 9px;
+  font-weight: 700;
+  background: var(--glass);
+  padding: 5px 12px;
+  color: var(--gold);
+}
+#trick.good #reward {
+  background: #006c53;
+  color: white;
+}
+#trick.miss #reward {
+  background: #b2291b;
+  color: white;
+}
+#controls {
+  position: fixed;
+  bottom: var(--bottom);
+  left: var(--left);
+  right: var(--right);
+  display: flex;
+  gap: 9px;
+  justify-content: center;
+}
+#controls button {
+  touch-action: none;
+  min-height: 58px;
+}
+.mirror {
+  transform: scaleX(-1);
+}
+#controls .held,
+#pop.hot {
+  background: #ff3821;
+}
+#pop {
+  margin-inline: 10px;
+  background: #b9291c;
+}
+dialog {
+  background: linear-gradient(145deg, #fff, #e3effc);
+  color: var(--ink);
+  border: 2px solid white;
+  border-radius: 24px;
+  width: min(440px, 94vw);
+  max-width: none;
+  max-height: 90dvh;
+  padding: clamp(19px, 4vw, 32px);
+  box-shadow: 0 20px 60px #00193266;
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: #001e3e75;
+  backdrop-filter: blur(4px);
+}
+dialog h2 {
+  font: var(--sport);
+  text-transform: uppercase;
+  margin: 0 33px 20px 0;
+}
+dialog small {
+  color: #cb2c17;
+}
+dialog p {
+  margin: 14px 0;
+}
+dialog button:not(.close),
+dialog a {
+  width: 100%;
+  margin-top: 10px;
+}
+dialog .close {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  background: none;
+  color: var(--ink);
+  box-shadow: none;
+}
+#results h2 {
+  font-size: 55px;
+}
+#results {
+  margin-right: var(--right);
+}
+#results::backdrop {
+  background: #06274724;
+  backdrop-filter: none;
+}
+#tabs {
+  display: flex;
+  gap: 5px;
+}
+#tabs button {
+  padding: 5px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+#tabs [aria-pressed='false'] {
+  background: #d6e5f8;
+  color: var(--ink);
+}
+ol {
+  padding: 0;
+  margin: 12px 0;
+  counter-reset: place;
+}
+li {
+  display: flex;
+  align-items: center;
+  padding: 10px 0;
+  gap: 10px;
+  border-bottom: 1px solid #a9bfd880;
+}
+li::before {
+  counter-increment: place;
+  content: counter(place);
+  font: var(--sport);
+  font-size: 22px;
+  min-width: 25px;
+  text-align: center;
+  color: #496382;
+}
+li strong {
+  margin-left: auto;
+  white-space: nowrap;
+  font: var(--sport);
+  font-size: 24px;
+}
+li span {
+  overflow-wrap: anywhere;
+}
+li i {
+  display: block;
+  font-style: normal;
+  color: #44617f;
+  font-size: 14px;
+}
+#scores li:first-child::before {
+  color: #c17800;
+}
+li.me {
+  color: #006449;
+}
+#status,
+#message {
+  font-size: 15px;
+}
+#message:empty {
+  display: none;
+}
+@media (pointer: coarse), (max-width: 850px) {
+  kbd {
+    display: none;
+  }
+  #controls {
+    justify-content: space-between;
+    gap: 5px;
+  }
+  #controls button {
+    flex-direction: column;
+    padding: 9px 2px;
+    gap: 4px;
+    font-size: 14px;
+    width: clamp(55px, 17vw, 100px);
+  }
+  #pop {
+    margin-inline: auto;
+  }
+  #hint {
+    bottom: calc(var(--bottom) + 80px);
+    font-size: 15px;
+  }
+}
+@media (max-width: 950px) {
+  #progress {
+    width: 30vw;
+  }
+  body[data-phase='ready'] #progress {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  #intro {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    gap: 14px;
+  }
+  #intro p {
+    max-width: 390px;
+  }
+  #start,
+  #drop {
+    width: 100%;
+  }
+  nav {
+    gap: 4px;
+  }
+  nav button {
+    width: 44px;
+    min-height: 44px;
+  }
+  #brand {
+    font-size: clamp(17px, 5.6vw, 24px);
+  }
+  #results {
+    margin: auto;
+  }
+  #points {
+    font-size: 27px;
+    column-gap: 8px;
+    padding: 7px 11px 10px;
+  }
+  #combo {
+    font-size: 19px;
+  }
+  #progress {
+    top: calc(var(--top) + 70px);
+    width: min(260px, 72vw);
+  }
+  #trick {
+    top: calc(var(--top) + 145px);
+  }
+}
+@media (max-height: 650px) {
+  #intro small,
+  #intro p {
+    display: none;
+  }
+  #intro {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+  }
+  #intro h1 {
+    font-size: clamp(28px, 6vw, 46px);
+  }
+  #start,
+  #drop {
+    width: auto;
+  }
+  #drop {
+    min-width: 0;
+    font-size: 21px;
+    padding: 7px 14px;
+    gap: 7px;
+    min-height: 47px;
+  }
+  #progress {
+    display: none;
+  }
+  #trick {
+    top: var(--top);
+  }
+  #trick #move {
+    font-size: 22px;
+  }
+  #hint {
+    display: none;
+  }
+  #controls button {
+    min-height: 44px;
+    flex-direction: row;
+    padding: 6px;
+    width: auto;
+  }
+  #controls {
+    justify-content: center;
+  }
+}
+@media (max-width: 540px) and (max-height: 650px) {
+  #intro {
+    display: grid;
+  }
+  #trick {
+    top: calc(var(--top) + 70px);
+  }
+  #controls button {
+    flex-direction: column;
+    min-width: 54px;
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+  }
+}
+
+body:has(#photo[open]) :is(header, header *, #progress),
+body:has(#photo[open])::before {
+  visibility: hidden;
+}
+@media (max-height: 650px) {
+  #name {
+    position: fixed;
+    left: var(--left);
+    top: calc(var(--top) + 50px);
+  }
+  #trick {
+    max-width: calc(100% - 255px);
+  }
+}
+@media (max-width: 540px) and (max-height: 650px) {
+  #trick {
+    max-width: 96%;
+  }
+}
+@media (max-width: 360px) {
+  #brand {
+    font-size: 17px;
+  }
+  #controls button {
+    font-size: 12px;
+    min-width: 0;
+    flex: 1;
+  }
+  #pop {
+    margin-inline: 0;
+  }
+}
+#nameError {
+  color: #ad2112;
+  font-weight: 700;
+}

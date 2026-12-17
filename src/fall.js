@@ -378,10 +378,14 @@ export function fallPose({ root, joints }) {
   return rest
 }
 export function beginFall(jumper, contact, r, terrain, bed) {
-  const { root, parts } = jumper
   const rest = fallPose(jumper)
   const physics = simulateFall(rest, contact, r, terrain, bed)
   const current = Object.fromEntries(Object.entries(physics.by).map(([k, p]) => [k, p.pos]))
+  return { physics, ...bindFall(jumper, rest, current) }
+}
+
+// The local simulation and network snapshots supply the same joint positions.
+export function bindFall({ root, parts }, rest, current) {
   const inverse = root.matrixWorld.clone().invert()
   const shapes = Object.entries(parts).map(([id, obj]) => {
     const [a, b] = ends[id] || [id === 'ski' ? 'mountL' : 'belly']
@@ -403,7 +407,6 @@ export function beginFall(jumper, contact, r, terrain, bed) {
     return mid(current.belly, mid(current.hipL, current.hipR))
   }
   return {
-    physics,
     draw,
     restore: () => {
       for (const { local, obj } of shapes) local.decompose(obj.position, obj.quaternion, obj.scale)

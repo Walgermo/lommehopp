@@ -70,3 +70,16 @@ export function makeRig(template) {
   }
   return { root, pose, parts, joints }
 }
+
+// Server and local practice only need the joint transforms, not the meshes.
+export function physicsRig(description) {
+  const group = new T.Group()
+  for (const [name, translation, rotation] of description) {
+    const part = new T.Object3D()
+    part.name = name
+    if (translation) part.position.fromArray(translation)
+    if (rotation) part.quaternion.fromArray(rotation)
+    group.add(part)
+  }
+  return makeRig(group)
+}

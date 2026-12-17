@@ -15,6 +15,14 @@ npm start
 
 Åpne [spillet lokalt](http://127.0.0.1:4173/). Bruk `DB_PATH=:memory: npm start` for en økt som kaster alle poeng ved avslutning.
 
+## Fjordrush
+
+`npm start` og `npm run dev` tilbyr spillrom på `/ws/rush`. Åpne [Fjordrush lokalt](http://127.0.0.1:4173/fjordrush.html) i to vinduer for å teste. På et betrodd lokalnett kan du kjøre `HOST=0.0.0.0 DB_PATH=:memory: npm start` etter bygging. Åpne siden via maskinens lokale IP-adresse på port 4173 før du kopierer romlenken. Da kan andre på nettverket nå spillet og API-et.
+
+Én Node-prosess eier alle rommene. Serveren oppdaterer løpet 60 ganger i sekundet og sender løpstilstanden 15 ganger i sekundet. Hver oppdatering kjører to fysikksteg på 1/120 sekund med samme skimotor som i Frikjøring. Serveren beregner målpasseringen mellom stegene. Rom og seiersrekker ligger i minnet, separat fra topplistene for solospill. Ved brudd har samme fane fem sekunder på å koble til igjen. En omstart avslutter løpene.
+
+Ved delt drift setter du `VITE_RUSH_URL=wss://<spillvert>/ws/rush` under bygging av klienten og `RUSH_ORIGINS=https://lommehopp.com,https://www.lommehopp.com` på Node-verten. Send WebSocket-oppgraderinger på `/ws/rush` til samme vedvarende prosess. Bruk samme versjon av terrenget på klient og server. Vercel bygger med `npm run build -- --mode public`. Der er både Fjordrush og Triksparken merket «Kommer snart». Sidene utelates fra bygget, og API-et avviser Triksparken selv om en spillvert er konfigurert.
+
 ## Vercel
 
 1. Importer GitHub-prosjektet med Vite, Node.js 24.x, byggkommando `npm run build` og utmappe `dist`. [vercel.json](vercel.json) sender spillsiden, topplisten og delingslenkene til [Node-funksjonen](api/game.mjs). Resten av filene leveres direkte fra Vercel.

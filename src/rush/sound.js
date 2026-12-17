@@ -1,0 +1,424 @@
+import { createSkiMix, filter, skiPressure } from '../ski-sound.js'
+import { storage } from '../storage.js'
+import { slideMusicLevel, snowMixer } from '../sluff-sound.js'
+
+const { abs, hypot, sin, min, max, random } = Math
+const clamp = (x) => min(1, max(0, x))
+const rides = ['fjord-breakbeat', 'half-down-the-slope', 'half-down-the-slope-2']
+
+// One listener for the tracked rider. No audio contexts or downloads before a gesture.
+export function createSound() {
+  let ctx, master, bus, music, track, noise, wind, ski, rival, slide, drag, startTone, courseNoise
+  let muted = storage.getItem('sound') === 'off'
+  let disposed = false
+  let phase,
+    round,
+    focus,
+    count,
+    lastTime,
+    lastPass,
+    lastImpact,
+    lastLanding = -1,
+    lastRoll = -1
+  let song = '',
+    ride = storage.getItem('ride-history')?.split(',').at(-1)
+  const musicEnabled = storage.getItem('music') !== 'off'
+  const rideGain = 0.576 * clamp((Number(storage.getItem('ride-volume') ?? 70) || 0) / 100) ** 2
+  const voices = storage.getItem('voices') !== 'off'
+  const samples = {}
+  const rivals = new Map()
+  const loading = new AbortController()
+
+  async function load(name) {
+    try {
+      const data = await fetch(name === 'field' ? '/voss.mp3' : '/fall/' + name + '.mp3', {
+        signal: loading.signal,
+      })
+      if (!data.ok || disposed) return
+      const sample = await ctx.decodeAudioData(await data.arrayBuffer())
+      if (disposed) return
+      samples[name] = sample
+      if (name === 'field') ski.attachRecording(sample)
+    } catch {
+      // Keep synthesized impacts when offline or on browsers without MP3 decoding.
+    }
+  }
+
+  // Reuse the element unlocked with the first tap. Stream the music instead of
+  // decoding full tracks into memory. Only approaching snow ducks the ride mix.
+  function soundtrack() {
+    if (!track) return
+    if (muted || document.hidden || disposed) return track.pause()
+    const racing = phase === 'race' || phase === 'countdown'
+    const next = racing ? ride : 'fjorden-at-dusk'
+    if (song !== next) {
+      song = next
+      music.gain.cancelScheduledValues(ctx.currentTime)
+      music.gain.value = 0
+      const offset = racing
+        ? [35, 39, 52][rides.indexOf(ride)]
+        : [12.74, 42.12, 81.31, 140.09][Math.floor(random() * 4)]
+      track.src = '/music/' + song + '.mp3#t=' + offset
+    }
+    music.gain.setTargetAtTime(racing ? rideGain : 0.12, ctx.currentTime, 0.18)
+    if (track.paused) track.play().catch(() => {})
+  }
+
+  function init() {
+    ctx = new AudioContext()
+    master = ctx.createGain()
+    master.gain.value = 0.82
+    bus = ctx.createGain()
+    const comp = ctx.createDynamicsCompressor()
+    comp.threshold.value = -15
+    comp.ratio.value = 5
+    comp.knee.value = 10
+    comp.release.value = 0.15
+    comp.attack.value = 0.003
+    // Several riders can hit the water in the same network snapshot. Catch
+    // their summed transients while leaving the normal music level unchanged.
+    const ceiling = ctx.createWaveShaper()
+    ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => {
+      const x = (i - 1024) / 1024
+      return abs(x) < 0.64 ? x : Math.sign(x) * (0.64 + 0.3 * Math.tanh((abs(x) - 0.64) / 0.3))
+    })
+    bus
+      .connect(filter(ctx, 'highpass', 42, -0.5))
+      .connect(comp)
+      .connect(master)
+      .connect(ceiling)
+      .connect(ctx.destination)
+    if (musicEnabled) {
+      track = new Audio()
+      track.loop = true
+      music = ctx.createGain()
+      ctx.createMediaElementSource(track).connect(music).connect(master)
+    }
+    ski = createSkiMix(ctx, bus, comp)
+    noise = ski.air
+    wind = ski.bed(noise, -0.5, 'lowpass')
+    rival = ski.bed(noise, 1.1)
+    drag = ski.bed(ski.snow, 1.62)
+    courseNoise = ski.bed(noise, 1.24)
+    startTone = ski.startTone()
+    slide = snowMixer(ctx, bus, noise, ski.snow, () => ski.snowLoop)
+    load('field')
+    load('contacts')
+    if (voices) for (const voice of ['cry', 'yell', 'puff']) for (const take of [1, 2]) load(voice + take)
+  }
+
+  function unlock() {
+    if (disposed || muted || document.hidden || !window.AudioContext) return
+    if (!ctx) init()
+    if (ctx.state !== 'running') ctx.resume().catch(() => {})
+    soundtrack()
+  }
+
+  function silence() {
+    if (!ctx) return
+    master.gain.setTargetAtTime(0, ctx.currentTime, 0.006)
+    track?.pause()
+    for (const bed of ski.beds) bed(0)
+    slide(null, false, true)
+    rivals.clear()
+  }
+
+  function visibility() {
+    if (!ctx || disposed) return
+    if (muted || document.hidden) return silence()
+    master.gain.setTargetAtTime(0.82, ctx.currentTime, 0.03)
+    if (ctx.state !== 'running') ctx.resume().catch(() => {})
+    soundtrack()
+  }
+  document.addEventListener('visibilitychange', visibility)
+
+  function mute(value) {
+    muted = value
+    storage.setItem('sound', muted ? 'off' : 'on')
+    if (ctx) visibility()
+    else if (!value) unlock()
+  }
+
+  // One-shot voices stop on the audio clock, independent of render/network jitter.
+  function hit(hz, end, level, duration, side = 0, delay = 0, sample, offset = 0, rate = 1) {
+    if (level <= 0.0001) return
+    const t = ctx.currentTime + delay
+    const pan = ctx.createStereoPanner(),
+      gain = ctx.createGain()
+    pan.pan.value = side
+    gain.connect(pan).connect(bus)
+    // Complete takes and the start beep carry their own attack and decay.
+    if (sample && duration === sample.duration / rate) gain.gain.value = level
+    else {
+      gain.gain.setValueAtTime(0, t)
+      gain.gain.linearRampToValueAtTime(level, t + 0.005)
+      if (sample && sample !== noise) gain.gain.setValueAtTime(level, t + duration * 0.52)
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
+    }
+    if (!sample) {
+      const osc = ctx.createOscillator()
+      osc.frequency.setValueAtTime(hz, t)
+      osc.frequency.exponentialRampToValueAtTime(end, t + duration)
+      osc.connect(gain)
+      osc.start(t)
+      osc.stop(t + duration)
+    } else {
+      const src = ctx.createBufferSource()
+      src.buffer = sample
+      src.playbackRate.value = rate
+      if (sample === noise) {
+        const eq = ctx.createBiquadFilter()
+        eq.type = 'bandpass'
+        eq.frequency.setValueAtTime(hz, t)
+        eq.frequency.exponentialRampToValueAtTime(end, t + duration)
+        src.connect(eq).connect(gain)
+        offset = random() * 1.5
+      } else src.connect(gain)
+      src.start(t, offset)
+      src.stop(t + duration)
+    }
+  }
+
+  function chime(notes, delay = 0, side = 0) {
+    notes.forEach((hz, i) => {
+      hit(hz, hz, 0.105, 0.65, side, delay + i * 0.095)
+      hit(hz * 2.01, hz * 2.01, 0.025, 0.24, side, delay + i * 0.095)
+    })
+  }
+
+  function splash(side, strength) {
+    hit(146 + random() * 24, 49, 0.39 * strength, 0.57, side)
+    hit(820, 145, 1.6 * strength, 1.22, side, 0, noise)
+    hit(4300, 950, 0.52 * strength, 1.8, side, 0.085, noise)
+    for (let i = 0; i < (strength > 0.5 ? 10 : 3); i++) {
+      const hz = 180 + random() * 390
+      hit(hz, hz * 1.82, 0.044 * strength, 0.08, side + random() * 0.3 - 0.15, 0.135 + random() * 0.54)
+    }
+  }
+
+  function strike(sample, level, side, delay = 0, rate = 1) {
+    hit(0, 0, level, sample.duration / rate, side, delay, sample, 0, rate)
+  }
+
+  // Use the same contact pressure as solo, interpolated between snapshots.
+  function motion(state, me, course) {
+    const moving = me.finish == null && !me.dnf
+    const offshore = me.s >= course.length
+    const airborne = me.air > 0.01
+    const surface = offshore ? 'ice' : course.surface(me.x, me.s)
+    const hard = surface === 'ice' ? 1 : 0
+    const deep = surface === 'powder' ? 0.7 : 0
+    const velocity = moving ? hypot(me.v, me.vx, me.vy) : 0
+    const speed = clamp(velocity / 32)
+    const contact = moving && !airborne && !me.skim
+    const skiLoad = surface === 'dock' ? 0.42 : skiPressure(me)
+    const pressure = contact ? (me.fall ? 0.15 : skiLoad) : 0
+    const exposure = me.draft ? 0 : me.s < 600 || offshore ? 1 : 0.46
+    ski.motion(lastLanding, velocity, pressure, deep, hard, me.lean, 1, me.s, airborne, undefined, exposure)
+    wind(0.073 + (airborne ? 0.13 * speed : 0), 300 + 140 * speed, 1, 0.24 * me.lean)
+    if (me.skim) drag(0.61 * speed, 1900 + 1800 * speed, 0.6, -0.32 * me.lean)
+    else drag(me.fall && contact ? 0.95 * speed : 0, 720 + 960 * speed, 0.7 + 0.34 * speed, -0.48 * me.lean)
+    if (
+      contact &&
+      rivals.get(me.id)?.fall &&
+      me.fall &&
+      ctx.currentTime - lastRoll > 0.42 &&
+      samples.contacts
+    ) {
+      lastRoll = ctx.currentTime
+      hit(0, 0, 0.42 * speed, 0.78, me.lean * 0.48, 0, samples.contacts, 4 + Math.floor(random() * 3))
+    }
+
+    // Trees, rocks and huts rush past in stereo. Only the closest
+    // obstruction can drive the whoosh; the number of nodes stays fixed.
+    let whoosh = 0,
+      across = 0,
+      cutoff = 0
+    if (moving && !offshore)
+      for (const o of course.obstacles) {
+        const along = o.s - me.s
+        if (abs(along) > 14 || o.type === 'dock') continue
+        const dx = o.x - me.x
+        const proximity = clamp(1 - (abs(dx) - o.r) / 7) ** 2 / (1 + (along / 3.5) ** 2)
+        if (proximity > whoosh && me.air < o.h + 2) {
+          whoosh = proximity
+          across = 0.82 * Math.tanh(dx)
+          cutoff = 640 + 230 * Math.tanh(along * 0.46)
+        }
+      }
+    courseNoise(whoosh * 0.86 * speed, cutoff, 1, across, 0.03)
+
+    let near = 0,
+      side = 0,
+      danger = 0,
+      flow
+    for (const a of state.slides) {
+      const x = a.x - me.x,
+        z = me.s - a.s
+      const d = max(0, hypot(x, z) - a.r)
+      const level = clamp(a.r / 6) * clamp(1 - d / 34)
+      if (level > danger && moving) {
+        danger = level
+        flow = [{ x, y: -1, z, speed: 0.9, presence: level, level }]
+      }
+    }
+    slide(flow)
+    if (music) {
+      const volume = rideGain * slideMusicLevel(flow)
+      music.gain.setTargetAtTime(volume, ctx.currentTime, volume < music.gain.value ? 0.14 : 0.38)
+    }
+
+    for (const r of state.riders) {
+      const isMe = r.id === me.id
+      const dx = r.x - me.x,
+        ds = r.s - me.s
+      const dist = hypot(dx, ds, r.y - me.y)
+      const pan = 0.82 * Math.tanh(dx / 3)
+      const prev = rivals.get(r.id)
+      const ahead = abs(ds) > 0.35 ? ds > 0 : prev?.ahead
+      const behindAt = prev?.ahead === false && ahead ? state.time : prev?.behindAt
+      rivals.set(r.id, {
+        ahead,
+        behindAt,
+        fall: r.fall,
+        finish: r.finish,
+        air: r.air,
+        vy: r.vy,
+        rocks: r.stats.rocks,
+        s: r.s,
+      })
+      if (!isMe && moving && !r.fall && r.finish == null && !r.dnf) {
+        const amount = clamp(1 - dist / 12) ** 2 * clamp(r.v / 16)
+        if (amount > near) {
+          near = amount
+          side = pan
+        }
+        if (
+          prev?.ahead &&
+          ahead === false &&
+          state.time > 3 &&
+          dist < 16 &&
+          !me.fall &&
+          state.time - lastPass > 0.9
+        ) {
+          lastPass = state.time
+          chime(state.time - behindAt <= 5 ? [659, 988, 1318] : [523, 784], 0, pan)
+        }
+      }
+      if (!prev || r.dnf) continue
+      if (isMe && contact && surface === 'dock' && !me.fall) {
+        // Half-metre boards. Schedule joints between packets at ski speed.
+        const period = 0.5 / max(me.v, 1)
+        const boards = min(5, Math.floor(me.s * 2) - Math.floor(prev.s * 2))
+        for (let j = 0; j < boards; j++)
+          strike(ski.wood, 0.08 * speed, me.lean * 0.33, j * period, 0.87 + 0.16 * random())
+      }
+      if (r.finish != null) {
+        if (prev.finish == null && dist < 36)
+          splash(pan, (0.71 + 0.45 * clamp(r.stats.splash / 200)) * (isMe ? 1 : 0.45 * (1 - dist / 36)))
+      } else if (r.fall && !prev.fall && dist < 12) {
+        const force = clamp(hypot(r.v, r.vx, r.vy) / 21)
+        const level = (0.47 + 0.53 * force) * (isMe ? 1 : 0.46 * (1 - dist / 12))
+        const rock = r.stats.rocks > prev.rocks
+        strike(rock ? ski.metal : ski.rubber, 0.57 * level, pan, 0, rock ? 1.29 : 0.96)
+        strike(ski.latch, 0.4 * level, pan, 0.025, 1.22)
+        hit(rock ? 2910 : 1850, 380, 0.54 * level, rock ? 0.12 : 0.52, pan, 0, noise)
+        if (samples.contacts)
+          hit(0, 0, level * 0.75, 0.83, pan, 0.034, samples.contacts, Math.floor(random() * 4))
+        const voice = force > 0.78 ? 'yell' : force > 0.3 ? 'cry' : 'puff'
+        const cry = samples[voice + (random() < 0.5 ? 1 : 2)]
+        if (cry && isMe) strike(cry, 0.46, 0, 0.044, 1.13)
+        if (isMe) lastRoll = ctx.currentTime
+      } else if (isMe && !r.fall && !prev.fall && state.time - lastImpact > 0.1) {
+        if (prev.air > 0.01 && !airborne && !me.skim) {
+          // Compensate for the descending slope, so a soft touch at high
+          // speed doesn't sound like a flat landing from the same height.
+          const grade = offshore
+            ? 0
+            : course.height(r.x, min(course.length, r.s + 0.5)) - course.height(r.x, r.s - 0.5)
+          const force = clamp((0.8 + r.v * grade - prev.vy) / 11)
+          if (force < 0.1) continue
+          lastImpact = state.time
+          lastLanding = ctx.currentTime
+          const side = r.lean * 0.35
+          strike(ski.rubber, 0.32 * force, side)
+          strike(ski.metal, (0.05 + 0.23 * hard) * force, side, 0.009)
+          hit(hard ? 4200 : 2600, hard ? 2200 : 600, force * 0.42, hard ? 0.24 : 0.42, -side, 0.022, noise)
+          if (samples.field && !hard) hit(0, 0, 1.04 * force, 0.45, side, 0, samples.field, 1.32)
+          if (samples.contacts)
+            hit(
+              0,
+              0,
+              force * 0.56,
+              0.77,
+              side,
+              0,
+              samples.contacts,
+              hard ? 14 + Math.floor(random() * 2) : 7 + Math.floor(random() * 7),
+            )
+        } else if (prev.air <= 0.01 && airborne) {
+          if (samples.field && !hard) hit(0, 0, 0.97 * speed, 0.18, 0, 0, samples.field, 3.34, 1.19)
+          strike(ski.rubber, 0.14 * speed, 0, 0.009, 1.23)
+          hit(1160, 370, 0.55 * speed, 0.26, -0.23, 0.018, noise)
+          hit(620, 187, 0.46 * speed, 0.38, 0.27, 0.047, noise)
+        }
+      }
+    }
+    rival(0.27 * near, 1250 + 1300 * near, 0.82 + near * 0.33, side)
+  }
+
+  function update(state, focusId, course) {
+    if (!ctx || disposed || muted || document.hidden || !state) return
+    const me = state.riders.find((r) => r.id === focusId)
+    if (state.phase !== phase || state.round !== round) {
+      if (state.phase === 'race' && phase === 'countdown') strike(startTone, 0.15, 0)
+      if (state.phase === 'results' && phase === 'race') {
+        // The final contact may arrive in the same snapshot as the podium.
+        if (me && focusId === focus) motion(state, me, course)
+        const won = me?.finish != null && !state.riders.some((r) => r.finish != null && r.finish < me.finish)
+        chime(won ? [523, 659, 784, 1047, 1318] : [523, 659, 784], 0.38)
+      }
+      if (state.phase === 'countdown' || (state.phase === 'race' && phase !== 'countdown')) {
+        const selected = storage.getItem('ride-music')
+        const choices = rides.filter((file) => file !== ride)
+        ride = rides.includes(selected) ? selected : choices[Math.floor(random() * choices.length)]
+      }
+      if (phase === 'race') for (const bed of ski.beds) bed(0)
+      phase = state.phase
+      round = state.round
+      count = null
+      rivals.clear()
+      soundtrack()
+    }
+    if (phase === 'countdown' && count !== Math.ceil(state.remaining)) {
+      count = Math.ceil(state.remaining)
+      if (count > 0 && count <= 3) hit(500, 500, 0.19, 0.34)
+    }
+    if (focus !== focusId || state.time < lastTime || !rivals.size) {
+      focus = focusId
+      lastPass = lastImpact = lastLanding = lastRoll = -1
+      rivals.clear()
+    }
+    lastTime = state.time
+    if (me && phase === 'race') motion(state, me, course)
+    else {
+      if (phase === 'race') for (const bed of ski.beds) bed(0)
+      const t = ctx.currentTime
+      wind(0.2 + 0.06 * sin(t * 0.89), 370 + 95 * sin(t * 1.6), 0.85, 0.46 * sin(t * 0.42))
+      slide(null)
+    }
+  }
+
+  function dispose() {
+    disposed = true
+    document.removeEventListener('visibilitychange', visibility)
+    loading.abort()
+    silence()
+    if (track) {
+      track.removeAttribute('src')
+      track.load()
+    }
+    ctx?.close().catch(() => {})
+  }
+  return { unlock, mute, update, dispose }
+}

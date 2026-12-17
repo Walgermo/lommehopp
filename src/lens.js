@@ -49,12 +49,14 @@ export function makeLens(renderer, mobile, terrain) {
   const bed = hollowMap(terrain)
   const u = { hollows: { value: bed.tex }, bedCentre: { value: bed.origin }, windTime: { value: 0 } }
   for (const k of [
+    'fjordFilm',
     'frame',
     'deviceDepth',
     'resolution',
     'subject',
     'backProject',
     'exposure',
+    'tunnel',
     'aspect',
     'inverseVP',
     'shadowVP',
@@ -142,9 +144,11 @@ export function makeLens(renderer, mobile, terrain) {
     u.focal.value = camera.projectionMatrix.elements[5] * 0.5
     u.aperture.value = tier || options.paused ? macro : 0
     u.quality.value = tier
+    u.fjordFilm.value = !!options.fjordFilm
     u.splash.value = splash
     u.clock.value = clock
     u.exposure.value = last >= 0 && dt > 0 && dt < 0.09 ? intensity * Math.min(0.76, 0.009 / dt) : 0
+    u.tunnel.value = u.exposure.value > 0 ? intensity * T.MathUtils.smoothstep(options.tunnelSpeed ?? 0, 13, 25) : 0
     u.inverseVP.value.copy(view).invert()
     u.backProject.value.copy(u.inverseVP.value).premultiply(prev)
     prev.copy(view)

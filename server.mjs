@@ -7,7 +7,7 @@ import { createDescent, LIMIT } from './src/wild.js'
 import { createMountain, startFree, stepFree, validSeed } from './src/freeride.js'
 import { metadata, poster } from './cards/poster.mjs'
 import { createServer } from 'node:http'
-import { createReadStream, mkdirSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { isIP } from 'node:net'
@@ -15,6 +15,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { blobBoards } from './blob-boards.mjs'
 import { createRun, step, METRE } from './src/physics.js'
 import { createJump, stepJump } from './src/jump.js'
+import { createRun as createParkRun, step as stepPark, HZ as PARK_HZ } from './src/park/physics.js'
 
 const here = import.meta.dirname
 const oslo = new Intl.DateTimeFormat('sv-SE', {
@@ -109,6 +110,36 @@ function leaderboard(path) {
     fall: points('falls'),
     close: () => db.close(),
   }
+}
+
+function validatePark({ name, ticks, inputs }) {
+  if (!Number.isInteger(ticks) || ticks < 1 || ticks > 60 * PARK_HZ)
+    throw new Rejection(400, 'Ugyldig varighet i Triksparken.')
+  if (!Array.isArray(inputs) || inputs.length > ticks) throw new Rejection(400, 'Ugyldige styredata.')
+  const run = createParkRun()
+  let mask = 0
+  // A change affects this tick and persists until the next change, including the pop button.
+  for (const change of inputs) {
+    if (!Array.isArray(change) || change.length !== 2) throw new Rejection(400, 'Ugyldige styredata.')
+    const [tick, next] = change
+    if (
+      !Number.isInteger(tick) ||
+      tick < run.tick ||
+      tick >= ticks ||
+      !Number.isInteger(next) ||
+      next < 0 ||
+      next > 31
+    )
+      throw new Rejection(400, 'Ugyldige styredata.')
+    while (run.tick < tick && !run.done) stepPark(run, mask)
+    if (run.done) throw new Rejection(422, 'Styredata etter målgang.')
+    mask = next
+    stepPark(run, mask)
+  }
+  while (run.tick < ticks && !run.done) stepPark(run, mask)
+  if (!run.done || run.tick !== ticks || !Number.isSafeInteger(run.score) || run.score < 0)
+    throw new Rejection(422, 'Runden i Triksparken kunne ikke bekreftes.')
+  return { name: nickname(name), ms: run.score, ticks, details: { total: run.score, results: run.results } }
 }
 
 function validate(data, jump, seed, endless, scoring) {
@@ -324,6 +355,7 @@ export function createApp(options) {
 
 export function createHandler({
   storage,
+  localModes = true,
   adminHash = process.env.LOMMEHOPP_ADMIN_HASH,
   season = process.env.LOMMEHOPP_SEASON,
   dbPath = process.env.DB_PATH,
@@ -346,7 +378,7 @@ export function createHandler({
   const onVercel = process.env.VERCEL === '1' && !dbPath
   const blob = !dbPath && (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID)
   const boards = storage ?? (blob ? blobBoards() : onVercel ? null : leaderboard(path))
-  const guard = boards && protection(boards, attemptNow, adminHash, season)
+  const guard = boards && protection(boards, attemptNow, adminHash, season, localModes)
   const limit = rateLimit(trustProxy, now)
   const handler = async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -371,16 +403,21 @@ export function createHandler({
       }
       const route = url.pathname
       const sport = url.searchParams.get('sport') ?? 'race'
+      if (!localModes && sport === 'park' && route.startsWith('/api/'))
+        throw new Rejection(404, 'Triksparken kommer snart.')
       if (
         route.startsWith('/api/') &&
         sport !== 'race' &&
         sport !== 'jump' &&
+        sport !== 'park' &&
         sport !== 'fri' &&
         sport !== 'tur'
       )
         throw new Rejection(400, 'Ukjent konkurranse.')
       const jump = sport === 'jump',
+        park = sport === 'park',
         endless = sport === 'tur'
+      if (park && route === '/api/challenge') throw new Rejection(400, 'Triksparken har ingen duellkort.')
       const seed =
         (endless || sport === 'fri') && route.startsWith('/api/')
           ? Number(url.searchParams.get('seed'))
@@ -394,7 +431,7 @@ export function createHandler({
         scoring !== null &&
         !distance &&
         !(jump && scoring === 'points') &&
-        !(scoring === 'fall' && route === '/api/scores')
+        !(scoring === 'fall' && route === '/api/scores' && !park)
       )
         throw new Rejection(400, 'Ukjent poengberegning.')
       const board =
@@ -402,9 +439,7 @@ export function createHandler({
           ? boards?.[scoring]
           : seed
             ? boards?.free(endless ? -seed : seed)
-            : jump
-              ? boards?.jump
-              : boards?.race
+            : boards?.[sport]
       if (route === '/api/ticket' || route === '/api/admin') {
         if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
         limit(req)
@@ -498,7 +533,7 @@ export function createHandler({
       }
       const data = await readJSON(req, endless)
       const result = await guard.submit(req, data, { sport, seed, kind, board, day: dates(now()).day }, () =>
-        validate(data, jump, seed, endless, scoring),
+        park ? validatePark(data) : validate(data, jump, seed, endless, scoring),
       )
       send(200, result)
     } catch (err) {
@@ -514,10 +549,16 @@ export function createHandler({
 
 if (import.meta.main) {
   const host = process.env.HOST || '127.0.0.1'
-  const server = createApp()
+  const localModes = existsSync(join(here, 'dist', 'triksparken.html')) && existsSync(join(here, 'dist', 'fjordrush.html'))
+  const server = createApp({ localModes })
+  const stopRush = localModes ? (await import('./rooms.mjs')).attachRush(server) : null
   server.listen(Number(process.env.PORT || 4173), host, () => {
     console.log(`Lommehopp: http://${host}:${server.address().port}/`)
   })
-  process.once('SIGTERM', () => server.close())
-  process.once('SIGINT', () => server.close())
+  function stop() {
+    stopRush?.()
+    server.close()
+  }
+  process.once('SIGTERM', stop)
+  process.once('SIGINT', stop)
 }

@@ -5,10 +5,12 @@ import { createApp } from '../server.mjs'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 
+// PUBLIC_BUILD=1 tests the closed Vercel build, including both badges.
+const publicBuild = process.env.PUBLIC_BUILD === '1'
 let base = process.env.GAME_URL
 let app
 if (!base) {
-  app = createApp({ dbPath: ':memory:' })
+  app = createApp({ dbPath: ':memory:', localModes: !publicBuild })
   app.listen(0, '127.0.0.1')
   await once(app, 'listening')
   base = 'http://127.0.0.1:' + app.address().port + '/'
@@ -46,7 +48,16 @@ try {
     else await p.keyboard.press('Enter')
     const cards = p.locator('#modePicker [data-preview]')
     await cards.first().waitFor()
-    assert.equal(await cards.count(), 3)
+    assert.equal(await cards.count(), 4)
+    assert.equal(await cards.last().isDisabled(), publicBuild)
+    assert.equal(await cards.last().locator('.coming').isVisible(), publicBuild)
+    assert.equal(await p.isVisible('[data-leaders=park]'), !publicBuild)
+    if (publicBuild) {
+      assert.equal(await cards.last().locator('video').getAttribute('src'), null)
+      await cards.first().focus()
+      await p.keyboard.press('ArrowLeft')
+      assert.ok(await cards.nth(2).evaluate((card) => card === document.activeElement))
+    }
     if (mode === 0) {
       // Audio can be streaming. Check each actual poster instead of waiting for network idle.
       await p.locator('#modePicker video').evaluateAll((clips) =>
@@ -59,11 +70,11 @@ try {
           }),
         ),
       )
-      assert.equal(assets.size, 3)
+      assert.equal(assets.size, 4)
       assert.ok([...assets].every((url) => url.endsWith('.webp')))
     } else {
       await p.waitForFunction(() =>
-        [...document.querySelectorAll('#modePicker video')].every(
+        [...document.querySelectorAll('#modePicker button:enabled video')].every(
           (v) => v.muted && v.loop && v.currentTime > 0.1 && v.videoWidth > 0,
         ),
       )
@@ -85,7 +96,7 @@ try {
       })
     await checkFooter()
     const rankings = p.locator('#modePicker [data-leaders]')
-    assert.equal(await rankings.count(), 3)
+    assert.equal(await rankings.count(), 4)
     const response = p.waitForResponse((r) => r.url().includes('/api/scores?period=day'))
     await rankings.nth(mode).click()
     const scores = await response
@@ -144,6 +155,9 @@ try {
     if (mobile) {
       for (const [width, height] of [
         [320, 568],
+        [768, 1024],
+        [850, 660],
+        [460, 320],
         [480, 320],
         [540, 360],
         [550, 360],
@@ -183,6 +197,15 @@ try {
     assert.equal(await p.getAttribute('body', 'data-mode'), 'ready')
     assert.equal(await p.getAttribute('[data-sky=' + (mobile ? 'natt' : 'sol') + ']', 'aria-pressed'), 'true')
     assert.ok((await p.isHidden('#welcome')) && (await p.isHidden('#modePicker')))
+    if (mobile) {
+      assert.equal(await p.isVisible('#rushLink .coming'), publicBuild)
+      assert.equal(await p.getAttribute('#rushLink', 'href'), publicBuild ? null : '/fjordrush.html')
+      for (const width of [320, 390, 430]) {
+        await p.setViewportSize({ width, height: 844 })
+        const rect = await p.locator('#route').boundingBox()
+        assert.ok(rect.x >= -0.5 && rect.x + rect.width <= width + 0.5, 'Route cropping at ' + width)
+      }
+    }
     if (mode === 0) {
       await p.emulateMedia({ reducedMotion: 'no-preference' })
       await p.reload()
@@ -201,6 +224,32 @@ try {
     assert.deepEqual(errors, [])
     console.log(label, 'passed', assets.size, 'preview assets')
     await p.close()
+  }
+  if (publicBuild) {
+    for (const path of ['triksparken.html', 'fjordrush.html', 'api/scores?sport=park'])
+      assert.equal((await fetch(base + path)).status, 404, path)
+    console.log('Public routes closed')
+  } else {
+    // The park and its leaderboard share a standalone page.
+    const park = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    park.setDefaultTimeout(15000)
+    await park.goto(base + '#modus')
+    await park.waitForSelector('[data-preview=fjellside]:focus')
+    await park.keyboard.press('ArrowDown')
+    await park.keyboard.press('ArrowRight')
+    await park.waitForSelector('[data-preview=triksparken]:focus')
+    await park.keyboard.press('Enter')
+    await park.waitForURL(base + 'triksparken.html')
+    await park.goto(base + '#modus')
+    await park.click('[data-preview=fjellside]')
+    await park.click('.brand')
+    await park.focus('[data-leaders=race]')
+    await park.keyboard.press('ArrowLeft')
+    await park.waitForSelector('[data-leaders=park]:focus')
+    await park.keyboard.press('Space')
+    await park.waitForURL(base + 'triksparken.html#toppliste')
+    await park.close()
+    console.log('Triksparken, leaderboard and return to picker passed')
   }
   // Reproduce an accidental double tap near the centre on a storage-blocked phone.
   const phone = await browser.newPage({

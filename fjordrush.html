@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#102843" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.svg" />
+    <title>Fjordrush · Lommehopp</title>
+    <link rel="stylesheet" href="/src/rush/rush.css" />
+  </head>
+  <body data-view="entry">
+    <svg xmlns="http://www.w3.org/2000/svg" style="display: none">
+      <symbol id="people" viewBox="0 0 24 24">
+        <circle cx="8" cy="7" r="4" />
+        <path d="M1 21v-3a7 6 0 0 1 14 0v3M16 4a4 4 0 1 1 0 7m1 3q5 0 5 7" />
+      </symbol>
+      <symbol id="map" viewBox="0 0 24 24">
+        <path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17" />
+      </symbol>
+      <symbol id="on" viewBox="0 0 24 24">
+        <path d="M2 9h4l5-5v16l-5-5H2zM15 8q4 4 0 8M18 5q7 7 0 14" />
+      </symbol>
+      <symbol id="off" viewBox="0 0 24 24"><path d="M2 9h4l5-5v16l-5-5H2zM16 9l6 6m0-6-6 6" /></symbol>
+      <symbol id="copy" viewBox="0 0 24 24">
+        <path d="M8 7V3h13v13h-4" />
+        <rect x="3" y="7" width="13" height="14" rx="2" />
+      </symbol>
+      <symbol id="go" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9-14 7 7-7 7" stroke-width="3" /></symbol>
+      <symbol id="back" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8" /></symbol>
+    </svg>
+    <canvas id="view" aria-label="Frikjøring fra toppen til fjorden"></canvas>
+    <div id="tags"></div>
+    <header>
+      <a id="home" href="/?fri" title="Tilbake til frikjøring"><img src="/peak.svg" alt="" />LOMMEHOPP</a>
+      <div id="tools">
+        <button id="showMap" aria-label="Vis kart" title="Kart (M)" hidden>
+          <svg><use href="#map" /></svg>
+        </button>
+        <button id="mute" aria-label="Lyd">
+          <svg><use href="#on" /></svg>
+        </button>
+        <button id="menu" aria-label="Meny" title="Meny (Esc)" hidden>
+          <svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18" /></svg>
+        </button>
+      </div>
+    </header>
+    <section id="intro">
+      <b>Frikjøring &nbsp; / &nbsp; 2–12 spillere</b>
+      <h1>Fjord<span>rush</span></h1>
+      <p>Førstemann i fjorden. Uansett hvordan.</p>
+    </section>
+    <main id="gate" class="panel">
+      <form id="join">
+        <h2 id="title">Bli med i bakken</h2>
+        <label for="nick">Navnet på skiløper</label>
+        <input
+          id="nick"
+          placeholder="F.eks. Snøfres"
+          required
+          maxlength="16"
+          autocomplete="nickname"
+          autocapitalize="words"
+        />
+        <fieldset>
+          <legend>Draktfarge</legend>
+          <div id="colors"></div>
+        </fieldset>
+        <button class="primary" id="public">
+          <svg><use href="#go" /></svg><span>Dagens fjord · Åpent løp</span>
+        </button>
+        <button type="button" id="private">
+          <svg><use href="#people" /></svg>Lag privat rom
+        </button>
+        <div class="line">
+          <input
+            id="code"
+            aria-label="Romkode"
+            placeholder="Har du en romkode?"
+            maxlength="6"
+            autocapitalize="characters"
+            autocomplete="off"
+            spellcheck="false"
+          /><button id="enter" type="button" hidden>Fjern kode</button>
+        </div>
+        <p id="message" role="alert"></p>
+        <button type="button" id="retry" hidden>Last inn på nytt</button>
+        <a class="back" href="/?fri"
+          ><svg><use href="#back" /></svg>Frikjøring alene</a
+        >
+      </form>
+      <section id="lobby" hidden>
+        <b class="cap" id="mountain"></b>
+        <div class="line">
+          <h2 id="roomId"></h2>
+          <button id="invite">
+            <svg><use href="#copy" /></svg>Kopier lenke
+          </button>
+        </div>
+        <div id="roster"></div>
+        <label for="start">Startposisjon</label
+        ><input id="start" type="range" min="-1" max="1" step=".05" value="0" />
+        <p id="status" role="status"></p>
+        <button id="ready" class="primary">Jeg er klar</button>
+        <button id="practice">Øv mens du venter</button>
+        <small
+          ><span id="keyboardTip"
+            >Styr med ← → og hopp med mellomrom. I lufta løfter ↓ skituppene og ↑ senker dem.</span
+          ><span id="touchTip"
+            >Hold pilene for å styre. Trykk Hopp og juster skituppene med Løft og Senk.</span
+          ></small
+        >
+      </section>
+    </main>
+    <div id="hud" hidden>
+      <div id="standing">
+        <b id="place"></b><span id="gap"></span>
+        <div id="ahead"><span></span><strong></strong></div>
+        <div id="behind"><span></span><strong></strong></div>
+      </div>
+      <div id="pace"><b id="km"></b> km/t <span id="left"></span></div>
+      <div id="cue"></div>
+      <div id="bonus" hidden></div>
+      <div id="progress"><i></i></div>
+      <div id="controls">
+        <button data-key="ArrowLeft" aria-label="Venstre">
+          <svg><use href="#back" /></svg>
+        </button>
+        <button data-key="ArrowDown" aria-label="Løft tuppen">Løft</button>
+        <button data-key="ArrowUp" aria-label="Senk tuppen">Senk</button>
+        <button data-key="Space">Hopp</button>
+        <button data-key="ArrowRight" aria-label="Høyre">
+          <svg style="transform: rotate(180deg)"><use href="#back" /></svg>
+        </button>
+      </div>
+      <button id="endPractice" hidden>Til rommet</button>
+    </div>
+    <div id="count" hidden></div>
+    <button id="joinNow" hidden>Bli med i løpet</button>
+    <div id="podium" hidden></div>
+    <div id="atlas" hidden></div>
+    <button id="replay" hidden></button>
+    <dialog class="panel" id="settings" aria-labelledby="settingsTitle">
+      <h2 id="settingsTitle">Fjordrush</h2>
+      <p>
+        Første kropp i åpent vann vinner. I høy fart kan skiene gli på vannet. Senk tuppen for å komme
+        raskere uti. Få dragsug bak en rival og snik deg forbi uten kontakt for ekstra stilpoeng.
+      </p>
+      <p>Et fall koster to sekunder. Når én er i vannet, får resten inntil 20 sekunder på å fullføre.</p>
+      <p><b>Klokka fortsetter mens menyen er åpen.</b></p>
+      <button class="primary" id="resume">Fortsett</button>
+      <button id="film" aria-pressed="true">Filmatisk farge</button>
+      <button id="copyRoom">Kopier romlenke</button>
+      <button id="leave">Forlat rommet</button>
+    </dialog>
+    <div id="toast" role="status">Laster fjellet …</div>
+    <script type="module" src="/src/rush/main.js"></script>
+  </body>
+</html>

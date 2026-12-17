@@ -1,8 +1,17 @@
 // The downhill start is already loaded behind the picker. Other modes use
-// the same navigation and audio handoff as the header links.
+// the header links or point directly to a standalone game.
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
-  const cards = [...dialog.querySelectorAll('[data-preview]')]
-  const boards = [...dialog.querySelectorAll('[data-leaders]')]
+  const park = dialog.querySelector('[data-preview=triksparken]')
+  if (__LOCAL_MODES__) {
+    park.disabled = false
+    park.dataset.href = '/triksparken.html'
+    park.querySelector('.coming').remove()
+    const board = dialog.querySelector('[data-leaders=park]')
+    board.hidden = false
+    board.dataset.href = park.dataset.href + '#toppliste'
+  }
+  const cards = [...dialog.querySelectorAll('[data-preview]:enabled')]
+  const boards = [...dialog.querySelectorAll('[data-leaders]:not([hidden])')]
   const back = dialog.querySelector('#modeBack')
   const status = dialog.querySelector('#modeStatus')
   let opening, pending, timeout
@@ -36,11 +45,12 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   )
 
   const clips = cards.map((card, i) => {
-    const link = links[i]
-    card.querySelector('strong').prepend(link.querySelector('svg').cloneNode(true))
+    const title = card.querySelector('strong')
+    const link = card.dataset.href ? null : links[i]
+    if (link) title.prepend(link.querySelector('svg').cloneNode(true))
     card.onclick = () => {
       if (pending) return
-      if (link.hasAttribute('aria-current')) {
+      if (link?.hasAttribute('aria-current')) {
         dialog.close('start')
         return
       }
@@ -48,14 +58,15 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
       for (const button of boards) button.disabled = true
       card.setAttribute('aria-busy', 'true')
       for (const button of [back, ...cards]) button.setAttribute('aria-disabled', 'true')
-      status.textContent = 'Laster ' + link.textContent.trim() + ' …'
+      status.textContent = 'Laster ' + title.textContent.trim() + ' …'
       // Paint the selected mode before WebKit suspends the outgoing page.
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           if (pending !== card) return
           // A cancelled navigation may never fire pagehide. Let the player retry.
           timeout = setTimeout(clearPending, 10000)
-          link.click()
+          if (link) link.click()
+          else location.assign(card.dataset.href)
         }),
       )
     }
@@ -84,6 +95,9 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     }
   }
 
+  for (const button of boards) {
+    if (button.dataset.href) button.onclick = () => location.assign(button.dataset.href)
+  }
   const board = document.getElementById('board')
   board.addEventListener('toggle', () => {
     if (dialog.open) updateClips()
@@ -100,8 +114,10 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
       event.preventDefault()
       const items = boards.includes(document.activeElement) ? boards : cards
       const current = items.indexOf(document.activeElement)
+      const twoColumns = cards[0].offsetTop !== cards[2].offsetTop
+      const step = twoColumns && ['ArrowUp', 'ArrowDown'].includes(event.key) ? 2 : 1
       const index =
-        current < 0 ? (dir > 0 ? 0 : items.length - 1) : (current + dir + items.length) % items.length
+        current < 0 ? (dir > 0 ? 0 : items.length - 1) : (current + step * dir + items.length) % items.length
       if (!pending) items[index].focus()
     } else if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault()
   }
@@ -117,6 +133,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     opening = event?.detail ? event : null
     dialog.returnValue = ''
     for (const { video, base } of clips) video.poster = base + '.webp'
+    if (park.disabled) park.querySelector('video').poster = '/modus/triksparken.webp'
     dialog.showModal()
     document.addEventListener('visibilitychange', updateClips)
     quietMotion.addEventListener('change', updateClips)

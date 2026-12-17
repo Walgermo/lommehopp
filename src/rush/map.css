@@ -1,0 +1,109 @@
+.rushAtlas {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) max(43%, 112px);
+  height: min(72dvh, 640px);
+  border-radius: 16px;
+  background: #102743;
+  color: white;
+  font:
+    700 15px/1 Barlow,
+    sans-serif;
+  border: 1px solid #d2ebff61;
+  overflow: hidden;
+  box-shadow: 0 8px 36px #06162442;
+  pointer-events: auto;
+}
+.rushAtlas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rushAtlas section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.rushAtlas strong {
+  font:
+    italic 800 20px/1.2 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  padding: 10px 8px;
+}
+.rushAtlas [role='group'] {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  font-size: 13px;
+  color: #bed6ee;
+  padding: 0 4px 6px;
+}
+.rushAtlas button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 5px;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  border-radius: 7px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  font: inherit;
+  line-height: 1.1;
+  cursor: pointer;
+  color: white;
+  padding: 4px;
+  touch-action: pan-y;
+}
+.rushAtlas button i {
+  display: grid;
+  place-items: center;
+  grid-row: span 2;
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--dot);
+  background: #102743;
+  color: white;
+  font-style: normal;
+  font-size: 12px;
+  border-radius: 50%;
+}
+.rushAtlas button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rushAtlas button small {
+  font-size: 12px;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rushAtlas button:hover {
+    background: #294967;
+  }
+}
+.rushAtlas button[aria-pressed='true'] {
+  background: white;
+  color: #102743;
+}
+.rushAtlas button:focus-visible {
+  outline: 2px solid #ffcd54;
+  outline-offset: -2px;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  #hud:not([hidden]):has(#controls:not([hidden])) ~ #atlas .rushAtlas {
+    max-height: calc(92dvh - 118px - var(--bottom, 14px));
+  }
+}
