@@ -76,8 +76,8 @@ function makeUniforms(daylight, course, mirror) {
   return {
     daylight: uniform(daylight),
     bands,
-    iceRim: uniform(edge),
-    nearBank: uniform(new T.Texture()),
+    iceRim: texture(edge),
+    nearBank: texture((() => { const tex = new T.DataTexture(new Uint8Array([0,0,0,0]), 1, 1); tex.needsUpdate = true; return tex })()),
     localWeight: uniform(0),
     mirrorMatrix: uniform(new T.Matrix4()),
     seconds: uniform(0),
@@ -89,7 +89,7 @@ function makeUniforms(daylight, course, mirror) {
     surge,
     travel,
     lip: uniform(course.length),
-    mirrored: uniform(mirror ?? new T.Texture()),
+    mirrored: texture(mirror ?? (() => { const tex = new T.DataTexture(new Uint8Array([0,0,0,0]), 1, 1); tex.needsUpdate = true; return tex })()),
     hasMirror: uniform(mirror ? 1 : 0),
     pixels: uniform(0),
     _edge: edge,
@@ -98,7 +98,7 @@ function makeUniforms(daylight, course, mirror) {
 }
 
 function reflectFjord(ray, blur, u) {
-  const mirrorMap = texture(u.mirrored)
+  const mirrorMap = u.mirrored
   return Fn(([ray, blur]) => {
     const sky = mix(vec3(0.58, 0.73, 0.91), vec3(0.12, 0.31, 0.58), smoothstep(0, 0.85, ray.y)).toVar()
     If(dot(ray.xz, ray.xz).lessThan(1e-8), () => {
@@ -106,7 +106,7 @@ function reflectFjord(ray, blur, u) {
     }).Else(() => {
       const a = atan(ray.x, ray.z.negate()).div(3.6).add(0.5).toVar()
       If(u.hasMirror.greaterThan(0.5).and(a.greaterThan(0)).and(a.lessThan(1)), () => {
-        const size = textureSize(mirrorMap, 0)
+        const size = vec2(textureSize(mirrorMap, 0))
         const coastUV = vec2(a, float(0.5).div(size.y))
         const coast = textureLevel(mirrorMap, coastUV, 0).rg
         let range = max(50, dot(coast, vec2(256, 1)).mul(255 / 16))
@@ -136,8 +136,8 @@ function reflectFjord(ray, blur, u) {
 }
 
 function buildSeaMaterial(u) {
-  const iceMap = texture(u.iceRim)
-  const bankMap = texture(u.nearBank)
+  const iceMap = u.iceRim
+  const bankMap = u.nearBank
   const wp = varying(vec3(), 'seaWp')
   const waveSlope = varying(vec2(), 'seaSlope')
 

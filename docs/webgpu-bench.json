@@ -1,0 +1,64 @@
+{
+  "when": "2026-12-18T17:32:03.987Z",
+  "host": "cloud-agent-swiftshader",
+  "scene": "pond-ready-lav",
+  "notes": "Headless Chrome SwiftShader. rAF deltas on Pond ready screen after boot. Absolute ms are software-renderer bound; use for relative backend comparison only.",
+  "modes": {
+    "webgl": {
+      "meta": {
+        "api": "webgpu",
+        "backend": "webgl",
+        "preference": "webgl"
+      },
+      "frame": {
+        "n": 10,
+        "median": 2483.300000000003,
+        "p95": 2800,
+        "min": 2466.5000000000036,
+        "max": 2800
+      },
+      "errors": [],
+      "samples": [
+        2466.5000000000036,
+        2650,
+        2799.7999999999956,
+        2599.9000000000015,
+        2516.5,
+        2483.300000000003,
+        2466.5999999999985,
+        2466.5999999999985,
+        2483.0999999999985,
+        2800
+      ]
+    },
+    "webgpu": {
+      "meta": {
+        "api": "webgpu",
+        "backend": "webgpu",
+        "preference": "webgpu"
+      },
+      "frame": {
+        "n": 10,
+        "median": 16.600000000000364,
+        "p95": 16.800000000000182,
+        "min": 16.599999999999454,
+        "max": 16.800000000000182
+      },
+      "errors": [
+        "Instance dropped in popErrorScope"
+      ],
+      "samples": [
+        16.700000000000728,
+        16.599999999999454,
+        16.699999999999818,
+        16.600000000000364,
+        16.699999999999818,
+        16.600000000000364,
+        16.800000000000182,
+        16.599999999999454,
+        16.600000000000364,
+        16.800000000000182
+      ]
+    }
+  }
+}

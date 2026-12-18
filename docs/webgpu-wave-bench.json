@@ -1,0 +1,30 @@
+{
+  "when": "2026-12-18T17:20:30.805Z",
+  "methodology": {
+    "groups": 12,
+    "stepsPerGroup": 36,
+    "note": "Medians across groups. CPU includes packing. GPU batched is compute+pack without explicit queue sync between groups; synchronized drains the queue after each group."
+  },
+  "hasGpu": true,
+  "backend": "webgpu",
+  "qualities": {
+    "low": {
+      "cells": 22382,
+      "cpuMedianMs": 0.2583333333410944,
+      "gpuBatchedMedianMs": 0.016666666669253673,
+      "gpuSynchronizedMedianMs": 2.211111111113698
+    },
+    "medium": {
+      "cells": 39442,
+      "cpuMedianMs": 0.5555555555555556,
+      "gpuBatchedMedianMs": 0.016666666669253673,
+      "gpuSynchronizedMedianMs": 3.93611111110335
+    },
+    "high": {
+      "cells": 61903,
+      "cpuMedianMs": 0.8638888888914759,
+      "gpuBatchedMedianMs": 0.019444444436683424,
+      "gpuSynchronizedMedianMs": 6.291666666666667
+    }
+  }
+}

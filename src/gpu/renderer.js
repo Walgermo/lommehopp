@@ -1,13 +1,13 @@
 import { WebGPURenderer, PCFShadowMap } from 'three/webgpu'
-import { preferWebGPU, rendererPreference, webgpuAvailable } from './detect.js'
+import { preferWebGPU, rendererPreference, webgpuAvailable, webgpuUsable } from './detect.js'
 
 /**
  * Create the game renderer via Three.js WebGPURenderer (official migration path).
  *
- * Prefers the WebGPU backend when available. Uses the WebGL 2 backend when
- * WebGPU is missing or when `?renderer=webgl` / `forceWebGL` is set.
- * Custom ShaderMaterial and onBeforeCompile are not supported — use node
- * materials / TSL.
+ * Prefers the native WebGPU backend when the mapped-buffer probe passes.
+ * Otherwise uses the WebGL 2 backend of the same WebGPURenderer so all
+ * NodeMaterials / TSL still run. Override with `?renderer=webgpu|webgl`.
+ * Custom ShaderMaterial and onBeforeCompile are not supported.
  *
  * @param {HTMLCanvasElement} canvas
  * @param {object} [options]
@@ -21,11 +21,10 @@ export async function createGameRenderer(canvas, options = {}) {
     forceWebGL: forceWebGLOption = false,
   } = options
 
-  const wantWebGPU =
-    !forceWebGLOption && (preference === 'webgpu' || (preference === 'auto' && (await preferWebGPU())))
-  const forceWebGL = forceWebGLOption || preference === 'webgl' || !wantWebGPU
+  const wantWebGPU = !forceWebGLOption && (await preferWebGPU()) && preference !== 'webgl'
+  let forceWebGL = forceWebGLOption || preference === 'webgl' || !wantWebGPU
 
-  const renderer = new WebGPURenderer({
+  let renderer = new WebGPURenderer({
     canvas,
     antialias,
     alpha,
@@ -33,6 +32,23 @@ export async function createGameRenderer(canvas, options = {}) {
     forceWebGL,
   })
   await renderer.init()
+
+  // If native WebGPU came up but looks unusable after init, rebuild on WebGL.
+  if (!forceWebGL && renderer.backend?.isWebGPUBackend && preference === 'auto') {
+    const usable = await webgpuUsable()
+    if (!usable) {
+      renderer.dispose()
+      forceWebGL = true
+      renderer = new WebGPURenderer({
+        canvas,
+        antialias,
+        alpha,
+        powerPreference,
+        forceWebGL: true,
+      })
+      await renderer.init()
+    }
+  }
 
   const backend = renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl'
   canvas.dataset.rendererApi = 'webgpu'

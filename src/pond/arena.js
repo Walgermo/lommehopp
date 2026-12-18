@@ -118,23 +118,23 @@ function piste(root) {
     const grit = valueNoise(p.mul(vec2(7, 5)))
     const Rp = vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8)))
     const grain = valueNoise(Rp.mul(65)).sub(0.5)
-    const loose = tslSmoothtslStep(W - 1, W + 1, d.add(frost.mul(0.48)))
+    const loose = tslSmoothstep(W - 1, W + 1, d.add(frost.mul(0.48)))
     const ridges = tslSin(p.x.mul(81).add(grit.mul(0.36)))
-    const comb = float(1).sub(tslSmoothtslStep(0.01, 0.042, aa)).mul(float(1).sub(loose))
+    const comb = float(1).sub(tslSmoothstep(0.01, 0.042, aa)).mul(float(1).sub(loose))
     const value = float(0.78)
       .add(frost.mul(0.18))
       .add(grit.mul(0.08))
       .add(ridges.mul(0.07).add(grain.mul(0.14)).mul(comb))
     const col = mix(vec3(0.83, 0.919, 1), vec3(0.65, 0.79, 0.96), loose).mul(value).toVar()
-    let lane = mix(float(3.2), float(W - 1), tslSmoothtslStep(3, ENTRY, s))
+    let lane = mix(float(3.2), float(W - 1), tslSmoothstep(3, ENTRY, s))
     lane = lane.add(float(0.82).mul(tslStep(EXIT, s)))
-    const dye = float(1).sub(tslSmoothtslStep(0.065, float(0.105).add(aa), tslAbs(d.sub(lane))))
+    const dye = float(1).sub(tslSmoothstep(0.065, float(0.105).add(aa), tslAbs(d.sub(lane))))
     let arrow = float(1).sub(
-      tslSmoothtslStep(0.145, float(0.2).add(aa), tslAbs(mod(float(ENTRY).sub(s).sub(d.mul(0.73)).add(1), 2.1).sub(1.05))),
+      tslSmoothstep(0.145, float(0.2).add(aa), tslAbs(mod(float(ENTRY).sub(s).sub(d.mul(0.73)).add(1), 2.1).sub(1.05))),
     )
     arrow = arrow
-      .mul(tslSmoothtslStep(1.3, 1.6, d))
-      .mul(float(1).sub(tslSmoothtslStep(3.3, 3.5, d)))
+      .mul(tslSmoothstep(1.3, 1.6, d))
+      .mul(float(1).sub(tslSmoothstep(3.3, 3.5, d)))
       .mul(tslStep(ENTRY - 10, s))
       .mul(tslStep(s, ENTRY - 2))
     col.assign(mix(col, vec3(0.014, 0.24, 0.69), tslMax(dye, arrow).mul(float(0.59).add(grit.mul(0.31)))))
@@ -144,10 +144,10 @@ function piste(root) {
     If(and(tslAbs(s.sub(FINISH)).lessThan(1), d.lessThan(lane)), () => {
       col.mulAssign(float(0.09).add(float(0.89).mul(mod(floor(p.x.mul(2)).add(floor(s.mul(2))), 2))))
     })
-    const bleacher = tslSmoothtslStep(39, 42, s).mul(float(1).sub(tslSmoothtslStep(FINISH + 8, FINISH + 11, s)))
-    const occlusion = float(1).sub(tslSmoothtslStep(0.14, 1.32, tslAbs(d.sub(W + 2.63)).add(grit.mul(0.24))))
+    const bleacher = tslSmoothstep(39, 42, s).mul(float(1).sub(tslSmoothstep(FINISH + 8, FINISH + 11, s)))
+    const occlusion = float(1).sub(tslSmoothstep(0.14, 1.32, tslAbs(d.sub(W + 2.63)).add(grit.mul(0.24))))
     col.mulAssign(
-      float(1).sub(bleacher.mul(occlusion.mul(0.52).add(float(0.21).mul(tslSmoothtslStep(W + 2, W + 5, d))))),
+      float(1).sub(bleacher.mul(occlusion.mul(0.52).add(float(0.21).mul(tslSmoothstep(W + 2, W + 5, d))))),
     )
     return col
   })()

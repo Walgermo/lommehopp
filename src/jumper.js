@@ -153,7 +153,8 @@ function finish(color, deck, optics) {
     return positionLocal
   })()
 
-  const wearTerms = Fn(() => {
+  // Plain helper — returning a JS object of nodes from Fn() is not valid TSL.
+  function wearTerms() {
     const mould = mouldV
     const vPbr = vPbrV
     const crust = crustV
@@ -178,7 +179,7 @@ function finish(color, deck, optics) {
       .mul(float(0.31).add(upness.mul(0.87)).add(metal.mul(0.32)))
     const frozen = smoothstep(0.23, 0.57, load)
     return { grit, seam, nick, scuff, skin, load, frozen, metal }
-  })
+  }
 
   material.colorNode = Fn(() => {
     const vPbr = vPbrV

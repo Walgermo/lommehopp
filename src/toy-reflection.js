@@ -87,7 +87,8 @@ const sunDisk = Fn(([rd, sunDir, angularRadius, pixelAngle]) => {
 })
 
 function toySkyFragment(sky, seconds, domeRotation) {
-  const scatterMap = texture(sky.scatterMap)
+  // sky.scatterMap is already a TSL texture() node from makeSky.
+  const scatterMap = sky.scatterMap
   return Fn(() => {
     // QuadMesh supplies clip verts; reconstruct the old PlaneGeometry [-1,1] domain from uv.
     const p = uv().mul(2).sub(1)
@@ -192,7 +193,8 @@ export function toySky(renderer, sky) {
     quad.dispose()
   })
   return {
-    value: null,
+    // Always a valid texture so NodeMaterials can bind before the first capture.
+    value: target.texture,
     snowNormal: uniform(new T.Vector3(0, 1, 0)),
     capture(rotation = 0) {
       domeRotation.value.setFromMatrix4(new T.Matrix4().makeRotationY(-rotation))
@@ -214,16 +216,16 @@ export function toySky(renderer, sky) {
  * Replaces onBeforeCompile + toy-reflection.glsl.
  */
 export function applyToyReflection(material, sky, trees) {
-  const toySkyMap = texture(sky.value || new T.Texture())
+  const placeholder = new T.DataTexture(new Uint8Array([140, 170, 210, 255]), 1, 1)
+  placeholder.needsUpdate = true
+  const toySkyMap = texture(sky.value || placeholder)
   const snowNormal = sky.snowNormal
   const treeUniforms = trees
-    ? Array.from({ length: 6 }, (_, i) => uniform(trees.value[i] || new T.Vector3(0, 0, 0.1)))
+    ? Array.from({ length: 6 }, (_, i) => uniform(trees.value?.[i] || new T.Vector3(0, 0, 0.1)))
     : null
 
   const prevEmissive = material.emissiveNode
   material.emissiveNode = Fn(() => {
-    if (sky.value) toySkyMap.value = sky.value
-
     const toyEye = normalize(positionViewDirection)
     const nView = normalView
     const viewReflect = positionViewDirection.negate().reflect(nView)

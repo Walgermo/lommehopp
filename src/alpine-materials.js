@@ -71,7 +71,8 @@ import {
  */
 
 function skyDomeFragment(sky, seconds) {
-  const scatterMap = texture(sky.scatterMap)
+  // sky.scatterMap is already a TSL texture() node from makeSky.
+  const scatterMap = sky.scatterMap
   return Fn(() => {
     const p = positionLocal
     const d = normalize(p)
@@ -344,7 +345,8 @@ function fjordFragment(sky, seconds, mirrored) {
   return Fn(() => {
     const p = positionLocal
     const ray = normalize(p)
-    const size = textureSize(mirrorMap, 0)
+    // textureSize returns uvec2 — cast to float before arithmetic with literals.
+    const size = vec2(textureSize(mirrorMap, 0))
     const az = (r, width) => {
       const a = atan(r.x, r.z.negate()).div(3.6).add(0.5)
       return a.mul(width.sub(1)).add(0.5).div(width)

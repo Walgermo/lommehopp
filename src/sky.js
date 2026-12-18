@@ -143,7 +143,13 @@ export function makeSky(renderer) {
     solar: uniform(new T.Vector3()),
     lunar: uniform(new T.Vector3()),
     radii: uniform(new T.Vector2()),
-    scatterMap: texture(new T.Texture()),
+    scatterMap: texture(
+      (() => {
+        const t = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+        t.needsUpdate = true
+        return t
+      })(),
+    ),
   }
   uniforms.toySky = toySky(renderer, uniforms)
   const maps = []

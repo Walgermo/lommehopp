@@ -12,7 +12,7 @@ En moderne ski måler 21,2 cm fra bakkant til tupp. En gul linjal på 30 cm og e
 
 Hagehoppet har et 2,11 m langt vannrett tilløp fra øverste kant av konstruksjonen til hoppkanten, med rundt 1,16 m høydeforskjell. Startbommen bestemmer hvor mye av dette du bruker. Trelistene styrer leken i en håndformet renne. En spade, støvelavtrykk og målebånd langs nedslagsfeltet viser at banen er laget i menneskestørrelse for en liten leke.
 
-Du trenger en nettleser med WebGL 2. Bruk en av lenkene til spillet eller [kjør en lokal kopi](../README.md#run-locally).
+Du trenger en nettleser med WebGPU eller WebGL 2. Spillet bruker Three.js WebGPURenderer (NodeMaterials/TSL) og faller automatisk tilbake til WebGL 2-backend når WebGPU mangler. Bruk en av lenkene til spillet eller [kjør en lokal kopi](../README.md#run-locally). Valgfritt: `?renderer=webgpu`, `?renderer=webgl` eller `?renderer=auto`.
 
 | Handling | Tastatur | Berøring eller mus |
 | --- | --- | --- |

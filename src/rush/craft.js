@@ -26,7 +26,7 @@ import {
   step,
   exp,
   modelViewMatrix,
-  projectionMatrix,
+  cameraProjectionMatrix,
   vec4,
 } from 'three/tsl'
 import { applyToyReflection } from '../toy-reflection.js'
@@ -149,7 +149,7 @@ export function steam(root, course) {
   mat.vertexNode = Fn(() => {
     coord.assign(uv())
     const centre = modelViewMatrix.mul(vec4(0, 0, 0, 1))
-    return projectionMatrix.mul(centre.add(vec4(positionLocal.xy, 0, 0)))
+    return cameraProjectionMatrix.mul(centre.add(vec4(positionLocal.xy, 0, 0)))
   })()
   mat.fragmentNode = Fn(() => {
     const y = coord.y

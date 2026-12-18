@@ -160,10 +160,11 @@ function detailMap() {
 }
 
 function buildWaterMaterial(uniforms) {
-  const fieldMap = texture(uniforms.field)
-  const detailTex = texture(uniforms.detail)
-  const peaksMap = texture(uniforms.peaks)
-  const reflectedMap = texture(uniforms.reflected)
+  // uniforms.field/detail/peaks/reflected are already TSL texture() nodes.
+  const fieldMap = uniforms.field
+  const detailTex = uniforms.detail
+  const peaksMap = uniforms.peaks
+  const reflectedMap = uniforms.reflected
 
   const pointV = varying(vec3(), 'waterPoint')
   const fieldUVV = varying(vec2(), 'waterFieldUV')
@@ -393,25 +394,40 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   const cols = Math.round(width * resolution) + 1
   const rows = length * resolution + 1
   const useGpu = Boolean(renderer?.backend?.isWebGPUBackend || backend === 'webgpu')
-  const field =
-    (useGpu &&
-      createWaveFieldGPU(renderer, { cols, rows, resolution, width, entry: ENTRY })) ||
-    waveField(resolution)
+  let field = null
+  if (useGpu) {
+    try {
+      field = createWaveFieldGPU(renderer, { cols, rows, resolution, width, entry: ENTRY })
+    } catch (error) {
+      console.warn('[lommehopp] WebGPU wave field unavailable; using CPU', error)
+    }
+  }
+  field ||= waveField(resolution)
   const detail = detailMap()
   const gateUniforms = GATES.map((g) => uniform(new T.Vector3(g.x, -g.s, g.half)))
   const peaksSource =
     sky?.horizon?.children.find((o) => o.material?.uniforms?.mirrored)?.material.uniforms.mirrored ??
     sky?.horizon?.children.find((o) => o.material?.mirrored)?.material?.mirrored
+  const peaksTex =
+    (peaksSource?.isTexture && peaksSource) ||
+    peaksSource?.value ||
+    (() => {
+      const t = new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1)
+      t.needsUpdate = true
+      return t
+    })()
+  const reflectedPlaceholder = new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1)
+  reflectedPlaceholder.needsUpdate = true
   const uniforms = {
     time: uniform(0),
-    field: uniform(field.map),
+    field: texture(field.map),
     size: uniform(new T.Vector2(field.cols, field.rows)),
-    detail: uniform(detail),
+    detail: texture(detail),
     sun: uniform(new T.Vector3()),
     gates: gateUniforms,
     ski: uniform(new T.Vector4()),
-    peaks: uniform(peaksSource?.value ?? new T.Texture()),
-    reflected: uniform(new T.Texture()),
+    peaks: texture(peaksTex),
+    reflected: texture(reflectedPlaceholder),
     projection: uniform(new T.Matrix4()),
     weight: uniform(0),
   }

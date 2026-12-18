@@ -86,29 +86,23 @@ const valueNoise = Fn(([p]) => {
 })
 
 function meterFragment(u) {
-  const frameMap = texture(u.frame)
-  const historyMap = texture(u.history)
   return Fn(() => {
     const l = float(0).toVar()
     Loop({ start: int(0), end: int(5), type: 'int', condition: '<' }, ({ i: j }) => {
       Loop({ start: int(0), end: int(7), type: 'int', condition: '<' }, ({ i }) => {
         const sampleUV = vec2(0.14, 0.14).add(vec2(float(i).mul(0.12), float(j).mul(0.18)))
-        l.addAssign(float(0.024).add(dot(frameMap.sample(sampleUV).rgb, vec3(0.2126, 0.7152, 0.0722))).log())
+        l.addAssign(float(0.024).add(dot(u.frame.sample(sampleUV).rgb, vec3(0.2126, 0.7152, 0.0722))).log())
       })
     })
     const gain = clamp(pow(mix(float(0.495), float(0.113), u.night).div(exp(l.div(35))), 0.27), 0.86, 1.22)
-    return vec4(mix(historyMap.sample(vec2(0.5)).r, gain.mul(0.5), u.adapt), 0, 0, 1)
+    return vec4(mix(u.history.sample(vec2(0.5)).r, gain.mul(0.5), u.adapt), 0, 0, 1)
   })()
 }
 
 function shaftsFragment(u) {
-  const depthMap = texture(u.deviceDepth)
-  const frameMap = texture(u.frame)
-  const hollowsMap = texture(u.hollows)
-  const shadowMap = texture(u.shadowDepth)
   return Fn(() => {
     const tex = uv()
-    const depth = depthMap.sample(tex).x
+    const depth = u.deviceDepth.sample(tex).x
     const hit = u.inverseVP.mul(vec4(tex.mul(2).sub(1), depth.mul(2).sub(1), 1))
     const ray = hit.xyz.div(hit.w).sub(u.origin).toVar()
     const farD = min(length(ray), select(u.night.greaterThan(0.5), float(21), float(38)))
@@ -140,7 +134,7 @@ function shaftsFragment(u) {
           .and(all(lessThan(abs(shadowUV.sub(0.5)), vec3(0.5)))),
         () => {
           // Soft compare against shadow depth texture.
-          lit.assign(shadowMap.sample(shadowUV.xy).compare(shadowUV.z.sub(0.00005)).r)
+          lit.assign(u.shadowDepth.sample(shadowUV.xy).compare(shadowUV.z.sub(0.00005)).r)
         },
       )
       const extinction = float(0).toVar()
@@ -163,7 +157,7 @@ function shaftsFragment(u) {
         light.assign(vec3(1, 0.902, 0.716).mul(min(8, lit.mul(cone).mul(100).mul(hg).div(d2))))
         extinction.assign(0.014)
       })
-      const bed = hollowsMap.sample(vec2(p.x, p.z.negate()).sub(u.bedCentre.xz).div(128).add(0.5))
+      const bed = u.hollows.sample(vec2(p.x, p.z.negate()).sub(u.bedCentre.xz).div(128).add(0.5))
       const gap = max(0, p.y.sub(u.bedCentre.y.add(dot(bed.rg, vec2(256, 1)).sub(128))))
       const adv = p.xz.add(u.windTime.mul(vec2(2.6, -0.77)))
       const bank = valueNoise(adv.mul(0.064).add(gap.mul(0.01)))
@@ -188,7 +182,7 @@ function shaftsFragment(u) {
     const spin = mat2(-0.737, 0.676, -0.676, -0.737)
     Loop({ start: int(0), end: int(10), type: 'int', condition: '<' }, ({ i }) => {
       a.assign(spin.mul(a))
-      const v = frameMap.sample(tex.add(a.mul(float(1.8).add(float(i).mul(1.37))).div(u.resolution))).rgb
+      const v = u.frame.sample(tex.add(a.mul(float(1.8).add(float(i).mul(1.37))).div(u.resolution))).rgb
       bloom.addAssign(min(vec3(2), max(v.sub(0.81), vec3(0))).mul(0.018))
     })
     return vec4(fog.add(bloom), tr)
@@ -196,16 +190,12 @@ function shaftsFragment(u) {
 }
 
 function shutterFragment(u) {
-  const frameMap = texture(u.frame)
-  const depthMap = texture(u.deviceDepth)
-  const mistMap = texture(u.mist)
-  const gainMap = texture(u.gain)
   return Fn(() => {
     const tex = uv()
     const clip = tex.mul(2).sub(1)
     const ratio = vec2(u.aspect, 1)
-    const col = frameMap.sample(tex).rgb.toVar()
-    const z = depthMap.sample(tex).x
+    const col = u.frame.sample(tex).rgb.toVar()
+    const z = u.deviceDepth.sample(tex).x
     const linearDepth = Fn(([d]) => float(0.08).div(float(1).sub(d.mul(float(1).sub(float(0.08).div(5700))))))
     const d = linearDepth(z)
     const seed = hash2(screenCoordinate.xy)
@@ -240,13 +230,13 @@ function shutterFragment(u) {
         disk.assign(spin.mul(disk))
         const sign = select(float(i).mod(2).equal(0), float(-0.82), float(1))
         const p = tex.add(disk.mul(t.sqrt().mul(coc)).add(motion.mul(sign).mul(t)).div(u.resolution))
-        const sampleD = linearDepth(depthMap.sample(p).x)
+        const sampleD = linearDepth(u.deviceDepth.sample(p).x)
         const reject = mix(abs(d.sub(sampleD)), max(0, d.sub(sampleD)), smoothstep(0.5, 1.5, coc))
         const w = float(1)
           .sub(t.mul(0.29))
           .mul(float(1).sub(smoothstep(0.04, 0.28, reject.div(d))))
           .toVar()
-        const tap = frameMap.sample(p).rgb
+        const tap = u.frame.sample(p).rgb
         w.mulAssign(float(1).add(float(0.75).mul(smoothstep(0.76, 1, tap.g)).mul(smoothstep(1, 4, coc))))
         col.addAssign(tap.mul(w))
         total.addAssign(w)
@@ -266,21 +256,22 @@ function shutterFragment(u) {
           const radius = float(0.047).add(float(0.37).mul(float(i).add(seed)).div(float(n)))
           disk.assign(spin.mul(disk))
           const delta = disk.mul(radius).mul(u.focal).div(ratio).div(d)
-          const h = d.sub(vec2(linearDepth(depthMap.sample(tex.add(delta)).x), linearDepth(depthMap.sample(tex.sub(delta)).x)))
+          const h = d.sub(vec2(linearDepth(u.deviceDepth.sample(tex.add(delta)).x), linearDepth(u.deviceDepth.sample(tex.sub(delta)).x)))
           const w = float(1).sub(smoothstep(radius.mul(0.72), radius.mul(2.2), abs(h)))
           const curvature = dot(w, h).sub(radius.mul(0.08))
           ao.addAssign(smoothstep(0, radius.mul(0.67), curvature))
         })
         col.mulAssign(float(1).sub(vec3(0.31, 0.285, 0.23).mul(ao.div(float(n))).mul(float(1).sub(smoothstep(17, 36, d)))))
       })
+      // mistSize is vec2 — reciprocal is already texel size in UV.
       const e = float(1).div(u.mistSize)
-      const air = mistMap.sample(tex).mul(0.4).toVar()
+      const air = u.mist.sample(tex).mul(0.4).toVar()
       air.addAssign(
-        mistMap
-          .sample(tex.add(vec2(e, e)))
-          .add(mistMap.sample(tex.sub(vec2(e, e))))
-          .add(mistMap.sample(tex.add(vec2(e.negate(), e))))
-          .add(mistMap.sample(tex.add(vec2(e, e.negate()))))
+        u.mist
+          .sample(tex.add(e))
+          .add(u.mist.sample(tex.sub(e)))
+          .add(u.mist.sample(tex.add(vec2(e.x.negate(), e.y))))
+          .add(u.mist.sample(tex.add(vec2(e.x, e.y.negate()))))
           .mul(0.15),
       )
       col.assign(col.mul(air.a).add(air.rgb))
@@ -290,7 +281,7 @@ function shutterFragment(u) {
           .and(u.sunUV.z.lessThan(1))
           .and(all(lessThan(abs(u.sunUV.xy.sub(0.5)), vec2(0.5)))),
         () => {
-          const sun = step(0.999998, depthMap.sample(u.sunUV.xy).x).mul(float(1).sub(u.weather.x))
+          const sun = step(0.999998, u.deviceDepth.sample(u.sunUV.xy).x).mul(float(1).sub(u.weather.x))
           const xy = tex.sub(u.sunUV.xy).mul(ratio)
           const ghost = tex.sub(0.5).add(u.sunUV.xy.sub(0.5).mul(0.64)).mul(ratio)
           col.addAssign(
@@ -302,7 +293,7 @@ function shutterFragment(u) {
           )
         },
       )
-      col.mulAssign(gainMap.sample(vec2(0.5)).r.mul(2))
+      col.mulAssign(u.gain.sample(vec2(0.5)).r.mul(2))
       // Edge spray + splash (structure ported; grain detail slightly reduced).
       const spray = select(tex.x.lessThan(0.5), u.edgeSpray.x, u.edgeSpray.y)
       If(spray.greaterThan(0.005).and(abs(clip.x).greaterThan(0.6)).and(tex.y.lessThan(0.62)), () => {
@@ -321,7 +312,7 @@ function shutterFragment(u) {
         q.y.addAssign(float(0.07).mul(sin(u.clock.mul(1.2).add(rand.mul(36)))))
         const bead = float(1).sub(smoothstep(0.024, 0.165, length(q).mul(float(0.89).add(sin(q.x.mul(24)).mul(0.16)))))
         const alpha = smoothstep(0.82, 0.998, rand).mul(bead).mul(u.splash).mul(smoothstep(0.68, 1.18, length(clip)))
-        col.assign(mix(col, frameMap.sample(tex.sub(q.mul(0.044))).rgb.add(float(0.27).mul(float(1).sub(q.y.mul(4)))), alpha))
+        col.assign(mix(col, u.frame.sample(tex.sub(q.mul(0.044))).rgb.add(float(0.27).mul(float(1).sub(q.y.mul(4)))), alpha))
       })
       col.assign(min(col, 0.84).add(float(0.16).mul(float(1).sub(exp(max(vec3(0), col.sub(0.84)).mul(-6.25))))))
     })
@@ -354,12 +345,12 @@ export function makeLens(renderer, mobile, terrain) {
   const bed = hollowMap(terrain)
 
   const u = {
-    hollows: uniform(bed.tex),
+    hollows: texture(bed.tex),
     bedCentre: uniform(bed.origin),
     windTime: uniform(0),
     fjordFilm: uniform(false, 'bool'),
-    frame: uniform(target.texture),
-    deviceDepth: uniform(target.depthTexture),
+    frame: texture(target.texture),
+    deviceDepth: texture(target.depthTexture),
     resolution: uniform(size),
     subject: uniform(new T.Vector2()),
     backProject: uniform(new T.Matrix4()),
@@ -368,7 +359,7 @@ export function makeLens(renderer, mobile, terrain) {
     aspect: uniform(1),
     inverseVP: uniform(new T.Matrix4()),
     shadowVP: uniform(new T.Matrix4()),
-    shadowDepth: uniform(new T.DepthTexture(1, 1)),
+    shadowDepth: texture(new T.DepthTexture(1, 1)),
     origin: uniform(new T.Vector3()),
     source: uniform(new T.Vector3()),
     axis: uniform(new T.Vector3()),
@@ -376,11 +367,11 @@ export function makeLens(renderer, mobile, terrain) {
     night: uniform(0),
     quality: uniform(0),
     sunTint: uniform(new T.Vector3()),
-    mist: uniform(fog.texture),
+    mist: texture(fog.texture),
     mistSize: uniform(new T.Vector2(1, 1)),
-    history: uniform(meters[0].texture),
+    history: texture(meters[0].texture),
     adapt: uniform(1),
-    gain: uniform(meters[0].texture),
+    gain: texture(meters[0].texture),
     focal: uniform(1),
     aperture: uniform(0),
     focusDepth: uniform(1),

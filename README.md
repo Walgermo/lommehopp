@@ -88,7 +88,7 @@ An exact start 8 cm to the right finishes in 6.240 seconds in the current simula
 
 ## How to play
 
-Open the game in a WebGL 2 browser and tap the start screen or press **Enter**. The game follows your browser language, with Norwegian for Norwegian locales and English otherwise. Choose a preview by tapping it or using the arrow keys and Enter. Direct links to a jump, mountain or challenge skip the picker. You can mute the game in the picker and use **Esc** to go back.
+Open the game in a browser with WebGPU or WebGL 2 and tap the start screen or press **Enter**. Rendering uses Three.js WebGPURenderer (NodeMaterials); it falls back to the WebGL 2 backend when WebGPU is missing or software-only (`?renderer=webgpu|webgl|auto`). The game follows your browser language, with Norwegian for Norwegian locales and English otherwise. Choose a preview by tapping it or using the arrow keys and Enter. Direct links to a jump, mountain or challenge skip the picker. You can mute the game in the picker and use **Esc** to go back.
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
