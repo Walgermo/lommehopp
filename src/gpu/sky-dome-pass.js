@@ -1,6 +1,5 @@
 /**
- * Re-export atmosphere helpers under the older sky-dome names.
- * Prefer importing from `./atmosphere-pass.js`.
+ * Re-export atmosphere / sky helpers. Prefer `./atmosphere-pass.js`.
  */
 export {
   hideAtmosphere,
@@ -10,7 +9,9 @@ export {
   endDepthlessAtmosphereCapture,
   endDepthlessSkyCapture,
   forEachAtmosphereMesh,
+  forEachSkyDomeMesh,
   isAtmosphereMaterial,
+  isSkyDomeAtmosphereMaterial,
   makeAtmospherePass,
   makeAtmosphereCompositeBlit,
 } from './atmosphere-pass.js'

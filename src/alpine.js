@@ -223,8 +223,7 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
   sky.castShadow = false
   sky.receiveShadow = false
   sky.frustumCulled = false
-  // All *Atmosphere meshes stay off the render list unless a depthless capture
-  // briefly enables them (Metal *Atmosphere_N / LOM-29 — Mac bd45e56 coast).
+  // Sky dome only: depthless capture + film/pond composite. Ridges stay in-scene.
   sky.visible = false
   dome.userData.skyDome = sky
   dome.add(sky)
@@ -256,7 +255,6 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     ridge.renderOrder = 3
     ridge.castShadow = false
     ridge.receiveShadow = false
-    ridge.visible = false
     dome.userData.coast = ridge
     dome.add(ridge)
     const mirrored = new T.DataTexture(new Uint8Array((samples + 1) * rows * 4), samples + 1, rows)
@@ -271,7 +269,6 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     inlet.renderOrder = 5
     inlet.castShadow = false
     inlet.receiveShadow = false
-    inlet.visible = false
     dome.userData.fjord = inlet
     dome.add(inlet)
     return dome
@@ -321,7 +318,6 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     summit.name = `summitAtmosphereMesh${layer}`
     summit.castShadow = false
     summit.receiveShadow = false
-    summit.visible = false
     dome.add(summit)
   }
   return dome

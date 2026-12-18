@@ -42,10 +42,11 @@ import { makeEdgeSpray } from './edge-spray.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
 import {
-  beginDepthlessAtmosphereCapture,
-  endDepthlessAtmosphereCapture,
-  hideAtmosphere,
+  beginDepthlessSkyCapture,
+  endDepthlessSkyCapture,
+  hideSkyDomeAtmosphere,
 } from './gpu/atmosphere-pass.js'
+import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -543,8 +544,8 @@ export function makeLens(renderer, mobile, terrain) {
     const dt = now - last
     if (tier === 0 && intensity === 0 && !options.paused) {
       last = -1
-      // Never draw *Atmosphere into the canvas depth path (Metal LOM-29).
-      hideAtmosphere(scene)
+      hideSkyDomeAtmosphere(scene)
+      primeDepthAttachment(renderer)
       renderer.render(scene, camera)
       return
     }
@@ -569,17 +570,17 @@ export function makeLens(renderer, mobile, terrain) {
       renderer.initRenderTarget(skyTarget)
       renderer.initRenderTarget(viewZTarget)
     }
-    // Depthless atmosphere pass — only moment *Atmosphere meshes are visible.
-    const atmosphereCapture = beginDepthlessAtmosphereCapture(scene)
+    primeDepthAttachment(renderer, target)
+    // Depthless sky only — ridges stay in the main depth pass (bright day sky).
+    const skyCapture = beginDepthlessSkyCapture(scene)
     try {
       renderer.setRenderTarget(skyTarget)
       renderer.render(scene, camera)
       u.skyFrame.value = skyTarget.texture
     } finally {
-      endDepthlessAtmosphereCapture(atmosphereCapture)
+      endDepthlessSkyCapture(skyCapture)
     }
-    // Main colour + view-Z: atmosphere stays hidden; film composites where viewZ≈0.
-    hideAtmosphere(scene)
+    hideSkyDomeAtmosphere(scene)
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
     u.frame.value = target.texture

@@ -482,15 +482,15 @@ function atmosphereMaterial(name) {
   const mat = new T.NodeMaterial()
   mat.name = name
   mat.fog = false
-  // All *Atmosphere mats are depthless-capture only (Metal *Atmosphere_N / LOM-29).
-  mat.depthTest = false
-  mat.depthWrite = false
   return mat
 }
 
 export function makeSkyDomeMaterial(skyUniforms, seconds) {
   const mat = atmosphereMaterial('skyDomeAtmosphere')
   mat.side = T.BackSide
+  // Sky is depthless-capture only (composited where viewZ≈0). Ridges use normal depth.
+  mat.depthTest = false
+  mat.depthWrite = false
   mat.fragmentNode = skyDomeFragment(skyUniforms, seconds)
   return mat
 }

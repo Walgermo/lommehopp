@@ -26,7 +26,8 @@ import {
 } from 'three/tsl'
 import { mirrorsDisabled } from './planar-mirror.js'
 import { makeShaderQuad } from './shader-quad.js'
-import { hideAtmosphere } from './atmosphere-pass.js'
+import { hideSkyDomeAtmosphere } from './atmosphere-pass.js'
+import { primeDepthAttachment } from './metal-depth-stencil.js'
 import {
   createReflectionPolicy,
   opaqueScale,
@@ -336,15 +337,14 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     const prev = renderer.getRenderTarget()
     const shadows = renderer.shadowMap?.autoUpdate
     hideForCapture()
-    // *Atmosphere stays invisible — never bind this depth RT (Metal LOM-29).
-    hideAtmosphere(scene)
+    hideSkyDomeAtmosphere(scene)
     try {
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
-      // Allocate GPU depth formats before any NodeMaterial pipeline is built (LOM-29).
       if (typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
         renderer.initRenderTarget(depthColor)
       }
+      primeDepthAttachment(renderer, target)
       renderer.setRenderTarget(target)
       renderer.render(scene, pad)
       hasCapture = true

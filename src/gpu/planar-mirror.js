@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
-import { hideAtmosphere } from './atmosphere-pass.js'
+import { hideSkyDomeAtmosphere } from './atmosphere-pass.js'
+import { primeDepthAttachment } from './metal-depth-stencil.js'
 
 /**
  * Shared planar Y≈0 reflection camera pass for pond / Fjordrush water.
@@ -140,8 +141,8 @@ export function makePlanarMirrorPass({
       if (typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
       }
-      // *Atmosphere stays invisible (horizon default) — never bind depth RTs.
-      hideAtmosphere(scene)
+      hideSkyDomeAtmosphere(scene)
+      primeDepthAttachment(renderer, target)
       renderer.setRenderTarget(target)
       renderer.render(scene, mirror)
       captured = time

@@ -1,6 +1,6 @@
 import * as T from 'three/webgpu'
 import {
-  hideAtmosphere,
+  hideSkyDomeAtmosphere,
   makeAtmosphereCompositeBlit,
   makeAtmospherePass,
 } from '../gpu/atmosphere-pass.js'
@@ -631,7 +631,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
 
     if (!useSsr || !scheduled || !opaque || !(uniforms.ssrWeight.value > 0)) {
       timePass('picture', () => {
-        hideAtmosphere(scene)
+        hideSkyDomeAtmosphere(scene)
         renderer.setRenderTarget(null)
         atmosphere.blit(renderer, { clear: true })
         const prevAutoClear = renderer.autoClear
@@ -662,7 +662,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
 
     if (!opaque.hasCapture) {
       timePass('picture', () => {
-        hideAtmosphere(scene)
+        hideSkyDomeAtmosphere(scene)
         renderer.setRenderTarget(null)
         atmosphere.blit(renderer, { clear: true })
         const prevAutoClear = renderer.autoClear
@@ -678,7 +678,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
 
     timePass('picture', () => {
       spray ??= scene.getObjectByName('pondSpray')
-      hideAtmosphere(scene)
+      hideSkyDomeAtmosphere(scene)
       renderer.setRenderTarget(null)
       // Depth-aware composite: opaque clears sky to black — keep atmosphere where viewZ≈0.
       atmosphereComposite.render(renderer, {

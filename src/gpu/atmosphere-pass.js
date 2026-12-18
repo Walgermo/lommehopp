@@ -1,53 +1,53 @@
 /**
- * *Atmosphere NodeMaterials (skyDome / coast / summit / fjord) must only ever
- * draw into a depthless RT. Metal LOM-29 leaves depthStencil.format undefined
- * when they bind canvas or depth-bearing RTs (*Atmosphere_N).
+ * Sky dome is depthless-capture only (composited where viewZ≈0).
+ * Coast/summit/fjord stay in the main depth-bearing scene; Metal depthStencil
+ * format is guaranteed by patchMetalDepthStencilFormat (LOM-29).
  */
 import * as T from 'three/webgpu'
 import { Fn, float, select, texture, uniform, uv, vec4 } from 'three/tsl'
 import { makeShaderQuad } from './shader-quad.js'
 
-export function isAtmosphereMaterial(material) {
-  return typeof material?.name === 'string' && /Atmosphere$/.test(material.name)
+export function isSkyDomeAtmosphereMaterial(material) {
+  return material?.name === 'skyDomeAtmosphere'
 }
 
-function isAtmosphereMesh(object) {
-  return object?.isMesh && isAtmosphereMaterial(object.material)
+function isSkyDomeMesh(object) {
+  return object?.isMesh && isSkyDomeAtmosphereMaterial(object.material)
 }
 
 /** @param {import('three').Object3D} scene */
-export function forEachAtmosphereMesh(scene, fn) {
+export function forEachSkyDomeMesh(scene, fn) {
   if (!scene?.traverse) return
   scene.traverse((object) => {
-    if (isAtmosphereMesh(object)) fn(object)
+    if (isSkyDomeMesh(object)) fn(object)
   })
 }
 
-/** Force every *Atmosphere mesh off the render list. */
-export function hideAtmosphere(scene) {
-  forEachAtmosphereMesh(scene, (object) => {
+/** Force skyDomeAtmosphere meshes off the render list. */
+export function hideSkyDomeAtmosphere(scene) {
+  forEachSkyDomeMesh(scene, (object) => {
     object.visible = false
   })
 }
 
-/** @deprecated use hideAtmosphere */
-export function hideSkyDomeAtmosphere(scene) {
-  hideAtmosphere(scene)
+/** @deprecated alias — only the sky dome is depthless-captured now */
+export function hideAtmosphere(scene) {
+  hideSkyDomeAtmosphere(scene)
 }
 
 /**
- * Depthless atmosphere-only capture: reveal *Atmosphere meshes, hide everything else.
- * Always leaves atmosphere hidden after endDepthlessAtmosphereCapture.
+ * Depthless sky-only capture: reveal skyDome, hide everything else.
+ * Always leaves the sky hidden afterward.
  * @param {import('three').Object3D} scene
  */
-export function beginDepthlessAtmosphereCapture(scene) {
+export function beginDepthlessSkyCapture(scene) {
   const hiddenOthers = []
-  const atmosphereMeshes = []
-  if (!scene?.traverse) return { hiddenOthers, atmosphereMeshes }
+  const skyMeshes = []
+  if (!scene?.traverse) return { hiddenOthers, skyMeshes }
   scene.traverse((object) => {
     if (!object?.isMesh) return
-    if (isAtmosphereMesh(object)) {
-      atmosphereMeshes.push(object)
+    if (isSkyDomeMesh(object)) {
+      skyMeshes.push(object)
       object.visible = true
       return
     }
@@ -56,31 +56,41 @@ export function beginDepthlessAtmosphereCapture(scene) {
       hiddenOthers.push(object)
     }
   })
-  return { hiddenOthers, atmosphereMeshes }
+  return { hiddenOthers, skyMeshes }
 }
 
-/** @deprecated use beginDepthlessAtmosphereCapture */
-export function beginDepthlessSkyCapture(scene) {
-  return beginDepthlessAtmosphereCapture(scene)
+/** @deprecated use beginDepthlessSkyCapture */
+export function beginDepthlessAtmosphereCapture(scene) {
+  return beginDepthlessSkyCapture(scene)
 }
 
-/** @param {{ hiddenOthers: import('three').Object3D[], atmosphereMeshes?: import('three').Object3D[], skyMeshes?: import('three').Object3D[] }} token */
-export function endDepthlessAtmosphereCapture(token) {
+/** @param {{ hiddenOthers: import('three').Object3D[], skyMeshes?: import('three').Object3D[], atmosphereMeshes?: import('three').Object3D[] }} token */
+export function endDepthlessSkyCapture(token) {
   if (!token) return
   for (const object of token.hiddenOthers) object.visible = true
   token.hiddenOthers.length = 0
-  const meshes = token.atmosphereMeshes || token.skyMeshes || []
+  const meshes = token.skyMeshes || token.atmosphereMeshes || []
   for (const object of meshes) object.visible = false
   meshes.length = 0
 }
 
-/** @deprecated use endDepthlessAtmosphereCapture */
-export function endDepthlessSkyCapture(token) {
-  endDepthlessAtmosphereCapture(token)
+/** @deprecated use endDepthlessSkyCapture */
+export function endDepthlessAtmosphereCapture(token) {
+  endDepthlessSkyCapture(token)
+}
+
+/** @deprecated */
+export function isAtmosphereMaterial(material) {
+  return isSkyDomeAtmosphereMaterial(material)
+}
+
+/** @deprecated */
+export function forEachAtmosphereMesh(scene, fn) {
+  forEachSkyDomeMesh(scene, fn)
 }
 
 /**
- * Depthless colour RT + fullscreen blit for pond/canvas paths without lens film.
+ * Depthless sky RT + fullscreen blit for pond/canvas paths without lens film.
  */
 export function makeAtmospherePass() {
   const target = new T.RenderTarget(1, 1, {
@@ -88,7 +98,7 @@ export function makeAtmospherePass() {
     depthBuffer: false,
     stencilBuffer: false,
   })
-  target.texture.name = 'atmosphereDepthless'
+  target.texture.name = 'skyDepthless'
   const map = texture(target.texture)
   const quad = makeShaderQuad({
     fragmentNode: Fn(() => vec4(map.sample(uv()).rgb, float(1)))(),
@@ -100,7 +110,6 @@ export function makeAtmospherePass() {
       return target.texture
     },
     /**
-     * Capture every *Atmosphere mesh into the depthless RT; leave them hidden.
      * @param {import('three').WebGPURenderer} renderer
      * @param {import('three').Object3D} scene
      * @param {import('three').Camera} camera
@@ -113,20 +122,19 @@ export function makeAtmospherePass() {
       if (typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
       }
-      const token = beginDepthlessAtmosphereCapture(scene)
+      const token = beginDepthlessSkyCapture(scene)
       const prev = renderer.getRenderTarget()
       try {
         renderer.setRenderTarget(target)
         renderer.render(scene, camera)
         map.value = target.texture
       } finally {
-        endDepthlessAtmosphereCapture(token)
-        hideAtmosphere(scene)
+        endDepthlessSkyCapture(token)
+        hideSkyDomeAtmosphere(scene)
         renderer.setRenderTarget(prev)
       }
     },
     /**
-     * Fullscreen blit to the current render target (usually canvas).
      * @param {import('three').WebGPURenderer} renderer
      * @param {{ clear?: boolean }} [opts]
      */
@@ -146,8 +154,7 @@ export function makeAtmospherePass() {
 }
 
 /**
- * Crop-guard blit of opaque colour, replacing background (viewZ≈0) with atmosphere.
- * Needed because opaque RTs clear sky texels to black and would wipe a prior blit.
+ * Crop-guard blit of opaque colour, replacing background (viewZ≈0) with sky.
  */
 export function makeAtmosphereCompositeBlit() {
   const sceneMap = texture(new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1))
