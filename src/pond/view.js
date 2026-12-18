@@ -213,7 +213,7 @@ export async function makeView(canvas) {
     dome.userData.seconds.value = time
     // Upper-third film aim (same mid-run fix as freeride — not camera centre).
     if (!evening) {
-      aimSolarIntoUpperFilm(camera, uniforms.solar.value)
+      aimSolarIntoUpperFilm(camera, uniforms.solar.value, 0.78)
     }
     sun.target.position.set(0.6 * x, height(s), -s - 6 + 5 * ease(s, EXIT, FINISH))
     sun.position.copy(sun.target.position).addScaledVector(direction, 46)

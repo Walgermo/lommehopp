@@ -459,6 +459,10 @@ export function makeLens(renderer, mobile, terrain) {
     if (viewZTarget.width !== size.x || viewZTarget.height !== size.y) {
       viewZTarget.setSize(size.x, size.y)
     }
+    // Allocate depth format before lensViewZPack compiles (Metal NodeMaterial_359).
+    if (typeof renderer.initRenderTarget === 'function') {
+      renderer.initRenderTarget(viewZTarget)
+    }
     const prevOverride = scene.overrideMaterial
     const prevAutoClear = renderer.autoClear
     const hadClearColor = typeof renderer.getClearColor === 'function'
@@ -482,24 +486,30 @@ export function makeLens(renderer, mobile, terrain) {
   }
 
   function updateSunUV(camera, sky) {
-    // sunUV.z = visibility flag (1 = draw). Remapped NDC z≈1 for far sun made
-    // lessThan(1) skip the hard disc on downhill mid-run (Mac 897c26e).
-    camera.getWorldDirection(camFwd)
-    const facing = sky.solar.value.dot(camFwd) > 0.04
-    sunWorld.copy(camera.position).addScaledVector(sky.solar.value, 3000).project(camera)
-    let sx = sunWorld.x * 0.5 + 0.5
-    let sy = sunWorld.y * 0.5 + 0.5
-    const inNdc = Math.abs(sunWorld.x) < 1.05 && Math.abs(sunWorld.y) < 1.05 && sunWorld.z > -1 && sunWorld.z < 1
-    if (!facing) {
-      u.sunUV.value.set(0.5, 0.78, 0)
+    // sunUV.z = visibility flag. QuadMesh default UVs have y=0 at the TOP of the
+    // film (flipY=false) — NDC y=+1 (top) maps to uv.y≈0. Forcing uv.y=0.8 put the
+    // hard disc on downhill snow (Mac 2178089).
+    if (sky.night.value > 0.5) {
+      u.sunUV.value.set(0.5, 0.18, 0)
       return
     }
-    if (!inNdc || sx < 0.04 || sx > 0.96 || sy < 0.08 || sy > 0.97) {
+    camera.getWorldDirection(camFwd)
+    const facing = sky.solar.value.dot(camFwd) > 0.02
+    sunWorld.copy(camera.position).addScaledVector(sky.solar.value, 3000).project(camera)
+    // NDC → QuadMesh UV (y flipped vs typical bottom-origin screen space).
+    let sx = sunWorld.x * 0.5 + 0.5
+    let sy = 0.5 - sunWorld.y * 0.5
+    const inNdc = Math.abs(sunWorld.x) < 1.05 && Math.abs(sunWorld.y) < 1.05 && sunWorld.z > -1 && sunWorld.z < 1
+    if (!facing) {
+      u.sunUV.value.set(0.5, 0.18, 0)
+      return
+    }
+    if (!inNdc || sx < 0.04 || sx > 0.96 || sy < 0.03 || sy > 0.92) {
       sx = 0.5
-      sy = 0.8
+      sy = 0.18
     } else {
-      // Keep the readable disc in the upper film band above washed snow haze.
-      sy = Math.min(0.9, Math.max(0.62, sy))
+      // Upper film band in QuadMesh UV (low y = top of screen).
+      sy = Math.min(0.32, Math.max(0.08, sy))
       sx = Math.min(0.9, Math.max(0.1, sx))
     }
     u.sunUV.value.set(sx, sy, 1)
@@ -521,9 +531,12 @@ export function makeLens(renderer, mobile, terrain) {
       quality = tier
       viewZPacked = false
       u.viewZ.value = viewZPlaceholder
-      target.dispose()
+      // Do not dispose() the RT — that left depthStencil.format undefined on Metal
+      // for the next NodeMaterial pipeline (NodeMaterial_359 / Mac 2178089).
       const maxSamples = renderer.capabilities?.maxSamples ?? 0
       target.samples = Math.min(maxSamples, tier === 2 ? 4 : tier === 1 && !mobile ? 2 : 0)
+      // Force depth reallocate with the new sample count.
+      if (target.width > 0) target.setSize(target.width, target.height)
       last = -1
     }
     renderer.getDrawingBufferSize(size)

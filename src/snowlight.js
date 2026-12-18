@@ -24,13 +24,13 @@ export function snowLight(lamp, terrain) {
     source: { value: lamp.position },
     tint: { value: lamp.color },
     projector: { value: lamp.shadow.matrix },
+    // Never bind shadow DepthTexture into NodeMaterials (Metal NodeMaterial_359 / LOM-29).
     beamDepth: { value: null },
     patchLight: { value: patches },
     patchNormal: { value: normals },
   }
-  // The renderer creates the depth texture during its first shadow pass.
   function bind() {
-    uniforms.beamDepth.value = lamp.shadow.map?.depthTexture ?? null
+    uniforms.beamDepth.value = null
   }
   function gap(t) {
     point.copy(lamp.position).addScaledVector(ray, t)

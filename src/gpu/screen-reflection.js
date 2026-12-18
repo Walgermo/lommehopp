@@ -264,6 +264,10 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     if (depthColor.width !== lastW || depthColor.height !== lastH) {
       depthColor.setSize(lastW, lastH)
     }
+    // Allocate internal depth format before opaqueViewZPack compiles (Metal LOM-29).
+    if (typeof renderer.initRenderTarget === 'function') {
+      renderer.initRenderTarget(depthColor)
+    }
     const prev = renderer.getRenderTarget()
     const prevOverride = scene.overrideMaterial
     const prevAutoClear = renderer.autoClear

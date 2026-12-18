@@ -694,9 +694,9 @@ export async function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
-    // Aim high into upper film; closer disc (~700m) so angular size reads mid-run haze.
+    // NDC-unproject into upper film; closer disc so angular size reads mid-run.
     if (skyName !== 'natt') {
-      aimSolarIntoUpperFilm(camera, skyUniforms.solar.value, 0.92)
+      aimSolarIntoUpperFilm(camera, skyUniforms.solar.value, 0.78)
       sunOrb.visible = true
       sunOrb.position.copy(skyUniforms.solar.value).multiplyScalar(700)
     } else {
