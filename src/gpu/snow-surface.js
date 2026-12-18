@@ -153,7 +153,7 @@ export const snowScatterLight = Fn(
     const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 3)
     let light = vec3(0.13, 0.237, 0.31)
       .mul(swept)
-      .mul(grazing.add(faces.mul(0.16)))
+      .mul(grazing.add(faces.mul(0.06)))
       .mul(float(1).sub(night.mul(0.72)))
     const burnished = compact.mul(smoothstep(0.01, 0.22, abs(wall))).mul(float(1).sub(swept))
     const powder = clamp(fluff.add(rim), 0, 1).mul(float(1).sub(compact)).mul(float(1).sub(swept))

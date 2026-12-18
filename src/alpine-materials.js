@@ -121,23 +121,24 @@ function skyDomeFragment(sky, seconds) {
         clear
           .mul(vec3(1, 0.78, 0.48))
           .mul(
-            phaseHG(mu, float(0.68))
-              .mul(0.038)
-              .add(phaseHG(mu, float(0.88)).mul(0.02))
-              .add(phaseHG(mu, float(0.96)).mul(0.008)),
+            phaseHG(mu, float(0.62))
+              .mul(0.048)
+              .add(phaseHG(mu, float(0.86)).mul(0.028))
+              .add(phaseHG(mu, float(0.95)).mul(0.012)),
           ),
       )
+      // Larger disc so mid-run freeride still reads a distinct Vintersol (not glare-only).
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(9, 7.2, 4.6))
-          .mul(sunDisk(d, solar, float(0.048), px))
-          .mul(float(1).sub(wisps.mul(0.7))),
+          .mul(vec3(10, 8, 5))
+          .mul(sunDisk(d, solar, float(0.072), px))
+          .mul(float(1).sub(wisps.mul(0.55))),
       )
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(34, 30, 24))
-          .mul(sunDisk(d, solar, radii.x.mul(3.4), px))
-          .mul(float(1).sub(wisps.mul(0.82))),
+          .mul(vec3(40, 34, 26))
+          .mul(sunDisk(d, solar, radii.x.mul(5.2), px))
+          .mul(float(1).sub(wisps.mul(0.7))),
       )
     }).Else(() => {
       c.assign(vec3(0.0018, 0.004, 0.014).add(vec3(0.024, 0.073, 0.194).mul(float(1).sub(exp(energy.mul(-0.61))))))
@@ -647,7 +648,7 @@ export function makePisteMaterial({
     // Cool shade only — never lift sunlit albedo (clips to white under Lambert + sun).
     // Soften dFdx face normals with vertex normals so coarse piste tris don't facet
     // (Mac #31 recheck: ski photo + fri mid-run still showed shaded triangles).
-    const faceN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.9))
+    const faceN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.96))
     const sunAmt = smoothstep(-0.05, 0.4, dot(faceN, skyUniforms.daylight))
     albedo.mulAssign(mix(vec3(0.9, 0.94, 1.03), vec3(1), sunAmt))
     return albedo
@@ -667,7 +668,7 @@ export function makePisteMaterial({
       vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(vec2(22, 0.94)).add(wind.mul(2.73)),
     )
     const V = normalize(cameraPosition.sub(wp))
-    const geoN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.9))
+    const geoN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.96))
     const micro = snowWindGradient(p, glass, fluff, footprint)
     const bedOn = smoothstep(0, 0.0001, bedOrigin.z)
     const h = bedSample(p)

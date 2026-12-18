@@ -33,8 +33,6 @@ import {
   reflect,
   vertexStage,
   fract,
-  perspectiveDepthToViewZ,
-  isBackgroundDepth,
   all,
   lessThan,
   greaterThan,
@@ -57,7 +55,8 @@ import {
 } from '../gpu/optics.js'
 import { timePass } from '../gpu/pass-timing.js'
 
-const width = 2 * (HALF_WIDTH + 0.16)
+// Overhang banks slightly so the water↔snow cut isn't a hard vertical seam.
+const width = 2 * (HALF_WIDTH + 0.55)
 const length = EXIT - ENTRY
 
 // Swash's separation of moving water, foam density and optical detail works
@@ -326,27 +325,10 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       )
     })
     // Reflection path is specialized in JS — only one of these graphs is compiled.
-    // Soft-occlude factor — fade instead of hard Discard (hard cuts sheared the pool edge).
-    const occlude = float(1).toVar()
+    // No soft-occlude Discard/fade: cutting against jumper/buoy mesh depth carved
+    // triangular holes in the splash (Mac c404102). Solids are redrawn on top after water.
     if (mode === 'ssr') {
       If(uniforms.ssrWeight.greaterThan(0.45), () => {
-        // Soft occlude against the opaque depth so the water pass can draw after a
-        // colour blit without a shared depth buffer (avoids RT read/write feedback).
-        const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
-        const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
-        If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
-          const rawDepth = uniforms.ssrDepth.sample(screenAt).x
-          If(isBackgroundDepth(rawDepth).not(), () => {
-            const opaqueDist = perspectiveDepthToViewZ(
-              rawDepth,
-              uniforms.ssrNearFar.x,
-              uniforms.ssrNearFar.y,
-            ).negate()
-            // Fade over ~0.55m past the bank instead of a binary cut (jagged seam).
-            const over = clip.w.sub(opaqueDist.add(0.22))
-            occlude.assign(float(1).sub(smoothstep(0, 0.55, over)))
-          })
-        })
         const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)).add(uniforms.time.mul(0.13)))
         const hit = screenReflectionSample({
           colour: uniforms.ssrColour,
@@ -361,7 +343,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
           ceiling: 90,
           steps: 22,
         })
-        reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight).mul(occlude)))
+        reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight)))
       })
     } else if (mode === 'planar') {
       If(uniforms.weight.greaterThan(0), () => {
@@ -404,7 +386,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     col.assign(mix(col, vec3(0.82, 0.94, 1).mul(float(0.93).add(fine.y.mul(0.32)).sub(bubbles.mul(0.2))), froth))
     col.assign(mix(col, vec3(0.46, 0.65, 0.81), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000025)))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
-    const alpha = mix(float(0.83).sub(clear.mul(0.54)), float(1), max(fresnel.mul(0.65), froth)).mul(occlude)
+    // Soft shore alpha so the plane overhang blends into banks instead of a hard seam.
+    const shoreFade = smoothstep(float(-0.08), float(0.22), edge)
+    const alpha = mix(float(0.83).sub(clear.mul(0.54)), float(1), max(fresnel.mul(0.65), froth)).mul(
+      mix(float(0.35), float(1), shoreFade),
+    )
     If(alpha.lessThan(0.02), () => {
       Discard()
     })
@@ -653,18 +639,26 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       const depthTest = surface.material.depthTest
       const depthWrite = surface.material.depthWrite
       try {
-        // Screen depth is empty after the blit; soft-occlude in the water shader.
+        // Screen depth is empty after the blit — water draws full; solids redraw on top.
         surface.material.depthTest = false
         surface.material.depthWrite = false
         if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
         renderer.autoClear = false
-        // Main camera matches the cropped blit; SSR uniforms still use the pad viewProj.
         renderer.render(scene, camera)
+        // Rider/buoys/banks over water (avoids soft-occlude triangle holes in splash).
+        for (const obj of solids) obj.visible = true
+        surface.visible = false
+        if (spray) spray.visible = false
+        renderer.render(scene, camera)
+        surface.visible = true
+        if (spray) spray.visible = true
       } finally {
         renderer.autoClear = prevAutoClear
         if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
         surface.material.depthTest = depthTest
         surface.material.depthWrite = depthWrite
+        surface.visible = true
+        if (spray) spray.visible = true
         for (const obj of solids) obj.visible = true
       }
     })

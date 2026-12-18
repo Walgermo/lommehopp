@@ -389,7 +389,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
   granite.normalNode = Fn(() => {
     // Prefer smooth radial capDir on snow; keep a soft floor so bare stone isn't pure faces.
     const smooth = normalize(attribute('capDir', 'vec3'))
-    return normalize(mix(normalLocal, smooth, max(coatAmt.mul(0.96), float(0.38))))
+    return normalize(mix(normalLocal, smooth, max(coatAmt.mul(0.98), float(0.55))))
   })()
   granite.shininess = 18
   granite.specular = new T.Color(0x141414)
