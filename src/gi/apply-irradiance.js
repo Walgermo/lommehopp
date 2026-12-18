@@ -4,7 +4,7 @@
  * ~0.96 diffuse residual after Schlick F0=0.04 (shader-skills fresnel / shadePBR).
  */
 import * as T from 'three/webgpu'
-import { Fn, float, vec3, positionWorld, normalWorld, mix, max, length, clamp } from 'three/tsl'
+import { Fn, float, vec3, positionWorld, normalWorld, mix, max, length, clamp, uniform } from 'three/tsl'
 import { sampleProbeIrradiance } from './bake-probes.js'
 import { SH_FLOATS } from './sh.js'
 
@@ -116,7 +116,7 @@ export function applyIrradiance(material, field, options = {}) {
   }
   const n = samples.length
   const fill = new T.Color((r / n) * strength * residual, (g / n) * strength * residual, (b / n) * strength * residual)
-  const fillU = T.uniform(fill)
+  const fillU = uniform(fill)
   const prev = material.emissiveNode
   material.emissiveNode = Fn(() => {
     // Soften with world normal so undersides pick more ground bleed (hemisphere spirit).
