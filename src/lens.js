@@ -39,6 +39,7 @@ import {
 } from 'three/tsl'
 import { makeEdgeSpray } from './edge-spray.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
+import { volumeSunTint } from './gpu/architectural-light.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -451,7 +452,7 @@ export function makeLens(renderer, mobile, terrain) {
       u.source.value.copy(key.position)
       if (lamp.visible) u.axis.value.subVectors(lamp.target.position, lamp.position).normalize()
       else u.axis.value.copy(sky.daylight.value)
-      u.sunTint.value.copy(sun.color).multiplyScalar(sun.intensity * 0.24)
+      volumeSunTint(u.sunTint.value, sun)
       u.sunUV.value.copy(camera.position).addScaledVector(sky.solar.value, 3000).project(camera)
       u.sunUV.value.multiplyScalar(0.5).addScalar(0.5)
       const ratio = tier === 2 ? 3 : 5
