@@ -15,6 +15,7 @@ import {
   positionLocal,
   positionWorld,
   normalLocal,
+  normalWorld,
   attribute,
   uv,
   mix,
@@ -297,7 +298,22 @@ function rock(mobile) {
     a.setXYZ(i, x * (1 + rough), Math.min(0.92, y * (0.92 + rough) + 0.055 * x * (1 - cap)), z * (1 + rough))
   }
   // Weld non-indexed icosahedron verts so Phong gets averaged normals, not flat faces.
+  // Preserve capDir across the weld (mergeVertices keeps attrs, but rebuild if dropped).
   g = mergeVertices(g, 1e-4)
+  if (!g.getAttribute('capDir')) {
+    const p = g.attributes.position
+    const dir = new Float32Array(p.count * 3)
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        y = p.getY(i),
+        z = p.getZ(i)
+      const len = Math.hypot(x, y, z) || 1
+      dir[i * 3] = x / len
+      dir[i * 3 + 1] = y / len
+      dir[i * 3 + 2] = z / len
+    }
+    g.setAttribute('capDir', new T.Float32BufferAttribute(dir, 3))
+  }
   g.computeVertexNormals()
   return g
 }
@@ -337,28 +353,12 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
   const map = new T.DataTexture(caps.pixels, caps.N, caps.N * caps.slots, T.RGFormat)
   map.magFilter = map.minFilter = T.LinearFilter
   map.needsUpdate = true
-  // Restored WebGPU granite: mineral albedo + snowline coat. CapDir normals
-  // smooth the snow crown while bare stone keeps fractured face normals.
+  // Mineral albedo + photoreal snow crowns. Coat follows world-up (normalWorld.y) so
+  // randomly rotated boulders keep snow on tops — local.y left side faces bare
+  // (Mac user regression: snødekke missing on all rocks).
   const localPos = varying(vec3(), 'graniteLocal')
-  const coatAmt = varying(float(), 'graniteCoat')
   granite.positionNode = Fn(() => {
-    const local = positionLocal
-    localPos.assign(local)
-    const mineralOffset = positionWorld.xz.mul(0.79)
-    const chart = vec2(local.x.add(local.z.mul(0.54)), local.y.add(local.z.mul(0.22)).sub(local.x.mul(0.18)))
-      .mul(6)
-      .add(mineralOffset)
-    const fold = fb3(chart.mul(0.78))
-    const band = chart.mul(vec2(0.72, 2.1)).add(vec2(0.38, 1.18).mul(fold))
-    const veins = fb(band)
-    const grain = fb3(chart.mul(9.4))
-    const snowline = local.y
-      .sub(0.28)
-      .add(float(0.39).mul(fold.sub(0.5)))
-      .add(float(0.19).mul(veins.sub(0.5)))
-      .add(float(0.088).mul(grain.sub(0.5)))
-    // Wider snowline so mid-slope coats stop reading as bare-stone triangles.
-    coatAmt.assign(smoothstep(-0.11, 0.05, snowline))
+    localPos.assign(positionLocal)
     return positionLocal
   })()
   granite.colorNode = Fn(() => {
@@ -375,21 +375,20 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     const quartz = float(1).sub(smoothstep(0.004, 0.049, seam)).mul(smoothstep(0.32, 0.71, fold))
     let cliff = mix(vec3(0.023, 0.029, 0.038), vec3(0.23, 0.216, 0.2), veins.mul(veins).add(grain.mul(0.22)))
     cliff = cliff.add(vec3(0.16, 0.172, 0.185).mul(quartz))
-    const snowline = local.y
-      .sub(0.28)
-      .add(float(0.39).mul(fold.sub(0.5)))
-      .add(float(0.19).mul(veins.sub(0.5)))
-      .add(float(0.088).mul(grain.sub(0.5)))
-    const coat = coatAmt
-    cliff = cliff.mul(float(0.65).add(float(0.35).mul(smoothstep(0, 0.12, abs(snowline)))))
-    let snow = mix(vec3(0.54, 0.7, 0.88), vec3(0.9, 0.95, 1), smoothstep(0, 0.21, snowline))
-    snow = snow.mul(float(1).add(float(0.12).mul(grain.sub(0.5))).add(float(0.08).mul(fold.sub(0.5))))
+    // Generous upward coat — default quality, no opt-in.
+    const up = smoothstep(float(-0.02), float(0.42), normalWorld.y)
+    const fleck = float(0.35).mul(fold.sub(0.5)).add(float(0.18).mul(veins.sub(0.5))).add(float(0.1).mul(grain.sub(0.5)))
+    const coat = smoothstep(float(0.08), float(0.72), up.add(fleck.mul(0.22)))
+    cliff = cliff.mul(float(0.72).add(float(0.28).mul(float(1).sub(coat))))
+    let snow = mix(vec3(0.62, 0.76, 0.9), vec3(0.94, 0.97, 1), smoothstep(0.15, 0.85, coat))
+    snow = snow.mul(float(1).add(float(0.1).mul(grain.sub(0.5))).add(float(0.07).mul(fold.sub(0.5))))
     return mix(cliff, snow, coat)
   })()
   granite.normalNode = Fn(() => {
-    // Prefer smooth radial capDir on snow; keep a soft floor so bare stone isn't pure faces.
+    // Smooth radial capDir on snow crowns; leave more fractured faces on bare stone.
     const smooth = normalize(attribute('capDir', 'vec3'))
-    return normalize(mix(normalLocal, smooth, max(coatAmt.mul(0.98), float(0.55))))
+    const coat = smoothstep(float(-0.02), float(0.42), normalWorld.y)
+    return normalize(mix(normalLocal, smooth, max(coat.mul(0.95), float(0.4))))
   })()
   granite.shininess = 18
   granite.specular = new T.Color(0x141414)
