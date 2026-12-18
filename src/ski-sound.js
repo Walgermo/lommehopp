@@ -1,5 +1,6 @@
 // Shared ski soundscape. All looping sources belong to a single listener,
 // regardless of how many other riders are visible.
+import { nearestCar } from './crossing.js'
 const { abs, max, min, random, sin, sqrt } = Math
 const clamp = (a, lo = 0, hi = 1) => min(hi, max(lo, a))
 
@@ -68,7 +69,7 @@ export function createSkiMix(ctx, bus, comp) {
     gain.gain.value = 0
     src.connect(eq).connect(p).connect(gain).connect(bus)
     src.start(0, random() * buf.duration)
-    beds.push((volume, hz, speed, pan, tau = 0.036) => {
+    beds.push((volume, hz, speed, pan, tau = volume ? 0.036 : 0.016) => {
       const t = ctx.currentTime
       gain.gain.setTargetAtTime(volume, t, tau)
       if (!volume) return
@@ -119,14 +120,16 @@ export function createSkiMix(ctx, bus, comp) {
     floating,
     pan = lean * 0.55,
     open = 0.5,
+    shelter = 0,
   ) {
     const v = clamp(speed / 28, 0, 1.28),
       edge = abs(lean),
-      slide = sqrt(v) * pressure
+      slide = floating ? 0 : sqrt(v) * pressure
+    room(shelter)
     const rate = (0.48 + 0.82 * v) * pitch
     const gust = 0.93 + 0.12 * sin(s * 0.12) + 0.061 * sin(s * 0.32)
     const breath = clamp((ctx.currentTime - lastLanding) * 5, 0.46, 1)
-    const wind = (floating ? 0.6 : 1) * v ** 1.67 * gust * breath * (0.68 + 0.57 * open)
+    const wind = (floating ? 1.08 : 1) * (1 - 0.8 * shelter) * v ** 1.67 * gust * breath * (0.68 + 0.57 * open)
     const scatter = (1 - 0.86 * hard) * slide * breath
     const real = ride ? 0.39 : 0.75
     const blanket = clamp(deep * 1.3)
@@ -135,7 +138,7 @@ export function createSkiMix(ctx, bus, comp) {
       (5800 + 4300 * hard - 3900 * blanket) * pitch,
       (0.62 + 0.55 * v + 0.08 * edge) * pitch,
       pan * 0.76,
-      0.028,
+      floating ? 0.014 : 0.028,
     )
     const angle = 0.22 * sin(s * 0.081) - 0.19 * lean
     const grit = 0.9 + 0.094 * sin(1.65 * s) + 0.08 * sin(7.31 * s)
@@ -169,7 +172,14 @@ export function createSkiMix(ctx, bus, comp) {
   }
 
   const reflection = filter(ctx, 'lowpass', 2630, -0.4)
-  bus.connect(reflection)
+  const wet = ctx.createGain()
+  bus.connect(reflection).connect(wet)
+  let cover = 0
+  function room(value) {
+    if (value === cover) return
+    cover = value
+    wet.gain.setTargetAtTime(1 + 1.7 * cover, ctx.currentTime, 0.045)
+  }
   for (const [seconds, side, level] of [
     [0.026, -0.67, 0.092],
     [0.043, 0.72, 0.073],
@@ -181,7 +191,7 @@ export function createSkiMix(ctx, bus, comp) {
     delay.delayTime.value = seconds
     pan.pan.value = side
     gain.gain.value = level
-    reflection.connect(delay).connect(pan).connect(gain).connect(comp)
+    wet.connect(delay).connect(pan).connect(gain).connect(comp)
   }
 
   const air = texture(false),
@@ -219,7 +229,26 @@ export function createSkiMix(ctx, bus, comp) {
     [2215, 0.14, 0.033],
     [3921, 0.07, 0.029],
   ])
+  // Rolling sheaves. Distance shapes the envelope and the passing car
+  // pans across the helmet. Keep the music outside this acoustic path.
+  let roller, passing = false
+  function lift(line, x, s, seconds) {
+    if (!line || abs(line.s - s) >= 25) {
+      if (passing) roller(0)
+      passing = false
+      return
+    }
+    const dx = nearestCar(line, x, seconds)
+    const d = Math.hypot(dx, line.s - s)
+    const level = clamp(1 - d / 25) ** 2 * clamp((line.spacing * .5 - abs(dx)) / 6)
+    const pulse = (.5 + .5 * sin(seconds * 43)) ** 4
+    roller ??= bed(air, 4.2)
+    passing = true
+    roller(level * (.25 + .36 * pulse), 403 + 67 * pulse - dx * 3, .86 - .005 * dx, dx / 12)
+  }
   return {
+    lift,
+    room,
     rubber,
     wood,
     latch,

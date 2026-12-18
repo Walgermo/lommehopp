@@ -6,6 +6,7 @@ import { snowMixer } from './sluff-sound.js'
 import { reaction } from './impact-sound.js'
 // Close stereo snow and steel, with short, damped outdoor reflections.
 // Everything lives on the Web Audio clock, including the individual strikes.
+import { forestLift } from './crossing.js'
 import { clamp, obstacles, exposure } from './physics.js'
 
 const { sin, min, abs, max, hypot, random } = Math
@@ -280,6 +281,7 @@ export function land(r, slow = false) {
   // Keep an ordinary landing much lighter than a separated body hitting snow.
   const launch = r.s < 1
   const load = e * (launch ? 0.54 : 0.92)
+  strike(rubber, .31 * load, pitch * (.78 + .19 * ice), pan)
   piece(7 + ((++take * 3) % 7), 0.54 * load, pitch * (1.14 + 0.14 * ice), pan, 5700 - 2200 * deep)
   fieldHit(1.32, 0.51, 1.15 * load, pitch, pan)
   fieldHit(3.34, 0.56, 0.47 * load, pitch * 0.92, -pan)
@@ -436,6 +438,7 @@ export function ambience(r, slow = false, mountain) {
     undefined,
     r.jump ? 0.54 : (mountain?.exposure ?? exposure)(r.s, r.x),
   )
+  ski.lift(r.jump || mountain ? null : forestLift, r.x, r.s, r.tick / 120)
   if (!r.jump && previous === false && r.air > 0 && speed > 6) {
     strike(snow, 0.32, pitch, r.lean * 0.6, 0, 3100 * pitch, 0.19)
   }
@@ -483,6 +486,7 @@ export function ambience(r, slow = false, mountain) {
 
 export function coast(r, fall, post) {
   if (!enabled || !ctx) return
+  ski.lift(null)
   if (r.skid !== undefined) {
     const speed = hypot(r.v, r.vx, r.vy)
     const pressure = clamp(speed / 3) * (1 + 1.45 * r.skid)

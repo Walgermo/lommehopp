@@ -306,6 +306,10 @@ export function createJumper(sky, terrain) {
     Object.assign(joints, current.joints)
     pose(...last)
   }
+  function skiOnly(first) {
+    if (parts.head.visible === !first) return
+    for (const part of Object.values(parts)) if (part !== parts.ski) part.visible = !first
+  }
   function setColor(hex) {
     color.set(hex)
   }
@@ -315,6 +319,7 @@ export function createJumper(sky, terrain) {
     pose,
     polish,
     snowContact,
+    skiOnly,
     setColor,
     setType,
     parts,

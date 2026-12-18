@@ -76,6 +76,7 @@ function drawTerrain(course, image, w, h, x, y, dpr) {
   c.stroke()
   c.setLineDash([])
   for (const o of course.obstacles) {
+    if (o.bridge) continue
     const a = x(o.x),
       b = y(o.s),
       r = Math.max(1.6, (o.r * w) / (course.width * 2))
@@ -126,6 +127,10 @@ function drawTerrain(course, image, w, h, x, y, dpr) {
     c.lineWidth = 2
     c.strokeStyle = '#008e98'
     c.stroke()
+    if (g.covered) {
+      c.fillStyle = '#a43c28'
+      for (const side of [-1, 1]) c.fillRect(x(g.x) + side * 3 - 1, y(g.entry), 2, y(g.exit) - y(g.entry))
+    }
   }
   for (const dock of course.docks) {
     c.fillStyle = '#744932'

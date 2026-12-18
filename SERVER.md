@@ -54,15 +54,17 @@ Pålogget og I løp gjelder tilkoblede spillere på rominstansen. Dags- og uketa
 
 Ved innmelding sender rommet en tilfeldig utfordring. Spilleren bruker sin vanlige spillerkode kun mot spillets eget `POST /api/profile`. Tjenesten leser profilen og signerer utfordringen, en avledet ID, profilnavnet og det validerte aktive antrekket med Ed25519. Rommet godtar svaret én gang på samme forbindelse innen 15 sekunder. Romserveren henter offentlig nøkkel fra `/api/profile?rush=key` på første adresse i `RUSH_ORIGINS`. Den private nøkkelen ligger i spillets private lager. Start romserveren på nytt ved nøkkelbytte.
 
-### Beta på Vercel
+### Fjordrush på Vercel
 
-Sett `RUSH_BETA=1` kun i produksjon og bygg på nytt for å åpne Fjordrush på lommehopp.com. Klienten og funksjonen bruker `/api/rush`. Ved egen installasjon må du tilpasse tillatte adresser i `api/rush.mjs`. Fjern variabelen og bygg på nytt for å stenge betaen.
+Sett `RUSH_BETA=1` kun i produksjon og bygg på nytt for å åpne Fjordrush på lommehopp.com. Klienten og funksjonen bruker `/api/rush`. Ved egen installasjon må du tilpasse tillatte adresser i `api/rush.mjs`. Fjern variabelen og bygg på nytt for å stenge nettspill.
 
 Bruk en tilgangsbeskyttet Preview med Fluid Compute. Sett `RUSH_PREVIEW=1` både ved bygg og kjøring for å teste spillklienten mot `/api/rush`. Bruk eget testlager for profiler og sett `RUSH_PUBLIC_KEY` til testmiljøets offentlige PEM-nøkkel kodet som base64 hvis nøkkeladressen krever tilgang. Bruk aldri produksjonshemmeligheter i forhåndsvisninger. Vercels unike utrullingsadresse er tillatt som opphav. Ved test med ekstern klient må du angi dens eksakte opphav i `RUSH_ORIGINS`.
 
 [WebSocket-forbindelser på Vercel](https://vercel.com/docs/functions/websockets) kan havne på ulike instanser. I produksjon med privat Blob-lager, `LH_SUPABASE_URL` og en servernøkkel av typen `sb_secret_` deler de kø, invitasjoner og rom via en privat, kryptert Supabase Realtime-kanal. Én instans eier simuleringen og fornyer en kort reservasjon i Blob. Spilltilstanden ligger i minnet og går tapt hvis eierprosessen stopper. Uten denne konfigurasjonen eller med `RUSH_SHARED=0` har hver instans egne rom. Da kan invitasjoner og gjenoppkobling på tvers av instanser feile.
 
 ### Trafikk og kostnader
+
+Rommet sender 15 posisjonsoppdateringer per sekund. Klienten beholder opptil seks oppdateringer og tilpasser visningen etter variasjon i nettverket med en målforsinkelse på 80–130 ms. En mellomserver videresender første styrekommando uten fast ventetid og samler deretter kommandoer med minst 35 ms mellom sendingene.
 
 - Serveren bekrefter spilleren før den kobler til felleskanalen. Den beregner posisjoner og resultat selv. Bare gyldige styrekommandoer går videre. Ny tilkobling bytter spillerens engangskode.
 - Hver prosess tillater inntil 240 samtidige forbindelser og 36 fra samme IP-adresse eller IPv6-nett (/64). Den begrenser nye tilkoblinger, innmeldinger og statistikkoppslag separat. En spiller kan sende meldinger på opptil 1 KiB, i snitt 15 per sekund med rom for korte topper. Etter fem minutter uten aktivitet i lobbyen frigjøres plassen.
@@ -103,7 +105,7 @@ rush.example.org {
 
 1. Kontroller TLS og `https://rush.example.org/healthz`. Bekreft at to nettlesere kan dele en romlenke og fullføre løpet.
 2. Sett `VITE_RUSH_URL=wss://rush.example.org/ws/rush` i byggmiljøet når verten virker. Bruk hele adressen uten brukernavn, passord, søkeparametere eller fragment. Ved ekstern romserver og `npm start` må samme verdi være satt ved oppstart for at sidens sikkerhetspolicy skal tillate forbindelsen.
-3. Bygg på nytt med `npm run build -- --mode public`. Uten `VITE_RUSH_URL`, aktiv beta eller forhåndsvisning står Fjordrush som «Kommer snart» og `fjordrush.html` utelates. Bygget validerer adressen, men sjekker ikke tilgjengeligheten. Fjern variabelen og bygg på nytt for å stenge modusen. Triksparken er uavhengig av denne innstillingen.
+3. Bygg på nytt med `npm run build -- --mode public`. Uten `VITE_RUSH_URL`, aktiv Vercel-drift eller forhåndsvisning står Fjordrush som «Kommer snart» og `fjordrush.html` utelates. Bygget validerer adressen, men sjekker ikke tilgjengeligheten. Fjern variabelen og bygg på nytt for å stenge modusen. Triksparken er uavhengig av denne innstillingen.
 
 ## Vercel
 

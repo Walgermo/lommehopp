@@ -46,7 +46,8 @@ test('Hytta har skråtak og alle tre bryggene sender løperen over vannflaten', 
   for (const seed of seeds) {
     const m = createCourse(seed)
     const cabins = m.obstacles.filter((o) => o.type === 'cabin')
-    assert.equal(cabins.length, 10)
+    assert.equal(cabins.length, 12)
+    assert.equal(cabins.filter(c => Math.abs(c.x - m.line(c.s)) <= 16).length, 2)
     for (const c of cabins) {
       assert.equal(m.roof(c, c.s), m.height(c.x, c.s) + c.h)
       assert.ok(m.roof(c, c.s - c.r) > m.height(c.x, c.s - c.r))

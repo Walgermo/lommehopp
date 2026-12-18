@@ -5,6 +5,8 @@ import { decimal, t } from '../i18n.js'
 import { METRE, KPH } from '../physics.js'
 import { grindBonus } from './workbench.js'
 import { createRace, stepRace } from './race.js'
+import { createHighlights } from './highlights.js'
+import { scoreTable } from './recap.js'
 import { nickname } from '../nickname.js'
 
 const codes = [
@@ -23,7 +25,7 @@ const seconds = (ms) => (ms / 1000).toFixed(3).replace('.', decimal) + ' s'
 // Both players step on exactly the same simulation tick. Latch a short jump
 // until that tick, even if its key is released before the next animation frame.
 export function createSplit(course, players, round = 1) {
-  const frame = { ...createRace(course, players), round, phase: 'countdown', players, remaining: 3 }
+  const frame = { ...createRace(course, players), seed: course.seed, round, phase: 'countdown', players, remaining: 3 }
   const inputs = new Map(players.map((p) => [p.id, { steer: 0, tilt: 0, jump: false }]))
   const held = new Set()
   let countdown = 180,
@@ -111,10 +113,11 @@ export function createDuel(course, players, target = 2) {
   }
 }
 
-export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, getColor }) {
+export function bindSplit({ view, sound, mode, raceCue, launchFrame, recap, play, getCourse, getColor }) {
   const $ = (id) => document.getElementById(id)
   const panels = [$('leftHud'), $('rightHud')]
   const fields = [$('leftName'), $('rightName')]
+  const highlights = createHighlights()
   let game, duel, colors
   const right = fields[1]
   let host, designs, guestLook
@@ -169,6 +172,7 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
     nextRace()
   }
   function nextRace() {
+    highlights.dispose()
     game = duel.start()
     if (guestLook) game.frame.looks = { right: guestLook }
     mode('split')
@@ -247,8 +251,15 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
         return row
       }),
     )
+    const shots = highlights.pick(game.frame)
+    const clip = shots.find(s => s.kind === 'finish') ?? shots[0]
+    $('splitReplay').hidden = !clip
+    $('splitReplay').onclick = () => play(clip)
+    $('splitScores').replaceChildren(scoreTable(game.frame.riders))
     $('splitResults').hidden = false
-    $('rematch').focus()
+    $('splitResults').scrollTop = 0
+    $('rematch').focus({ preventScroll: true })
+    recap.start(game.frame, shots)
   }
   function draw(dt) {
     const { frame } = game
@@ -261,6 +272,12 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
       course,
     )
     view.drawSplit(launchFrame(frame, frame.phase, frame.remaining))
+    // Sample local poses at the room broadcast rate, including the last
+    // tick via pick(). Keep the guest's clips in memory for this heat only.
+    if (frame.phase === 'race' && frame.tick >= (game.nextSample ?? 0)) {
+      highlights.record(frame)
+      game.nextSample = frame.tick + 4
+    }
     const countdown = frame.phase === 'countdown'
     const order = [...frame.riders].sort(
       (a, b) => (a.finish ?? Infinity) - (b.finish ?? Infinity) || b.s - a.s,

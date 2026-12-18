@@ -6,6 +6,7 @@ import { confirmEmail, rushProfile, signIn } from '../email-verify.js'
 import '../drop.css'
 import { profileRequest, initialWardrobe } from '../profile-api.js'
 import { currentProfile, cacheProfile, forgetProfile } from '../rewards.js'
+import { cycleCamera, cameraLabels } from '../ski-camera.js'
 import { storage } from '../storage.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { wardrobeKey, saveWardrobe } from '../wardrobe.js'
@@ -15,7 +16,7 @@ import { grindBonus } from './workbench.js'
 import { createCourse } from './course.js'
 import { METRE, KPH } from '../physics.js'
 import { createRace, stepRace } from './race.js'
-import { connect, between, takeSeat } from './client.js'
+import { connect, createPlayback, takeSeat } from './client.js'
 import { createHighlights, withReel, shotAt } from './highlights.js'
 import { rememberReel, recallReel, downloadFilm } from './reel.js'
 import { createSound } from './sound.js'
@@ -25,6 +26,7 @@ import { createPodium, showClips } from './podium.js'
 import { loadWorkshop, ridersReady } from './riders.js'
 import { makeView } from './view.js'
 import { bindControls } from './controls.js'
+import { createRecap } from './recap.js'
 import { bindSplit } from './split.js'
 import { dropFrame } from '../drop.js'
 
@@ -41,7 +43,6 @@ let muted = storage.getItem('sound') === 'off'
 let previewId, split, state, previous, link, myId, focus, view, course, preview, training
 let received = 0,
   last = 0,
-  remaining = 0,
   resultStart = 0,
   clips = [],
   replay,
@@ -49,6 +50,7 @@ let received = 0,
   reelOwner,
   toastTimer,
   rosterKey = ''
+const playback = createPlayback()
 const director = createSpectator()
 let coverage
 const map = createMap($('atlas'), (id) => {
@@ -103,6 +105,7 @@ function showMap(open) {
   if (open) map.update(course, state, focus, watching() && !training && !reduced.matches)
 }
 function mode(name) {
+  recap.close()
   document.body.dataset.view = name
   if (saving) {
     if (canFilm()) toast(t('Lagrer filmen …'), 0)
@@ -224,7 +227,6 @@ function clipCourse(clip) {
 }
 function play(clip) {
   if (saving && clip) return toast(t('Et klipp lagres allerede.'))
-  remaining = 0
   if (clip) {
     replay = { clip, at: performance.now() }
     view.setCourse(clipCourse(clip))
@@ -290,6 +292,8 @@ function update(next) {
   previous = state
   state = next
   received = performance.now()
+  if (changed) playback.reset()
+  if (state.phase === 'race') playback.push(state, received)
   makeCourse(state.seed)
   if (training && training.race.course !== course) practice(false)
   if (changed) {
@@ -317,7 +321,7 @@ function update(next) {
       }
       clips = withReel(shots)
       resultStart = received
-      remaining = state.remaining
+      if (!saving) recap.start(state, shots, myId)
     }
   }
   if (state.phase === 'lobby') {
@@ -339,14 +343,19 @@ function update(next) {
   } else $('joinNow').hidden = true
   if (state.phase === 'race') {
     highlights.record(state)
-    coverage = director.follow(state, myId, reduced.matches)
-    focus = coverage.id
-    map.update(course, state, focus, watching() && !reduced.matches)
     $('controls').hidden = watching()
-    hud(state, focus)
+    return
   }
   if (state.phase === 'results') podium.update(state, myId, clips)
   sound.update(state, focus, course)
+}
+
+function presentRace(frame) {
+  coverage = director.follow(frame, myId, reduced.matches)
+  focus = coverage.id
+  map.update(course, frame, focus, watching() && !reduced.matches)
+  hud(frame, focus)
+  sound.update(frame, focus, course)
 }
 
 function rival(id, r, other) {
@@ -385,8 +394,10 @@ function raceCue(frame, r, rim, leading, watchingOther) {
   }
   if (workshop && !watchingOther) return t('← Ostehøvel · Linjal →')
   const fork = course.glades.find(g => r.s >= g.start - 6 && r.s < g.exit)
-  if (fork && r.s < fork.entry - 29 && (!event || frame.time - event.time > 0.35))
+  if (fork && r.s < fork.entry - 29 && (!event || frame.time - event.time > 0.35)) {
+    if (fork.covered) return fork.side < 0 ? t('← Trebro') : t('Trebro →')
     return fork.side < 0 ? t('← Skogssnarvei') : t('Skogssnarvei →')
+  }
   if (event && frame.time >= event.time && frame.time - event.time < 0.78) {
     if (event.kind === 'fruit') return event.fruit === 'miss'
       ? t('Hårfint!') + ' +' + event.points + ' p' : t('Sneiet en klementin!')
@@ -452,6 +463,7 @@ function hud(frame, id) {
 }
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const recap = createRecap($('recap'), reduced)
 function launchFrame(frame, phase, left) {
   const count = $('count')
   const waiting = phase === 'countdown'
@@ -485,6 +497,7 @@ function draw(now) {
   const dt = Math.min(0.12, (now - last) / 1000)
   last = now
   if (document.hidden || (saving && canFilm())) return
+  if (recap.draw(now, view)) return
   if (replay) {
     const at = (now - replay.at) / 1000
     if (at < replay.clip.duration) {
@@ -526,10 +539,10 @@ function draw(now) {
     const end = frame.riders[0].finish
     if (frame.time > 120 || (end != null && frame.time > end / 1000 + 3)) practice(false)
   } else if (phase === 'race') {
-    frame = between(previous, state, elapsed)
+    frame = playback.sample(now, presentRace)
+    active = focus
     const i = frame.riders.findIndex((p) => p.id === myId)
     if (i >= 0 && !watching()) {
-      if (frame === state) frame = { ...frame, riders: [...frame.riders] }
       frame.riders[i] = controls.predict(frame.riders[i], dt)
     }
   } else if (phase === 'results') {
@@ -537,15 +550,11 @@ function draw(now) {
     frame = { ...state, time: state.time + since }
     if (active == null || !frame.riders.some((r) => r.id === active && !r.dnf))
       active = frame.riders.find((r) => !r.dnf)?.id
-    if (remaining > 10 && since > 1.8 && clips.length) {
-      remaining = 0
-      if (!replay && !matchMedia('(prefers-reduced-motion: reduce)').matches) play(clips.find(c => c.kind !== 'reel'))
-    }
   }
   if (!training && (phase === 'countdown' || phase === 'race'))
     frame = launchFrame(frame, phase, state.remaining - elapsed)
   if (!training && phase === 'race' && coverage?.angle && !reduced.matches) frame = { ...frame, coverage }
-  view.draw(frame, active, phase, null, phase === 'results')
+  view.draw(frame, active, phase, null, phase === 'results' && !$('recap').open)
 }
 function muteUI() {
   $('mute')
@@ -651,6 +660,7 @@ function joinRoom(room, name, seat) {
         state = previous = training = focus = previewId = myId = null
         rosterKey = ''
         highlights.dispose()
+        podium.dispose()
         sound.update({ phase: 'entry', riders: [], round: 0, time: 0 }, null)
         play(null)
         formDisabled(false)
@@ -706,7 +716,7 @@ function renderColors() {
 }
 function setup() {
   split = bindSplit({
-    view, sound, mode, raceCue, launchFrame, getCourse: () => course, getColor: () => color,
+    view, sound, mode, raceCue, launchFrame, recap, play, getCourse: () => course, getColor: () => color,
   })
   $('nick').value = currentProfile()?.name || nickname(storage.getItem('nick'))
   $('rushRegister').onclick = () => enter(registerRoom, true)
@@ -793,6 +803,14 @@ function setup() {
     split.pause()
     $('settings').showModal()
   }
+  function cameraUI() {
+    $('rushCamera').textContent = t('Kamera · ') + t(cameraLabels[view.camera])
+  }
+  cameraUI()
+  $('rushCamera').onclick = () => {
+    view.camera = cycleCamera(view.camera)
+    cameraUI()
+  }
   function filmUI() {
     $('film').setAttribute('aria-pressed', view.film)
     $('film').textContent = t('Filmatisk farge · ') + (view.film ? t('På') : t('Av'))
@@ -827,11 +845,22 @@ function setup() {
   }
   window.addEventListener('keydown', (e) => {
     if ((!state && !split.active && !replay) || e.repeat || $('settings').open) return
+    if ($('recap').open) {
+      if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault()
+        recap.close()
+      }
+      return
+    }
     if (e.code === 'Escape') {
       e.preventDefault()
       if (!$('atlas').hidden) showMap(false)
       else if (replay) play(null)
       else $('menu').click()
+    }
+    if (e.code === 'KeyC' && !replay && !e.altKey && !e.metaKey && !e.ctrlKey &&
+        (split.active || training || (state?.phase === 'race' && !watching()))) {
+      $('rushCamera').click()
     }
     if (e.code === 'KeyM' && !$('showMap').hidden) $('showMap').click()
   })
@@ -846,7 +875,7 @@ function setup() {
 }
 formDisabled(true)
 try {
-  view = makeView($('view'), $('tags'), () => myId ?? 'preview')
+  view = makeView($('view'), $('tags'), () => split?.active ? 'left' : myId ?? 'preview')
   await Promise.all([ridersReady, view.ready])
   makeCourse(dailySeed())
   lineup()

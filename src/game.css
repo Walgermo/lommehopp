@@ -3157,8 +3157,8 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 
 /* The opening picker uses the live mountain as a backdrop. */
 #modePicker {
-  --gutter: clamp(12px, 1.6vw, 22px);
-  width: min(1490px, 100vw);
+  --gutter: clamp(10px, 1.5vw, 22px);
+  width: min(1410px, 100vw, max(980px, 148dvh));
   max-width: none;
   max-height: 100dvh;
   padding: max(18px, env(safe-area-inset-top)) max(min(4vw, 52px), env(safe-area-inset-right))
@@ -3172,75 +3172,8 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 #modePicker[open] {
   display: grid;
   height: 100dvh;
-  grid-template-rows: 1fr auto auto 1fr;
+  grid-template-rows: 1fr minmax(0, max-content) 1fr;
   align-items: end;
-}
-.pickerExtras {
-  justify-self: center;
-  width: min(100%, 980px);
-  margin-top: clamp(12px, 2.8dvh, 38px);
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: clamp(8px, 1.4vw, 20px);
-}
-.pickerExtras:has(#pickerRush[hidden]) { max-width: 480px; }
-.pickerExtras button {
-  justify-content: flex-start;
-  height: clamp(60px, 9.5dvh, 96px);
-  padding: 0 clamp(12px, 2vw, 25px);
-  text-align: left;
-  font-size: clamp(14px, 1.3vw, 17px);
-  color: #ffe7c8;
-  border: 1px solid #ffcf92ab;
-  background: linear-gradient(103deg, #291b1a 10%, #562f22 48%, #62382600 75%),
-    url('/modus/skistua.webp') right 32% / 62% auto no-repeat;
-  box-shadow: 0 6px 18px #04102255;
-}
-#pickerRush {
-  color: #c2eeff;
-  border-color: #9de8ffad;
-  background: linear-gradient(103deg, #081b36 10%, #114774 49%, #12456700 78%),
-    url('/modus/fjordrush.webp') right center / 62% auto no-repeat;
-}
-.pickerExtras small { display: none; }
-.pickerExtras strong {
-  display: block;
-  font: italic 800 clamp(23px, 3.2dvh, 34px)/1.1 var(--sport);
-  color: white;
-  text-transform: uppercase;
-}
-.pickerExtras svg { width: 1.45em; height: 1.45em; }
-.pickerExtras button:is(:hover, :focus-visible) { border-color: white; outline-color: white; }
-@media (max-width: 780px), (max-height: 540px) {
-  .pickerExtras small { display: block; font-size: 12px; line-height: 1.1; }
-}
-@media (max-width: 780px) {
-  .pickerExtras { margin-top: 8px; }
-  .pickerExtras button { gap: 6px; padding-inline: 9px; }
-  .pickerExtras strong { font-size: 22px; }
-  .pickerExtras span span { display: none; }
-}
-@media (max-width: 420px) {
-  .pickerExtras button { height: 48px; }
-  .pickerExtras svg { display: none; }
-}
-@media (max-height: 540px) and (min-width: 460px) {
-  #modePicker[open] { grid-template-rows: 1fr auto 1fr; }
-  .modeBar, .pickerExtras { grid-area: 1 / 1; }
-  .pickerExtras { justify-self: end; width: 218px; margin: 0 166px 10px 0; }
-  .pickerExtras button { height: 44px; padding-inline: 7px; }
-  .pickerExtras strong { font-size: 18px; }
-  .pickerExtras svg, .pickerExtras span span, #modeTitle img { display: none; }
-  .modeBar #modeTitle { margin-right: 224px; }
-}
-@media (max-height: 540px) and (min-width: 460px) and (max-width: 925px) {
-  .modeBar #modeTitle { position: absolute; clip-path: inset(50%); }
-  .pickerExtras { justify-self: center; margin-right: 87px; }
-  .modeBar .modeActions { grid-column: 3; }
-}
-@media (max-height: 365px) and (min-width: 460px) {
-  .pickerExtras { margin-bottom: 7px; }
 }
 #modePicker::backdrop {
   background: linear-gradient(#081e3fd9, #0c26499c 60%, #061b3ac7);
@@ -3279,6 +3212,7 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 @media (max-width: 428px) {
   .modeBar #modeTitle img { display: none; }
   .modeBar #modeTitle { font-size: 7.6vw; }
+  :lang(en) .modeBar #modeTitle { font-size: 6.8vw; }
 }
 @media (max-height: 540px) and (min-width: 460px) {
   .modeBar #modeTitle { font-size: 36px; }
@@ -3301,28 +3235,34 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 }
 .modes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  align-self: stretch;
   gap: var(--gutter);
 }
-.modeEntry {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  gap: 7px;
-  min-width: 0;
-}
-.modeEntry [data-leaders] {
-  justify-self: center;
-  height: 44px;
-  background: #0b2443a6;
+.modes small {
+  position: absolute;
+  inset: clamp(7px, 1vw, 14px) auto auto clamp(7px, 1vw, 14px);
+  padding: .32em .68em;
+  border-radius: .45em;
   color: white;
-  font: 700 16px Barlow, sans-serif;
-  border-radius: 24px;
-  gap: 8px;
+  background: #081f3bec;
+  font: 800 clamp(11px, 1vw, 15px)/1.1 Barlow, sans-serif;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  box-shadow: 0 2px 6px #02173244;
 }
-.modeEntry [data-leaders] svg {
-  width: 18px;
-  color: #ffcb49;
+.modes #pickerRush {
+  border-color: #ffce48;
+  background: linear-gradient(120deg, #104c77, #0a2645);
+  box-shadow: 0 0 0 1px #ffce48, 0 8px 22px #06122e80;
 }
+#pickerRush small {
+  color: #10213c;
+  background: #ffce48;
+}
+.modes #pickerRush > svg { color: #ffce48; }
+#pickerBuilder small { background: #603421; }
 .modeFooter {
   display: flex;
   align-items: center;
@@ -3349,10 +3289,6 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.modeEntry [data-leaders]:is(:hover, :focus-visible) {
-  background: #0b2443;
-}
-.modeEntry [data-leaders]:focus-visible,
 .modeFooter a:focus-visible {
   outline: 3px solid white;
   outline-offset: 2px;
@@ -3361,7 +3297,6 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   .modeFooter { margin-top: 6px; padding-top: 0; }
   .modeFooter a { font-size: 14px; }
   .modeFooter .sourceText { display: none; }
-  .modeEntry { gap: 3px; }
 }
 @media (max-width: 355px) {
   .modeFooter a { font-size: 13px; }
@@ -3375,7 +3310,7 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   padding: 0;
   gap: 0;
   grid-template-columns: 1fr auto;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: minmax(0, 1fr) auto;
   border: 1px solid #c4e1ff80;
   background: linear-gradient(125deg, #1b3b60, #0b213d);
   box-shadow: 0 9px 19px #02173255;
@@ -3387,8 +3322,9 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 .modes video {
   display: block;
   width: 100%;
-  aspect-ratio: 16/10;
-  max-height: 35dvh;
+  height: clamp(86px, min(18vw, 50dvh - 182px), 238px);
+  max-height: 100%;
+  min-height: 0;
   object-fit: cover;
   grid-column: 1 / -1;
   pointer-events: none;
@@ -3396,7 +3332,7 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 }
 .modes span {
   align-self: start;
-  padding: var(--gutter) 0 calc(var(--gutter) * 1.12) var(--gutter);
+  padding: clamp(10px, 1.6dvh, 19px) 0 clamp(12px, 2dvh, 21px) var(--gutter);
   color: #d1e5fb;
   text-wrap: balance;
   font: 600 clamp(14px, 1.2vw, 17px)/1.25 Barlow, sans-serif;
@@ -3406,7 +3342,7 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   gap: .26em;
   align-items: center;
   color: white;
-  font: italic 800 clamp(22px, 2.45vw, 36px)/1 var(--sport);
+  font: italic 800 clamp(22px, min(3.1vw, 4.5dvh), 38px)/1 var(--sport);
   text-transform: uppercase;
   margin-bottom: .16em;
 }
@@ -3461,51 +3397,49 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   .modes [data-preview][aria-busy] > svg { animation: modeWait .75s linear infinite; }
   @keyframes modeWait { to { transform: rotate(1turn); } }
 }
-@media (max-width: 1099px) {
-  #modePicker { --gutter: clamp(8px, 1.25vw, 13px); }
+@media (max-width: 1040px), (max-height: 690px) {
+  #modePicker { --gutter: clamp(8px, 1.45vw, 13px); }
   .modes [data-preview] { grid-template-columns: minmax(0, 1fr); }
   .modes [data-preview] > svg { display: none; }
-  .modes span { padding-inline: var(--gutter); }
+  .modes span { padding: 9px var(--gutter) 11px; }
+  .modeBar { margin-bottom: clamp(10px, 2.4dvh, 22px); }
 }
-@media (max-width: 900px) and (min-height: 720px), (max-width: 459px) {
-  #modePicker { width: min(100%, 720px); --gutter: clamp(8px, 2.6vw, 18px); }
+@media (max-width: 720px) and (min-height: 541px), (orientation: portrait) and (min-height: 900px) and (max-width: 1040px) {
+  #modePicker { --gutter: clamp(8px, 2.6vw, 17px); }
   .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .modeBar { margin-bottom: clamp(10px, 2.5dvh, 22px); }
-  .modes strong { font-size: clamp(19px, 5.75vw, 34px); }
-  .modes span { font-size: clamp(14px, 3.55vw, 17px); }
-  /* Reserve room for the heading, controls and two lines of copy per card. */
-  .modes video { height: min(27vw, 17dvh, 50dvh - 270px); aspect-ratio: auto; }
+  .modes strong { font-size: var(--card-title); }
+  .modes { --card-title: clamp(18px, 5.5vw, 34px); }
+  .modes span { font-size: clamp(13px, 3.55vw, 17px); }
+  .modes video { height: clamp(77px, min(28vw, 33dvh - 125px), 210px); }
 }
-@media (max-width: 760px) {
-  .modeEntry [data-leaders] { padding-inline: 12px; font-size: 14px; gap: 5px; }
+@media (max-width: 670px) and (min-height: 691px) {
+  /* Reserve two lines for the caption in either language. */
+  .modes span { box-sizing: content-box; min-height: calc(1.16 * var(--card-title) + 2.5em); }
 }
-@media (min-width: 460px) and (max-width: 760px) and (max-height: 719px) {
-  #modePicker { padding-inline: max(2vw, env(safe-area-inset-left)) max(2vw, env(safe-area-inset-right)); }
-  .modes strong { font-size: 3.35vw; }
-  .modes span { padding-inline: 6px; font-size: 13px; }
+@media (max-height: 620px), (max-height: 690px) and (max-width: 720px) {
+  #modePicker { padding-top: max(7px, env(safe-area-inset-top)); }
+  .modes span { font-size: 0; padding-block: 8px; }
+  .modes strong { margin: 0; }
+  .modeBar { margin-bottom: 9px; }
+  .modeFooter { margin-top: 6px; padding-top: 0; }
 }
-@media (min-width: 460px) and (max-width: 575px) and (max-height: 719px) {
-  .modes strong svg { display: none; }
-  .modeEntry [data-leaders] { padding-inline: 8px; }
+@media (max-height: 540px) {
+  #modePicker { --gutter: 8px; padding-inline: max(2vw, env(safe-area-inset-left)) max(2vw, env(safe-area-inset-right)); }
+  .modes video { height: min(50dvh - 109px, 17vw); }
+  .modes strong { font-size: clamp(17px, min(3.4vw, 6dvh), 27px); }
+  .modes small { inset: 4px auto auto 5px; font-size: 10px; }
 }
-@media (max-height: 659px) and (max-width: 459px) {
-  #modePicker { padding-top: max(8px, env(safe-area-inset-top)); }
-  .modes video { height: 12dvh; }
-  .modes span { padding-block: 6px; }
-  .modeBar { margin-bottom: 8px; }
-}
-@media (max-height: 540px) and (min-width: 460px) {
-  #modePicker { padding-top: max(8px, env(safe-area-inset-top)); }
-  .modeBar { margin-bottom: 10px; }
-  #modeTitle { font-size: 36px; }
-  .modes video { height: min(27dvh, 16vw); }
-  .modes span { padding-block: 9px; }
-}
-@media (max-height: 365px) and (min-width: 460px) {
-  #modePicker { padding-top: max(6px, env(safe-area-inset-top)); }
-  .modes video { height: 22dvh; }
-  .modes span { padding-block: 6px; }
-  .modeBar { margin-bottom: 7px; }
+@media (max-height: 405px) {
+  .modes [data-preview] { grid-template-rows: minmax(0, 1fr); }
+  .modes video, .modes span { grid-area: 1 / 1; }
+  .modes video { height: max(80px, 50dvh - 69px); }
+  .modes span {
+    position: relative;
+    align-self: end;
+    padding: 18px 7px 5px;
+    background: linear-gradient(transparent, #051930ee);
+    text-shadow: 0 2px 4px #041c3d;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .modes [data-preview] { transition: none; }
@@ -3569,22 +3503,6 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   text-transform: none;
   letter-spacing: normal;
 }
-.modeEntry:has([data-preview]:disabled) { grid-template-rows: 1fr 44px; }
-.modes .coming {
-  position: absolute;
-  top: 9px;
-  left: 9px;
-}
-@media (min-width: 460px) and (max-width: 575px) and (max-height: 719px) {
-  .modes .coming { top: 5px; left: 5px; font-size: 11px; padding-inline: 6px; }
-}
-.modes [data-preview]:disabled {
-  cursor: default;
-  opacity: 1;
-}
-.modes [data-preview]:disabled > svg { display: none; }
-.modes [data-preview]:disabled span { padding-right: var(--gutter); }
-
 #menuButton, #pauseOptions {
   min-height: 46px;
   width: auto;

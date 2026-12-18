@@ -1,3 +1,4 @@
+import { looseObjects, scatter } from '../loose.js'
 import * as T from 'three'
 import noise from '../noise.glsl?raw'
 import { rng } from '../alpine.js'
@@ -115,6 +116,73 @@ export function populate(root, course, mobile, elevation) {
   const batches = new Map(),
     cloth = []
   const temp = new T.Object3D()
+  const loose = looseObjects()
+  // Keep pieces in the original batches. Only the impacted instances change.
+  const normal = new T.Vector3(),
+    up = new T.Vector3(0, 1, 0)
+  const align = new T.Quaternion(),
+    fragment = new T.Matrix4()
+  function breakable(x, s, w, h, side, base = 0, boardBase) {
+    const parts = []
+    const rigid = side != null
+    loose.register({
+      x,
+      s,
+      w,
+      h,
+      side,
+      base,
+      boardBase,
+      draw(t, direction, power) {
+        // The painted arrows and fittings travel with their half of the plank.
+        for (const [piece, group] of parts.entries()) {
+          if (!group) continue
+          if (t) {
+            const { dx, ds, lift, spin } = scatter(t, direction, power, piece)
+            const elements = group[0].matrix.elements
+            const ox = elements[12],
+              oy = elements[13],
+              oz = elements[14]
+            const u = ox + dx,
+              z = -oz + ds,
+              settle = 1 - (1 - t) ** 4
+            const ground = z > course.length ? course.iceY : course.height(u, z)
+            temp.position.set(u, oy + lift + (ground + (rigid ? 0.07 : w * 0.45) - oy) * settle, -z)
+            temp.scale.setScalar(1)
+            if (rigid) {
+              normal
+                .set(
+                  course.height(u - 0.5, z) - course.height(u + 0.5, z),
+                  1,
+                  course.height(u, z + 0.5) - course.height(u, z - 0.5),
+                )
+                .normalize()
+              normal.lerp(up, z >= course.length ? 1 : 1 - settle).normalize()
+              align.setFromUnitVectors(up, normal)
+              temp.rotation.set(-Math.PI * 0.5 * Math.min(1, t * 2.4), spin, 0, 'YXZ')
+              temp.quaternion.premultiply(align)
+            } else temp.rotation.set(spin, spin * 0.5, 0, 'XYZ')
+            temp.updateMatrix()
+            temp.matrix.multiply(fragment.makeTranslation(-ox, -oy, -oz))
+          }
+          for (const { mesh, index, matrix, fabric } of group) {
+            if (fabric) {
+              if (t) fabric.matrix.copy(temp.matrix)
+              else fabric.matrix.identity()
+              fabric.matrixWorldNeedsUpdate = true
+              continue
+            }
+            mesh.setMatrixAt(index, t ? fragment.multiplyMatrices(temp.matrix, matrix) : matrix)
+            mesh.instanceMatrix.needsUpdate = true
+          }
+        }
+      },
+    })
+    return (instance, piece = 0) => {
+      instance.piece = piece
+      ;(parts[piece] ??= []).push(instance)
+    }
+  }
   // Group the world along the fall line for shadow and view frustum culling.
   function add(g, color, x, y, s, w, h, d, rx = 0, ry = 0, rz = 0) {
     const span = fine.has(g) ? 24 : 96
@@ -123,9 +191,11 @@ export function populate(root, course, mobile, elevation) {
     if (!batches.has(key)) batches.set(key, { g, start, span, instances: [] })
     temp.position.set(x, y, -s)
     temp.scale.set(w, h, d)
-    temp.rotation.set(rx, ry, rz)
+    temp.rotation.set(rx, ry, rz, 'XYZ')
     temp.updateMatrix()
-    batches.get(key).instances.push([temp.matrix.clone(), new T.Color(color)])
+    const instance = { matrix: temp.matrix.clone(), color: new T.Color(color) }
+    batches.get(key).instances.push(instance)
+    return instance
   }
   const box = (...args) => add(cube, ...args)
   function cabin(o) {
@@ -198,7 +268,7 @@ export function populate(root, course, mobile, elevation) {
     const y = course.height(x, s)
     if (type === 'cabin') cabin(o)
     if (type === 'rock') add(boulder, 0xffffff, x, y, s, r, h / 0.92, r, 0, random() * 6.28)
-    if (type === 'pine') {
+    if (type === 'pine' && !o.bridge) {
       const width = h * (0.74 + 0.14 * sin(x + s))
       add(trunk, 0xffffff, x, y, s, r / 0.042, h, r / 0.042)
       add(pine, 0xffffff, x, y, s, width, h, width, 0, random() * 6.28)
@@ -263,9 +333,12 @@ export function populate(root, course, mobile, elevation) {
       const u = x + side * (w * 0.5 - 0.12)
       for (let a = s; a < end; a += 4) {
         const h = course.height(x, a)
-        add(pole, post, u, h - 0.56, a, 0.38, 2.2, 0.38)
-        for (const t of [0.27, 0.34, 0.41]) add(pole, 0xc18f5b, u, h + t, a, 0.43, 0.068, 0.43)
-        add(pole, white, u, h + 0.551, a, 0.42, 0.09, 0.42)
+        // Only the cap and exposed top snap off. Keep the piling underneath.
+        const part = breakable(u, a, 0.215, 0.6, 0)
+        add(pole, post, u, h - 0.83, a, 0.38, 1.66, 0.38)
+        part(add(pole, post, u, h + 0.27, a, 0.38, 0.54, 0.38))
+        for (const t of [0.27, 0.34, 0.41]) part(add(pole, 0xc18f5b, u, h + t, a, 0.43, 0.068, 0.43))
+        part(add(pole, white, u, h + 0.551, a, 0.42, 0.09, 0.42))
       }
     }
   }
@@ -273,8 +346,9 @@ export function populate(root, course, mobile, elevation) {
     for (let s = 0; s < course.length; s += 21) {
       const x = side * course.width
       const y = course.height(x, s)
-      add(pole, slate, x, y + 0.89, s, 0.095, 1.99, 0.095)
-      add(pole, red, x, y + 1.76, s, 0.11, 0.62, 0.11)
+      const part = breakable(x, s, 0.07, 2.07, side * 0.1)
+      part(add(pole, slate, x, y + 0.89, s, 0.095, 1.99, 0.095))
+      part(add(pole, red, x, y + 1.76, s, 0.11, 0.62, 0.11), 1)
     }
     for (const [x, s] of [
       [22, 0],
@@ -284,12 +358,18 @@ export function populate(root, course, mobile, elevation) {
       [36, course.length - 1],
     ]) {
       const y = course.height(x * side, s)
-      add(pole, slate, side * x, y + 2.25, s, 0.15, 4.6, 0.15)
-      cloth.push(flutter(root, side * x, y + 3.95, s, 2.7, 1.14, { color: red }))
+      const part = breakable(side * x, s, 0.08, 4.55, 2.7, 0, 3.38)
+      part(add(pole, slate, side * x, y + 1.1, s, 0.15, 2.3, 0.15))
+      part(add(pole, slate, side * x, y + 3.4, s, 0.15, 2.3, 0.15), 1)
+      const fabric = new T.Group()
+      fabric.matrixAutoUpdate = false
+      root.add(fabric)
+      part({ fabric }, 1)
+      cloth.push(flutter(fabric, side * x, y + 3.95, s, 2.7, 1.14, { color: red }))
     }
   }
-  pennants(course, add, pole, box)
-  const updateGlades = gladeProps(root, course, box, mobile)
+  pennants(course, add, pole, box, breakable)
+  const updateGlades = gladeProps(root, course, box, mobile, breakable, (...args) => add(boards, ...args))
   const updateDust = spindrift(root, course, mobile)
   const updateSteam = steam(root, course)
   const updateRace = raceProps(root, course, (material) => clearSightline(material, rider))
@@ -305,7 +385,7 @@ export function populate(root, course, mobile, elevation) {
   ])
   const sightline = (material) => clearSightline(material, rider)
   const detail = miniatures(course, add, box, materials, sightline, time)
-  banks(course, { add, materials, sightline, mobile, elevation, fine, boulder, boards, pole })
+  banks(course, { add, breakable, materials, sightline, mobile, elevation, fine, boulder, boards, pole })
   // Keep long sightlines intact for windows, gates and shoreline supports.
   // Re-evaluate the compact foreground batches for each split-screen view.
   const near = []
@@ -314,7 +394,12 @@ export function populate(root, course, mobile, elevation) {
     const mesh = new T.InstancedMesh(g, mat, instances.length)
     if (g === pine) mesh.customDepthMaterial = depth
     if (g === boulder) mesh.customDepthMaterial = rockDepth
-    instances.forEach(([matrix, color], i) => {
+    instances.forEach((part, i) => {
+      const { matrix, color } = part
+      if (part.piece != null) {
+        part.mesh = mesh
+        part.index = i
+      }
       mesh.setMatrixAt(i, matrix)
       if (mat === wall || mat === cladding || mat === glass || detail.materials.has(mat))
         mesh.setColorAt(i, color)
@@ -330,6 +415,7 @@ export function populate(root, course, mobile, elevation) {
       mesh.visible = s > start - range && s < start + span + Math.min(range, 34)
     rider.value.set(x, y + 0.85, -s)
     time.value = seconds
+    loose.update(seconds, riders ?? [])
     updateGlades(s, seconds, riders)
     updateDust?.(s, seconds)
     updateSteam?.(s, seconds)

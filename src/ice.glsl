@@ -40,6 +40,8 @@ if(quality>1.5&&detail>.01){
   outgoingLight+=vec3(.85,.96,1.)*spark*detail*(.28+sunlit*1.7)*(1.-.48*night);
 }
 
+// Use the shadowed direct light so sun breaks follow the actual canopy.
+outgoingLight*=mix(vec3(1.),mix(vec3(.85,.94,1.05),vec3(1.065,1.,.918),sunlit),isWild*(1.-night));
 // The sunlit snow is almost white after the highlight rolloff. Apply the
 // cavity shadow here so packed snow retains its relief even in full sun.
 outgoingLight*=1.-vec3(.56,.42,.28)*compact-.48*wall*sunlit+.12*rim;

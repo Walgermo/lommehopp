@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { readCamera, skiView } from '../ski-camera.js'
 import { makeLens } from '../lens.js'
 import { tiers } from '../graphics.js'
 import { storage } from '../storage.js'
@@ -9,7 +10,8 @@ import { waterline } from './buoyancy.js'
 import { drift } from './waves.js'
 import { createIce } from './ice.js'
 import { createWater } from './water.js'
-import { boardingX, cableway, createDrop, dropFrame } from '../drop.js'
+import { villageLift } from '../crossing.js'
+import { boardingX, cableway, crossingLift, createDrop, dropFrame } from '../drop.js'
 
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -36,11 +38,12 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
   const mobile = matchMedia('(pointer: coarse)').matches || innerWidth < 760
   const profile = tiers.indexOf(storage.getItem('graphics'))
   const tier = profile >= 0 ? profile : mobile || navigator.hardwareConcurrency <= 4 ? 0 : 1
-  const close = storage.getItem('camera') !== 'wide'
+  let cameraMode = readCamera()
   const shutter = storage.getItem('shutter')
   const blur = shutter === 'yes' || (!mobile && shutter !== 'no')
   // The lens owns render targets. Reuse them when voting in a new mountain.
   const drops = [createDrop(scene)]
+  const crossing = crossingLift(scene, villageLift)
   const subject = new T.Vector3()
   const lens = makeLens(renderer, mobile, { height: (x, s) => course.height(x, s) })
   const lamp = { visible: false }
@@ -104,6 +107,12 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     renderer.setViewport(0, 0, innerWidth, innerHeight)
   }
   function draw(state, focusId, mode, clip, shift = false, index = 0) {
+    // A shared finish replay uses the full canvas between split draws.
+    if (split && clip) {
+      split = false
+      setFilm(film)
+      resize()
+    }
     const { cam, tagNodes, lastId, lastTime, previous } = views[index]
     let { heading, bank, grade, soar, railShot } = views[index]
     const width = split ? innerWidth / 2 : innerWidth
@@ -116,11 +125,13 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     const wet = r.finish != null,
       age = wet ? time - r.finish / 1000 : 0
     const s = wet ? r.finishS + drift(r, age) : r.s
+    const close = cameraMode !== 'wide'
     const far = ratio < 0.8
     const preview = mode === 'entry' || mode === 'lobby'
     const scout = preview && (state.shot === 'ridge' || state.shot === 'finish')
     const portrait = preview && width <= 820 && ratio <= 1
     const launch = scout ? null : preview ? dropFrame(0, 3, reduced.matches) : state.launch
+    crossing(s, time, course.height, reduced.matches)
     line.structure.visible = !scout && s < 65
     const fast = r.joints ? 0 : T.MathUtils.smoothstep(r.v, 9, 34)
     const cut = r.id !== lastId || Math.abs(s - previous) > 7 || time < lastTime - 0.12
@@ -355,23 +366,36 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
         innerHeight,
       )
     else if (bias) cam.setViewOffset(innerWidth, innerHeight, innerWidth * bias, 0, innerWidth, innerHeight)
+    const first = cameraMode === 'first' && mode === 'race' && !clip && !state.coverage &&
+      !launch && !wet && !r.fall && !r.joints && (split || r.id === ownId())
+    if (first) {
+      const yaw = r.yaw ?? Math.atan2(r.vx, max(2, r.v))
+      skiView(cam, x, y, s, yaw, r.tilt, -Math.atan(grade), heading / 0.62, bank, fast, reduced.matches)
+    }
     cam.updateProjectionMatrix()
     if (scout) world.update(area, time, 0, course.height(0, area), [], index)
     else world.update(s, time, x, y, riders, index, state.spill)
-    models.update(visible, slides, time, r.id, split ? 'left' : ownId(), state.looks)
+    models.update(visible, slides, time, r.id, split ? 'left' : ownId(), state.looks, first)
     water.update(riders, time, renderer, cam)
     const moving = !state.coverage && !cut && !reduced.matches && !wet && !preview && !clip && mode === 'race'
+    const surface = moving && !split && s < course.length ? course.surface(x, s) : null
     const focal = launch ? visible[riders.indexOf(r)] : r
-    lens(scene, cam, scout ? subject.copy(target) : subject.set(focal.x, focal.y, -s), time, !split && blur && moving ? fast : 0, {
+    if (first) cam.getWorldDirection(subject).multiplyScalar(9).add(cam.position)
+    else if (scout) subject.copy(target)
+    else subject.set(focal.x, focal.y, -s)
+    const motion = !split && blur && moving ? fast * (first ? 0.46 : 1) : 0
+    lens(scene, cam, subject, time, motion, {
       tier: split ? 0 : tier,
       tunnelSpeed: moving && !r.fall ? r.v : 0,
+      firstPerson: first,
+      sprayRider: surface === 'snow' || surface === 'powder' ? r : null,
       fjordFilm: film && tier > 0,
       lamp,
       sun: world.sun,
       sky: world.sky,
       windTime: time,
       clock: time,
-      macro: wet || preview ? 0.005 : 0.017,
+      macro: first ? 0 : wet || preview ? 0.005 : 0.017,
       splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
     })
     let used = 0
@@ -408,6 +432,12 @@ export function makeView(canvas, tags, ownId = () => 'preview') {
     setCourse,
     draw,
     drawSplit,
+    get camera() {
+      return cameraMode
+    },
+    set camera(value) {
+      cameraMode = value
+    },
     get film() {
       return film
     },

@@ -3,6 +3,7 @@ import './drop.css'
 import { setupProfile } from './profile.js'
 import { modeHelp } from './mode-help.js'
 import { cmToEdge, timingPhase, timingResult } from './timing.js'
+import { cycleCamera, cameraLabels } from './ski-camera.js'
 import { storage, sessionOnly } from './storage.js'
 import { replayShot, cameras } from './replay-camera.js'
 import { jumpReplay } from './jump-replay.js'
@@ -101,10 +102,10 @@ if (__RUSH_ENABLED__) {
   link.href = '/fjordrush.html'
   const picker = $('pickerRush')
   picker.dataset.href = link.getAttribute('href')
-  picker.prepend(link.querySelector('svg').cloneNode(true))
+  picker.querySelector('strong').prepend(link.querySelector('svg').cloneNode(true))
   picker.hidden = false
   link.removeAttribute('aria-disabled')
-  link.querySelector('.coming').textContent = 'Beta'
+  link.querySelector('.coming').remove()
 }
 modes.find((link) => link.dataset.sport === (free ? 'tur' : sport)).setAttribute('aria-current', 'page')
 if (free || jump) $('modeHelp').innerHTML = modeHelp(jump, free && !endless)
@@ -201,8 +202,6 @@ function setSound() {
   const silentPark = !sound.enabled && (sessionOnly('sound') || silentHandoff)
   $('parkLink').href = '/triksparken.html' + (silentPark ? '#fortsett-stille' : '')
   document.querySelector('[data-preview=triksparken]').dataset.href = $('parkLink').getAttribute('href')
-  document.querySelector('[data-leaders=park]').dataset.href =
-    '/triksparken.html#toppliste' + (silentPark ? '-stille' : '')
   $('audio').dataset.enabled = String(sound.enabled)
   for (const button of [$('audio'), $('modeSound')]) {
     button.querySelector('use').setAttribute('href', sound.enabled ? '#speaker' : '#silent')
@@ -381,7 +380,7 @@ function updateOptions() {
   $('music').querySelector('span').textContent = tr('Musikk · ') + (sound.music ? tr('På') : tr('Av'))
   $('music').setAttribute('aria-pressed', String(sound.music))
   $('rideVolume').disabled = !sound.music
-  $('chase').querySelector('span').textContent = tr('Kamera · ') + (scene.settings.near ? tr('Nært') : tr('Oversikt'))
+  $('chase').querySelector('span').textContent = tr('Kamera · ') + tr(cameraLabels[scene.settings.camera])
   $('voices').querySelector('span').textContent = tr('Rop ved fall · ') + (sound.voices ? tr('På') : tr('Av'))
   $('voices').setAttribute('aria-pressed', String(sound.voices))
   $('motion').querySelector('span').textContent = tr('Fartsuskarphet · ') + (scene.settings.blur ? tr('På') : tr('Av'))
@@ -392,8 +391,7 @@ $('voices').onclick = () => {
   updateOptions()
 }
 $('chase').onclick = () => {
-  scene.settings.near = !scene.settings.near
-  storage.setItem('camera', scene.settings.near ? 'near' : 'wide')
+  scene.settings.camera = cycleCamera(scene.settings.camera)
   updateOptions()
 }
 $('motion').onclick = () => {
@@ -867,8 +865,7 @@ $('results').oncancel = (e) => {
   e.preventDefault()
   reset()
 }
-let activeBoard = currentBoard,
-  boardMode = 'normal',
+let boardMode = 'normal',
   fallDetails = null
 function setBoard(type, period = 'day') {
   boardMode = type
@@ -880,7 +877,7 @@ function setBoard(type, period = 'day') {
         ? tr('Tidligere hopp mangler stil- og vinddata.')
         : type === 'distance'
           ? tr('Lengste landede hopp per navn · Norsk tid')
-          : activeBoard.sport === 'race' ? tr('Beste tid per navn · Norsk tid') : tr('Beste poengsum per navn · Norsk tid')
+          : sport === 'race' ? tr('Beste tid per navn · Norsk tid') : tr('Beste poengsum per navn · Norsk tid')
   loadBoard(period)
 }
 for (const el of all('[data-board]'))
@@ -951,7 +948,6 @@ async function loadBoard(period) {
   const token = ++request,
     box = $('rows')
   all('[data-tab]').forEach((el) => el.setAttribute('aria-pressed', el.dataset.tab === period))
-  const { sport, competition, rankingQuery, fallQuery } = activeBoard
   mountainScope.hidden = sport !== 'tur' || boardMode === 'fall'
   const combined = !mountainScope.hidden && mountainScope.value === 'all'
   $('boardCourse').textContent =
@@ -959,7 +955,7 @@ async function loadBoard(period) {
       ? tr('Beste fall · Alle grener')
       : boardMode === 'legacy'
         ? tr('Hagehoppet · Tidligere lengderekorder')
-        : combined ? tr('Frikjøring') : activeBoard.course
+        : combined ? tr('Frikjøring') : currentBoard.course
   let query = combined ? '?sport=tur&scope=all' : rankingQuery
   if (boardMode === 'distance') query = (combined ? query : competition) + '&scoring=distance'
   else if (boardMode === 'fall') query = fallQuery
@@ -1022,11 +1018,9 @@ async function loadBoard(period) {
   }
 }
 all('[data-tab]').forEach((b) => (b.onclick = () => loadBoard(b.dataset.tab)))
-function openBoard(board) {
+function openBoard() {
   clear()
-  activeBoard = board
   selectedPeriod = undefined
-  const { sport } = board
   document.querySelector('[data-board=normal]').textContent =
     sport === 'jump' ? tr('Hoppoeng') : sport === 'race' ? tr('Fjellside') : tr('Frikjøring')
   document.querySelector('[data-board=legacy]').hidden = sport !== 'jump'
@@ -1036,9 +1030,7 @@ function openBoard(board) {
   $('board').scrollTop = 0
   setBoard(mode === 'result' && !$('crashScore').hidden ? 'fall' : 'normal')
 }
-$('leaders').onclick = $('ranking').onclick = () => openBoard(currentBoard)
-for (const button of all('[data-leaders]:not([data-leaders=park])'))
-  button.onclick = () => openBoard(boardFor(button.dataset.leaders, dailySeed()))
+$('leaders').onclick = $('ranking').onclick = openBoard
 $('fallRank').onclick = () => $('ranking').click()
 function refreshBoard() {
   showToday()

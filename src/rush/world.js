@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { horizon } from '../alpine.js'
 import { makeSky } from '../sky.js'
+import oldTracks from '../old-tracks.glsl?raw'
 import noise from '../noise.glsl?raw'
 import { createPicnic } from './picnic.js'
 import { createClementines } from './clementines.js'
@@ -42,7 +43,7 @@ function snow(bed, tier, { sections, glades }) {
       }`,
       )
     shader.fragmentShader =
-      'uniform vec4 glades[2];\n' + noise +
+      'uniform vec4 glades[2];\n' + noise + oldTracks +
       library +
       shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + frozenLight)
@@ -55,7 +56,8 @@ function snow(bed, tier, { sections, glades }) {
       float broad=fb3(p*vec2(.19,.34));
       vec3 crustField=valueNoiseD(p*vec2(1.7,4.1)+broad);
       float crust=crustField.x;
-      float dust=1.-smoothstep(.014,.08,max(length(dFdx(p)),length(dFdy(p))));
+      float footprint=max(length(dFdx(p)),length(dFdy(p)));
+      float dust=1.-smoothstep(.014,.08,footprint);
       vec3 grains=valueNoiseD(R*p*26.+crustField.x);
       float grit=grains.x;
       float ice=smoothstep(.14,.81,vColor.r+.25*(broad-.5));
@@ -123,6 +125,19 @@ function snow(bed, tier, { sections, glades }) {
         albedo=mix(albedo,vec3(.19,.36,.60),min(.81,max(0.,-level)*19.)*influence);
         shade+=min(.20,max(0.,level)*5.6)*influence;
       }
+      vec2 old=oldTracks(p,footprint,broad)*(1.-ice)*(1.-rock)*(1.-compressed)*max(0.,1.-bank);
+      albedo*=1.-vec3(.28,.21,.13)*old.x;
+      grooveNormal.x-=old.y;
+      // Transverse boards seen through a thin, polished layer of ice.
+      float span=abs(p.x-glades[1].z);
+      float along=-p.y-glades[1].w;
+      float cover=(1.-smoothstep(4.8,5.8,span))*(1.-smoothstep(11.9,13.,abs(along-12.)));
+      if(cover>0.){
+        float seam=(1.-smoothstep(.015,.052+footprint,abs(fract(along*.5+.5)-.5)))*(1.-smoothstep(.09,.35,footprint));
+        float grain=valueNoise(p*vec2(.61,13.));
+        vec3 plank=vec3(.39,.212,.109)*(.57+.23*crust+.32*grain+.28*broad-.64*seam);
+        albedo=mix(albedo,plank,cover*(.50+.29*smoothstep(3.,4.,span)));
+      }
       diffuseColor.rgb=albedo*shade;
       `,
         )
@@ -149,6 +164,13 @@ function snow(bed, tier, { sections, glades }) {
       #else
         outgoingLight+=vec3(.23,.30,.43)*(ice*.32+max(0.,grit-.84)*dust);
       #endif
+      float canopy=max(1.-smoothstep(25.,65.,abs(p.y+glades[0].w)),1.-smoothstep(98.,155.,abs(along)));
+      float sunPatch=smoothstep(.015,.27,reflectedLight.directDiffuse.g);
+      outgoingLight*=mix(vec3(1.),mix(vec3(.82,.93,1.06),vec3(1.08,1.,.9),sunPatch),canopy);
+      if(cover>0.){
+        float pools=pow(.5+.5*cos(along*.785398),3.);
+        outgoingLight=outgoingLight*(1.-.32*cover)+vec3(.21,.104,.029)*cover*pools;
+      }
       #include <opaque_fragment>`,
         )
   }

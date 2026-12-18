@@ -4,12 +4,25 @@ uniform sampler2D frame,deviceDepth,mist,gain;
 uniform mat4 backProject;
 uniform vec2 resolution,subject,movement;
 uniform vec3 sunUV,weather;
+uniform vec4 edgeSpray;
 uniform float exposure,tunnel,aspect,quality,aperture,focal,focusDepth,splash,clock,night;
 uniform bool fjordFilm;
 varying vec2 tex;
 float linearDepth(float z){return .08/(1.-z*(1.-.08/5700.));}
 float getD(vec2 uv){return linearDepth(texture2D(deviceDepth,uv).x);}
 float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
+// Two depths of airborne grains, rising from the lower corners and
+// fanning out past the lens. Only evaluate inside an active edge burst.
+float snowGrains(vec2 p,float scale,float offset){
+  vec2 grid=p*scale+offset;
+  vec2 id=floor(grid);
+  float seed=hash(id);
+  vec2 q=fract(grid)-.5-.56*(fract(vec2(seed*7.3,seed*19.7))-.5);
+  q.x-=q.y*.33;
+  q.y*=.66;
+  float radius=.055+.063*fract(seed*31.);
+  return smoothstep(.58,.86,seed)*(1.-smoothstep(radius*.32,radius*1.5,length(q)));
+}
 float aoPair(vec2 uv,vec2 delta,float d,float r){
   vec2 h=d-vec2(getD(uv+delta),getD(uv-delta));
   vec2 w=1.-smoothstep(vec2(r*.72),vec2(r*2.2),abs(h));
@@ -85,6 +98,18 @@ void main(){
       col+=sun*(vec3(.33,.213,.09)*exp(-19.*length(xy))+vec3(.014,.052,.042)*exp(-310.*dot(ghost,ghost)));
     }
     col*=texture2D(gain,vec2(.5)).r*2.;
+    float spray=tex.x<.5?edgeSpray.x:edgeSpray.y;
+    if(spray>.005 && abs(clip.x)>.6 && tex.y<.62){
+      float t=edgeSpray.z;
+      float lift=t*(.75-.47*t);
+      float fan=smoothstep(.60,.97,abs(clip.x))*(1.-smoothstep(.04+lift,.32+lift,tex.y));
+      vec2 p=vec2(abs(clip.x)*.5*aspect,tex.y);
+      float offset=edgeSpray.w+sign(clip.x)*73.;
+      float grains=snowGrains(p-vec2(.12*t,lift),23.,offset)
+                  +.71*snowGrains(p-vec2(.21*t,1.39*lift),41.,offset+19.);
+      vec3 ice=mix(vec3(.94,.98,1.),vec3(.34,.46,.63),night);
+      col=mix(col,ice,spray*fan*min(1.,grains));
+    }
     if(splash>.005 && length(clip)>.68){
       vec2 uv=tex*ratio*13.;
       vec2 id=floor(uv);

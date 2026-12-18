@@ -48,7 +48,7 @@
       </div>
     </header>
     <section id="intro">
-      <b>Beta &nbsp; / &nbsp; 2–12 spillere</b>
+      <b>2–12 spillere</b>
       <h1>Fjord<span>rush</span></h1>
       <p>Førstemann i fjorden. Uansett hvordan.</p>
       <div id="scout" role="group" aria-label="Se løypa">
@@ -192,11 +192,26 @@
       <h2 id="winner"></h2>
       <p id="splitGap"></p>
       <ol id="standings"></ol>
-      <button class="primary" id="rematch">Revansj</button>
+      <div id="splitScores"></div>
+      <div class="line">
+        <button class="primary" id="rematch">Revansj</button>
+        <button id="splitReplay" hidden>Reprise</button>
+      </div>
       <a class="back" href="/fjordrush.html">Tilbake til Fjordrush</a>
     </section>
     <div id="count" class="start-count" role="status" hidden></div>
     <button id="joinNow" hidden>Bli med i løpet</button>
+    <dialog id="recap" aria-label="Løpet i tall">
+      <button type="button" aria-keyshortcuts="Escape Space" autofocus>
+        <span></span><svg><use href="#go" /></svg>
+      </button>
+      <div class="recap-caption" role="status" hidden><b>Reprise</b><strong></strong></div>
+      <div class="recap-board" role="status" hidden>
+        <h2></h2>
+        <table></table>
+      </div>
+      <i aria-hidden="true"></i>
+    </dialog>
     <div id="podium" hidden></div>
     <div id="atlas" hidden></div>
     <button id="replay" hidden></button>
@@ -216,6 +231,7 @@
       <p><b>Klokka fortsetter mens menyen er åpen.</b></p>
       <button class="primary" id="resume">Fortsett</button>
       <button id="restartSplit" hidden>Start på nytt</button>
+      <button id="rushCamera" aria-keyshortcuts="c"></button>
       <button id="film" aria-pressed="true">Filmatisk farge</button>
       <button id="copyRoom">Kopier romlenke</button>
       <button id="leave">Forlat rommet</button>

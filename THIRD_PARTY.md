@@ -25,6 +25,8 @@ These recordings were released under [CC0 1.0](https://creativecommons.org/publi
 
 | Files under `public/` | Recordings |
 | --- | --- |
+| `fall/splash.mp3` | [nilbul, Water splash](https://freesound.org/people/nilbul/sounds/404829/) |
+| `fall/plunge.mp3` | [Kraftaggregat, Rocks Thrown in Water](https://freesound.org/people/Kraftaggregat/sounds/737644/) |
 | `voss.mp3` | [Lydmakeren, Alpine ski POV, Vossestrand](https://freesound.org/people/Lydmakeren/sounds/567839/) |
 | `fall/contacts.mp3` | [Craig Smith, Body falls in hard snow](https://freesound.org/people/craigsmith/sounds/675895/), [Elements-Library, Hard Impact on Snow](https://freesound.org/people/Elements-Library/sounds/683786/), bajko’s [snowball hit 03](https://freesound.org/people/bajko/sounds/378058/) and [snowball hit 02](https://freesound.org/people/bajko/sounds/378059/) |
 | `fall/snow*.mp3` | [IgnasD, Walking on snow sound](https://opengameart.org/content/walking-on-snow-sound) |

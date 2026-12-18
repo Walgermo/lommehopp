@@ -1,6 +1,7 @@
 import { METRE } from '../physics.js'
 import { decimal, t } from '../i18n.js'
 import { recordHeat } from './rivalry.js'
+import { duration, scoreTable } from './recap.js'
 import './podium.css'
 
 function awards() {
@@ -14,16 +15,6 @@ function awards() {
   ['rocks', t('Steinsamleren'), t('Flest steintreff'), (n) => n + t(' treff')],
   ['style', t('Stilisten'), t('Best stil'), (n) => n + ' p'],
   ]
-}
-function duration(ms) {
-  const n = Math.round(ms)
-  return (
-    Math.floor(n / 60000) +
-    ':' +
-    String(Math.floor(n / 1000) % 60).padStart(2, '0') +
-    decimal +
-    String(n % 1000).padStart(3, '0')
-  )
 }
 function el(tag, text, cls) {
   const node = document.createElement(tag)
@@ -179,6 +170,7 @@ export function createPodium(container, { vote, replay, save, ready, rematch }) 
       table.append(el('p', t('Innbyrdes seire på denne enheten · dine står først.')))
     const tabs = [
       [t('Resultat'), table],
+      [t('Poeng'), scoreTable(ranked, myId)],
       [t('Kåringer'), showAwards(ranked)],
     ]
     if (clips.length) tabs.push([t('Reprise'), showClips(clips, replay, save)])
@@ -234,6 +226,7 @@ export function createPodium(container, { vote, replay, save, ready, rematch }) 
   return {
     update,
     dispose() {
+      lastRound = undefined
       container.replaceChildren()
     },
   }

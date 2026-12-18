@@ -1,3 +1,4 @@
+import { cabinX } from './crossing.js'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -117,13 +118,14 @@ function makePuff() {
 
 // A fixed, slightly sagging crossbeam between two pylons outside the start
 // lanes. The footings follow the actual hillside, even on the banked start.
-export function cableway(scene, height, span, length) {
-  const base = height(0, 0)
+export function cableway(scene, height, span, length, station = 0) {
+  const base = height(0, station) + (station ? 3.5 : 0)
   const rise = (x) => 0.38 * (x / span) ** 2
   const top = base + 7.82 + rise(span)
   const steel = new T.MeshStandardMaterial({ color: 0x394b60, roughness: 0.68 })
   const paint = new T.MeshStandardMaterial({ color: 0xc32f1e })
   const structure = new T.Group()
+  structure.position.z = -station
   scene.add(structure)
   function add(geometry, material, x, y) {
     const mesh = new T.Mesh(geometry, material)
@@ -132,7 +134,7 @@ export function cableway(scene, height, span, length) {
     structure.add(mesh)
   }
   for (const x of [-span, span]) {
-    const foot = height(x, 0) - 0.55
+    const foot = Math.min(top - 1, height(x, station) - 0.55)
     add(new T.CylinderGeometry(0.12, 0.23, top - foot, 10), steel, x, (top + foot) / 2)
     add(new T.CylinderGeometry(0.32, 0.4, 1.85, 10), paint, x, foot + 0.92)
     add(new T.BoxGeometry(0.88, 0.21, 0.46), steel, x, top - 0.08)
@@ -145,6 +147,7 @@ export function cableway(scene, height, span, length) {
     return new T.Vector3(x, base + 7.82 + rise(x), 0)
   })
   add(new T.TubeGeometry(new T.CatmullRomCurve3(points), 32, 0.04, 6), steel, 0, 0)
+  if (!length) return { base, rise, structure }
   // Continue down the flank from the outside pylon towards the finish.
   // Keep the return line clear of the start lanes, including packed races.
   const descent = [points.at(-1)]
@@ -159,6 +162,44 @@ export function cableway(scene, height, span, length) {
   }
   add(new T.TubeGeometry(new T.CatmullRomCurve3(descent), Math.ceil(length / 2), 0.029, 5), steel, 0, 0)
   return { base, rise, structure }
+}
+
+// Use the same suspension and cabin as the start, without the drop tray.
+// Mount once per scene and share the loaded geometry and shadow materials.
+export function crossingLift(scene, line) {
+  let terrain, cable
+  const cars = new T.Group()
+  scene.add(cars)
+  template ??= loadCar()
+  template.then((asset) => {
+    for (let i = 0; i < 2 * line.span / line.spacing; i++) {
+      const car = asset.children[2].clone()
+      car.traverse((m) => { if (m.isMesh) m.castShadow = true })
+      cars.add(car)
+    }
+  })
+  return (s, seconds, height, still) => {
+    const active = s > line.s - 160 && s < line.s + 60
+    cars.visible = active
+    if (cable) cable.structure.visible = active
+    if (!active) return
+    if (terrain !== height) {
+      if (cable) {
+        cable.structure.removeFromParent()
+        cable.structure.traverse((m) => {
+          m.geometry?.dispose()
+          m.material?.dispose()
+        })
+      }
+      terrain = height
+      cable = cableway(scene, height, line.span, 0, line.s)
+    }
+    cars.children.forEach((car, i) => {
+      const x = cabinX(line, still ? 1 : seconds, i)
+      car.position.set(x, cable.base + 4.92 + cable.rise(x), -line.s)
+      car.rotation.z = still ? 0 : .018 * Math.sin(seconds * 2 + i)
+    })
+  }
 }
 
 export function createDrop(scene) {

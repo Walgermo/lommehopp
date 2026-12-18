@@ -1,5 +1,6 @@
 import { frameShowcase } from './showcase.js'
 import { positionReplay } from './replay-camera.js'
+import { readCamera, skiView } from './ski-camera.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
@@ -16,7 +17,8 @@ import * as T from 'three'
 import { horizon, piste } from './alpine.js'
 import { summit } from './summit.js'
 import { scenery, raceKit } from './forest.js'
-import { boardingX, cableway, createDrop, dropFrame, dropTail } from './drop.js'
+import { forestLift } from './crossing.js'
+import { boardingX, cableway, crossingLift, createDrop, dropFrame, dropTail } from './drop.js'
 import { createJumper } from './jumper.js'
 import { collision, beginFall } from './fall.js'
 import { jumpField, EDGE, HILL } from './jump.js'
@@ -41,7 +43,7 @@ export function makeScene(canvas, jump = false, mountain) {
   })
   const lens = makeLens(renderer, mobile, terrain)
   const settings = {
-    near: storage.getItem('camera') !== 'wide',
+    camera: readCamera(),
     blur:
       storage.getItem('shutter') === 'yes' ||
       (!mobile && !reduced.matches && storage.getItem('shutter') !== 'no'),
@@ -166,6 +168,7 @@ export function makeScene(canvas, jump = false, mountain) {
   scene.add(jumper.root)
   const gondola = jump ? null : createDrop(scene)
   const line = jump ? null : cableway(scene, height, 13.8, Math.min(LENGTH, 840))
+  const crossing = jump || mountain ? null : crossingLift(scene, forestLift)
   const shoots = jump || alpine ? null : lowBranches(scene, mobile, terrain)
   const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
   const imprint = tracks(parts, nx, ny, terrain),
@@ -218,6 +221,7 @@ export function makeScene(canvas, jump = false, mountain) {
     imprint(r, frames, extra)
     spray.update(frames, r, extra, canvas.height, contact?.hit, ready ? time : null, orbit)
     const { x, y, s, yaw, air, lean, pitch, roll, tick, shock } = r
+    crossing?.(s, tick / 120 + extra, height, reduced.matches)
     const portrait = camera.aspect < 0.85
     const ground = height(x, s)
     // The gondola shot already moves into the chase view. Pulling back to
@@ -342,7 +346,7 @@ export function makeScene(canvas, jump = false, mountain) {
     const nearX = -x
     // A finite, exponentially damped history follows the slope, not each bump.
     // Sample simulation time so replay seeks and uneven frame rates agree.
-    const close = settings.near && !jump
+    const close = settings.camera !== 'wide' && !jump
     let heading = yaw,
       bank = lean,
       velocity = r.v
@@ -614,6 +618,15 @@ export function makeScene(canvas, jump = false, mountain) {
       camera.fov += ((portrait ? 58 : 52) - camera.fov) * blend
       camera.updateProjectionMatrix()
     }
+    const first = settings.camera === 'first' && chasing && mode === 'run' &&
+      !launch && !demo && !tumble && !crash && !won && !photo
+    // Keep the near plane close to read steep snow banks and the ski tip.
+    jumper.skiOnly(first)
+    if (first) {
+      const grade = Math.atan2(fallLine - ground, look)
+      skiView(camera, x, skiY, s, yaw, skiPitch, grade, heading, bank, fast, reduced.matches)
+      camera.updateProjectionMatrix()
+    }
     dome.position.copy(camera.position)
     const weatherTime = reduced.matches
       ? 0
@@ -647,6 +660,8 @@ export function makeScene(canvas, jump = false, mountain) {
       weatherTime,
       tier,
       x,
+      r,
+      tick / 120 + extra,
     )
     const head =
       r.slide && (mode === 'run' || mode === 'coast')
@@ -656,24 +671,27 @@ export function makeScene(canvas, jump = false, mountain) {
     shoots?.(r, hard ? post / 3 : post)
     flags(weatherTime)
     if (scaleProps) scaleProps.visible = s < 6
+    if (first) camera.getWorldDirection(focus).multiplyScalar(9).add(camera.position)
     lens(
       scene,
       camera,
       focus,
       time,
       settings.blur && !ready && !result && !shot && !reduced.matches
-        ? (tumble?.physics ? 0.12 : jump ? 0.47 : 1) * fast * (1 - cut)
+        ? (tumble?.physics ? 0.12 : jump ? 0.47 : first ? 0.46 : 1) * fast * (1 - cut)
         : 0,
       {
         tier,
         tunnelSpeed: !jump && mode === 'run' && !replay && !tumble ? velocity : 0,
+        firstPerson: first,
+        sprayRider: chasing && mode === 'run' && !demo && !launch && !tumble && !crash && !won && !photo && !reduced.matches ? r : null,
         sun,
         lamp,
         sky: skyUniforms,
         windTime: weatherTime,
         clock: tick / 120 + post,
         paused,
-        macro: demo ? 0.007 : paused ? 0.042 : mounted
+        macro: first ? 0 : demo ? 0.007 : paused ? 0.042 : mounted
           ? 0.004
           : macro
             ? 0.018

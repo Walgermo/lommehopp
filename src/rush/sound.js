@@ -1,5 +1,6 @@
+import { villageLift } from '../crossing.js'
+import { shelterAt } from './bridge.js'
 import { grindEnergy } from './workbench.js'
-import { SURFACE_DELAY } from './buoyancy.js'
 import { createSkiMix, filter, skiPressure } from '../ski-sound.js'
 import { storage } from '../storage.js'
 import { slideMusicLevel, snowMixer } from '../sluff-sound.js'
@@ -106,6 +107,8 @@ export function createSound() {
     slide = snowMixer(ctx, bus, noise, ski.snow, () => ski.snowLoop)
     load('field')
     load('contacts')
+    load('splash')
+    load('plunge')
     if (voices) for (const voice of ['cry', 'yell', 'puff']) for (const take of [1, 2]) load(voice + take)
   }
 
@@ -188,16 +191,16 @@ export function createSound() {
     })
   }
 
-  function splash(side, strength) {
-    // Soft bubbles as the mould breaks the surface again.
-    hit(286, 584, 0.06 * strength, 0.1, side, SURFACE_DELAY + 0.18)
-    hit(364, 730, 0.04 * strength, 0.08, side, SURFACE_DELAY + 0.26)
-    hit(146 + random() * 24, 49, 0.39 * strength, 0.57, side)
-    hit(820, 145, 1.6 * strength, 1.22, side, 0, noise)
-    hit(4300, 950, 0.52 * strength, 1.8, side, 0.085, noise)
-    for (let i = 0; i < (strength > 0.5 ? 10 : 3); i++) {
-      const hz = 180 + random() * 390
-      hit(hz, hz * 1.82, 0.044 * strength, 0.08, side + random() * 0.3 - 0.15, 0.135 + random() * 0.54)
+  function splash(side, strength, force) {
+    // Keep the first transient on contact, then let the recorded water decay.
+    const heavy = force >= 0.52
+    const take = (heavy ? samples.plunge : samples.splash) ?? samples.splash ?? samples.plunge
+    if (take) {
+      strike(take, strength * (take === samples.plunge ? 0.84 : 1.28), side, 0, 1.12 - force * 0.22 + random() * 0.07)
+    } else {
+      // A short, unpitched wash if the sound files have not arrived.
+      hit(1000, 740, 1.2 * strength, 0.54, side, 0, noise)
+      hit(4100, 2700, 0.44 * strength, 0.87, side, 0.036, noise)
     }
   }
 
@@ -218,14 +221,16 @@ export function createSound() {
     const contact = moving && !airborne && !me.skim
     const skiLoad = surface === 'dock' ? 0.42 : skiPressure(me)
     const pressure = contact && !me.grind && !me.onDeck && !me.support?.deck ? (me.fall ? 0.15 : skiLoad) : 0
+    const shelter = shelterAt(course.glades?.[1], me.x, me.s)
+    ski.lift(villageLift, me.x, me.s, state.time)
     const exposure = me.grind ? 0.24 : me.draft ? 0 : me.s < 600 || offshore ? 1 : 0.46
-    ski.motion(lastLanding, velocity, pressure, deep, hard, me.lean, 1, me.s, airborne, undefined, exposure)
+    ski.motion(lastLanding, velocity, pressure, deep, hard, me.lean, 1, me.s, airborne, undefined, exposure, shelter)
     // Keep the sheltered helmet sound. Bring up the hiss at the edge
     // of the slipstream as the gap closes, without ducking the music.
     const cue = slipstream(state.riders, me, state.time)
     const rush = cue.pull * speed
     wind(
-      0.073 + (airborne ? 0.13 * speed : 0) + 0.21 * rush,
+      (0.073 + (airborne ? 0.13 * speed : 0) + 0.21 * rush) * (1 - .8 * shelter),
       300 + 140 * speed + 1150 * rush,
       1 + 0.34 * rush,
       0.24 * me.lean + (cue.leader ? 0.3 * rush * (cue.leader.x - me.x) : 0),
@@ -388,6 +393,8 @@ export function createSound() {
         strike(ski.rubber, 0.15 * level, pan, 0.008, 1.24)
         hit(2750, 540, 0.23 * level, 0.14, pan, 0, noise)
       }
+      if (isMe && contact && shelter && !me.fall && Math.floor(prev.s / 2) < Math.floor(me.s / 2))
+        strike(ski.wood, .13 * shelter * speed, me.lean * .3, 0, .75 + .12 * speed)
       if (isMe && contact && surface === 'dock' && !me.fall) {
         // Half-metre boards. Schedule joints between packets at ski speed.
         const period = 0.5 / max(me.v, 1)
@@ -396,8 +403,10 @@ export function createSound() {
           strike(ski.wood, 0.08 * speed, me.lean * 0.33, j * period, 0.87 + 0.16 * random())
       }
       if (r.finish != null) {
-        if (prev.finish == null && dist < 36)
-          splash(pan, (0.71 + 0.45 * clamp(r.stats.splash / 200)) * (isMe ? 1 : 0.45 * (1 - dist / 36)))
+        if (prev.finish == null && dist < 36) {
+          const force = clamp(r.stats.splash / 200)
+          splash(pan, (0.71 + 0.45 * force) * (isMe ? 1 : 0.45 * (1 - dist / 36)), force)
+        }
       } else if (r.fall && !prev.fall && dist < 12) {
         const force = clamp(hypot(r.v, r.vx, r.vy) / 21)
         const level = (0.47 + 0.53 * force) * (isMe ? 1 : 0.46 * (1 - dist / 12))
@@ -423,7 +432,7 @@ export function createSound() {
           lastImpact = state.time
           lastLanding = ctx.currentTime
           const side = r.lean * 0.35
-          strike(ski.rubber, 0.32 * force, side)
+          strike(ski.rubber, 0.42 * force, side, 0, .78 + .19 * hard)
           strike(ski.metal, (0.05 + 0.23 * hard) * force, side, 0.009)
           hit(hard ? 4200 : 2600, hard ? 2200 : 600, force * 0.42, hard ? 0.24 : 0.42, -side, 0.022, noise)
           if (samples.field && !hard) hit(0, 0, 1.04 * force, 0.45, side, 0, samples.field, 1.32)
@@ -458,7 +467,7 @@ export function createSound() {
         // The final contact may arrive in the same snapshot as the podium.
         if (me && focusId === focus) motion(state, me, course)
         const won = me?.finish != null && !state.riders.some((r) => r.finish != null && r.finish < me.finish)
-        chime(won ? [523, 659, 784, 1047, 1318] : [523, 659, 784], 0.38)
+        chime(won ? [523, 659, 784, 1047, 1318] : [523, 659, 784], 1.05)
       }
       if (phase === 'race') for (const bed of ski.beds) bed(0)
       phase = state.phase
@@ -480,6 +489,7 @@ export function createSound() {
     if (me && phase === 'race') motion(state, me, course)
     else {
       if (phase === 'race') for (const bed of ski.beds) bed(0)
+      ski.room(0)
       const t = ctx.currentTime
       wind(0.2 + 0.06 * sin(t * 0.89), 370 + 95 * sin(t * 1.6), 0.85, 0.46 * sin(t * 0.42))
       slide(null)

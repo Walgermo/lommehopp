@@ -12,6 +12,7 @@ import surface from './snow.glsl?raw'
 import impactShader from './impact.glsl?raw'
 import { impactBed } from './impact.js'
 import finishSnow from './ice.glsl?raw'
+import oldTracks from './old-tracks.glsl?raw'
 import noise from './noise.glsl?raw'
 import { height, ice, powder, center, width, clamp, gate, LENGTH } from './physics.js'
 
@@ -375,6 +376,7 @@ export function piste(scene, mobile, terrain = meadow, skyUniforms) {
       )
     sh.fragmentShader =
       noise +
+      oldTracks +
       impactShader +
       '\nuniform float night,quality,isWild; uniform vec3 daylight,bounceTint; uniform vec4 contactPoint; varying vec3 wp;\n' +
       sh.fragmentShader

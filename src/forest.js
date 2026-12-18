@@ -619,8 +619,8 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
     }
   }
   const detail = undergrowth(scene, terrain, list)
-  return (s, cut = 0, seconds = 0, tier = 1) => {
-    detail(s, tier)
+  return (s, cut = 0, seconds = 0, tier = 1, x, rider, clock) => {
+    detail(s, tier, rider, clock)
     time.value = seconds
     clearance.value = cut
     if (caps.flush()) map.needsUpdate = true

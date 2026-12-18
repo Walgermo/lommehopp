@@ -111,56 +111,43 @@
         </div>
       </div>
       <div class="modes">
-        <div class="modeEntry">
-          <button data-preview="fjellside" autofocus>
-            <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
-            <span><strong>Fjellside</strong>Slå klokka i Granskaret.</span>
-            <svg aria-hidden="true"><use href="#go" /></svg>
-          </button>
-          <button data-leaders="race" aria-label="Toppliste for Fjellside" aria-haspopup="dialog">
-            <svg aria-hidden="true"><use href="#trophy" /></svg>Toppliste
-          </button>
-        </div>
-        <div class="modeEntry">
-          <button data-preview="hoppbakke">
-            <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
-            <span><strong>Hoppbakke</strong>Hopp langt og land med stil.</span>
-            <svg aria-hidden="true"><use href="#go" /></svg>
-          </button>
-          <button data-leaders="jump" aria-label="Toppliste for Hoppbakke" aria-haspopup="dialog">
-            <svg aria-hidden="true"><use href="#trophy" /></svg>Toppliste
-          </button>
-        </div>
-        <div class="modeEntry">
-          <button data-preview="fri">
-            <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
-            <span><strong>Frikjøring</strong>Velg din egen linje i pudderet.</span>
-            <svg aria-hidden="true"><use href="#go" /></svg>
-          </button>
-          <button data-leaders="tur" aria-label="Toppliste for Frikjøring" aria-haspopup="dialog">
-            <svg aria-hidden="true"><use href="#trophy" /></svg>Toppliste
-          </button>
-        </div>
-        <div class="modeEntry">
-          <button data-preview="triksparken" data-href="/triksparken.html">
-            <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
-            <span><strong><svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M2 21q7-1 11-7v7H2ZM7 11a7 7 0 1 1 13 3m-3-4 3 4 3-4"/>
-            </svg>Triksparken</strong>Snurr og ta salto på tre hopp.</span>
-            <svg aria-hidden="true"><use href="#go" /></svg>
-          </button>
-          <button data-leaders="park" data-href="/triksparken.html#toppliste" aria-label="Toppliste for Triksparken">
-            <svg aria-hidden="true"><use href="#trophy" /></svg>Toppliste
-          </button>
-        </div>
-      </div>
-      <div class="pickerExtras">
-        <button id="pickerRush" hidden>
-          <span><strong>Fjordrush</strong><small>Flerspiller</small><span>Flerspiller · Nett og delt skjerm</span></span>
+        <button data-preview="fjellside" autofocus>
+          <small>Solo</small>
+          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+          <span><strong>Fjellside</strong>Slå klokka i Granskaret.</span>
+          <svg aria-hidden="true"><use href="#go" /></svg>
         </button>
-        <button id="pickerBuilder" aria-haspopup="dialog" aria-controls="collection">
-          <svg aria-hidden="true"><use href="#builderIcon" /></svg>
-          <span><strong>Bygger</strong><small>Skistua</small><span>Lag din egen hopper i Skistua.</span></span>
+        <button data-preview="hoppbakke">
+          <small>Solo</small>
+          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+          <span><strong>Hoppbakke</strong>Hopp langt og land med stil.</span>
+          <svg aria-hidden="true"><use href="#go" /></svg>
+        </button>
+        <button data-preview="fri">
+          <small>Solo</small>
+          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+          <span><strong>Frikjøring</strong>Velg din egen linje i pudderet.</span>
+          <svg aria-hidden="true"><use href="#go" /></svg>
+        </button>
+        <button data-preview="triksparken" data-href="/triksparken.html">
+          <small>Solo</small>
+          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+          <span><strong><svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M2 21q7-1 11-7v7H2ZM7 11a7 7 0 1 1 13 3m-3-4 3 4 3-4"/>
+          </svg>Triksparken</strong>Snurr og ta salto på tre hopp.</span>
+          <svg aria-hidden="true"><use href="#go" /></svg>
+        </button>
+        <button id="pickerRush" data-preview="fjordrush" hidden>
+          <small>Flerspiller</small>
+          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+          <span><strong>Fjordrush</strong>2–12 spillere · Nett og delt skjerm</span>
+          <svg aria-hidden="true"><use href="#go" /></svg>
+        </button>
+        <button id="pickerBuilder" data-preview="bygger" aria-haspopup="dialog" aria-controls="collection">
+          <small>Skistua</small>
+          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+          <span><strong><svg aria-hidden="true"><use href="#builderIcon" /></svg>Bygger</strong>Lag din egen hopper i Skistua.</span>
+          <svg aria-hidden="true"><use href="#go" /></svg>
         </button>
       </div>
       <footer class="modeFooter">

@@ -15,7 +15,7 @@ Remember packing snow into a ramp, lining up the little Norwegian ski jumper and
 
 **Play solo** on a keyboard or touchscreen with no account. **Race friends** online with 2–12 players or share one keyboard in split screen. Online racers need a verified email. On a shared screen, the second player can join as a guest.
 
-## Fjordrush · multiplayer beta
+## Fjordrush · multiplayer
 
 [Join a race](https://lommehopp.com/fjordrush.html) and chase the pack down 84 metres of miniature Norwegian mountainside. The first skier to touch open water wins, even upside down. A loose ski crossing first doesn't count.
 
@@ -31,7 +31,7 @@ Remember packing snow into a ramp, lining up the little Norwegian ski jumper and
 <details>
 <summary>Course shortcuts, rail lengths and water physics</summary>
 
-Thread the five yellow gates for up to 20% extra speed each. Dodge sliding thread spools and rotating rolling pins, or follow the turquoise lights through the trees for a shortcut. At each of the three jump sections, the cheese slicer is on the left and the red ramp is on the right. The first two rails run 2.96 m down the course and the last one runs 2.64 m. Sparks fly while the metal ski makes contact.
+Thread the five yellow gates for up to 20% extra speed each. Dodge sliding thread spools and rotating rolling pins, or follow the turquoise arrows through the trees. The lower shortcut takes you across an icy timber bridge under strings of warm lights. At each of the three jump sections, the cheese slicer is on the left and the red ramp is on the right. The first two rails run 2.96 m down the course and the last one runs 2.64 m. Sparks fly while the metal ski makes contact.
 
 Watch the snow after the first rolling pin. The clementines leave tracks as they roll, skip over the snow and touch down again. A glancing hit nudges the ski. A head-on hit can send you tumbling.
 
@@ -109,6 +109,8 @@ Open the game in a WebGL 2 browser and tap the start screen or press **Enter**. 
 
 <details>
 <summary>Replays, music and night skiing</summary>
+
+Press **C** while skiing in Downhill, Freeride or Fjordrush to cycle through **Close**, **Wide** and **First person**. On touchscreens, use the camera control in the menu. Split screen shares one camera setting.
 
 **Trick Park** counts half-turns in both directions. Land a left 180° followed by a right 180° in the same jump to bank a full turn. The piste keeps your tracks until you leave or reload. Choose **Replay** for the full run or **Highlights** for the three jumps, with the best one in slow motion. Switch between drone, action and side cameras with **C**.
 

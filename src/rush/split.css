@@ -140,12 +140,22 @@
 }
 #splitResults {
   position: fixed;
-  bottom: max(var(--bottom), 6vh);
+  bottom: max(var(--bottom), 3vh);
   left: 50%;
   transform: translateX(-50%);
-  max-height: 75dvh;
+  width: min(460px, 94vw);
+  max-height: calc(96dvh - var(--top) - var(--bottom) - 55px);
+  padding: 18px 22px;
   overflow-y: auto;
 }
+#splitResults .race-scores :is(th, td) {
+  padding-block: 4px;
+}
+#splitResults #splitReplay {
+  width: auto;
+  flex: none;
+}
+#splitResults #rematch { margin-bottom: 0; }
 #splitResults button {
   width: 100%;
 }

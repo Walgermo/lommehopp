@@ -1,5 +1,6 @@
 import noise from './noise.glsl?raw'
 import * as T from 'three'
+import { makeEdgeSpray } from './edge-spray.js'
 import shutter from './shutter.glsl?raw'
 import shafts from './shafts.glsl?raw'
 import meter from './meter.glsl?raw'
@@ -36,6 +37,7 @@ function hollowMap(terrain) {
   return { tex, origin, sample }
 }
 export function makeLens(renderer, mobile, terrain) {
+  const spray = makeEdgeSpray()
   const size = new T.Vector2()
   const target = new T.WebGLRenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
@@ -78,6 +80,7 @@ export function makeLens(renderer, mobile, terrain) {
     'sunUV',
     'movement',
     'splash',
+    'edgeSpray',
     'clock',
   ])
     u[k] = { value: null }
@@ -111,6 +114,7 @@ export function makeLens(renderer, mobile, terrain) {
   renderer.info.autoReset = false
   return (scene, camera, subject, now, intensity, options) => {
     const { tier, lamp, sun, sky, macro, splash, clock } = options
+    u.edgeSpray.value = spray(tier && !options.paused ? options.sprayRider : null, clock, options.firstPerson)
     renderer.info.reset()
     const dt = now - last
     if (tier === 0 && intensity === 0 && !options.paused) {

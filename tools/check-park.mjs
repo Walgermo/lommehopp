@@ -78,7 +78,9 @@ try {
   }
   await page.click('#board .close')
   await page.click('#results a')
-  await page.click('[data-leaders=race]')
+  await page.click('[data-preview=fjellside]')
+  await page.click('#menuButton')
+  await page.click('#leaders')
   await page.waitForFunction(() => document.getElementById('parkCount').textContent === '1')
   assert.deepEqual(errors, [])
   console.log('Triksparken passed', ms, 'points, three jumps, all three periods and daily stats')

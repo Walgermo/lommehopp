@@ -59,11 +59,12 @@ try {
     assert.equal(assets.size, 0)
     if (mobile) await p.tap('#welcome')
     else await p.keyboard.press('Enter')
-    const cards = p.locator('#modePicker [data-preview]')
+    const cards = p.locator('#modePicker [data-preview]:not([hidden])')
     await cards.first().waitFor()
-    assert.equal(await cards.count(), 4)
+    assert.equal(await cards.count(), rush ? 6 : 5)
     assert.ok(await cards.last().isEnabled())
-    assert.ok(await p.isVisible('[data-leaders=park]'))
+    assert.equal(await p.locator('#modePicker [data-leaders]').count(), 0)
+    assert.equal(await p.locator('#modePicker .modes :not([hidden]) > small').count(), rush ? 6 : 5)
     await cards.first().focus()
     await p.keyboard.press('ArrowLeft')
     assert.ok(await p.locator('#pickerBuilder').evaluate((card) => card === document.activeElement))
@@ -74,7 +75,7 @@ try {
     }
     if (mode === 0) {
       // Audio can be streaming. Check each actual poster instead of waiting for network idle.
-      await p.locator('#modePicker video').evaluateAll((clips) =>
+      await p.locator('#modePicker button:not([hidden]) video').evaluateAll((clips) =>
         Promise.all(
           clips.map((video) => {
             if (video.hasAttribute('src')) throw Error('Unexpected video request with reduced motion')
@@ -88,7 +89,7 @@ try {
       assert.ok([...assets].every((url) => url.endsWith('.webp')))
     } else {
       await p.waitForFunction(() =>
-        [...document.querySelectorAll('#modePicker button:enabled video')].every(
+        [...document.querySelectorAll('#modePicker button:enabled:not([hidden]) video')].every(
           (v) => v.muted && v.loop && v.currentTime > 0.1 && v.videoWidth > 0,
         ),
       )
@@ -114,51 +115,14 @@ try {
         if (mobile) await p.tap(selector)
         else await p.click(selector)
         await p.waitForSelector('#collection #backToGame')
-        await p.waitForFunction(() => [...document.querySelectorAll('#modePicker video')].every(v => v.paused))
+        await p.waitForFunction(() => [...document.querySelectorAll('#modePicker button:not([hidden]) video')].every(v => v.paused))
         await p.click('#collection #backToGame')
         await p.waitForSelector('#collection', { state: 'hidden' })
       }
       await openBench('#pickerBuilder')
       assert.ok(await p.isVisible('#modePicker'))
-      if (mobile) await p.waitForFunction(() => [...document.querySelectorAll('#modePicker video')].every(v => !v.paused))
+      if (mobile) await p.waitForFunction(() => [...document.querySelectorAll('#modePicker button:not([hidden]) video')].every(v => !v.paused))
     }
-    const rankings = p.locator('#modePicker [data-leaders]')
-    assert.equal(await rankings.count(), 4)
-    const response = p.waitForResponse((r) => r.url().includes('/api/scores?period=day'))
-    await rankings.nth(mode).click()
-    const scores = await response
-    assert.ok(scores.ok())
-    const query = new URL(scores.url()).searchParams
-    assert.equal(query.get('sport') ?? 'race', ['race', 'jump', 'tur'][mode])
-    if (mode === 1) assert.equal(query.get('scoring'), 'points')
-    if (mode === 2) assert.match(query.get('seed'), /^\d{6}$/)
-    await p.waitForSelector('#boardCourse')
-    assert.ok((await p.innerText('#boardCourse')).startsWith(label))
-    assert.equal(await p.isVisible('[data-board=distance]'), mode === 2)
-    assert.equal(await p.isVisible('[data-board=legacy]'), mode === 1)
-    assert.equal(await p.isVisible('#mountainScope'), mode === 2)
-    if (mode === 2) {
-      async function checkScope(action, period, scope, scoring = null) {
-        const response = p.waitForResponse(r => r.url().includes('/api/scores?period=' + period))
-        await action()
-        const res = await response
-        assert.ok(res.ok())
-        const params = new URL(res.url()).searchParams
-        assert.equal(params.get('scope'), scope)
-        assert.equal(params.get('seed'), scope ? null : query.get('seed'))
-        assert.equal(params.get('scoring'), scoring)
-      }
-      await checkScope(() => p.click('[data-tab=week]'), 'week', 'all')
-      await checkScope(() => p.click('[data-board=distance]'), 'week', 'all', 'distance')
-      await checkScope(() => p.selectOption('#mountainScope', 'current'), 'week', null, 'distance')
-      await checkScope(() => p.click('[data-board=normal]'), 'week', null)
-      await checkScope(() => p.click('[data-tab=all]'), 'all', 'all')
-      await checkScope(() => p.click('[data-board=fall]'), 'all', null, 'fall')
-      assert.ok(await p.isHidden('#mountainScope'))
-      await p.click('[data-board=normal]')
-      await checkScope(() => p.click('[data-tab=day]'), 'day', null)
-    }
-    await p.click('#board .x')
     await cards.first().waitFor()
     await cards.first().focus()
     let loading
@@ -272,7 +236,7 @@ try {
     assert.equal(await p.getAttribute('[data-sky=' + (mobile ? 'natt' : 'sol') + ']', 'aria-pressed'), 'true')
     assert.ok((await p.isHidden('#welcome')) && (await p.isHidden('#modePicker')))
     if (mobile) {
-      assert.equal(await p.textContent('#rushLink .coming'), rush ? 'Beta' : 'Kommer snart')
+      assert.equal(await p.isVisible('#rushLink .coming'), !rush)
       assert.equal(await p.getAttribute('#rushLink', 'href'), rush ? '/fjordrush.html' : null)
       for (const [width, height] of [[320, 568], [390, 844], [640, 320], [740, 375], [1920, 1080], [2560, 1080], [430, 844]]) {
         await p.setViewportSize({ width, height })
@@ -284,6 +248,41 @@ try {
         assert.ok(rect.x >= -0.5 && rect.x + rect.width <= width + 0.5, 'Route cropping at ' + width)
       }
     }
+    const response = p.waitForResponse((r) => r.url().includes('/api/scores?period=day'))
+    await p.click('#leaders')
+    const scores = await response
+    assert.ok(scores.ok())
+    const query = new URL(scores.url()).searchParams
+    assert.equal(query.get('sport') ?? 'race', ['race', 'jump', 'tur'][mode])
+    if (mode === 1) assert.equal(query.get('scoring'), 'points')
+    if (mode === 2) assert.match(query.get('seed'), /^\d{6}$/)
+    await p.waitForSelector('#boardCourse')
+    assert.ok((await p.innerText('#boardCourse')).startsWith(label))
+    assert.equal(await p.isVisible('[data-board=distance]'), mode === 2)
+    assert.equal(await p.isVisible('[data-board=legacy]'), mode === 1)
+    assert.equal(await p.isVisible('#mountainScope'), mode === 2)
+    if (mode === 2) {
+      async function checkScope(action, period, scope, scoring = null) {
+        const response = p.waitForResponse(r => r.url().includes('/api/scores?period=' + period))
+        await action()
+        const res = await response
+        assert.ok(res.ok())
+        const params = new URL(res.url()).searchParams
+        assert.equal(params.get('scope'), scope)
+        assert.equal(params.get('seed'), scope ? null : query.get('seed'))
+        assert.equal(params.get('scoring'), scoring)
+      }
+      await checkScope(() => p.click('[data-tab=week]'), 'week', 'all')
+      await checkScope(() => p.click('[data-board=distance]'), 'week', 'all', 'distance')
+      await checkScope(() => p.selectOption('#mountainScope', 'current'), 'week', null, 'distance')
+      await checkScope(() => p.click('[data-board=normal]'), 'week', null)
+      await checkScope(() => p.click('[data-tab=all]'), 'all', 'all')
+      await checkScope(() => p.click('[data-board=fall]'), 'all', null, 'fall')
+      assert.ok(await p.isHidden('#mountainScope'))
+      await p.click('[data-board=normal]')
+      await checkScope(() => p.click('[data-tab=day]'), 'day', null)
+    }
+    await p.click('#board .x')
     await p.click('#sports [aria-current]')
     assert.ok(await p.isHidden('#gameMenu'))
     assert.ok(await p.isVisible('#drop'))
@@ -291,9 +290,9 @@ try {
       await p.emulateMedia({ reducedMotion: 'no-preference' })
       await p.reload()
       await p.click('#welcome')
-      await p.waitForFunction(() => document.querySelector('#modePicker video').currentTime > 0)
+      await p.waitForFunction(() => document.querySelector('#modePicker button:not([hidden]) video').currentTime > 0)
       await p.click('[data-preview=fjellside]')
-      await p.waitForFunction(() => !document.querySelector('#modePicker video[src]'))
+      await p.waitForFunction(() => !document.querySelector('#modePicker button:not([hidden]) video[src]'))
       await p.waitForSelector('#drop')
       await p.click('#menuButton')
       await p.click('#sports a[href="/?hopp"]')
@@ -325,14 +324,17 @@ try {
     await park.click('#brand')
     await park.click('[data-preview=fjellside]')
     await park.click('.brand')
-    await park.focus('[data-leaders=race]')
-    await park.keyboard.press('ArrowLeft')
-    await park.waitForSelector('[data-leaders=park]:focus')
-    await park.keyboard.press('Space')
-    await park.waitForURL(base + 'triksparken.html#toppliste')
+    await park.waitForSelector('#modePicker[open]')
+    await park.goto(base + 'triksparken.html#toppliste')
     await park.waitForSelector('#board[open]')
     await park.waitForFunction(() => document.getElementById('message').textContent !== 'Henter resultater …')
     assert.doesNotMatch(await park.innerText('#message'), /Fikk ikke kontakt/)
+    if (rush) {
+      await park.goto(base + '#modus')
+      await park.click('#pickerRush')
+      await park.waitForURL(base + 'fjordrush.html')
+      await park.waitForSelector('#home')
+    }
     await park.close()
     console.log('Triksparken, leaderboard and return to picker passed')
   }

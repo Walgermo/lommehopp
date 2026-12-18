@@ -291,3 +291,144 @@
 #podium .personal-records .new-best {
   color: #116455;
 }
+
+/* Keep the live canvas visible throughout the finish, then reveal controls. */
+body:has(#recap[open]) :is(header, #splitHud, #splitResults, #podium, #filmReady, #tags, #toast),
+body.review[data-view='split'] :is(#splitHud, #splitResults, #tags) {
+  display: none;
+}
+body.review[data-view='split'] #replay {
+  max-width: 90vw;
+}
+#recap {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: calc(var(--top) + 58px) var(--inset) var(--bottom);
+  background: transparent;
+  color: white;
+  overflow-y: auto;
+}
+#recap[open] {
+  display: flex;
+}
+#recap::backdrop {
+  background: linear-gradient(transparent 68%, #0017317a);
+}
+#recap[data-stage='scores']::backdrop {
+  background: #03193163;
+}
+#recap button {
+  position: fixed;
+  top: var(--top);
+  right: var(--inset);
+  width: auto;
+  margin: 0;
+}
+#recap i {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 5px;
+  background: #ffda70;
+  transform-origin: left;
+}
+.recap-caption {
+  margin: auto auto 3vh;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  overflow-wrap: anywhere;
+  padding: 9px 18px 9px 9px;
+  border-radius: 12px;
+  background: #102843f2;
+  font: var(--display);
+  font-size: clamp(20px, 3.5vw, 32px);
+  text-transform: uppercase;
+}
+.recap-caption b {
+  font: 700 16px/1 'Barlow Condensed', sans-serif;
+  letter-spacing: 0.06em;
+  color: white;
+  background: #cc2714;
+  padding: 9px;
+  border-radius: 6px;
+}
+.recap-board {
+  width: min(445px, 100%);
+  margin: auto;
+  background: linear-gradient(145deg, #153e66fa, #071c36fa);
+  padding: clamp(14px, 3vw, 24px);
+  border-radius: 22px;
+  box-shadow: 0 10px 46px #02132755;
+  border: 1px solid #ffffff54;
+}
+.recap-board h2 {
+  margin: 0;
+  font: var(--display);
+  font-size: clamp(29px, 6vw, 42px);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  color: #ffda70;
+}
+.race-scores {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 10px 0 0;
+  font-size: clamp(13px, 3.6vw, 15px);
+  line-height: 1.2;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.race-scores :is(td, th) {
+  text-align: right;
+  padding: 6px 2px;
+}
+.race-scores th {
+  overflow-wrap: anywhere;
+}
+.race-scores th:first-child {
+  text-align: left;
+}
+.race-scores tbody tr {
+  border-top: 1px solid #7895ad54;
+}
+.race-scores thead th:not(:first-child)::before {
+  content: '';
+  display: inline-block;
+  width: 0.63em;
+  height: 0.63em;
+  background: var(--dye);
+  box-shadow: 0 0 0 1px #98b2c980;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.race-scores td.best { color: #016455; }
+#recap td.best { color: #ffda70; }
+#recap .race-scores { font-size: clamp(13px, 4vw, 18px); }
+#recap td {
+  font: var(--display);
+  font-size: clamp(18px, 5vw, 24px);
+}
+@media (max-height: 520px) {
+  .recap-board { padding: 10px 18px; }
+  .recap-board h2 { font-size: 26px; }
+  #recap .race-scores { margin-top: 6px; font-size: 14px; }
+  #recap :is(td, th) { padding: 3px 2px; }
+  #recap td { font-size: 18px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recap-caption, .recap-board {
+    animation: podium-arrive 0.2s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #recap i { display: none; }
+}

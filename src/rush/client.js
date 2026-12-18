@@ -164,7 +164,7 @@ export function between(previous, current, dt) {
   if (!previous || previous.round !== current.round || previous.phase !== 'race') return current
   const span = current.time - previous.time
   if (span <= 0 || span > 0.24) return current
-  const t = Math.min(1, dt / span)
+  const t = Math.max(0, Math.min(1, dt / span))
   const time = previous.time + span * t
   const riders = current.riders.map((r, i) => {
     const a = previous.riders[i]
@@ -178,4 +178,56 @@ export function between(previous, current, dt) {
     return out
   })
   return { ...current, riders, time }
+}
+
+// The room sends 15 snapshots/s. Pace the picture with the browser clock,
+// not the arrival of a WebSocket message. Measure variation in transit time
+// without assuming that client and server clocks share an epoch.
+export function createPlayback() {
+  const queue = []
+  let offset, jitter, cursor, last, presented
+  function reset() {
+    queue.length = 0
+    presented = undefined
+  }
+  function push(frame, now) {
+    const prev = queue.at(-1)
+    const stamp = now / 1000
+    const observed = frame.time - stamp
+    if (!prev || frame.round !== prev.round || frame.seed !== prev.seed || frame.time - prev.time > 0.24) {
+      reset()
+      offset = observed
+      jitter = 0
+      cursor = frame.time - 0.08
+      last = stamp
+    } else {
+      if (frame.time <= prev.time) return
+      const delta = observed - offset
+      offset += delta * 0.1
+      jitter += (Math.abs(delta) - jitter) * 0.1
+    }
+    queue.push(frame)
+    if (queue.length > 6) queue.shift()
+  }
+  function sample(now, onPresent) {
+    const stamp = Math.max(last, now / 1000)
+    const dt = stamp - last
+    last = stamp
+    // Leave one packet plus a small margin. Under jitter allow up to
+    // 50 ms more. Slew gently, never predict a collision or water contact.
+    const target = stamp + offset - 0.08 - Math.min(0.05, jitter * 1.5)
+    const correction = Math.max(-0.06, Math.min(0.06, (target - cursor - dt) * 3))
+    cursor = Math.min(queue.at(-1).time, cursor + dt * (1 + correction))
+    while (queue.length > 1 && queue[1].time <= cursor) queue.shift()
+    const [a, b] = queue
+    // Keep cues and sound on the same clock. A burst of packets needs
+    // just one HUD update, even after a dropped render frame.
+    if (a !== presented) {
+      presented = a
+      onPresent?.(a)
+    }
+    if (!b || cursor <= a.time) return { ...a, riders: a.riders.slice() }
+    return between(a, b, cursor - a.time)
+  }
+  return { push, sample, reset }
 }

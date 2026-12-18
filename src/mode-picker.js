@@ -2,10 +2,9 @@ import { t as tr } from './i18n.js'
 // The downhill start is already loaded behind the picker. Other modes use
 // the game menu links or point directly to a standalone game.
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
-  const cards = [...dialog.querySelectorAll('[data-preview]:enabled, #pickerRush:not([hidden])')]
-  const boards = [...dialog.querySelectorAll('[data-leaders]:not([hidden])')]
+  const cards = [...dialog.querySelectorAll('[data-preview]:enabled:not([hidden])')]
   const builder = dialog.querySelector('#pickerBuilder')
-  const extras = [...boards, builder, dialog.querySelector('#pickerProfile')]
+  const extras = [builder, dialog.querySelector('#pickerProfile')]
   const workshop = document.getElementById('collection')
   const back = dialog.querySelector('#modeBack')
   const status = dialog.querySelector('#modeStatus')
@@ -39,7 +38,8 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     true,
   )
 
-  const clips = cards.map((card, i) => {
+  cards.forEach((card, i) => {
+    if (card === builder) return
     const title = card.querySelector('strong')
     const link = card.dataset.href ? null : links[i]
     if (link) title.prepend(link.querySelector('svg').cloneNode(true))
@@ -65,11 +65,12 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
         }),
       )
     }
-    return {
-      video: card.querySelector('video'),
-      base: '/modus/' + card.dataset.preview,
-    }
-  }).filter(clip => clip.video)
+  })
+
+  const clips = cards.map((card) => ({
+    video: card.querySelector('video'),
+    base: '/modus/' + card.dataset.preview,
+  }))
 
   function updateClips() {
     const still = quietMotion.matches || navigator.connection?.saveData
@@ -79,7 +80,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
           video.removeAttribute('src')
           video.load()
         }
-      } else if (document.hidden || board.open || workshop.open || document.querySelector('#profileDialog[open], #emailDialog[open]')) {
+      } else if (document.hidden || workshop.open || document.querySelector('#profileDialog[open], #emailDialog[open]')) {
         video.pause()
       } else {
         if (!video.src) video.src = base + '.mp4'
@@ -90,15 +91,9 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     }
   }
 
-  for (const button of boards) {
-    if (button.dataset.href) button.onclick = () => location.assign(button.dataset.href)
-  }
-  const board = document.getElementById('board')
-  for (const overlay of [board, workshop]) {
-    overlay.addEventListener('toggle', () => {
-      if (dialog.open) updateClips()
-    })
-  }
+  workshop.addEventListener('toggle', () => {
+    if (dialog.open) updateClips()
+  })
   document.addEventListener('toggle', (event) => {
     if (dialog.open && ['emailDialog', 'profileDialog'].includes(event.target.id)) updateClips()
   }, true)
@@ -112,13 +107,12 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     const dir = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
     if (dir) {
       event.preventDefault()
-      const items = boards.includes(document.activeElement) ? boards : [...cards, builder]
-      const current = items.indexOf(document.activeElement)
-      const twoColumns = cards[0].offsetTop !== cards[2].offsetTop
-      const step = twoColumns && ['ArrowUp', 'ArrowDown'].includes(event.key) ? 2 : 1
+      const current = cards.indexOf(document.activeElement)
+      const columns = cards.findIndex((card) => card.offsetTop !== cards[0].offsetTop)
+      const step = columns > 0 && ['ArrowUp', 'ArrowDown'].includes(event.key) ? columns : 1
       const index =
-        current < 0 ? (dir > 0 ? 0 : items.length - 1) : (current + step * dir + items.length) % items.length
-      if (!pending) items[index].focus()
+        current < 0 ? (dir > 0 ? 0 : cards.length - 1) : (current + step * dir + cards.length) % cards.length
+      if (!pending) cards[index].focus()
     } else if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault()
   }
   dialog.onclose = () => {

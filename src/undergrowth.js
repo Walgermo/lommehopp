@@ -1,15 +1,48 @@
+import { looseObjects, scatter } from './loose.js'
 import * as T from 'three'
 import { rng } from './alpine.js'
 const { sin, cos, PI } = Math
 const v = (...xyz) => new T.Vector3(...xyz)
 
-// Static detail in 16-unit strips. Only the nearest strips are submitted.
-// Dimensions here use the same 8 cm frame as the ski. These small surface
-// details have no collision volume, and never change the ranked track.
+// Batched detail in 16-unit strips. Only the nearest strips are submitted.
+// Loose objects share each strip but only their vertices move on contact.
 export function undergrowth(scene, terrain, trees) {
   const rnd = rng(7433),
     { height, slope, center } = terrain
   const groups = new Map()
+  const loose = looseObjects()
+  function movable(x, s, first, radius, lift) {
+    const tile = geo
+    const from = first / 3,
+      to = geo.positions.length / 3
+    const base = height(x, s) + lift
+    const point = v()
+    let normals
+    loose.register({
+      x,
+      s,
+      w: radius,
+      h: lift * 2,
+      draw(t, side, power) {
+        const { dx, ds, lift: rise, spin } = scatter(t, side, power)
+        const { position: pos, normal } = tile.attributes
+        normals ??= normal.array.slice(from * 3, to * 3)
+        const y = height(x + dx, s + ds) + lift + rise
+        const q = new T.Quaternion().setFromEuler(new T.Euler(spin, spin * 0.78, 0))
+        for (let i = from; i < to; i++) {
+          point.fromArray(tile.positions, i * 3)
+          if (t) {
+            point.set(point.x - x, point.y - base, point.z + s).applyQuaternion(q)
+            point.set(point.x + x + dx, point.y + y, point.z - s - ds)
+          }
+          pos.setXYZ(i, point.x, point.y, point.z)
+          point.fromArray(normals, (i - from) * 3).applyQuaternion(q)
+          normal.setXYZ(i, point.x, point.y, point.z)
+        }
+        pos.needsUpdate = normal.needsUpdate = true
+      },
+    })
+  }
   const col = new T.Color()
   const mat = new T.MeshStandardMaterial({
     side: T.DoubleSide,
@@ -137,7 +170,11 @@ export function undergrowth(scene, terrain, trees) {
     const s = (terrain.treeline || 0) + i * (terrain.jump ? 1.46 : 1.76) + rnd()
     const x = center(s) + (i % 2 ? 1 : -1) * ((terrain.jump ? 3.25 : 1.68) + rnd() * 8.6)
     start(s)
-    if (i % 5 === 1) cone(x, s)
+    if (i % 5 === 1) {
+      const first = geo.positions.length
+      cone(x, s)
+      movable(x, s, first, 0.34, 0.145)
+    }
     for (let k = 0; k < 8; k++) {
       const a = rnd() * 6.28
       const X = x + (rnd() - 0.5) * 1.3,
@@ -158,6 +195,7 @@ export function undergrowth(scene, terrain, trees) {
       }
     }
     if (i % 4 === 0) {
+      const first = geo.positions.length
       const radius = 0.105 + rnd() * 0.193
       const top = v(x, height(x, s) + radius * 0.67, -s)
       let old
@@ -173,6 +211,7 @@ export function undergrowth(scene, terrain, trees) {
         }
         old = p
       }
+      movable(x, s, first, radius, radius * 0.35)
     }
   }
   const tiles = []
@@ -180,13 +219,15 @@ export function undergrowth(scene, terrain, trees) {
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
     g.setAttribute('color', new T.Float32BufferAttribute(tints, 3))
+    groups.get(i).attributes = g.attributes
     g.computeVertexNormals()
     const m = new T.Mesh(g, mat)
     m.receiveShadow = true
     scene.add(m)
     tiles.push([i * 16 + 8, m])
   }
-  return (s, tier) => {
+  return (s, tier, rider, clock) => {
+    if (rider) loose.update(clock, [rider])
     for (const [where, m] of tiles) {
       m.visible = tier > 0 && where - s >= -13 && where - s < (tier === 2 ? 48 : 30)
       m.castShadow = m.visible && Math.abs(where - s) < 21

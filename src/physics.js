@@ -347,7 +347,10 @@ export function stepSki(r, terrain, steer, trim, hop) {
     r.vy += impulse / n
     r.load = impulse / (g * t)
     // Compaction/ploughing resistance rises with penetration, edge and speed.
-    const plough = r.resistance
+    // Dense bank snow resists ploughing only under load. It releases as
+    // speed falls so a stuck player can still steer back onto the piste.
+    const drift = deep && !contact.deck ? (terrain.bankDepth?.(r.x, r.s) ?? 0) : 0
+    const plough = r.resistance + drift * 1.34 * smooth(clamp(speed / 13))
     const tilt = abs(r.lean)
     // A flat steel runner slides tangentially. No snow edge to carve into.
     const mu = steel

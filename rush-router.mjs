@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { randomBytes, randomUUID, createHmac, timingSafeEqual } from 'node:crypto'
 
-// One room host runs the game clock for the whole beta. Other workers relay
+// One room host runs the game clock for all active races. Other workers relay
 // sockets to it. Only the ownership lease touches storage, never race ticks.
 const leaseKey = 'rush-host-v1'
 const ttl = 12000
@@ -10,7 +10,7 @@ export function rushRouter(vault, subscribe, secret, clock = Date.now) {
   const id = randomUUID()
   const local = new Map(), virtual = new Map()
   let bus, lease, joining, stopped = false
-  let queue = [], flush
+  let queue = [], flush, nextBatch = 0
   let population, snapshot, hasRooms
   // Reject forged resume requests locally before reading storage or
   // subscribing. Only the room can validate the rotating seat itself.
@@ -34,13 +34,18 @@ export function rushRouter(vault, subscribe, secret, clock = Date.now) {
 
   function send(packet) {
     if (!bus) return
-    // Batch input bursts from different sockets on the same proxy. Frames
-    // from the authoritative simulation are already paced at 15 Hz.
-    if (!queue.length) flush = setTimeout(() => {
-      const batch = queue
-      queue = []
-      if (batch.length) bus?.publish(batch)
-    }, lease.owner === id ? 0 : 35).unref()
+    // An isolated press can go immediately. Keep the same 35 ms spacing
+    // between proxy batches under load, including bursts across sockets.
+    if (!queue.length) {
+      const proxy = lease.owner !== id
+      const delay = proxy ? Math.max(0, Math.ceil(nextBatch - performance.now())) : 0
+      flush = setTimeout(() => {
+        const batch = queue
+        queue = []
+        if (proxy) nextBatch = performance.now() + 35
+        if (batch.length) bus?.publish(batch)
+      }, delay).unref()
+    }
     // A full state frame is identical for every rider in the room.
     const last = queue.at(-1)
     if (packet.out && last?.out === packet.out) last.to.push(...packet.to)
@@ -50,6 +55,7 @@ export function rushRouter(vault, subscribe, secret, clock = Date.now) {
     const old = bus
     bus = lease = undefined
     clearTimeout(flush)
+    nextBatch = 0
     queue = []
     old?.close()
     for (const peer of local.values()) peer.terminate()

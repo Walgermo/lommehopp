@@ -390,6 +390,11 @@ Released under CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
 voss.mp3 contains filtered, trimmed and re-encoded portions of the stereo
 recording, sourced from the public HQ preview. Playback varies with ski contact.
 
+Water entries, trimmed and filtered from Freesound previews (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+fall/splash.mp3 — Water splash by nilbul, https://freesound.org/people/nilbul/sounds/404829/
+fall/plunge.mp3 — Rocks Thrown in Water by Kraftaggregat, https://freesound.org/people/Kraftaggregat/sounds/737644/
+
 Fall recordings, CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
 HaelDB — Male Grunt/Yelling sounds, OpenGameArt
 https://opengameart.org/content/male-gruntyelling-sounds

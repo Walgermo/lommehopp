@@ -198,7 +198,8 @@ function dress(createJumper, sky) {
   }
   const inverse = new T.Matrix4()
   root.scale.setScalar(scale)
-  function show(r) {
+  function show(r, first = false) {
+    rig.skiOnly(first)
     rig.setColor(r.color)
     root.visible = ski.visible = true
   }
@@ -210,8 +211,8 @@ function dress(createJumper, sky) {
       points[jointNames[i]].fromArray(r.joints, i * 3).multiplyScalar(0.01 / scale)
     fall.draw()
   }
-  function ride(r, time, racers) {
-    show(r)
+  function ride(r, time, racers, first) {
+    show(r, first)
     root.position.copy(temp.position)
     root.quaternion.copy(temp.quaternion)
     if (r.finish == null) {
@@ -293,7 +294,7 @@ function waterPose(r, time, racers, ski) {
   }
 }
 
-function poseRider(r, time, course, near, add, racers, dressed) {
+function poseRider(r, time, course, near, add, racers, dressed, first) {
   const { x, y, s, lean, air, vx, v, finish } = r
   const wet = finish != null
   if (!wet && r.joints?.length === jointNames.length * 3) {
@@ -316,8 +317,13 @@ function poseRider(r, time, course, near, add, racers, dressed) {
       temp.position.set(x, y + sea.height, -s)
     } else temp.position.set(x, y + 0.03 - sink, -s)
   }
-  if (dressed) return dressed.ride(r, time, racers)
+  if (dressed) return dressed.ride(r, time, racers, first)
   temp.updateMatrix()
+  if (first) {
+    add('Lacquer', temp.matrix)
+    add('ski', temp.matrix)
+    return
+  }
   add(near ? 'boots' : 'bootsFar', temp.matrix)
   if (!wet) {
     const shock = min(1, max(0, r.shock ?? 0))
@@ -365,7 +371,7 @@ export function createRiders(scene, course, sky) {
   }
 
   const assigned = new Map()
-  function update(riders, slides, time, focusId, ownId, looks) {
+  function update(riders, slides, time, focusId, ownId, looks, first = false) {
     if (!model) return
     for (const [id, dressed] of assigned) {
       dressed.root.visible = false
@@ -401,7 +407,7 @@ export function createRiders(scene, course, sky) {
         }
         dressed.wear(look)
       }
-      poseRider(r, time, course, near, add, visible, dressed)
+      poseRider(r, time, course, near, add, visible, dressed, first && r === focus)
       if (dressed) {
         const surface = r.s < course.length && course.surface(r.x, r.s)
         dressed.snowContact(r, time, course.height, r.shock, surface === 'snow' || surface === 'powder')

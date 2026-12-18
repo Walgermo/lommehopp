@@ -251,6 +251,7 @@ function raceTerrain(course) {
             (course.height(x, min(length, s + 0.1)) - height(x, s - 0.1)) / (0.1 + min(0.1, length - s)),
           ],
     powder: (x, s) => Number(surface(x, s) === 'powder'),
+    bankDepth: course.bankDepth,
     ice(x, s) {
       if (s >= length) return 1
       const type = surface(x, s)

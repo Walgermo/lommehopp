@@ -29,6 +29,11 @@ float along=dot(ski,vec2(-sin(contactPoint.z),cos(contactPoint.z)));
 float occlusion=1.-.42*exp(-across*across*18.-along*along*1.9)*contactPoint.w;
 dust*=occlusion;
 
+if(isWild>.5 && swept<.95){
+  vec2 old=oldTracks(p,footprint,drift)*(1.-swept)*(1.-.78*fluff);
+  albedo*=1.-vec3(.28,.21,.13)*old.x;
+  gradient.x+=old.y;
+}
 float compact=0.,rim=0.,wall=0.;
 if(bedOrigin.z>0.){
   vec2 h=imprintAt(p);

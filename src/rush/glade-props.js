@@ -1,12 +1,44 @@
 import * as T from 'three'
+import { roofLine } from './bridge.js'
 import { rng } from '../alpine.js'
+
+// Open-sided timber gallery. The roof follows the grade, the posts
+// follow the snow bed, and the clear span is shared with collision.
+function gallery(g, course, timber, box) {
+  const { angle, eave } = roofLine(g, course.height)
+  const length = (g.exit - g.entry + 2.4) / Math.cos(angle)
+  const red = 0x9c3020, dark = 0x562d22
+  const pitch = .34
+  for (const side of [-1, 1]) {
+    const x = g.x + side * g.halfWidth
+    const roofX = g.x + side * 3.35
+    const roofY = eave(g.s) + .98
+    timber(dark, roofX, roofY, g.s, 7.17, .3, length, angle, 0, -side * pitch)
+    box(0xe4efff, roofX, roofY + .35, g.s, 7.22, .45, length + .15, angle, 0, -side * pitch)
+    timber(red, x, eave(g.s) - .21, g.s, .49, .6, length, angle)
+    for (let s = g.entry; s <= g.exit; s += 8) {
+      const foot = course.height(x, s) - .54
+      const top = eave(s)
+      timber(red, x, (foot + top) / 2, s, .63, top - foot, .63)
+      box(0x303843, x, foot + .88, s, .69, 1.42, .69)
+      timber(dark, x - side * .91, top - 1.12, s, .31, 2.62, .39, 0, 0, side * .82)
+      if (side === 1) timber(red, g.x, top - .24, s, 11.8, .45, .45)
+      if (s === g.entry || s === g.exit) {
+        timber(0xffe8bc, roofX, top + .98, s, 7.18, .28, .56, 0, 0, -side * pitch)
+        timber(dark, g.x + side * 1.5, top + .86, s, .23, 3.46, .25, 0, 0, side * 1.04)
+      }
+    }
+  }
+  return eave
+}
 
 // A loop of Christmas lights tied to each pair of spruces. One point
 // batch per grove carries both the soft lamp halos and the shed powder.
-export function gladeProps(root, course, box, mobile) {
+export function gladeProps(root, course, box, mobile, breakable, timber) {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
   const random = rng(course.seed + 217)
   const groves = course.glades.map((g) => {
+    const eave = g.covered && gallery(g, course, timber, box)
     const vertices = [],
       seeds = []
     function dot(x, y, s, row, kind) {
@@ -17,7 +49,9 @@ export function gladeProps(root, course, box, mobile) {
       const s = g.entry + 8 * row
       const a = course.height(g.x - g.halfWidth, s),
         b = course.height(g.x + g.halfWidth, s)
-      const height = (t) => a + (b - a) * t + 4.3 - 3.8 * t * (1 - t)
+      const height = (t) => eave
+        ? eave(s) - .53 - 1.5 * t * (1 - t)
+        : a + (b - a) * t + 4.3 - 3.8 * t * (1 - t)
       for (let i = 0; i < 12; i++) {
         const u = i / 12,
           v = (i + 1) / 12,
@@ -27,19 +61,23 @@ export function gladeProps(root, course, box, mobile) {
         const y = (height(v) + height(u)) / 2
         box(0x143238, x, y, s, Math.hypot(span, rise) + 0.01, 0.044, 0.044, 0, 0, Math.atan2(rise, span))
         box(0x373128, x, y - 0.075, s, 0.09, 0.15, 0.09)
-        dot(x, y - 0.2, s, row, i % 3 === 0 ? 1 : 0)
+        dot(x, y - 0.2, s, row, !eave && i % 3 === 0 ? 1 : 0)
       }
       for (const dir of [-1, 1]) {
         const x = g.x + dir * g.halfWidth,
           y = dir < 0 ? a : b
         if (row === 0 || row === 3) {
           // Ribbon markers low on the trunk, visible under the low boughs.
-          box(0x6d4534, x, y + 1.88, s - 0.6, 0.32, 0.39, 1.2)
-          box(0x008890, x, y + 1.88, s - 1.2, 1.65, 1.68, 0.16)
-          for (const side of [-1, 1])
-            box(0xfff4da, x + side * 0.26, y + 1.94, s - 1.3, 0.86, 0.28, 0.04, 0, 0, -side * 0.75)
+          const offset = y - course.height(x, s + 1.2)
+          const part = breakable(x, s + 1.2, .825, 2.72 + offset, 0, 1.04 + offset)
+          part(box(0x6d4534, x, y + 1.88, s - 0.6, 0.32, 0.39, 1.2))
+          for (const side of [-1, 1]) {
+            const piece = side < 0 ? 1 : 2
+            part(box(0x008890, x + side * .4125, y + 1.88, s - 1.2, .825, 1.68, .16), piece)
+            part(box(0xfff4da, x + side * .26, y + 1.94, s - 1.3, .86, .28, .04, 0, 0, -side * .75), piece)
+          }
         }
-        if (still) continue
+        if (still || eave) continue
         for (let i = 0; i < (mobile ? 20 : 44); i++)
           dot(x - dir * (1.45 + random() * 1.45), y + 2 + random() * 2.1, s + random() * 2 - 1, row, dir * 2)
       }

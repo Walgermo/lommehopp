@@ -37,7 +37,7 @@ export function createCourse(seed) {
     let edge = -Infinity
     for (let at = entry; at <= exit; at++) edge = max(edge, side * line(at))
     const start = s - (i ? 95 : 114)
-    return { side, x: side * (edge + 15.8), s, entry, exit, start, startX: line(start), halfWidth: 5.6 }
+    return { covered: i === 1, side, x: side * (edge + 15.8), s, entry, exit, start, startX: line(start), halfWidth: 5.6 }
   })
   function fork(x, s, centre) {
     const g = glades[s < 400 ? 0 : 1]
@@ -88,7 +88,26 @@ export function createCourse(seed) {
     return rim[j] + (i - j) * (rim[min(400, j + 1)] - rim[j])
   }
   const ramps = []
+  const rest = 422 + Math.floor(11 * (1 + sin(a)))
   let picnic
+  // Match the sculpted wall to the deep-snow drag. The cut at the picnic
+  // keeps the rolling fruit on its existing slope.
+  function bankDepth(x, s, centre = line(s), branch = fork(x, s, centre)) {
+    const edge = abs(x - centre)
+    if (edge <= 6.9 || edge >= 17 || s <= 23 || s >= 1010 || branch >= 1) return 0
+    const side = Math.sign(x - centre)
+    const ridge = edge - 0.42 * sin(0.14 * s + a * side) - 0.23 * cos(0.43 * s + side)
+    const cut = smooth((s - 23) / 26) * smooth((1010 - s) / 38)
+    const drift = 0.24 + 0.76 * smooth((0.88 + cos(0.049 * s - 3.35 + side * 0.75)) / 0.94)
+    return (
+      smooth((abs(s - rest - 11) - 23) / 9) *
+      cut *
+      (1 - branch) *
+      drift *
+      smooth((ridge - 7.6) / 3.4) *
+      smooth((17 - edge) / 5)
+    )
+  }
   function height(x, s) {
     if (s > length) return 4 - 7 * smooth(s - length)
     const shore = smooth((length - s) / 60)
@@ -121,7 +140,8 @@ export function createCourse(seed) {
     // Shovel ridges are part of the support surface, including the outside
     // return slope. Leave breaks between them for overtakes and the side drops.
     if (edge > 6 && edge < 21 && s > 23 && s < 1010) {
-      const side = Math.sign(x - line(s))
+      const side = Math.sign(x - centre)
+      y += bankDepth(x, s, centre, branch) * (0.84 + 0.16 * sin(0.51 * s + side))
       const ridge = edge - 6.9 - 0.85 * sin(0.075 * s + a * side)
       const cut = smooth((s - 23) / 26) * smooth((1010 - s) / 38)
       const drift = smooth((0.88 + cos(0.049 * s - 3.35 + side * 0.75)) / 0.94)
@@ -163,7 +183,6 @@ export function createCourse(seed) {
   }
   // Above the next gate, on the inside of the bend. No change to the
   // obstacle random stream when the family changes sides.
-  const rest = 422 + Math.floor(11 * (1 + sin(a)))
   const side = line(rest + 20) < line(rest) ? -1 : 1
   const x = line(rest) + 11 * side
   picnic = { x, s: rest, side, y: height(x, rest) + 0.28, at: 0 }
@@ -172,9 +191,11 @@ export function createCourse(seed) {
     if (s >= 1030 && docks.some((d) => abs(x - d.x) <= d.w / 2)) return 'dock'
     const centre = line(s)
     const g = glades[s < 400 ? 0 : 1]
-    if (fork(x, s, centre) > 0.35) {
+    const branch = fork(x, s, centre)
+    if (branch > 0.35) {
       return s >= g.entry && s <= g.exit && abs(x - g.x) <= 4 ? 'ice' : 'snow'
     }
+    if (bankDepth(x, s, centre, branch) > 0.08) return 'powder'
     const wind = sin(0.085 * x - 0.031 * s + a) + 0.56 * cos(0.15 * x + 0.085 * s + b)
     if (s > 135 && s < 990) {
       const distance = abs(x - centre)
@@ -218,7 +239,10 @@ export function createCourse(seed) {
     for (let s = g.entry; s <= g.exit; s += 8) {
       for (const side of [-1, 1]) {
         const h = 18 + 5 * sin(s * 0.49 + side)
-        place('pine', g.x + side * g.halfWidth, s, h * 0.05, h)
+        const x = g.x + side * g.halfWidth
+        // Squared pine uprights use the same solid trunk contacts.
+        if (g.covered) obstacles.push({ type: 'pine', bridge: true, x, s, r: .34, h: 6 })
+        else place('pine', x, s, h * 0.05, h)
       }
       place('pine', g.x + g.side * (11 + sin(s)), s + 4, 1.2, 24 + 4 * cos(s))
     }
@@ -265,6 +289,15 @@ export function createCourse(seed) {
       place('pine', x - side * 10, at + 10, 0.35, 7)
     }
   }
+  // Approach the village in staggered pockets. Keep the central racing
+  // line and the exits from the forest clear, even on a mirrored hill.
+  for (const [s, side] of [[804, sign], [911, -sign]]) {
+    const x = line(s) + side * 15
+    place('cabin', x, s, 3.6, 5.2)
+    place('fence', x + 1.5 * side, s - 8, 3.2, 1.1)
+    place('pine', x - 3 * side, s + 8, .47, 10)
+    place('pine', x + 5 * side, s - 4, .35, 7)
+  }
   // A low timber rail on the uphill lip keeps racers off the blanket.
   obstacles.push({ type: 'fence', x: picnic.x + 10 * picnic.side, s: picnic.s - 1.96, r: 8, h: 1.32 })
   const roof = (o, s) => height(o.x, o.s) + o.h - 0.5 * abs(s - o.s)
@@ -276,6 +309,7 @@ export function createCourse(seed) {
     sections,
     glades,
     crossing,
+    bankDepth,
     release: 20,
     tailwind: 8,
     length,

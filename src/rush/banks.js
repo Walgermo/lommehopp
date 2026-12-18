@@ -73,7 +73,7 @@ function powder() {
   return mat
 }
 
-export function banks(course, { add, materials, sightline, mobile, elevation, fine, boulder, boards, pole }) {
+export function banks(course, { add, breakable, materials, sightline, mobile, elevation, fine, boulder, boards, pole }) {
   const random = rng(course.seed + 405),
     grains = rng(course.seed + 406)
   const clump = shovel(random),
@@ -150,6 +150,11 @@ export function banks(course, { add, materials, sightline, mobile, elevation, fi
         }
     }
   }
+  function litter(g,color,x,y,s,size,...rest) {
+    const isCone = g === cone
+    const part=breakable(x,s,(isCone ? .39 : .57)*size,(isCone ? 1.11 : .52)*size)
+    part(add(g,color,x,y,s,size,...rest))
+  }
   function heap(x, s, w, h, d) {
     const pitch = Math.atan(course.height(x, s + 0.5) - course.height(x, s - 0.5))
     const roll = Math.atan(course.height(x + 0.5, s) - course.height(x - 0.5, s)) * Math.cos(pitch)
@@ -176,12 +181,12 @@ export function banks(course, { add, materials, sightline, mobile, elevation, fi
       const crossing = course.crossing(side, s) ||
         (side === course.picnic.side && Math.abs(s - course.picnic.s - 4) < 13)
       const clear = picnic || gate || crossing
-      if (!clear) heap(x, s, 1.48 * size, size, 2.3 * size)
+      // Skiable ridges live in course.height. Only small grains sit above them.
       for (let i = 0; i < (mobile ? 3 : 7); i++) {
         const r = size * (0.14 + grains() * 0.52)
         const u = x - side * (0.45 + grains() * 1.45) * size
         const z = s + grains() * 3 - 1.5
-        if (!crossing && (!clear || i < 2)) heap(u, z, r, r * 0.79, r * 1.32)
+        if (!crossing && (!clear || i < 2)) heap(u, z, r, Math.min(.108, r * .49), r * 1.32)
       }
       if (!cone || !branch || random() > 0.34) continue
       const u = x + side * 0.85
@@ -189,7 +194,7 @@ export function banks(course, { add, materials, sightline, mobile, elevation, fi
       const g = random() > 0.53 ? cone : branch
       const yaw = random() * 6
       if (clear) continue
-      add(
+      litter(
         g,
         0xffffff,
         u,
@@ -216,7 +221,7 @@ export function banks(course, { add, materials, sightline, mobile, elevation, fi
       [1027, 8.2, 1.7],
     ]) {
       const x = course.line(s) + offset
-      add(
+      litter(
         cone,
         0xffffff,
         x,
@@ -230,7 +235,7 @@ export function banks(course, { add, materials, sightline, mobile, elevation, fi
         Math.sign(offset) * 0.21,
       )
       const u = x + Math.sign(offset) * 1.4
-      add(
+      litter(
         branch,
         0xffffff,
         u,
