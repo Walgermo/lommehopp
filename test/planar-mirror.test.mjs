@@ -1,0 +1,144 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three/webgpu'
+import {
+  makePlanarMirrorPass,
+  planarMirrorStats,
+  resetPlanarMirrorStats,
+  mirrorsDisabled,
+} from '../src/gpu/planar-mirror.js'
+
+function mockRenderer() {
+  let target = null
+  let planes = []
+  return {
+    shadowMap: { autoUpdate: true },
+    getRenderTarget: () => target,
+    setRenderTarget: (next) => {
+      target = next
+    },
+    get clippingPlanes() {
+      return planes
+    },
+    set clippingPlanes(next) {
+      planes = next
+    },
+    renderCalls: 0,
+    render() {
+      this.renderCalls++
+    },
+  }
+}
+
+test('mirrorsDisabled defaults to false outside a browser query', () => {
+  assert.equal(mirrorsDisabled(), false)
+})
+
+test('planar mirror skips zero weight and throttles captures', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const renderer = mockRenderer()
+  const camera = new T.PerspectiveCamera(50, 16 / 9, 0.1, 100)
+  camera.position.set(0, 4, 8)
+  camera.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0.05,
+    getLimit: () => 320,
+  })
+  const projectionMatrix = new T.Matrix4()
+  const textureUniform = { value: null }
+
+  assert.equal(
+    pass.update(renderer, camera, 1, { weight: 0, projectionMatrix, textureUniform }),
+    false,
+  )
+  assert.equal(planarMirrorStats.skippedWeight, 1)
+  assert.equal(renderer.renderCalls, 0)
+
+  assert.equal(
+    pass.update(renderer, camera, 1.0, { weight: 1, projectionMatrix, textureUniform }),
+    true,
+  )
+  assert.equal(planarMirrorStats.renders, 1)
+  assert.equal(renderer.renderCalls, 1)
+  assert.ok(textureUniform.value)
+
+  assert.equal(
+    pass.update(renderer, camera, 1.02, { weight: 1, projectionMatrix, textureUniform }),
+    false,
+  )
+  assert.equal(planarMirrorStats.skippedThrottle, 1)
+  assert.equal(renderer.renderCalls, 1)
+
+  assert.equal(
+    pass.update(renderer, camera, 1.06, { weight: 1, projectionMatrix, textureUniform }),
+    true,
+  )
+  assert.equal(planarMirrorStats.renders, 2)
+  assert.equal(renderer.renderCalls, 2)
+
+  pass.reset()
+  assert.equal(
+    pass.update(renderer, camera, 1.07, { weight: 1, projectionMatrix, textureUniform }),
+    true,
+  )
+  assert.equal(planarMirrorStats.renders, 3)
+  pass.dispose()
+})
+
+test('planar mirror re-captures when the camera object changes (split-screen)', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const renderer = mockRenderer()
+  const left = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  const right = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  left.updateMatrixWorld()
+  right.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0.05,
+    getLimit: () => 64,
+  })
+  const projectionMatrix = new T.Matrix4()
+  const textureUniform = { value: null }
+  assert.equal(pass.update(renderer, left, 1.0, { weight: 1, projectionMatrix, textureUniform }), true)
+  assert.equal(pass.update(renderer, left, 1.02, { weight: 1, projectionMatrix, textureUniform }), false)
+  assert.equal(planarMirrorStats.skippedThrottle, 1)
+  // Other viewport at the same time must not reuse the first camera's capture.
+  assert.equal(pass.update(renderer, right, 1.02, { weight: 1, projectionMatrix, textureUniform }), true)
+  assert.equal(planarMirrorStats.renders, 2)
+  pass.dispose()
+})
+
+test('planar mirror hides listed objects for the capture only', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const decoy = new T.Object3D()
+  decoy.visible = true
+  scene.add(decoy)
+  let sawHidden = false
+  const renderer = mockRenderer()
+  renderer.render = () => {
+    sawHidden = decoy.visible === false
+    renderer.renderCalls++
+  }
+  const camera = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  camera.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [decoy],
+    getInterval: () => 0,
+    getLimit: () => 64,
+  })
+  pass.update(renderer, camera, 0, {
+    weight: 1,
+    projectionMatrix: new T.Matrix4(),
+    textureUniform: { value: null },
+  })
+  assert.equal(sawHidden, true)
+  assert.equal(decoy.visible, true)
+  pass.dispose()
+})

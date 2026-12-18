@@ -1,0 +1,78 @@
+{
+  "when": "2026-12-18T19:17:42.567Z",
+  "host": "cloud-agent",
+  "frames": 12,
+  "runs": 1,
+  "scene": "pond-ready-kvalitet",
+  "notes": "Samples planar mirror stats on the Pond ready screen with graphics=kvalitet (tier 1 → 46 ms throttle). mirror-off disables the secondary scene render via ?mirror=off. Absolute ms on SwiftShader are software-bound; use M5 Pro JSON for hardware GPU.",
+  "modes": {
+    "mirror-on": {
+      "runs": [
+        {
+          "frame": {
+            "n": 12,
+            "median": 2466.5,
+            "p95": 2549.9000000000015,
+            "mean": 2473.516666666667
+          },
+          "stats": {
+            "attempts": 17,
+            "renders": 17,
+            "skippedWeight": 0,
+            "skippedThrottle": 0,
+            "lastRtWidth": 320,
+            "lastRtHeight": 180
+          },
+          "mirrorRendersPerSec": 0.5727338270074319,
+          "disabled": false,
+          "backend": "webgl",
+          "errors": []
+        }
+      ],
+      "aggregate": {
+        "medianOfMediansMs": 2466.5,
+        "medianMirrorRendersPerSec": 0.5727338270074319,
+        "meanMirrorRenders": 17,
+        "meanSkippedThrottle": 0,
+        "meanAttempts": 17
+      }
+    },
+    "mirror-off": {
+      "runs": [
+        {
+          "frame": {
+            "n": 12,
+            "median": 2033.4000000000015,
+            "p95": 2083.199999999997,
+            "mean": 2037.408333333333
+          },
+          "stats": {
+            "attempts": 17,
+            "renders": 0,
+            "skippedWeight": 17,
+            "skippedThrottle": 0,
+            "lastRtWidth": 0,
+            "lastRtHeight": 0
+          },
+          "mirrorRendersPerSec": 0,
+          "disabled": true,
+          "backend": "webgl",
+          "errors": []
+        }
+      ],
+      "aggregate": {
+        "medianOfMediansMs": 2033.4000000000015,
+        "medianMirrorRendersPerSec": 0,
+        "meanMirrorRenders": 0,
+        "meanSkippedThrottle": 0,
+        "meanAttempts": 17
+      }
+    }
+  },
+  "delta": {
+    "frameMsSavedMedian": 433.1,
+    "mirrorRendersPerSecOn": 0.5727338270074319,
+    "throttleSkipsPerSample": 0,
+    "note": "Positive frameMsSavedMedian means disabling mirrors made frames faster. On vsync-locked hardware both sides may read ~16.7 ms."
+  }
+}

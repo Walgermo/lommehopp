@@ -87,7 +87,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     course = next
     line ??= cableway(scene, course.height, 44, course.length)
     world = createWorld(scene, course, renderer, tier)
-    water = createWater(scene, course, world.sky.daylight)
+    water = createWater(scene, course, world.sky.daylight, tier)
     ice = createIce(scene, course)
     models = createRiders(scene, course, world.sky)
   }

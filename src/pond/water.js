@@ -35,6 +35,7 @@ import {
 } from 'three/tsl'
 import { ENTRY, EXIT, HALF_WIDTH, GATES, HZ } from './physics.js'
 import { createWaveFieldGPU } from '../gpu/wave-field.js'
+import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
 
 const width = 2 * (HALF_WIDTH + 0.16)
 const length = EXIT - ENTRY
@@ -322,58 +323,32 @@ function buildWaterMaterial(uniforms) {
 }
 
 function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
-  const target = new T.RenderTarget(1, 1)
-  const mirror = new T.PerspectiveCamera()
-  const flip = new T.Vector3(-1, 1, 1)
-  const clip = [new T.Plane(new T.Vector3(0, 1, 0), 0.025)]
-  let captured = -Infinity
   let spray
-  function update(time) {
-    const h = camera.position.y
-    uniforms.weight.value = tier > 0 && h > 0 ? 1 - T.MathUtils.smoothstep(h, 11, 21) : 0
-    if (!uniforms.weight.value) return
-    if (time > captured && time - captured < (tier === 2 ? 0.012 : 0.046)) return
-    spray ??= scene.getObjectByName('pondSpray')
-    const limit = tier === 2 ? 544 : 320
-    target.setSize(
-      Math.round(limit * Math.min(camera.aspect, 1)),
-      Math.round(limit * Math.min(1 / camera.aspect, 1)),
-    )
-    camera.updateMatrixWorld()
-    mirror.copy(camera)
-    mirror.matrixAutoUpdate = false
-    mirror.matrix.copy(camera.matrixWorld).scale(flip)
-    for (const i of [1, 5, 9, 13]) mirror.matrix.elements[i] *= -1
-    mirror.updateMatrixWorld(true)
-    uniforms.projection.value.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse)
-    uniforms.reflected.value = target.texture
-    const prev = renderer.getRenderTarget(),
-      planes = renderer.clippingPlanes,
-      shadows = renderer.shadowMap?.autoUpdate
-    const visible = spray?.visible
-    try {
-      surface.visible = false
-      if (spray) spray.visible = false
-      renderer.clippingPlanes = clip
-      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
-      renderer.setRenderTarget(target)
-      renderer.render(scene, mirror)
-      captured = time
-    } finally {
-      renderer.setRenderTarget(prev)
-      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
-      renderer.clippingPlanes = planes
-      if (spray) spray.visible = visible
-      surface.visible = true
-    }
-  }
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide() {
+      spray ??= scene.getObjectByName('pondSpray')
+      return [surface, spray]
+    },
+    // Match prior cadence: ultra ~every frame at 60 Hz; kvalitet/lav reuse colour.
+    getInterval: () => (tier === 2 ? 0.012 : 0.046),
+    getLimit: () => (tier === 2 ? 544 : 320),
+  })
   return {
-    update,
+    update(time) {
+      const h = camera.position.y
+      uniforms.weight.value = tier > 0 && h > 0 ? 1 - T.MathUtils.smoothstep(h, 11, 21) : 0
+      pass.update(renderer, camera, time, {
+        weight: uniforms.weight.value,
+        projectionMatrix: uniforms.projection.value,
+        textureUniform: uniforms.reflected,
+      })
+    },
     reset() {
-      captured = -Infinity
+      pass.reset()
     },
     dispose() {
-      target.dispose()
+      pass.dispose()
     },
   }
 }

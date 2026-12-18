@@ -51,6 +51,7 @@ import {
 } from 'three/tsl'
 import { drift, spectrum, strength } from './waves.js'
 import { fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
+import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
 
 // World units are metres. Keep the swells in phase with the floating riders.
 // Contact waves, foam and spray are functions of race time so a replay can seek.
@@ -580,13 +581,14 @@ function deepHorizon() {
   return deep
 }
 
-export function createWater(scene, course, daylight) {
+export function createWater(scene, course, daylight, tier = 1) {
   let mirror
   scene.traverse((o) => {
     if (o.material?.mirrored) mirror = o.material.mirrored
     else if (o.material?.uniforms?.mirrored) mirror = o.material.uniforms.mirrored.value
   })
   const u = makeUniforms(daylight, course, mirror)
+  const coarse = matchMedia('(pointer:coarse)').matches
 
   function grid(cols, rows) {
     const geo = new T.PlaneGeometry(2, 2, cols, rows)
@@ -599,7 +601,7 @@ export function createWater(scene, course, daylight) {
     return geo
   }
   const farGrid = grid(176, 76)
-  const nearGrid = matchMedia('(pointer:coarse)').matches ? grid(340, 128) : grid(476, 176)
+  const nearGrid = coarse ? grid(340, 128) : grid(476, 176)
   const sea = new T.Mesh(farGrid, buildSeaMaterial(u))
   sea.renderOrder = 5
   const spray = sprayPool(u)
@@ -609,47 +611,39 @@ export function createWater(scene, course, daylight) {
   const surfaces = [sea, spray, crowns, tint, deep]
   scene.add(...surfaces)
 
-  let target
-  const reflected = new T.PerspectiveCamera()
-  const flip = new T.Vector3(-1, 1, 1)
-  const clip = [new T.Plane(new T.Vector3(0, 1, 0), 0.025)]
-  function reflectNear(renderer, camera) {
+  // Cache named FX so the mirror pass does not re-traverse the scene.
+  let sparks
+  let wisps
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide() {
+      sparks ??= scene.getObjectByName('railSparks')
+      wisps ??= scene.getObjectByName('slipstream')
+      return [...surfaces, sparks, wisps]
+    },
+    // Solo: reuse colour between captures. Split-screen alternates cameras; the pass
+    // re-captures whenever the camera object changes so shared uniforms stay correct.
+    getInterval: () => (tier === 2 ? (coarse ? 0.028 : 0.016) : tier === 1 ? 0.033 : 0.05),
+    getLimit() {
+      const base = coarse ? [256, 320, 384][tier] : [320, 480, 640][tier]
+      // Softer weight (higher camera) → smaller RT; still readable near the bank.
+      return Math.round(base * (0.55 + 0.45 * u.localWeight.value))
+    },
+  })
+
+  function reflectNear(renderer, camera, time) {
     const h = camera?.position.y
     u.localWeight.value = h > 0 ? 1 - T.MathUtils.smoothstep(h, 7, 16) : 0
-    if (!u.localWeight.value) return
-    const limit = matchMedia('(pointer:coarse)').matches ? 384 : 640
-    const w = Math.round(limit * Math.min(1, camera.aspect)),
-      hpx = Math.round(limit * Math.min(1, 1 / camera.aspect))
-    target ??= new T.RenderTarget(w, hpx)
-    target.setSize(w, hpx)
-    camera.updateMatrixWorld()
-    reflected.copy(camera)
-    reflected.matrixAutoUpdate = false
-    reflected.matrix.copy(camera.matrixWorld).scale(flip)
-    for (const index of [1, 5, 9, 13]) reflected.matrix.elements[index] *= -1
-    reflected.updateMatrixWorld(true)
-    u.mirrorMatrix.value.multiplyMatrices(reflected.projectionMatrix, reflected.matrixWorldInverse)
-    u.nearBank.value = target.texture
-    const previous = renderer.getRenderTarget(),
-      planes = renderer.clippingPlanes,
-      update = renderer.shadowMap?.autoUpdate
-    for (const o of surfaces) o.visible = false
-    renderer.clippingPlanes = clip
-    if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
-    renderer.setRenderTarget(target)
-    try {
-      renderer.render(scene, reflected)
-    } finally {
-      renderer.setRenderTarget(previous)
-      renderer.clippingPlanes = planes
-      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = update
-      for (const o of surfaces) o.visible = true
-    }
+    pass.update(renderer, camera, time, {
+      weight: u.localWeight.value,
+      projectionMatrix: u.mirrorMatrix.value,
+      textureUniform: u.nearBank,
+    })
   }
   return {
     update(riders, time, renderer, camera) {
       sea.geometry = camera?.position.y < 126 ? nearGrid : farGrid
-      reflectNear(renderer, camera)
+      reflectNear(renderer, camera, time)
       u.seconds.value = time
       let n = 0,
         skimming = 0
@@ -692,7 +686,7 @@ export function createWater(scene, course, daylight) {
       farGrid.dispose()
       crowns.dispose()
       u._edge.dispose()
-      target?.dispose()
+      pass.dispose()
       for (const mesh of surfaces) {
         scene.remove(mesh)
         mesh.material.dispose()
