@@ -322,19 +322,21 @@ export function stepSki(r, terrain, steer, trim, hop) {
   }
   r.shock *= 0.91
   const contact = r.support ?? support(r, r.x, r.s, height)
-  const { hx, hs } = contact
-  const n = hypot(hx, 1, hs),
-    speed = hypot(r.vx, r.v, r.vy)
+  let { hx, hs } = contact
+  let n = hypot(hx, 1, hs)
+  const speed = hypot(r.vx, r.v, r.vy)
   // Load factor is the normal reaction relative to body weight.
-  const hard = ice(r.x, r.s),
-    deep = powder(r.x, r.s)
+  const steel = contact.deck?.rail
+  const hard = steel ? 0 : ice(r.x, r.s),
+    deep = steel ? 0 : powder(r.x, r.s)
   r.hard = hard
   r.deep = deep
   r.load = 0
   // Drafting and terrain shelter never stack.
   const airflow = r.draft ? 0.5 : (terrain.windDrag?.(r) ?? 1)
+  const wind = terrain.tailwind ? max(0, 1 - terrain.tailwind / max(1, speed)) : 1
   const drag =
-    (0.0033 + (flying ? 0.004 * r.trim * r.trim + 0.001 * r.bank * r.bank : 0)) * speed * airflow
+    (0.0033 + (flying ? 0.004 * r.trim * r.trim + 0.001 * r.bank * r.bank : 0)) * speed * airflow * wind * wind
   r.vy -= g * t
   if (r.air === 0) {
     // Project the inward normal impulse (gravity plus curvature) onto the slope.
@@ -347,40 +349,45 @@ export function stepSki(r, terrain, steer, trim, hop) {
     // Compaction/ploughing resistance rises with penetration, edge and speed.
     const plough = r.resistance
     const tilt = abs(r.lean)
-    const mu = 0.042 + 0.14 * deep - 0.027 * hard + 0.032 * (terrain.alpine ? tilt * tilt : tilt) + plough
-    const loss = min(1, (mu * impulse) / max(speed, 0.05))
+    // A flat steel runner slides tangentially. No snow edge to carve into.
+    const mu = steel
+      ? 0.14
+      : 0.042 + 0.14 * deep - 0.027 * hard + 0.032 * (terrain.alpine ? tilt * tilt : tilt) + plough
+    const loss = min(1, (mu * impulse) / max(steel ? hypot(r.vx, r.v, r.vy) : speed, 0.05))
     r.vx *= 1 - loss
     r.v *= 1 - loss
     r.vy *= 1 - loss
-    // The ski resists side slip. A tilted edge converts some forward momentum to yaw.
-    const grip =
-      (1 - 0.85 * max(r.snowLoad || 0, r.pressure || 0)) *
-      (1 - hard * 0.66) *
-      min(1, (impulse / (g * t)) * 1.6)
-    const angle =
-      (1 + min(0.18, abs(r.edgeDepth) * 6)) *
-      clamp(15.6 / max(8, speed), 0, 1.25) *
-      r.lean *
-      t *
-      grip *
-      min(1, speed * 0.4)
-    const f = r.v,
-      lateral = r.vx
-    r.v = f * cos(angle) - r.vx * sin(angle)
-    r.vx = (r.vx * cos(angle) + f * sin(angle)) * (1 - t * ((1.02 - 0.32 * abs(r.lean)) * grip + 0.26))
-    if (impulse > 0) {
-      const tangent = hx * r.vx + hs * r.v
-      if (terrain.alpine && tilt > 0.01 && tilt < 0.82) {
-        // A shallow carved arc redirects momentum tangentially. Limit loss
-        // from projection onto the new slope, never add energy or change yaw.
-        const before = hypot(f, r.vy, lateral)
-        const after = hypot(r.v, r.vx, tangent)
-        const keep = smooth(tilt / 0.16) * (1 - smooth((tilt - 0.4) / 0.42))
-        const scale = 1 + keep * clamp(before / max(0.1, after) - 1, 0, 0.003)
-        r.v *= scale
-        r.vx *= scale
+    if (!steel) {
+      // The ski resists side slip. A tilted edge converts some forward momentum to yaw.
+      const grip =
+        (1 - 0.85 * max(r.snowLoad || 0, r.pressure || 0)) *
+        (1 - hard * 0.66) *
+        min(1, (impulse / (g * t)) * 1.6)
+      const angle =
+        (1 + min(0.18, abs(r.edgeDepth) * 6)) *
+        clamp(15.6 / max(8, speed), 0, 1.25) *
+        r.lean *
+        t *
+        grip *
+        min(1, speed * 0.4)
+      const f = r.v,
+        lateral = r.vx
+      r.v = f * cos(angle) - r.vx * sin(angle)
+      r.vx = (r.vx * cos(angle) + f * sin(angle)) * (1 - t * ((1.02 - 0.32 * abs(r.lean)) * grip + 0.26))
+      if (impulse > 0) {
+        const tangent = hx * r.vx + hs * r.v
+        if (terrain.alpine && tilt > 0.01 && tilt < 0.82) {
+          // A shallow carved arc redirects momentum tangentially. Limit loss
+          // from projection onto the new slope, never add energy or change yaw.
+          const before = hypot(f, r.vy, lateral)
+          const after = hypot(r.v, r.vx, tangent)
+          const keep = smooth(tilt / 0.16) * (1 - smooth((tilt - 0.4) / 0.42))
+          const scale = 1 + keep * clamp(before / max(0.1, after) - 1, 0, 0.003)
+          r.v *= scale
+          r.vx *= scale
+        }
+        r.vy = hx * r.vx + hs * r.v
       }
-      r.vy = hx * r.vx + hs * r.v
     }
   }
   r.vx *= 1 - drag * t
@@ -393,6 +400,13 @@ export function stepSki(r, terrain, steer, trim, hop) {
   r.s += r.v * t
   r.y += r.vy * t
   r.support = support(r, r.x, r.s, height)
+  // Crossing an air gap can change the normal within one step. Resolve
+  // the landing against the ruler plane, not the snow beneath the gap.
+  if (r.support.deck?.rail) {
+    hx = r.support.hx
+    hs = r.support.hs
+    n = hypot(hx, 1, hs)
+  }
   const floor = r.support.base
   r.air = max(0, r.y - floor)
   if (!r.support.unsupported && r.air < 0.002 && r.vy <= hx * r.vx + hs * r.v + 0.08) {
@@ -429,7 +443,8 @@ export function stepSki(r, terrain, steer, trim, hop) {
     r.air > 0.03 && r.s > 1
       ? Math.atan2(r.vy, max(r.v, 3)) + (r.rockTap ? 0 : 0.095) + r.trim
       : Math.atan(hs * cos(r.yaw) + hx * sin(r.yaw))
-  r.pitch += (target - r.pitch) * 0.16
+  if (!r.air && r.support.deck?.rail) r.pitch = target
+  else r.pitch += (target - r.pitch) * 0.16
   r.roll += ((r.air > 0.05 ? r.bank : Math.atan(hx) - 0.065 * r.lean) - r.roll) * 0.12
   return speed
 }
@@ -478,7 +493,7 @@ export function step(r, dir = 0, terrain = course) {
 // fresh snow, so carry packed depth from tip to binding to tail, not the
 // other way round. Replacing the six values preserves old replay samples.
 export function snowContact(r, speed, varied = true) {
-  if (r.air > 0) {
+  if (r.air > 0 || r.support?.deck) {
     r.bed = null
     r.sink = r.edgeDepth = r.throwL = r.throwR = r.resistance = 0
     return

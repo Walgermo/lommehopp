@@ -76,6 +76,9 @@ function publicRider(r) {
     ...(r.skim && { skim: compact(r.skim) }),
     ...(r.wake && { wake: compact(r.wake) }),
     stats: r.stats,
+    ...(r.support?.deck && !r.air && { onDeck: true }),
+    ...(r.grind && { grind: true, grindCm: r.grindCm }),
+    ...(r.event && { event: r.event }),
     ...(r.closeBonus && { closeBonus: r.closeBonus }),
     spin: compact(r.spin ?? 0),
     dnf: !!r.dnf,
@@ -340,6 +343,7 @@ class Room {
       choices: this.choices,
       players: players.map(publicPlayer),
       riders: this.race?.riders.map(publicRider) ?? [],
+      spill: this.race?.spill,
       slides: this.race?.slides.map(({ x, s, r }) => ({ x, s, r })) ?? [],
     })
     for (const { peer } of players) {

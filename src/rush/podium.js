@@ -1,3 +1,4 @@
+import { METRE } from '../physics.js'
 import { decimal, t } from '../i18n.js'
 import { recordHeat } from './rivalry.js'
 import './podium.css'
@@ -6,7 +7,7 @@ function awards() {
   return [
   ['finish', t('Fjordkongen'), t('Først i vannet'), duration],
   ['speed', t('Raketten'), t('Toppfart'), (n) => n + t(' km/t')],
-  ['jump', t('Ørna'), t('Lengste stående hopp'), (n) => n.toFixed(2).replace('.', decimal) + ' m'],
+  ['jump', t('Ørna'), t('Lengste stående hopp'), (n) => (n * METRE).toFixed(2).replace('.', decimal) + ' m'],
   ['spin', t('Vaskemaskinen'), t('Mest rotasjon'), (n) => n + '°'],
   ['fall', t('Katastrofen'), t('Villeste fall'), (n) => n + ' p'],
   ['splash', t('Tsunamien'), t('Største plask'), (n) => n + ' p'],

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { grindEnergy } from './workbench.js'
 import { contacts } from './snow-bed.js'
 import { rockGlideAt } from './joints.js'
 import { createSlipstream } from './slipstream.js'
@@ -50,14 +51,14 @@ export function createSnow(root, course) {
   }
   const shadows = overlay(12, dot, 0x17375c, 0.42)
   const tracks = overlay(12 * 64, track, 0x5785b5, 0.39)
-  function layer(size, capacity, opacity) {
+  function layer(size, capacity, opacity, material) {
     const geometry = new T.BufferGeometry()
     const pos = new T.BufferAttribute(new Float32Array(capacity * 3), 3)
     pos.setUsage(T.DynamicDrawUsage)
     geometry.setAttribute('position', pos)
     const cloud = new T.Points(
       geometry,
-      new T.PointsMaterial({
+      material ?? new T.PointsMaterial({
         size,
         map: dot,
         opacity,
@@ -71,6 +72,61 @@ export function createSnow(root, course) {
     layers.push(cloud)
     return cloud
   }
+  // One bounded batch for every rider. Each contact sample ejects hot
+  // flecks from both edges, cooling to orange as the skier pulls away.
+  const sparksPerSample = 48
+  const sparkLifetime = 0.30
+  const sparks = layer(0, 12 * 12 * sparksPerSample, 1, new T.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    vertexShader: `
+      // Shader Skills, color.glsl (MIT). Evaluate once per flake in linear space.
+      vec3 blackbody(float kelvin) {
+          float T = clamp(kelvin, 1000.0, 15000.0);
+          float u = (0.860117757 + 1.54118254e-4 * T + 1.28641212e-7 * T * T) / (1.0 + 8.42420235e-4 * T + 7.08145163e-7 * T * T);
+          float v = (0.317398726 + 4.22806245e-5 * T + 4.20481691e-8 * T * T) / (1.0 - 2.89741816e-5 * T + 1.61456053e-7 * T * T);
+          float x = 3.0 * u / (2.0 * u - 8.0 * v + 4.0);
+          float y = 2.0 * v / (2.0 * u - 8.0 * v + 4.0);
+          vec3 xyz = vec3(x / y, 1.0, (1.0 - x - y) / y);
+          vec3 rgb = xyz * mat3(3.2406, -1.5372, -0.4986,
+                                -0.9689, 1.8758, 0.0415,
+                                0.0557, -0.2040, 1.0570);
+          rgb = max(rgb, 0.0);
+          return rgb / max(max(rgb.r, rgb.g), max(rgb.b, 1e-6));
+      }
+      attribute vec4 flare;
+      varying vec2 axis;
+      varying vec3 fire;
+      varying float glow;
+      void main() {
+        vec4 view = modelViewMatrix * vec4(position,1.);
+        vec3 v = mat3(modelViewMatrix) * flare.xyz;
+        vec2 motion = (v.xy + view.xy * v.z / max(.1,-view.z)) * vec2(1.,-1.);
+        float speed = length(motion);
+        axis = speed > .001 ? motion / speed : vec2(1.,0.);
+        glow = flare.w;
+        fire = blackbody(mix(1100.,4350.,glow*glow));
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = clamp((29.+min(202.,speed*15.))*(.5+.75*glow)/max(.5,gl_Position.w),2.,54.);
+      }`,
+    fragmentShader: `
+      varying vec2 axis;
+      varying vec3 fire;
+      varying float glow;
+      void main() {
+        // GLSL Studies 06: approximate a shutter trail by a Gaussian capsule.
+        vec2 uv = gl_PointCoord-.5;
+        vec2 q = vec2(max(0.,abs(dot(uv,axis))-.31),dot(uv,vec2(-axis.y,axis.x)));
+        float d2 = dot(q,q);
+        float halo = exp(-138.*d2);
+        float core = exp(-1600.*d2);
+        vec3 hot = mix(vec3(1.,.088,.003),fire*1.7,core);
+        gl_FragColor = vec4(hot,min(1.,(core+.65*halo)*glow*1.65));
+        #include <colorspace_fragment>
+      }`,
+  }))
+  sparks.name = 'railSparks'
+  const flare = new T.BufferAttribute(new Float32Array(sparks.geometry.attributes.position.count * 4), 4)
+  sparks.geometry.setAttribute('flare', flare.setUsage(T.DynamicDrawUsage))
   const mist = layer(0.93, 12 * 96, 0.38)
   const specks = layer(0.11, 12 * 160, 0.89)
   const drifts = layer(3.8, 40 * 30, 0.6)
@@ -102,6 +158,7 @@ export function createSnow(root, course) {
       if (tap && rockTap !== last?.rockTap)
         samples.push({ id: -3, x: tap.x, s: -tap.z, y: tap.y, volume: 0.025, depth: 0.035, side: 0 })
       const speed = hypot(r.v, r.vx)
+      const rail = r.grind && course.decks.find(d => d.rail && r.s >= d.s && r.s <= d.s + d.length)
       line.push({
         x: r.x,
         y: r.y,
@@ -110,6 +167,9 @@ export function createSnow(root, course) {
         samples,
         rockTap,
         onIce,
+        grind: rail && grindEnergy(r),
+        rail,
+        grade: r.grind ? r.vy / max(r.v, 1) : 0,
         touch: r.touch,
         air: !!r.air,
         pace: min(1, speed / 27),
@@ -139,6 +199,30 @@ export function createSnow(root, course) {
         temp.updateMatrix()
         tracks.setMatrixAt(tracks.count++, temp.matrix)
         if (age < 0.25) point(specks, b.x + 0.13 * sin(78 * b.s), b.y + 0.045, -b.s)
+      }
+      if (b.grind && age < sparkLifetime && !reduced?.matches) {
+        const range = sparks.geometry.drawRange
+        for (let j = 0; j < Math.ceil(sparksPerSample * b.grind) && range.count < flare.count; j++) {
+          const seed = b.s * 78.34 + j * 31.73
+          const side = j % 2 ? 1 : -1
+          if (abs(b.x + side * 0.14 - b.rail.x) > b.rail.width * 0.5) continue
+          // Scatter births along the travelled edge between loaded samples.
+          // Fine filings hug the steel, hotter chips break into a wider fan.
+          const spread = a?.grind && a.rail === b.rail ? 0.5 + 0.5 * sin(seed * 2.73) : 0
+          const life = age + (spread ? spread * (b.time - a.time) : 0)
+          const chip = j % 4 === 0
+          const heat = 1 - life / ((chip ? 0.24 : 0.16) + 0.06 * sin(seed * 1.43))
+          if (heat <= 0) continue
+          const speed = (chip ? 1.32 : 0.78) * (0.48 + b.grind * 0.72)
+          const across = side * (6.8 + 5.2 * sin(seed)) * speed
+          const up = (5.4 + 4.5 * cos(seed * 4.13)) * speed
+          const along = 6 + 4 * cos(seed)
+          const tail = spread ? spread * (b.s - a.s) : 0
+          const ds = max(-0.35 - tail, b.rail.s - b.s) + life * along
+          flare.setXYZW(range.count, across, up + b.grade * along - 9.82 * life, -along, min(1, 1.35 * heat))
+          point(sparks, b.x + side * 0.14 + life * across,
+            b.y + b.grade * ds + 0.04 + life * (up - 4.91 * life), -b.s - ds)
+        }
       }
       if (age > 0.62) continue
       const wake = cue?.leader === r && b.s > focus.s && age < 0.36
@@ -207,6 +291,15 @@ export function createSnow(root, course) {
     for (const rider of riders) {
       if (abs(rider.s - focus.s) < 62) trace(rider, time, focus, cue)
     }
+    sparks.visible = sparks.geometry.drawRange.count > 0
+    if (sparks.visible) {
+      // Send only the live prefix, even though the pool fits a full room.
+      for (const attr of [flare, sparks.geometry.attributes.position]) {
+        attr.clearUpdateRanges()
+        attr.addUpdateRange(0, sparks.geometry.drawRange.count * attr.itemSize)
+        attr.needsUpdate = true
+      }
+    }
     wisps.visible = wisps.geometry.drawRange.count > 0
     for (const slide of slides) {
       if (!focus || abs(slide.s - focus.s) > 100) continue
@@ -219,7 +312,7 @@ export function createSnow(root, course) {
       }
     }
     for (const layer of layers) {
-      if (!layer.visible) continue
+      if (!layer.visible || layer === sparks) continue
       if (layer.isPoints) layer.geometry.attributes.position.needsUpdate = true
       else layer.instanceMatrix.needsUpdate = true
     }

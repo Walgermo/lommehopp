@@ -20,6 +20,13 @@ export function blendContact(out, a, b, t) {
   for (const k of ['yaw', 'roll', 'shock', 'load', 'snowRoll', 'sink', 'edgeDepth', 'throwL', 'throwR']) {
     if (a[k] != null && b[k] != null) out[k] = a[k] + (b[k] - a[k]) * t
   }
+  const contact = t < 0.5 ? a : b
+  out.onDeck = contact.onDeck
+  out.grind = contact.grind
+  out.grindCm = a.grind && b.grind && a.grindCm <= b.grindCm
+    ? Math.floor(a.grindCm + (b.grindCm - a.grindCm) * t)
+    : contact.grindCm
+  if (b.event) out.event = b.event
   if (b.rockGlide) out.rockGlide = b.rockGlide
   if (b.skim) out.skim = out.s >= b.skim ? b.skim : undefined
   if (a.joints && b.joints) {

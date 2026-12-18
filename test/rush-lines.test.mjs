@@ -76,6 +76,7 @@ test('Following the fast arcs with left/right inputs beats coasting before reach
     assert.equal(passive.bonus, undefined)
     assert.ok(active.bonus > 0)
     assert.ok(active.shore < passive.shore, 'shore ' + seed)
+    assert.ok(active.finish < 31000, 'fast line pace ' + seed)
     assert.ok(active.finish < passive.finish, 'finish ' + seed)
   }
 })

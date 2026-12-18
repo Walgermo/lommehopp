@@ -1,3 +1,4 @@
+import { grindEnergy } from './workbench.js'
 import { SURFACE_DELAY } from './buoyancy.js'
 import { createSkiMix, filter, skiPressure } from '../ski-sound.js'
 import { storage } from '../storage.js'
@@ -216,8 +217,8 @@ export function createSound() {
     const speed = clamp(velocity / 32)
     const contact = moving && !airborne && !me.skim
     const skiLoad = surface === 'dock' ? 0.42 : skiPressure(me)
-    const pressure = contact ? (me.fall ? 0.15 : skiLoad) : 0
-    const exposure = me.draft ? 0 : me.s < 600 || offshore ? 1 : 0.46
+    const pressure = contact && !me.grind && !me.onDeck && !me.support?.deck ? (me.fall ? 0.15 : skiLoad) : 0
+    const exposure = me.grind ? 0.24 : me.draft ? 0 : me.s < 600 || offshore ? 1 : 0.46
     ski.motion(lastLanding, velocity, pressure, deep, hard, me.lean, 1, me.s, airborne, undefined, exposure)
     // Keep the sheltered helmet sound. Bring up the hiss at the edge
     // of the slipstream as the gap closes, without ducking the music.
@@ -235,7 +236,9 @@ export function createSound() {
       hit(810, 215, 0.43 * speed, 0.35, -0.3 * cue.side, 0.055, noise)
       chime([659, 988, 1318], 0.09, 0.36 * cue.side)
     }
-    if (me.skim) drag(0.61 * speed, 1900 + 1800 * speed, 0.6, -0.32 * me.lean)
+    const scrape = moving && grindEnergy(me)
+    if (scrape) drag(0.41 * scrape, 930 + 1540 * scrape, 0.95 + 0.5 * scrape, -0.32 * me.lean, 0.014)
+    else if (me.skim) drag(0.61 * speed, 1900 + 1800 * speed, 0.6, -0.32 * me.lean)
     else drag(me.fall && contact ? 0.95 * speed : 0, 720 + 960 * speed, 0.7 + 0.34 * speed, -0.48 * me.lean)
     if (
       contact &&
@@ -265,6 +268,17 @@ export function createSound() {
           cutoff = 640 + 230 * Math.tanh(along * 0.46)
         }
       }
+    const spillAt = state.spill?.at / 60
+    if (course.picnic && lastTime < spillAt && state.time >= spillAt && state.time - spillAt < 0.18) {
+      const dx = course.picnic.x - me.x
+      const pan = 0.72 * Math.tanh(dx / 9)
+      const level = clamp(1 - hypot(dx, course.picnic.s - me.s) / 115)
+      strike(ski.wood, 0.39 * level, pan, 0, 0.85)
+      for (const delay of [0.07, 0.16, 0.23, 0.39, 0.51]) {
+        strike(ski.rubber, level * 0.26, pan * (1 - delay), delay, 1.1 + 0.3 * random())
+        hit(240, 100, level * 0.14, 0.1, pan, delay)
+      }
+    }
     courseNoise(whoosh * 0.86 * speed, cutoff, 1, across, 0.03)
 
     let near = 0,
@@ -294,6 +308,8 @@ export function createSound() {
       const dist = hypot(dx, ds, r.y - me.y)
       const pan = 0.82 * Math.tanh(dx / 3)
       const prev = rivals.get(r.id)
+      const grind = grindEnergy(r)
+      const event = r.event && state.time >= r.event.time ? r.event : null
       const rockTap = rockGlideAt(r, state.time)?.time
       const ahead = abs(ds) > 0.35 ? ds > 0 : prev?.ahead
       const behindAt = prev?.ahead === false && ahead ? state.time : prev?.behindAt
@@ -306,6 +322,8 @@ export function createSound() {
         vy: r.vy,
         rocks: r.stats.rocks,
         rockTap,
+        grinding: !!grind,
+        eventAt: event?.time,
         s: r.s,
       })
       if (!isMe && moving && !r.fall && r.finish == null && !r.dnf) {
@@ -327,6 +345,44 @@ export function createSound() {
         }
       }
       if (!prev || r.dnf) continue
+      if (grind && moving && dist < 9) {
+        const amount = grind * (isMe ? 1 : 0.38 * (1 - dist / 9))
+        if (!prev.grinding) {
+          strike(ski.metal, 0.32 * amount, pan, 0, 1.06 + random() * 0.08)
+          hit(210, 74, 0.28 * amount, 0.095, pan)
+          hit(746, 728, 0.085 * amount, 0.35, pan)
+          hit(1982, 1960, 0.038 * amount, 0.19, pan, 0.002)
+          hit(3150, 900, 0.21 * amount, 0.12, pan, 0, noise)
+        } else if (Math.floor(prev.s / 4) !== Math.floor(r.s / 4)) {
+          hit(1150 + 38 * r.v, 1150, 0.12 * amount, 0.075, pan, 0, noise)
+        }
+      }
+      if (isMe && event && event.time !== prev.eventAt && state.time - event.time < 0.24) {
+        if (event.kind === 'fruit') {
+          if (event.fruit === 'miss') {
+            hit(1450, 390, 0.42, 0.23, pan, 0, noise)
+            chime([880, 1318], 0.045, pan)
+          } else {
+            const level = event.fruit === 'graze' ? 0.42 : 0.96
+            strike(ski.rubber, level * 0.53, pan, 0, 0.83)
+            hit(235, 63, 0.47 * level, 0.21, pan)
+            hit(1700, 430, 0.41 * level, 0.23, pan, 0.01, noise)
+          }
+        } else if (event.kind === 'glade') {
+          hit(3200, 520, 0.32, 0.42, pan, 0, noise)
+          chime([587, 880, 1175, 1760], 0.03, pan)
+        } else if (event.kind === 'grind') {
+          hit(165, 71, 0.2, 0.24, pan)
+          hit(1800, 850, 0.15, 0.28, pan, 0, noise)
+          chime([659, 988, 1318], 0.04)
+        } else if (event.kind === 'gate') {
+          hit(430, 2900, 0.34, 0.38, pan, 0, noise)
+          chime([784, 1175], 0.02)
+        } else {
+          strike(ski.rubber, 0.48, pan, 0, 0.73)
+          hit(170, 58, 0.23, 0.18, pan)
+        }
+      }
       if (rockTap && rockTap !== prev.rockTap && dist < 10) {
         const level = isMe ? 1 : 0.45 * (1 - dist / 10)
         strike(ski.rubber, 0.15 * level, pan, 0.008, 1.24)
@@ -356,7 +412,7 @@ export function createSound() {
         if (cry && isMe) strike(cry, 0.46, 0, 0.044, 1.13)
         if (isMe) lastRoll = ctx.currentTime
       } else if (isMe && !r.fall && !prev.fall && state.time - lastImpact > 0.1) {
-        if (prev.air > 0.01 && !airborne && !me.skim) {
+        if (prev.air > 0.01 && !airborne && !me.skim && !me.grind) {
           // Compensate for the descending slope, so a soft touch at high
           // speed doesn't sound like a flat landing from the same height.
           const grade = offshore
@@ -421,7 +477,6 @@ export function createSound() {
       lastPass = lastImpact = lastLanding = lastRoll = -1
       rivals.clear()
     }
-    lastTime = state.time
     if (me && phase === 'race') motion(state, me, course)
     else {
       if (phase === 'race') for (const bed of ski.beds) bed(0)
@@ -429,6 +484,7 @@ export function createSound() {
       wind(0.2 + 0.06 * sin(t * 0.89), 370 + 95 * sin(t * 1.6), 0.85, 0.46 * sin(t * 0.42))
       slide(null)
     }
+    lastTime = state.time
   }
 
   function dispose() {

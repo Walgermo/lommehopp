@@ -15,6 +15,7 @@ const radii = jointNames.map((name) =>
 // The centre of a tumbling body can be airborne while its shoulder is loaded.
 export function contacts(r, course) {
   const samples = []
+  if (!r.fall && (r.onDeck || r.support?.deck)) return samples
   if (r.finish != null || r.dnf || r.s <= 0 || r.s > course.length + 2) return samples
   function add(id, x, s, radius, depth, volume, side) {
     if (s >= course.length || s < 0) return
@@ -65,6 +66,30 @@ export function contacts(r, course) {
     }
   }
   return samples
+}
+
+// Record the short spill once at physics frequency. Both split-screen beds
+// consume the same segments, including on frames that skipped a bounce.
+export function fruitTracks(course) {
+  const marks = [], byRow = new Map(), last = new Map()
+  function trace(f, x, s, load) {
+    const surface = x == null ? null : course.surface(x, s)
+    if (!surface || surface === 'ice' || surface === 'dock') {
+      last.delete(f)
+      return
+    }
+    const a = last.get(f)
+    if (a && abs(x - a.x) + abs(s - a.s) < 0.07 && load < 0.8) return
+    const impact = min(1, load / 6)
+    const depth = (surface === 'powder' ? 0.042 : 0.021) + 0.027 * impact
+    const b = { x, s, depth, radius: Math.sqrt(0.94 * depth), volume: depth * 0.56 }
+    const row = Math.floor(s)
+    if (!byRow.has(row)) byRow.set(row, [])
+    byRow.get(row).push(marks.length)
+    marks.push([a ?? b, b])
+    last.set(f, b)
+  }
+  return { marks, byRow, trace }
 }
 
 // 128 m circular strip across the full face. One metre is 15 texels across
@@ -129,7 +154,8 @@ export function snowBed(course) {
   const focus = { value: 0 }
   let prevTime = -1,
     center = 0
-  function update(s, time, riders) {
+  let lastTrail, printed = 0
+  function update(s, time, riders, trail) {
     const row = round(s * SS)
     const reset =
       time < prevTime - 0.1 ||
@@ -150,8 +176,27 @@ export function snowBed(course) {
         mark(j, 0, W - 1)
       }
     }
+    const previous = Math.floor(center / SS)
     center = row
     prevTime = time
+    if (reset || trail !== lastTrail) {
+      printed = 0
+      lastTrail = trail
+    }
+    if (trail) {
+      // As a trailing camera approaches, restore just the rows entering
+      // its circular strip. A second player can arrive after the spill.
+      const current = Math.floor(row / SS)
+      const dir = Math.sign(current - previous)
+      for (let i = previous; printed && i !== current; i += dir) {
+        const ids = trail.byRow.get(i + dir * 60)
+        if (ids) for (const id of ids) if (id < printed) stamp(...trail.marks[id])
+      }
+      for (; printed < trail.marks.length; printed++) {
+        const [a, b] = trail.marks[printed]
+        if (abs(Math.floor(b.s) - current) < 60) stamp(a, b)
+      }
+    }
     for (const r of riders) {
       if (abs(r.s - s) > 59) {
         history.delete(r.id)

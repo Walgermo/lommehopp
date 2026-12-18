@@ -1,9 +1,12 @@
-// Fjordrush uses wall-clock seconds and metres. This is the room's fixed-step
+// Fjordrush uses elapsed seconds and the same toy scale as solo. This is the room's fixed-step
 // simulation. Unlike the solo mode, the course ends at a real water surface.
 import { pushBySnow } from '../sluff.js'
-import { DT as SKI_DT, skiBase, stepSki, createRun } from '../physics.js'
+import { KPH, METRE, DT as SKI_DT, skiBase, stepSki, createRun } from '../physics.js'
 import { plateContact, rideRock } from '../contact.js'
 import { beginTumble, stepTumble } from './tumble.js'
+import { stepPicnic, passFruit } from './spill.js'
+import { deckSupport } from './workbench.js'
+import { passGlade, passSection } from './sections.js'
 import { drift } from './waves.js'
 
 const DT = 2 * SKI_DT,
@@ -19,6 +22,7 @@ export function createRace(course, players) {
   // Spread matching choices either side of the requested spot, not across
   // the whole slope. Slots alternate around the centre in joining order.
   const riders = []
+  const release = course.release ?? RELEASE
   const terrain = raceTerrain(course)
   for (const { id, name, color, start } of players) {
     const wanted = axis(start) * 16
@@ -35,9 +39,9 @@ export function createRace(course, players) {
       x,
       s: 0,
       y: course.height(x, 0),
-      v: RELEASE,
+      v: release,
       vx: 0,
-      vy: RELEASE * (course.height(x, 1) - course.height(x, 0)),
+      vy: release * (course.height(x, 1) - course.height(x, 0)),
       air: 0,
       pitch: tilt,
       tilt,
@@ -83,7 +87,10 @@ function closeCall(r, time, base) {
 }
 
 function crash(r, impact, hit) {
+  r.grind = null
+  r.clearFruitAt = undefined
   r.rockTap = null
+  r.glade = null
   r.fall = 2
   r.draft = false
   r.flight = r.turn = r.lastEdge = 0
@@ -232,6 +239,7 @@ function raceTerrain(course) {
   const height = (x, s) => (s < length ? course.height(x, s) : (course.iceY ?? 0))
   return {
     bins,
+    tailwind: course.tailwind,
     obstacles,
     height,
     length,
@@ -246,12 +254,14 @@ function raceTerrain(course) {
     ice(x, s) {
       if (s >= length) return 1
       const type = surface(x, s)
-      return Number(type === 'ice' || type === 'dock')
+      // Groomed blue ice still lets a loaded edge bite before a moving gate.
+      if (type === 'ice') return 0.72
+      return Number(type === 'dock')
     },
     // Less drag in the sheltered channel. A carved exit carries a tuck
-    // for 85 m, fading out over the next 50 m or as the ski leaves the bank.
+    // for 85 units, fading out over the next 50 or as the ski leaves the bank.
     windDrag(r) {
-      const cover = course.shelter?.(r.x, r.s)
+      const cover = r.glade ? 1 : course.shelter?.(r.x, r.s)
       if (!cover || r.air >= 1.2) return 1
       const tuck = r.carveS == null ? 0 : clamp((r.carveS + 135 - r.s) / 50, 0, 1)
       return 1 - (0.22 + 0.28 * tuck) * cover * clamp((1.2 - r.air) / 0.8, 0, 1)
@@ -272,7 +282,9 @@ function raceTerrain(course) {
           const top = course.roof(o, s)
           if (r.y >= top - 0.4) return { base: top, hx: 0, hs: sign(o.s - s) * 0.5, roof: true }
         }
-      return skiBase(x, s, r.yaw, r.pitch, s > length - 1 ? shore : height)
+      const snow = skiBase(x, s, r.yaw, r.pitch, s > length - 1 ? shore : height)
+      const deck = deckSupport(course.decks, x, s, r.y, r, SKI_DT)
+      return deck && deck.base >= snow.base ? deck : snow
     },
   }
 }
@@ -374,7 +386,7 @@ function hazards(r, race, beforeS, beforeY, speed) {
     const dx = r.x - o.x,
       ds = r.s - o.s
     if (abs(ds) > o.r + 1.6 || abs(dx) > o.r + 1.6) continue
-    if (o.type === 'rock' || o.type === 'pine') {
+    if (o.type === 'rock' || o.type === 'pine' || o.type === 'flask' || o.type === 'mug') {
       const hit = plateContact(r, { height: course.height, obstacles: [o.collider] })
       if (hit) {
         if (rideRock(r, hit, beforeY)) continue
@@ -412,7 +424,7 @@ function move(r, input, race) {
     }
     const speed = stepSki(r, terrain, steer, trim, i === 0 && input?.jump)
     r.tilt = r.pitch
-    r.stats.speed = round(r.top * 3.6)
+    r.stats.speed = round(r.top * KPH)
     if (abs(r.x) > course.width) {
       r.x = sign(r.x) * course.width
       r.vx *= -0.45
@@ -425,13 +437,39 @@ function move(r, input, race) {
     } else {
       hazards(r, race, s, y, speed)
       if (r.fall) return tumble(r, race)
+      const fruit = passFruit(r, race, i)
+      if (fruit) {
+        const at = time + (i + 1) * SKI_DT
+        const points = fruit === 'miss' ? style(r, at, 75) : 0
+        r.event = { kind: 'fruit', fruit, time: at, points }
+        if (fruit === 'crash') {
+          crash(r, speed, r.fruitHit)
+          r.fruitHit = undefined
+          return tumble(r, race)
+        }
+      }
+      passSection(r, course, s, time + (i + 1) * SKI_DT)
+      passGlade(r, course, s, time + (i + 1) * SKI_DT)
       if (r.rockTap) r.tilt = r.pitch
       if (r.rockTap?.tick === r.tick) {
         const { x, y, z } = r.rockTap
         r.rockGlide = { time: time + (i + 1) * SKI_DT, x, y, z }
         if (flight > 2) r.stats.jump = max(r.stats.jump, round(flight * 100) / 100)
       }
-      if (!r.support.roof) {
+      const deck = r.support.deck
+      if (deck?.rail && !r.air && r.load > 0) {
+        if (r.grind !== deck) {
+          r.grind = deck
+          r.grindStart = r.s
+        }
+        r.grindCm = Math.floor((r.s - r.grindStart) * hypot(1, r.support.hs) * METRE * 100)
+        if (r.grindCm >= 64 && (r.lastGrind ?? 0) < deck.s) {
+          const points = style(r, time, 160)
+          r.lastGrind = deck.s
+          r.event = { kind: 'grind', time: time + (i + 1) * SKI_DT, points }
+        }
+      } else r.grind = null
+      if (!deck && !r.support.roof) {
         pushBySnow(r, terrain, flight)
         if (r.slide?.tick === r.tick) {
           race.slides.push({ owner: r.id, x: r.x, s: r.s - 4, r: 1.2, v: max(20, r.v + 1.5), end: r.s + 96 })
@@ -447,7 +485,7 @@ function move(r, input, race) {
       r.stats.jump = max(r.stats.jump, round(flight * 100) / 100)
       style(r, time, flight * (r.touchdown < 0.45 ? 9 : 5))
     }
-    if (r.s < course.length && !r.support.roof && r.s - r.safeS > 1.8) {
+    if (r.s < course.length && !r.support.roof && !r.support.deck && r.s - r.safeS > 1.8) {
       r.safeX = r.x
       r.safeS = r.s
     }
@@ -492,7 +530,7 @@ function recover(r, race) {
     }
   }
   r.y = course.height(r.x, r.s)
-  r.v = max(RELEASE, min(16, r.impact * 0.52))
+  r.v = max(RELEASE, min(course.release ?? 16, r.impact * 0.6))
   r.lean = r.vx = r.air = r.pressure = 0
   r.vy = r.v * (course.height(r.x, min(course.length, r.s + 1)) - r.y)
   r.tilt = r.pitch = atan2(r.vy, r.v)
@@ -510,8 +548,10 @@ function recover(r, race) {
 export function stepRace(race, inputs) {
   const { riders } = race
   advanceSnow(race)
+  stepPicnic(race)
   for (const r of riders) {
     r.draft = false
+    if (r.event && race.time - r.event.time > 0.85) r.event = null
     if (r.rockGlide && race.time - r.rockGlide.time > 0.2) r.rockGlide = null
     if (r.closeBonus?.until <= race.time) r.closeBonus = null
   }

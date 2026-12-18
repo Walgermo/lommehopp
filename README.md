@@ -69,7 +69,11 @@ Press **P** to replay, **F** to revisit a crash or **K** to watch highlights. **
 
 ## Fjordrush · multiplayer beta
 
-Race 2–12 jumpers down 1,050 m of mountain in the same browser-based heat. Draft behind someone, steal a line across a cabin roof and slide across the shore ice or aim for open water. The first body to splash down wins, even mid-tumble. A loose ski cannot win the race.
+Race 2–12 jumpers down an 84 m miniature course in the same browser-based heat. Draft behind someone, steal a line across a cabin roof and slide across the shore ice or aim for open water. The first body to splash down wins, even mid-tumble. A loose ski cannot win the race.
+
+Each terrain unit represents 8 cm, just like solo. The speedometer uses the same toy-scale conversion as solo. The race clock measures elapsed seconds. Look for the red thermos and enamel mug at the first hand-cut gate.
+
+Thread the five yellow gates for up to 20% extra speed each. Follow the painted chevrons, steer through the sliding thread spools and cut around the rotating rolling pins. A padded hit knocks you sideways and costs 14% of your downhill speed. You can take a wider line around any of them. Look for the two turquoise trails through the trees. Follow the lights from entry to exit to bypass the spools and pick up a burst of speed. Three times down the hill you can jump off a Norwegian cheese slicer on the left or take the red ramp on the right. Clear the gap and grind the steel ruler (2.96 m on the first two, 2.64 m on the last, measured down the course) for 64 continuous cm to earn 160 style points before combo bonuses. Sparks fly only while the ski is grinding. Watch the picnic after the first rolling pin. A mitten knocks a stack of clementines onto the track. A clean near miss earns 75 style points before combos, a glancing hit nudges your ski and a hard head-on impact can cause a fall. The last gate feeds straight into the sprint for the fjord.
 
 Fjordrush and solo Frikjøring share a 120 Hz ski simulation for carving, takeoff, air control, landing, six-point snow contact and articulated falls. Fjordrush adds drafting, bumps between racers and a two-second recovery on snow. A hard landing compresses the snow under the loaded edge. If you tumble, each body part leaves a mark when it touches down. At speed, a shallow entry lets you skim the surface. Raise the tip with ↓ to stay up or dip it with ↑ for an earlier splash. Once you splash into the fjord, the jumper resurfaces and the loose metal ski sinks. The server times every finish at the same water level.
 

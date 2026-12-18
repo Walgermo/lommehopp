@@ -50,6 +50,7 @@ const fragmentShader =
   noise +
   `
   varying vec3 wp;
+  uniform vec3 daylight;
   uniform int skimCount;
   uniform float washout[${maxRiders}];
   uniform vec4 skims[${maxRiders}]; // x, z, lateral slope, wake length
@@ -81,7 +82,7 @@ const fragmentShader =
     vec4 hit=textureLod(mirrored,uv,log2(1.+size.y*blur));
     vec3 land=hit.rgb/max(.001,hit.a);
     vec2 n=land.rg*2.-1.;
-    float light=.56*sqrt(max(0.,1.-dot(n,n)))-dot(n,vec2(.71,.35));
+    float light=daylight.y*sqrt(max(0.,1.-dot(n,n)))+dot(n,daylight.xz);
     vec3 rock=mix(vec3(.043,.104,.18),vec3(.28,.38,.48),smoothstep(-.15,.7,light));
     vec3 snow=mix(vec3(.23,.39,.61),vec3(.96,.93,.87),smoothstep(.0,.48,light));
     return mix(sky,mix(rock,snow,land.b),hit.a*smoothstep(0.,.12,min(a,1.-a)));
@@ -249,7 +250,7 @@ function sprayPool(uniforms) {
   return spray
 }
 
-export function createWater(scene, course) {
+export function createWater(scene, course, daylight) {
   let mirror
   scene.traverse((o) => {
     if (o.material?.uniforms?.mirrored) mirror = o.material.uniforms.mirrored.value
@@ -264,6 +265,7 @@ export function createWater(scene, course) {
   edge.needsUpdate = true
   const impacts = Array.from({ length: maxRiders }, () => new T.Vector4())
   const uniforms = {
+    daylight,
     bands: { value: spectrum.map((b) => new T.Vector4(...b)) },
     iceRim: { value: edge },
     nearBank: { value: null },
@@ -325,6 +327,7 @@ export function createWater(scene, course) {
       fragmentShader:
         noise +
         `
+        uniform vec3 daylight;
         uniform float seconds;
         varying vec2 uv2d;
         varying vec3 ray;
@@ -332,7 +335,7 @@ export function createWater(scene, course) {
           // Two samples of a projected light field approximate scattering
           // along the view ray. Restrict the effect to the underwater shot.
           vec3 v=normalize(ray);
-          vec3 sun=-refract(normalize(vec3(.71,-.56,.35)),vec3(0.,1.,0.),1./1.333);
+          vec3 sun=-refract(-daylight,vec3(0.,1.,0.),1./1.333);
           vec2 origin=cameraPosition.xz-cameraPosition.y*sun.xz/sun.y;
           vec2 stepXZ=v.xz-v.y*sun.xz/sun.y;
           vec2 drift=seconds*vec2(-.14,.21);

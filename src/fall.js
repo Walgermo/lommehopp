@@ -79,7 +79,8 @@ export function simulateFall(rest, contact, r, terrain = meadow, bed) {
   // first, the released body carries on over the point of contact.
   const lever = contact.point && delta(contact.point, origin)
   const torque = lever?.clone().cross(normal)
-  const rotation = torque?.multiplyScalar((impact * 0.88) / (0.55 + torque.lengthSq())).clampLength(0, 8)
+  const impulse = contact.spinImpulse ?? impact
+  const rotation = torque?.multiplyScalar((impulse * 0.88) / (0.55 + torque.lengthSq())).clampLength(0, 8)
   function add(key, radius, mass, metal = false) {
     const pos = rest[key].clone()
     const offset = delta(pos, origin)

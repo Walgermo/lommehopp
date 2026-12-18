@@ -2,29 +2,39 @@ import * as T from 'three'
 import { horizon } from '../alpine.js'
 import { makeSky } from '../sky.js'
 import noise from '../noise.glsl?raw'
+import { createPicnic } from './picnic.js'
+import { createClementines } from './clementines.js'
+import { duration, pyramid, rollFruit, settleTicks } from './spill.js'
 import { populate } from './world-props.js'
 import { frozenLight, pisteLight } from './snow-light.js'
-import { snowBed, closeSnow, relief } from './snow-bed.js'
+import { snowBed, closeSnow, relief, fruitTracks } from './snow-bed.js'
 
-const light = new T.Vector3(-0.71, 0.56, -0.35).normalize()
+const light = new T.Vector3(-0.84, 0.48, -0.62).normalize()
 
 // Keep the surface stationary in world space as strips change resolution.
 // Vertex colour carries ice, soft snow and bedrock coverage respectively.
-function snow(bed, tier) {
+function snow(bed, tier, { sections, glades }) {
   const mat = new T.MeshLambertMaterial({ vertexColors: true })
   if (tier) mat.defines = { PISTE_LIGHT: 1 }
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.glades = { value: glades.map(g => new T.Vector4(g.startX, g.start, g.x, g.entry)) }
     shader.uniforms.tracks = { value: bed.map }
     shader.uniforms.trackFocus = bed.focus
     shader.uniforms.patchOrigin = { value: bed.patch.origin }
-    const library = relief + '\nuniform vec2 patchOrigin; varying vec3 point;\n'
+    shader.uniforms.sections = { value: sections.map((o) =>
+      new T.Vector4(o.x, o.s, o.width, o.kind === 'gate' ? 1 : o.kind === 'spinner' ? 2 : 3)) }
+    const library = 'varying vec4 raceMark; varying float paint;\n' + relief + '\nuniform vec2 patchOrigin; varying vec3 point;\n'
     shader.vertexShader =
-      library +
+      `uniform vec4 sections[${sections.length}];\n` + library +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
       point=position;
+      raceMark=vec4(0.); paint=0.;
+      for(int i=0;i<${sections.length};i++){
+        if(abs(position.z+sections[i].y)<24.){raceMark=sections[i]; paint=1.;}
+      }
       if(color.b<-.5){
         vec2 edge=vec2(position.x,-position.z)-patchOrigin;
         edge=min(edge,vec2(10.,14.)-edge);
@@ -32,7 +42,7 @@ function snow(bed, tier) {
       }`,
       )
     shader.fragmentShader =
-      noise +
+      'uniform vec4 glades[2];\n' + noise +
       library +
       shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + frozenLight)
@@ -46,10 +56,11 @@ function snow(bed, tier) {
       vec3 crustField=valueNoiseD(p*vec2(1.7,4.1)+broad);
       float crust=crustField.x;
       float dust=1.-smoothstep(.014,.08,max(length(dFdx(p)),length(dFdy(p))));
-      float grit=valueNoise(R*p*35.);
+      vec3 grains=valueNoiseD(R*p*26.+crustField.x);
+      float grit=grains.x;
       float ice=smoothstep(.14,.81,vColor.r+.25*(broad-.5));
       float bank=vColor.g*(.75+.5*crust);
-      float shade=.72+.13*broad+.064*crust+.17*(grit-.5)*dust;
+      float shade=.62+.18*broad+.155*crust+.39*(grit-.5)*dust;
       vec3 snow=mix(vec3(.91,.961,1.),vec3(.70,.82,1.),bank);
       vec3 glass=mix(vec3(.38,.63,.83),vec3(.70,.88,.99),.43*broad+.37*crust);
       vec3 cliff=mix(vec3(.05,.08,.13),vec3(.38,.48,.57),broad);
@@ -65,6 +76,36 @@ function snow(bed, tier) {
         float slot=smoothstep(.92,.97,q.x)*smoothstep(-1.4,-1.1,q.y)*(1.-smoothstep(.80,.9,q.y));
         albedo=mix(albedo,vec3(.04,.18,.48),(.43+.25*crust)*max(slot,dash));
         albedo=mix(albedo,vec3(.94,.06,.018),(.62+.25*crust)*stripe);
+      }
+      // Cyan dye follows the fork right across the snow/ice boundary.
+      vec4 fork = p.y > -400. ? glades[0] : glades[1];
+      float station = -p.y - fork.w;
+      if(-p.y > fork.y && station < 24.){
+        float bend = smoothstep(fork.y, fork.w - 8., -p.y);
+        float crossTrack = abs(p.x - mix(fork.x, fork.z, bend));
+        float wear = .12*(crust-.5)+.13*(grit-.5);
+        float dash = abs(mod(station + .7*crossTrack + wear + 4.,8.)-4.);
+        float arrow = (1.-smoothstep(.39,.62,dash))*(1.-smoothstep(1.5,1.8,crossTrack));
+        float edge = 1.-smoothstep(.08,.27,abs(crossTrack-3.85+wear));
+        float dye = max(arrow, edge*bend*.72)*smoothstep(.02,.24,bend);
+        albedo=mix(albedo,vec3(.001,.43,.46),dye*(.67+.3*crust));
+      }
+      // Mask all paint well inside the flat part of the interpolated
+      // section attribute. Use the same dye on the moving snow patch.
+      if(paint>.9999 && abs(p.y+raceMark.y)<16.){
+        vec2 q=vec2(abs(p.x-raceMark.x),-p.y-raceMark.y);
+        float w=raceMark.z;
+        float fade=.66+.24*crust+.10*grit;
+        q.y+=.15*(grit-.5)+.18*(crust-.5);
+        if(raceMark.w<1.5 && q.x<w && q.y<.4 && q.y>-13.){
+          float line=abs(mod(q.y+.65*q.x+2.,4.)-2.);
+          float arrow=(1.-smoothstep(.58,.72,line))*(1.-smoothstep(w-.9,w-.6,q.x));
+          vec3 dye=mix(albedo,vec3(1.,.49,.004),max(arrow,.45*smoothstep(w-.24,w-.15,q.x)));
+          albedo=mix(albedo,dye,fade);
+        }else if(raceMark.w>1.5){
+          float dist=raceMark.w<2.5?abs(length(q)-w):abs(q.y);
+          if(q.x<w+3.6)albedo=mix(albedo,vec3(.88,.044,.008),fade*(1.-smoothstep(.10,.18,dist)));
+        }
       }
       vec3 grooveNormal=vec3(0.);
       float compressed=0.;
@@ -91,7 +132,8 @@ function snow(bed, tier) {
           #include <normal_fragment_begin>
           #ifdef PISTE_LIGHT
             // The same crust noise supplies filtered, world-anchored facets.
-            grooveNormal.xz-=crustField.yz*vec2(.028,.067)*dust*(1.-rock);
+            float fresh=(1.-rock)*(1.-ice)*(1.-compressed);
+            grooveNormal.xz-=(crustField.yz*vec2(.10,.135)+grains.yz*.064)*dust*fresh;
           #endif
           normal=normalize(normal+mat3(viewMatrix)*grooveNormal);`,
         )
@@ -100,6 +142,10 @@ function snow(bed, tier) {
           `
       #ifdef PISTE_LIGHT
         ${pisteLight}
+        #if NUM_DIR_LIGHTS > 0
+          float sparkle=smoothstep(.88,.99,grit)*smoothstep(.57,.84,crust);
+          outgoingLight+=directLight.color*sparkle*fresh*dust*.45;
+        #endif
       #else
         outgoingLight+=vec3(.23,.30,.43)*(ice*.32+max(0.,grit-.84)*dust);
       #endif
@@ -211,7 +257,7 @@ function slopes(root, course, mobile, tier) {
   const beds = []
   function addBed() {
     const bed = snowBed(course)
-    bed.material = snow(bed, tier)
+    bed.material = snow(bed, tier, course)
     bed.patch = closeSnow(root, bed.material, geo, cols, start, mobile)
     beds.push(bed)
     return bed
@@ -259,10 +305,10 @@ function slopes(root, course, mobile, tier) {
   return {
     elevation,
     dispose: () => beds.forEach((bed) => bed.map.dispose()),
-    show(s, time, x, riders, index) {
+    show(s, time, x, riders, index, trail) {
       const bed = beds[index] ?? addBed()
       for (const other of beds) if (bed !== other) other.patch.mesh.visible = false
-      bed.update(s, time, riders)
+      bed.update(s, time, riders, trail)
       bed.patch.update(x, s)
       for (const strip of strips) {
         strip.near.material = strip.far.material = bed.material
@@ -279,8 +325,8 @@ export function createWorld(scene, course, renderer, tier) {
   const root = new T.Group()
   const previousFog = scene.fog
   scene.add(root)
-  scene.fog = new T.FogExp2(0xb6d2ec, 0.0018)
-  const sun = new T.DirectionalLight(0xffe4c6, 4.05)
+  scene.fog = new T.FogExp2(0xc1d3e8, 0.00146)
+  const sun = new T.DirectionalLight(0xffc68c, 5.42)
   sun.castShadow = true
   sun.shadow.mapSize.setScalar([1024, mobile ? 1536 : 2048, mobile ? 2048 : 3072][tier])
   Object.assign(sun.shadow.camera, {
@@ -295,7 +341,7 @@ export function createWorld(scene, course, renderer, tier) {
   sun.shadow.bias = -0.00023
   sun.shadow.normalBias = 0.023
   sun.shadow.radius = 2
-  root.add(sun, sun.target, new T.HemisphereLight(0xa7caff, 0xd7e4ff, 1.94))
+  root.add(sun, sun.target, new T.HemisphereLight(0xb4c8ff, 0xf3d8db, 1.69))
   const { uniforms } = makeSky(renderer)
   uniforms.quality.value = tier
   uniforms.daylight.value.copy(light)
@@ -310,9 +356,34 @@ export function createWorld(scene, course, renderer, tier) {
   backdrop.children.find((mesh) => mesh.geometry.type === 'SphereGeometry').renderOrder = 6
   const terrain = slopes(root, course, mobile, tier)
   const props = populate(root, course, mobile, terrain.elevation)
-  function update(s, time, x = 0, y, riders = [], index = 0) {
-    terrain.show(s, time, x, riders, index)
-    props(s, time, x, y)
+  const picnic = new T.Group()
+  root.add(picnic)
+  const react = createPicnic(picnic, course.picnic)
+  const oranges = createClementines(picnic, course)
+  let fruit, tracks, tick = 0, start, applied = 0
+  function update(s, time, x = 0, y, riders = [], index = 0, spill) {
+    const at = spill?.at
+    const age = spill ? time - at / 60 : -2
+    const target = Math.min(duration, Math.max(0, Math.floor(age * 60 + 1e-6)))
+    picnic.visible = s > course.picnic.s - 175 && s < course.picnic.s + 220
+    if (picnic.visible) {
+      react(age)
+      if (age * 60 >= duration + settleTicks) oranges([], age)
+      else {
+        // Seek on replay, new race or a late collision from the room.
+        if (!fruit || start !== at || tick > target || (spill && spill.kicks[applied]?.[0] < tick)) {
+          fruit = pyramid(course.picnic)
+          tracks = fruitTracks(course)
+          tick = applied = 0
+          start = at
+        }
+        while (tick < target) rollFruit(fruit, course, tick++, spill.kicks, tracks.trace)
+        while (spill && spill.kicks[applied]?.[0] < tick) applied++
+        oranges(fruit, age)
+      }
+    }
+    terrain.show(s, time, x, riders, index, spill && start === at ? tracks : null)
+    props(s, time, x, y, riders)
     backdrop.userData.seconds.value = time
     const focus = Math.min(s + 8, course.length)
     sun.target.position.set(x, course.height(x, focus), -focus)

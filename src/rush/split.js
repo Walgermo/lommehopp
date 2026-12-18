@@ -2,6 +2,8 @@ import { playable, playableWardrobe } from '../wardrobe-play.js'
 import { normalizeWardrobe } from '../wardrobe.js'
 import { models } from '../models.js'
 import { decimal, t } from '../i18n.js'
+import { METRE, KPH } from '../physics.js'
+import { grindBonus } from './workbench.js'
 import { createRace, stepRace } from './race.js'
 import { nickname } from '../nickname.js'
 
@@ -274,6 +276,7 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
       const place = order.indexOf(r) + 1
       if (frame.phase === 'results' && duel.target === 2) name.dataset.wins = duel.wins[r.id]
       name.textContent = (frame.phase === 'race' ? place + '. ' : '') + r.name
+      cue.classList.toggle('railBonus', frame.phase === 'race' && !!grindBonus(r, frame.time))
       cue.textContent = frame.phase === 'race' ? raceCue(frame, r, rim, place === 1, false) : ''
       pace.hidden = frame.phase === 'results'
       pace.textContent = countdown
@@ -282,9 +285,9 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, getCourse, 
           : t('A / D · W / S · Mellomrom')
         : r.finish != null
           ? seconds(r.finish)
-          : Math.round(Math.hypot(r.v, r.vx, r.vy) * 3.6) +
+          : Math.round(Math.hypot(r.v, r.vx, r.vy) * KPH) +
             t(' km/t  ·  ') +
-            Math.ceil(Math.max(0, rim - r.s)) +
+            Math.ceil(Math.max(0, rim - r.s) * METRE) +
             t(' m igjen')
       progress.style.width = (r.finish != null ? 100 : Math.min(99, (100 * r.s) / rim)) + '%'
     })

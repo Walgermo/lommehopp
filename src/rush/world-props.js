@@ -2,6 +2,11 @@ import * as T from 'three'
 import noise from '../noise.glsl?raw'
 import { rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
+import { pennants, raceProps } from './race-props.js'
+import { steam } from './craft.js'
+import { banks, spindrift } from './banks.js'
+import { gladeProps } from './glade-props.js'
+import { miniatures } from './miniatures.js'
 import { flutter } from '../cloth.js'
 
 const white = 0xe8eff6,
@@ -70,11 +75,11 @@ function timberMaterial() {
          float board=hash12(vec2(floor(u),0.));
          float rough=valueNoise(timber.xy*vec2(9.,1.7));
          float grain=valueNoise(timber.xy*vec2(57.,4.)+rough*1.6);
-         float wood=.82+.24*board+.21*(grain-.5)+.19*rough;
+         float wood=.75+.26*board+.35*(grain-.5)+.22*rough;
          wood*=1.-.33*smoothstep(.416,.488,seam);
          diffuseColor.rgb*=mix(.92,wood,detail);
          if(dock>.5) {
-           float rime=smoothstep(.36,.56,abs(timber.z)+.25*(valueNoise(timber.xy*7.)-.5)+.11*(grain-.5));
+           float rime=smoothstep(.28,.50,abs(timber.z)+.36*(valueNoise(timber.xy*4.)-.5)+.19*(grain-.5)+.08*rough);
            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.73,.83,.95),rime*detail);
          }
        }`,
@@ -89,7 +94,7 @@ export function populate(root, course, mobile, elevation) {
   const boards = new T.BoxGeometry()
   const pane = new T.BoxGeometry()
   const cladding = timberMaterial()
-  const glass = new T.MeshLambertMaterial({ emissive: 0xa15b1e })
+  const glass = new T.MeshLambertMaterial({ emissive: 0xff9636 })
   const pole = new T.CylinderGeometry(0.44, 0.5, 1, 7)
   const gable = new T.BoxGeometry()
   const vertices = gable.attributes.position
@@ -106,13 +111,16 @@ export function populate(root, course, mobile, elevation) {
   const distant = fir(true, true)
   const boulder = rock(mobile)
   const wall = new T.MeshLambertMaterial()
+  const fine = new Set()
   const batches = new Map(),
     cloth = []
   const temp = new T.Object3D()
   // Group the world along the fall line for shadow and view frustum culling.
   function add(g, color, x, y, s, w, h, d, rx = 0, ry = 0, rz = 0) {
-    const key = g.id + '-' + Math.floor(s / 96)
-    if (!batches.has(key)) batches.set(key, { g, instances: [] })
+    const span = fine.has(g) ? 24 : 96
+    const start = Math.floor(s / span) * span
+    const key = g.id + '-' + start
+    if (!batches.has(key)) batches.set(key, { g, start, span, instances: [] })
     temp.position.set(x, y, -s)
     temp.scale.set(w, h, d)
     temp.rotation.set(rx, ry, rz)
@@ -208,11 +216,21 @@ export function populate(root, course, mobile, elevation) {
       box(white, x, y + h * 0.81 + 0.15, s, 2 * r, 0.09, 0.22)
     }
   }
+  // Full-size spruces behind the toy course. Leave skylights over the cliff
+  // launches and through the last stretch so the fjord stays readable.
+  for (let i = 0; i < 46; i++) {
+    const s = 45 + i * 19
+    const x = (i % 2 ? 1 : -1) * (69 + random() * 13)
+    const h = (s > 140 && s < 490 ? 35 : 74) + random() * 90
+    const y = elevation(x, s) - 6
+    add(pine, 0xffffff, x, y, s, h, h, h, 0, random() * 6.28)
+    add(trunk, 0xffffff, x, y, s, h, h, h)
+  }
   // Distant tree bands stop above the water. Only trunks on the playable face collide.
   for (let i = 0; i < (mobile ? 410 : 800); i++) {
     const s = 600 + random() * 408
     const x = (i % 2 ? 1 : -1) * (71 + random() * 87)
-    const h = 6 + random() * 8
+    const h = 18 + random() * 42
     const y = elevation(x, s) - 0.8
     add(distant, 0xffffff, x, y, s, h * 0.72, h, h * 0.72, 0, random() * 6.28)
     add(distantTrunk, 0xffffff, x, y, s, h, h, h)
@@ -245,7 +263,9 @@ export function populate(root, course, mobile, elevation) {
       const u = x + side * (w * 0.5 - 0.12)
       for (let a = s; a < end; a += 4) {
         const h = course.height(x, a)
-        add(pole, post, u, h - 0.77, a, 0.25, 2, 0.25)
+        add(pole, post, u, h - 0.56, a, 0.38, 2.2, 0.38)
+        for (const t of [0.27, 0.34, 0.41]) add(pole, 0xc18f5b, u, h + t, a, 0.43, 0.068, 0.43)
+        add(pole, white, u, h + 0.551, a, 0.42, 0.09, 0.42)
       }
     }
   }
@@ -268,6 +288,11 @@ export function populate(root, course, mobile, elevation) {
       cloth.push(flutter(root, side * x, y + 3.95, s, 2.7, 1.14, { color: red }))
     }
   }
+  pennants(course, add, pole, box)
+  const updateGlades = gladeProps(root, course, box, mobile)
+  const updateDust = spindrift(root, course, mobile)
+  const updateSteam = steam(root, course)
+  const updateRace = raceProps(root, course, (material) => clearSightline(material, rider))
   const materials = new Map([
     [pine, leaves],
     [distant, leaves],
@@ -278,21 +303,37 @@ export function populate(root, course, mobile, elevation) {
     [gable, cladding],
     [pane, glass],
   ])
-  for (const { g, instances } of batches.values()) {
+  const sightline = (material) => clearSightline(material, rider)
+  const detail = miniatures(course, add, box, materials, sightline, time)
+  banks(course, { add, materials, sightline, mobile, elevation, fine, boulder, boards, pole })
+  // Keep long sightlines intact for windows, gates and shoreline supports.
+  // Re-evaluate the compact foreground batches for each split-screen view.
+  const near = []
+  for (const { g, instances, start, span } of batches.values()) {
     const mat = materials.get(g) ?? wall
     const mesh = new T.InstancedMesh(g, mat, instances.length)
     if (g === pine) mesh.customDepthMaterial = depth
     if (g === boulder) mesh.customDepthMaterial = rockDepth
     instances.forEach(([matrix, color], i) => {
       mesh.setMatrixAt(i, matrix)
-      if (mat === wall || mat === cladding || mat === glass) mesh.setColorAt(i, color)
+      if (mat === wall || mat === cladding || mat === glass || detail.materials.has(mat))
+        mesh.setColorAt(i, color)
     })
+    if (fine.has(g)) near.push([mesh, start, span, mobile ? 32 : 48])
+    else if (detail.materials.has(mat) || ((g === pole || g === boulder) && start < 960))
+      near.push([mesh, start, span, 160])
     mesh.castShadow = mesh.receiveShadow = g !== distant && g !== distantTrunk
     root.add(mesh)
   }
-  return (s, seconds, x = 0, y = course.height(x, s)) => {
+  return (s, seconds, x = 0, y = course.height(x, s), riders) => {
+    for (const [mesh, start, span, range] of near)
+      mesh.visible = s > start - range && s < start + span + Math.min(range, 34)
     rider.value.set(x, y + 0.85, -s)
     time.value = seconds
+    updateGlades(s, seconds, riders)
+    updateDust?.(s, seconds)
+    updateSteam?.(s, seconds)
+    updateRace(s, seconds)
     cloth.forEach((update) => update(seconds))
   }
 }

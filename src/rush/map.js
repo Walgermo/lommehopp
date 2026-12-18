@@ -1,3 +1,4 @@
+import { METRE } from '../physics.js'
 import { decimal, t, translatePage } from '../i18n.js'
 import './map.css'
 import { inletBuoys } from './inlets.js'
@@ -67,6 +68,13 @@ function drawTerrain(course, image, w, h, x, y, dpr) {
     c.arc(x(buoy.x), y(buoy.s), 2, 0, Math.PI * 2)
     c.fill()
   }
+  c.beginPath()
+  for (let s = 0; s <= course.length; s += 2) c.lineTo(x(course.line(s)), y(s))
+  c.strokeStyle = '#183f6caa'
+  c.lineWidth = 1.5
+  c.setLineDash([4, 3])
+  c.stroke()
+  c.setLineDash([])
   for (const o of course.obstacles) {
     const a = x(o.x),
       b = y(o.s),
@@ -88,10 +96,36 @@ function drawTerrain(course, image, w, h, x, y, dpr) {
       c.fillRect(a - r, b - 2, 2 * r, 5)
       c.fillStyle = '#fff'
       c.fillRect(a - r, b - 2, 2 * r, 2)
+    } else if (o.type === 'flask' || o.type === 'mug') {
+      c.fillStyle = o.type === 'flask' ? '#08786e' : '#dc3b21'
+      c.fillRect(a - 2, b - 2, 4, 4)
     } else if (o.type !== 'dock') {
       c.fillStyle = '#75533e'
       c.fillRect(a - r, b, 2 * r, 1.5)
     }
+  }
+  const rest = course.picnic
+  c.fillStyle = '#ff7900'
+  c.strokeStyle = '#743600'
+  c.lineWidth = 1
+  c.beginPath()
+  c.arc(x(rest.x), y(rest.s), 4, 0, Math.PI * 2)
+  c.fill()
+  c.stroke()
+  for (const g of course.glades) {
+    c.beginPath()
+    c.moveTo(x(g.startX), y(g.start))
+    const mid = y((g.start + g.entry) / 2)
+    c.bezierCurveTo(x(g.startX), mid, x(g.x), mid, x(g.x), y(g.entry))
+    c.lineTo(x(g.x), y(g.exit))
+    const end = x(course.line(g.s + 85))
+    c.bezierCurveTo(x(g.x), y(g.s + 48), end, y(g.s + 48), end, y(g.s + 85))
+    c.lineWidth = 3.8
+    c.strokeStyle = '#efffff'
+    c.stroke()
+    c.lineWidth = 2
+    c.strokeStyle = '#008e98'
+    c.stroke()
   }
   for (const dock of course.docks) {
     c.fillStyle = '#744932'
@@ -106,6 +140,53 @@ function drawTerrain(course, image, w, h, x, y, dpr) {
     c.lineTo(x(d.x + d.w), y(d.s))
     c.stroke()
   }
+  c.setLineDash([])
+  function jump(ramp, color) {
+    const a = x(ramp.x), b = y(ramp.s)
+    c.fillStyle = color
+    c.beginPath()
+    c.moveTo(a - 3, b - 2)
+    c.lineTo(a + 3, b - 2)
+    c.lineTo(a, b + 3)
+    c.fill()
+  }
+  for (const ramp of course.ramps) jump(ramp, '#a75814')
+  for (const deck of course.decks) {
+    if (!deck.rail) {
+      jump(deck, '#a75814')
+      continue
+    }
+    const a = x(deck.x), b = y(deck.s)
+    const length = Math.max(5, y(deck.s + deck.length) - b)
+    c.fillStyle = '#102743'
+    c.fillRect(a - 2, b, 4, length)
+    c.fillStyle = '#def9ff'
+    c.fillRect(a - 0.5, b, 1, length)
+    jump(deck.ramp, '#fd361c')
+  }
+  for (const o of course.sections) {
+    const u = x(o.x), v = y(o.s)
+    const gate = o.kind === 'gate'
+    c.strokeStyle = '#102743'
+    c.fillStyle = gate ? '#ffcd38' : '#fa482c'
+    c.lineWidth = 1
+    c.beginPath()
+    if (gate) {
+      c.moveTo(u - 6, v - 3)
+      c.lineTo(u, v)
+      c.lineTo(u + 6, v - 3)
+      c.lineTo(u + 6, v)
+      c.lineTo(u, v + 3)
+      c.lineTo(u - 6, v)
+      c.closePath()
+    } else if (o.kind === 'spinner') {
+      c.arc(u, v, 4, 0, 2 * Math.PI)
+    } else {
+      for (const side of [-1, 1]) c.rect(u + side * 5 - 2, v - 3, 4, 6)
+    }
+    c.fill()
+    c.stroke()
+  }
   c.font = '700 11px Barlow, sans-serif'
   c.textBaseline = 'middle'
   c.textAlign = 'center'
@@ -113,7 +194,7 @@ function drawTerrain(course, image, w, h, x, y, dpr) {
   c.fillText('START', w / 2, top / 2)
   c.fillText(t('FJORDEN'), w / 2, h - 10)
   c.textAlign = 'left'
-  if (h > 310)
+  if (h > 310 && w >= 184)
     for (const [s, title] of [
       [80, t('Høyfjell')],
       [350, t('Skredterreng')],
@@ -132,7 +213,7 @@ function spot(r) {
   if (r.dnf) return t('Brutt')
   if (r.finish != null) return (r.finish / 1000).toFixed(2).replace('.', decimal) + ' s'
   if (r.fall) return t('Fall')
-  return Math.round(r.s) + ' m'
+  return Math.round(r.s * METRE) + ' m'
 }
 
 function rank(a, b) {

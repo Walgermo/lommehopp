@@ -99,7 +99,7 @@ void main(){
   vec3 r=reflect(-view,normal);
   float facing=clamp(abs(dot(view,normal)),.001,1.);
   float F=dielectric(facing);
-  vec3 sun=normalize(vec3(-.71,.56,-.35));
+  vec3 sun=daylight;
   vec3 color;
   if(gl_FrontFacing){
     float blur=.52*sqrt(variance)+.024*smoothstep(.18,1.3,foot);

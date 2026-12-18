@@ -21,7 +21,18 @@ export function beginTumble(r, terrain, time, hit) {
   const bed = r.s < terrain.length ? impactBed(terrain, null, false) : null
   bed?.reset(r.x, -r.s)
   let contact
-  if (r.swept || hit) {
+  if (hit?.pulse) {
+    // The moving fruit has already exchanged linear momentum with the ski.
+    // Apply only its off-centre torque to the released joints.
+    contact = {
+      speed: hypot(r.vx, r.vy, r.v),
+      normal: new Vector3(hit.nx, hit.ny, -hit.ns),
+      point: new Vector3(hit.x, hit.y, -hit.s),
+      impact: 0,
+      spinImpulse: hit.pulse,
+      separate: true,
+    }
+  } else if (r.swept || hit) {
     contact = collision({ ...r, status: 'crash', contact: hit }, terrain)
   } else {
     // A player-to-player collision has already exchanged the lateral impulse.

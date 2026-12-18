@@ -31,9 +31,13 @@ test('Trykk på seks kontaktpunkter fordeler snø etter belastning, underlag og 
 })
 
 test('Et fall etter svev lager spor først ved leddkontakt og frigjør kroppen ved retur', () => {
-  const c = createCourse(557856)
-  const state = createRace(c, [{ id: 'a', start: 0.75 }])
-  const input = new Map([['a', { steer: 0.42 }]])
+  // Controlled airborne contact with a trunk keeps this independent of the
+  // daily hill, steering tune and the optional lines through the course.
+  const c = {length: 1050, width: 65, height: (x,s) => 600 - s * 0.55,
+    surface: () => 'snow', obstacles: [{type:'pine', x:0.24, s:42, r:0.45, h:10}]}
+  const state = createRace(c, [{ id: 'a', start: 0 }])
+  const input = new Map()
+  Object.assign(state.riders[0], {s:40, v:27, vy:-16, y:c.height(0,40)+1.7, air:1.7, flight:9})
   const [r] = state.riders
   const bed = snowBed(c)
   let airborne = false,

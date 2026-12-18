@@ -40,7 +40,7 @@ test('Fellesstarten gir fart fra første heng og små svinger beholder farten', 
   const race = createRace(createCourse(557856), players.slice(0, 1))
   const [r] = race.riders
   run(race, 60 * 5)
-  assert.ok(r.s > 100)
+  assert.ok(r.s > 145 && r.s < 170)
   assert.equal(r.air, 0)
   const { v } = r
   const straight = createRace(race.course, players.slice(0, 1))
@@ -50,8 +50,8 @@ test('Fellesstarten gir fart fra første heng og små svinger beholder farten', 
   assert.ok(r.x > straight.riders[0].x && r.vx > straight.riders[0].vx + 0.7)
   assert.ok(r.v > v * 0.95)
   run(race, 60 * 3 - 24)
-  assert.ok(r.s > 180 && r.s < 205)
-  assert.ok(r.v * 3.6 > 100 && r.v <= 36)
+  assert.ok(r.s > 245 && r.s < 295)
+  assert.ok(r.v * 3.6 > 120 && r.v <= 49)
 })
 
 test('Første kropp i vannet vinner, selv i fritt fall. Løs ski og passert kant er ikke målgang', () => {
@@ -149,7 +149,7 @@ test('Flere fjell og startspor gir reproduserbare tider og oppnåelig målgang',
   }
   const times = [557856, 123456, 999999].map(trial)
   assert.deepEqual(times[0], trial(557856))
-  for (const heat of times) assert.ok(heat.some((t) => t > 33000 && t < 62000))
+  for (const heat of times) assert.ok(heat.some((t) => t > 21000 && t < 45000))
 })
 
 test('En skavl ved hytta bærer hopperen over taket før neste svev', () => {

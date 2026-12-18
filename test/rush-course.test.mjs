@@ -25,7 +25,8 @@ test('En åpen linje går fra fellesstart til fjorden med plass til å styre unn
     const upperGrade = (m.height(0, 100) - m.height(0, 550)) / 450
     assert.ok(upperGrade > 0.65 && upperGrade < 0.75)
     assert.ok(Math.abs(m.height(0, 1030) - m.height(0, 1050) - 5.2) < 0.001)
-    assert.ok(m.obstacles.every((o) => o.s > 80 && Math.abs(o.x - m.line(o.s)) >= o.r + 9))
+    assert.ok(m.obstacles.every((o) => Math.abs(o.x - m.line(o.s)) >= o.r + 9))
+    assert.deepEqual(m.obstacles.filter(o => o.s <= 80).map(o => o.type), ['mug', 'flask'])
     for (const d of m.drops) {
       assert.ok(Math.abs(d.x - m.line(d.s)) > d.w)
       assert.ok(m.height(d.x, d.s - 3) - m.height(d.x, d.s + 3) > d.h + 1)

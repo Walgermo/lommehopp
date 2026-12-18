@@ -11,7 +11,9 @@ import { playableWardrobe } from '../wardrobe-play.js'
 import { wardrobeKey, saveWardrobe } from '../wardrobe.js'
 import { nickname } from '../nickname.js'
 import { mountainName, dailySeed } from '../freeride.js'
+import { grindBonus } from './workbench.js'
 import { createCourse } from './course.js'
+import { METRE, KPH } from '../physics.js'
 import { createRace, stepRace } from './race.js'
 import { connect, between, takeSeat } from './client.js'
 import { createHighlights, withReel, shotAt } from './highlights.js'
@@ -356,7 +358,7 @@ function rival(id, r, other) {
   row.lastElementChild.textContent =
     other.finish != null
       ? t('I mål')
-      : (id === 'ahead' ? '↑ ' : '↓ ') + distance.toFixed(1).replace('.', decimal) + ' m'
+      : (id === 'ahead' ? '↑ ' : '↓ ') + (distance * METRE).toFixed(1).replace('.', decimal) + ' m'
 }
 
 const touchInput = matchMedia('(pointer: coarse)')
@@ -375,8 +377,34 @@ function raceCue(frame, r, rim, leading, watchingOther) {
   if (r.fall) return t('På beina om ') + Math.ceil(r.fall) + ' s'
   const slide = frame.slides.some((q) => Math.abs(q.x - r.x) < q.r + 4 && r.s - q.s < 16 && q.s - r.s < 3)
   if (slide) return t('Skred!')
+  const workshop = course.decks.some(d => d.rail && d.s > r.s && d.s - r.s < 58 && Math.abs(r.x - d.x) < 13)
+  const event = r.event
+  if (r.grind && r.grindCm != null) {
+    const points = grindBonus(r, frame.time)
+    return 'Grind · ' + r.grindCm + ' cm' + (points ? '  +' + points + ' p' : '')
+  }
+  if (workshop && !watchingOther) return t('← Ostehøvel · Linjal →')
+  const fork = course.glades.find(g => r.s >= g.start - 6 && r.s < g.exit)
+  if (fork && r.s < fork.entry - 29 && (!event || frame.time - event.time > 0.35))
+    return fork.side < 0 ? t('← Skogssnarvei') : t('Skogssnarvei →')
+  if (event && frame.time >= event.time && frame.time - event.time < 0.78) {
+    if (event.kind === 'fruit') return event.fruit === 'miss'
+      ? t('Hårfint!') + ' +' + event.points + ' p' : t('Sneiet en klementin!')
+    if (event.kind === 'glade') return t('Skogsfart!')
+    if (event.kind === 'grind') return t('Grind!') + (event.points ? ' +' + event.points + ' p' : '')
+    return event.kind === 'gate' ? t('Fartsboost!') : t('Dytta!')
+  }
+  if (frame.spill && r.s < course.picnic.s && course.picnic.s - r.s < 60 &&
+      frame.time - frame.spill.at / 60 < 2.6) return t('Se opp for klementiner!')
+  if (fork && Math.abs(fork.x - r.x) < 5) return ''
+  const next = course.sections.find((o) => o.s > r.s)
+  if (next && next.s - r.s < Math.max(40, r.v * 1.65) && Math.abs(next.x - r.x) < next.width + 10) {
+    if (next.kind === 'spinner') return next.side > 0 ? t('← Hold til venstre') : t('Hold til høyre →')
+    if (next.kind === 'buoys') return t('Finn åpningen!')
+    return t('Gul port gir fart')
+  }
   if (r.draft) return t('Dragsug')
-  if (r.air > 1) return t('I lufta · ') + r.air.toFixed(1).replace('.', decimal) + ' m'
+  if (r.air > 1) return t('I lufta · ') + (r.air * METRE).toFixed(1).replace('.', decimal) + ' m'
   if (r.s > course.length - 135) return t('Sikt mellom bøyene!')
   if (frame.remaining < 20) return Math.ceil(frame.remaining) + t(' s igjen')
   return ''
@@ -405,20 +433,21 @@ function hud(frame, id) {
   rival('behind', r, order[pos + 1])
   $('bonus').hidden = !r.closeBonus || !!r.fall || r.finish != null
   if (!$('bonus').hidden) $('bonus').textContent = (r.closeBonus.carve ? t('Rent skjær! +') : t('Hårfint! +')) + r.closeBonus.points + t(' stilpoeng')
-  $('km').textContent = r.finish != null ? '0' : Math.round(Math.hypot(r.v, r.vx, r.vy) * 3.6)
+  $('km').textContent = r.finish != null ? '0' : Math.round(Math.hypot(r.v, r.vx, r.vy) * KPH)
   const rim = course.iceEdge(r.x)
   $('left').textContent =
     r.finish != null
       ? t('I mål')
       : r.s >= course.length
         ? r.s < rim
-          ? Math.ceil(rim - r.s) + t(' m til iskanten')
+          ? Math.ceil((rim - r.s) * METRE) + t(' m til iskanten')
           : r.skim
-            ? Math.floor(r.s - r.skim) + t(' m på vannet')
+            ? Math.floor((r.s - r.skim) * METRE) + t(' m på vannet')
             : t('Over vannet')
-        : Math.ceil(course.length - r.s) + t(' m til fjorden')
+        : Math.ceil((course.length - r.s) * METRE) + t(' m til fjorden')
   $('progress').firstElementChild.style.width =
     (r.finish != null ? 100 : Math.min(99, (100 * r.s) / (course.length + 36))) + '%'
+  $('cue').classList.toggle('railBonus', !!grindBonus(r, frame.time))
   $('cue').textContent = raceCue(frame, r, rim, pos === 0, watchingOther)
 }
 
@@ -818,9 +847,9 @@ function setup() {
 formDisabled(true)
 try {
   view = makeView($('view'), $('tags'), () => myId ?? 'preview')
+  await Promise.all([ridersReady, view.ready])
   makeCourse(dailySeed())
   lineup()
-  await Promise.all([ridersReady, view.ready])
   setup()
   const profile = currentProfile()
   const seat = takeSeat(invited, profile?.id, performance.getEntriesByType('navigation')[0]?.type)
