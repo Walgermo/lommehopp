@@ -1,5 +1,5 @@
 import { t as tr } from './i18n.js'
-import { recordFinishedRun, clearPinnedNext, downloadReminder } from './habit.js'
+import { recordFinishedRun, markDoneForToday, downloadReminder } from './habit.js'
 
 // Shared result-panel habit CTAs for standalone park and pond pages.
 export function bindHabitResults({ mode, getScore, path }) {
@@ -24,10 +24,12 @@ export function bindHabitResults({ mode, getScore, path }) {
       link.textContent = habit.next.label
       link.href = habit.next.href
     }
-    for (const id of ['habitDone', 'habitRemind', 'share']) {
+    for (const id of ['habitDone', 'habitRemind']) {
       const el = $(id)
       if (el) el.hidden = false
     }
+    const share = $('share')
+    if (share) share.hidden = !(score > 0)
     const duel = $('duelResult')
     if (duel && target) {
       duel.hidden = false
@@ -42,7 +44,7 @@ export function bindHabitResults({ mode, getScore, path }) {
   }
 
   $('habitDone')?.addEventListener('click', () => {
-    clearPinnedNext()
+    markDoneForToday()
     $('habitNext').hidden = true
     $('habitDone').hidden = true
     $('habitRemind').hidden = true

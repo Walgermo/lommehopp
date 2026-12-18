@@ -5,8 +5,13 @@ import { t as tr } from './i18n.js'
 
 const NEXT_KEY = 'lh-habit-next-v1'
 const RUNS_KEY = 'lh-habit-runs-v1'
+const DONE_KEY = 'lh-habit-done-v1'
 const PIN_MS = 48 * 60 * 60 * 1000
 const oslo = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' })
+const osloWeekday = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Oslo',
+  weekday: 'short',
+})
 
 const hrefs = {
   race: '/',
@@ -74,9 +79,21 @@ export function clearPinnedNext() {
   storage.setItem(NEXT_KEY, '')
 }
 
+export function markDoneForToday() {
+  clearPinnedNext()
+  storage.setItem(DONE_KEY, todayOslo())
+  trackHabit('done_for_today', { day: todayOslo() })
+}
+
+export function isDoneForToday() {
+  return storage.getItem(DONE_KEY) === todayOslo()
+}
+
 function runLog() {
   const log = readJson(RUNS_KEY)
-  return log && Array.isArray(log.days) ? log : { first: null, days: [], count: 0 }
+  if (!log || !Array.isArray(log.days)) return { first: null, days: [], runs: [], count: 0 }
+  if (!Array.isArray(log.runs)) log.runs = log.days.slice()
+  return log
 }
 
 export function recordFinishedRun(mode, detail = {}) {
@@ -86,9 +103,11 @@ export function recordFinishedRun(mode, detail = {}) {
   const first = !log.first
   if (first) log.first = day
   if (!log.days.includes(day)) log.days.push(day)
+  log.runs.push(day)
   log.count = (log.count || 0) + 1
   log.last = { day, mode: sport, at: Date.now(), ...detail }
   if (log.days.length > 60) log.days = log.days.slice(-60)
+  if (log.runs.length > 200) log.runs = log.runs.slice(-200)
   storage.setItem(RUNS_KEY, JSON.stringify(log))
 
   const profile = currentProfile()
@@ -188,13 +207,15 @@ export function downloadReminder(mode) {
   trackHabit('reminder_opt_in', { mode })
 }
 
+function osloMonday() {
+  const today = todayOslo()
+  const weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(osloWeekday.format(new Date()))
+  const [y, m, d] = today.split('-').map(Number)
+  const monday = new Date(Date.UTC(y, m - 1, d - (weekday < 0 ? 0 : weekday)))
+  return monday.toISOString().slice(0, 10)
+}
+
 export function weekRunCount() {
-  const log = runLog()
-  const now = new Date()
-  const monday = new Date(now)
-  const day = (now.getDay() + 6) % 7
-  monday.setHours(0, 0, 0, 0)
-  monday.setDate(now.getDate() - day)
-  const start = oslo.format(monday)
-  return log.days.filter((d) => d >= start).length
+  const start = osloMonday()
+  return runLog().runs.filter((d) => d >= start).length
 }

@@ -28,11 +28,14 @@ const {
   pinNext,
   readPinnedNext,
   clearPinnedNext,
+  markDoneForToday,
+  isDoneForToday,
   recordFinishedRun,
   modeHref,
   modeLabel,
   reminderIcs,
   todayChallenge,
+  weekRunCount,
 } = await import('../src/habit.js')
 
 test('Daily goals rotate through every solo discipline including pond', () => {
@@ -86,4 +89,20 @@ test('Reminder ICS uses floating local times for tomorrow evening', () => {
   assert.match(ics, /SUMMARY:Lommehopp/)
   assert.match(ics, /triksparken\.html/)
   assert.ok(todayChallenge().mode)
+})
+
+test('Done for today clears the pin and sticks for the Oslo day', () => {
+  memory.clear()
+  pinNext({ mode: 'race', reason: 'Én runde til' })
+  markDoneForToday()
+  assert.equal(readPinnedNext(), null)
+  assert.equal(isDoneForToday(), true)
+})
+
+test('Week run count tallies finished runs, not unique days', () => {
+  memory.clear()
+  recordFinishedRun('race', { score: 1 })
+  recordFinishedRun('race', { score: 2 })
+  recordFinishedRun('pond', { score: 3 })
+  assert.equal(weekRunCount(), 3)
 })

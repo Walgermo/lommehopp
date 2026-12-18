@@ -44,7 +44,8 @@ import { modePicker } from './mode-picker.js'
 import {
   recordFinishedRun,
   readPinnedNext,
-  clearPinnedNext,
+  markDoneForToday,
+  isDoneForToday,
   downloadReminder,
   modeHref,
   modeLabel,
@@ -298,8 +299,9 @@ function refreshHabitPin() {
   const profile = currentProfile()
   const challenge = todayChallenge()
   const pinned = readPinnedNext()
+  const rested = isDoneForToday()
   const dailyDone = profile?.last === challenge.day
-  const highlight = profile && !dailyDone ? challenge.mode : ''
+  const highlight = !rested && profile && !dailyDone ? challenge.mode : ''
   modes.forEach((a) =>
     a.classList.toggle(
       'habitSuggest',
@@ -318,7 +320,7 @@ function refreshHabitPin() {
     link.href = challenge.href
     return
   }
-  if (pinned) {
+  if (!rested && pinned) {
     pin.hidden = false
     link.hidden = false
     label.textContent = pinned.reason || tr('Neste runde')
@@ -719,7 +721,7 @@ function drop(again = false, staged = false) {
 $('drop').onclick = requestStart
 $('again').onclick = reset
 $('habitDone').onclick = () => {
-  clearPinnedNext()
+  markDoneForToday()
   $('habitNext').hidden = true
   $('habitDone').hidden = true
   $('habitRemind').hidden = true
