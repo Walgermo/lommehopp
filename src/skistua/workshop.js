@@ -24,6 +24,7 @@ import {
   select,
 } from 'three/tsl'
 import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
+import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 
 // Match the shift-free Blender camera, including its landscape sensor fit.
 const aspect = 2760 / 1227,
@@ -366,7 +367,8 @@ export async function workshop(canvas, control) {
     sky = new T.DirectionalLight(0xc7deff, 2.25)
   lamp.position.set(0.34, 0.54, -0.27)
   sky.position.set(-0.51, 0.67, -0.53)
-  scene.add(new T.HemisphereLight(0xfff4ed, 0xebae7d, 1.52), lamp, sky)
+  const hemi = new T.HemisphereLight(0xfff4ed, 0xebae7d, 1.52)
+  scene.add(hemi, lamp, sky)
   const fill = new T.DirectionalLight(0xfff6ef, 1.1)
   fill.position.set(-1, 1, 3)
   scene.add(fill)
@@ -382,7 +384,8 @@ export async function workshop(canvas, control) {
   lamp.shadow.mapSize.set(1024, 1024)
   lamp.shadow.normalBias = 0.00055
   lamp.shadow.bias = -0.00015
-  lamp.shadow.radius = 3
+  applySolarPenumbra(lamp, { tier: 2, occluderDistance: 0.55 })
+  balanceSunSky({ sun: lamp, hemi }, { evening: false })
   const contact = surface(128, 512)
   contact.ctx.translate(64, 256)
   contact.ctx.scale(47, 252)

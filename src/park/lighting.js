@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import { Fn, float, vec4, uv, max, pow, dot } from 'three/tsl'
 import { height, length as courseLength } from './physics.js'
+import { SOLAR_ANGULAR_DIAMETER } from '../gpu/architectural-light.js'
 
 // Fixed towers, two overlapping pools of live light. Interpolate by distance
 // to the towers so changing which pair is active never pops at the skier.
@@ -56,7 +57,8 @@ export function floodlights(scene, snowLevel, add, box, post, low) {
     lamp.shadow.mapSize.setScalar(512)
     lamp.shadow.normalBias = 0.025
     lamp.shadow.bias = -0.00025
-    lamp.shadow.radius = 1.5
+    // Area softeness ~ solar-scale penumbra at tower distance (not a second sun).
+    lamp.shadow.radius = Math.min(2.4, Math.max(1.2, 14 * Math.tan(SOLAR_ANGULAR_DIAMETER) * 512 / 24))
     scene.add(lamp, lamp.target)
     return lamp
   })

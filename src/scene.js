@@ -15,6 +15,7 @@ import { rockSnow } from './rock-snow.js'
 import { powderFX } from './spray.js'
 import * as T from 'three/webgpu'
 import { createGameRenderer, PCFShadowMap } from './gpu/renderer.js'
+import { applySolarPenumbra, balanceSunSky } from './gpu/architectural-light.js'
 import { horizon, piste } from './alpine.js'
 import { summit } from './summit.js'
 import { scenery, raceKit } from './forest.js'
@@ -67,7 +68,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   })
   sun.shadow.bias = -0.00019
   sun.shadow.normalBias = 0.023
-  sun.shadow.radius = 2
+  applySolarPenumbra(sun, { tier: mobile ? 0 : 1, occluderDistance: 14 })
   const sky = makeSky(renderer),
     skyUniforms = sky.uniforms
   const hemi = new T.HemisphereLight(0xa7caff, 0xd7e4ff, 1.91)
@@ -126,7 +127,7 @@ export async function makeScene(canvas, jump = false, mountain) {
           l.shadow.mapSize.setScalar(n)
         }
       }
-      sun.shadow.radius = [1.3, 2.2, 3.2][tier]
+      applySolarPenumbra(sun, { tier, occluderDistance: 14 })
       scale = 1
       measured = samples = 0
       cooldown = 1.2
@@ -148,6 +149,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     hemi.color.setHex(ambient)
     hemi.groundColor.setHex(bounce)
     hemi.intensity = fill
+    balanceSunSky({ sun, hemi }, { evening: n || name === 'blaatime' })
+    applySolarPenumbra(sun, { tier: Math.max(0, tier), occluderDistance: 14 })
     scene.fog.color.setHex(haze)
     scene.fog.density = density * (mountain ? 0.76 : 1)
     // 0.64 cd centre intensity expressed in the 8 cm simulation frame.

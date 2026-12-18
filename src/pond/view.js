@@ -1,5 +1,11 @@
 import * as T from 'three/webgpu'
 import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
+import {
+  applySolarPenumbra,
+  balanceSunSky,
+  waterBounceIntensity,
+  WATER_BOUNCE_COLOR,
+} from '../gpu/architectural-light.js'
 import { makeSky } from '../sky.js'
 import { horizon } from '../alpine.js'
 import { createJumper } from '../jumper.js'
@@ -131,8 +137,12 @@ export async function makeView(canvas) {
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias = -0.00014
   sun.shadow.normalBias = 0.021
-  sun.shadow.radius = 2
-  scene.add(sun, sun.target, new T.HemisphereLight(ambient, bounce, fill))
+  applySolarPenumbra(sun, { tier, occluderDistance: 10 })
+  const hemi = new T.HemisphereLight(ambient, bounce, fill)
+  balanceSunSky({ sun, hemi }, { evening: false })
+  // Diffuse water bounce onto banks / cabin undersides (LOM-13 owns specular water).
+  const poolBounce = new T.HemisphereLight(WATER_BOUNCE_COLOR, 0x1a3a42, waterBounceIntensity(sun.intensity))
+  scene.add(sun, sun.target, hemi, poolBounce)
 
   const options = { renderer, camera, sky, sun, mobile, tier, reduced, softPoints: backend === 'webgl' }
   const rider = createJumper(uniforms, { obstacles: [] })
