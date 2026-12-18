@@ -25,6 +25,12 @@ import { gladeProps } from './glade-props.js'
 import { miniatures } from './miniatures.js'
 import { flutter } from '../cloth.js'
 import { hash12, valueNoise } from '../gpu/noise.js'
+import {
+  RUSH_BACKDROP_TREE,
+  RUSH_DISTANT_TREE,
+  modelTreeHeight,
+  pineTrunkWidth,
+} from '../diorama-scale.js'
 
 const white = 0xe8eff6,
   post = 0x432f28,
@@ -260,8 +266,9 @@ export function populate(root, course, mobile, elevation, sky) {
     if (type === 'cabin') cabin(o)
     if (type === 'rock') add(boulder, 0xffffff, x, y, s, r, h / 0.92, r, 0, random() * 6.28)
     if (type === 'pine' && !o.bridge) {
+      // Course pines already use collision `h` as canopy height (toy-relative).
       const width = h * (0.74 + 0.14 * sin(x + s))
-      add(trunk, 0xffffff, x, y, s, r / 0.042, h, r / 0.042)
+      add(trunk, 0xffffff, x, y, s, pineTrunkWidth(r), h, pineTrunkWidth(r))
       add(pine, 0xffffff, x, y, s, width, h, width, 0, random() * 6.28)
     }
     if (type === 'wood') {
@@ -277,24 +284,26 @@ export function populate(root, course, mobile, elevation, sky) {
       box(white, x, y + h * 0.81 + 0.15, s, 2 * r, 0.09, 0.22)
     }
   }
-  // Full-size spruces behind the toy course. Leave skylights over the cliff
-  // launches and through the last stretch so the fjord stays readable.
+  // Model-scale backdrop spruces behind the toy course (was full-size timber).
+  // Leave skylights over the cliff launches and the last stretch to the fjord.
   for (let i = 0; i < 46; i++) {
     const s = 45 + i * 19
     const x = (i % 2 ? 1 : -1) * (69 + random() * 13)
-    const h = (s > 140 && s < 490 ? 35 : 74) + random() * 90
-    const y = elevation(x, s) - 6
-    add(pine, 0xffffff, x, y, s, h, h, h, 0, random() * 6.28)
-    add(trunk, 0xffffff, x, y, s, h, h, h)
+    const h = modelTreeHeight(random, RUSH_BACKDROP_TREE)
+    const y = elevation(x, s) - 0.35
+    const bole = h * 0.28
+    add(pine, 0xffffff, x, y, s, bole, h, bole, 0, random() * 6.28)
+    add(trunk, 0xffffff, x, y, s, bole, h, bole)
   }
   // Distant tree bands stop above the water. Only trunks on the playable face collide.
   for (let i = 0; i < (mobile ? 410 : 800); i++) {
     const s = 600 + random() * 408
     const x = (i % 2 ? 1 : -1) * (71 + random() * 87)
-    const h = 18 + random() * 42
-    const y = elevation(x, s) - 0.8
-    add(distant, 0xffffff, x, y, s, h * 0.72, h, h * 0.72, 0, random() * 6.28)
-    add(distantTrunk, 0xffffff, x, y, s, h, h, h)
+    const h = modelTreeHeight(random, RUSH_DISTANT_TREE)
+    const y = elevation(x, s) - 0.25
+    const bole = h * 0.3
+    add(distant, 0xffffff, x, y, s, bole, h, bole, 0, random() * 6.28)
+    add(distantTrunk, 0xffffff, x, y, s, bole, h, bole)
   }
   for (const { x, s, w, end } of course.docks) {
     for (let a = s; a < end; a += 0.5) {
