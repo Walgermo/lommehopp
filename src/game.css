@@ -3280,8 +3280,8 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   color: var(--ink);
   cursor: pointer;
 }
-.modes a.habitSuggest,
-.modes [data-sport].habitSuggest {
+.modes button.habitSuggest,
+#sports a.habitSuggest {
   outline: 2px solid #ffce48;
   outline-offset: 2px;
 }

@@ -302,12 +302,17 @@ function refreshHabitPin() {
   const rested = isDoneForToday()
   const dailyDone = profile?.last === challenge.day
   const highlight = !rested && profile && !dailyDone ? challenge.mode : ''
-  modes.forEach((a) =>
-    a.classList.toggle(
-      'habitSuggest',
-      !!highlight && (a.dataset.sport === highlight || (highlight === 'tur' && a.dataset.sport === 'tur')),
-    ),
-  )
+  const previewFor = {
+    race: 'fjellside',
+    jump: 'hoppbakke',
+    tur: 'fri',
+    park: 'triksparken',
+    pond: 'vannsklie',
+  }
+  all('.modes [data-preview]').forEach((btn) => {
+    btn.classList.toggle('habitSuggest', !!highlight && btn.dataset.preview === previewFor[highlight])
+  })
+  modes.forEach((a) => a.classList.toggle('habitSuggest', !!highlight && a.dataset.sport === highlight))
   for (const id of ['parkLink', 'pondLink']) {
     const a = $(id)
     if (a) a.classList.toggle('habitSuggest', (id === 'parkLink' ? 'park' : 'pond') === highlight)
@@ -844,6 +849,7 @@ function finish() {
   const habitNext = $('habitNext')
   const habitDone = $('habitDone')
   const habitRemind = $('habitRemind')
+  // Keep habit CTAs after a reprise — only refresh them on a real finish.
   if (!replay && (won || endless)) {
     const habit = recordFinishedRun(sport, {
       score,
@@ -862,7 +868,7 @@ function finish() {
       habitRemind.hidden = false
       habitRemind.onclick = () => downloadReminder(habit.next?.mode || sport)
     }
-  } else if (habitNext) {
+  } else if (!replay && habitNext) {
     habitNext.hidden = true
     if (habitDone) habitDone.hidden = true
     if (habitRemind) habitRemind.hidden = true
