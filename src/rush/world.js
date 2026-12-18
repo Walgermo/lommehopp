@@ -6,6 +6,7 @@ import {
   vec3,
   varying,
   positionLocal,
+  normalWorld,
   vertexColor,
   cameraPosition,
   mix,
@@ -101,7 +102,7 @@ function snow(bed, tier, { sections, glades }) {
     // Match colorNode ice mask (broad noise) so glaze lands on the same patches.
     const ice = smoothstep(0.14, 0.81, vColor.r.add(float(0.25).mul(broad.sub(0.5))))
     const V = normalize(cameraPosition.sub(point))
-    const N = normalize(cross(dFdx(point), dFdy(point)))
+    const N = normalize(mix(normalize(cross(dFdx(point), dFdy(point))), normalWorld, 0.88))
     const sunDir = normalize(vec3(-0.84, 0.48, -0.62))
     const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, sunDir)))
     const glitter = snowGlitter(p, V, sunlit, float(0), fine, float(2)).mul(float(1).sub(rock))

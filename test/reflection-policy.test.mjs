@@ -21,8 +21,8 @@ import {
 
 test('tierOpaqueBase matches pond SSR defaults', () => {
   assert.equal(tierOpaqueBase(0), 0)
-  assert.equal(tierOpaqueBase(1), 0.55)
-  assert.equal(tierOpaqueBase(2), 0.85)
+  assert.equal(tierOpaqueBase(1), 0.78)
+  assert.equal(tierOpaqueBase(2), 0.9)
 })
 
 test('opaqueScale stays within mild caps (no regression-hiding cuts)', () => {

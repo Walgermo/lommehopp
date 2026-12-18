@@ -160,15 +160,17 @@ export function screenReflectionSample({
  * RT with the pad camera, then blit the cropped centre to the screen.
  */
 export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, getScale = () => 1 }) {
-  // Float depth avoids WebGPU pipeline create with depthStencil.format undefined
-  // when UnsignedInt DepthTexture is sampled before the backend allocates GPU format.
-  const depthTexture = new T.DepthTexture(1, 1, T.FloatType)
+  // Float depth — UnsignedInt DepthTexture can leave depthStencil.format undefined
+  // when a material samples it before the backend allocates the GPU format (LOM-29).
+  const depthTexture = new T.DepthTexture(1, 1)
+  depthTexture.type = T.FloatType
   depthTexture.format = T.DepthFormat
   depthTexture.name = 'opaqueSceneDepth'
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthTexture,
   })
+  target.depthBuffer = true
   const pad = new T.PerspectiveCamera()
   const size = new T.Vector2()
   const viewProj = new T.Matrix4()
@@ -211,7 +213,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
 
   /** Hold last colour/depth + viewProj (no scene redraw). */
   function rebind(bind) {
-    if (!hasCapture || !bind) return false
+    if (!hasCapture || !bind || !depthReady) return false
     if (bind.viewProj) bind.viewProj.copy(viewProj)
     if (bind.nearFar) bind.nearFar.copy(nearFar)
     if (bind.colour) bind.colour.value = target.texture
@@ -244,7 +246,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     bind.viewProj.copy(viewProj)
     bind.nearFar.set(pad.near, pad.far)
     if (bind.colour) bind.colour.value = target.texture
-    if (bind.depth) bind.depth.value = target.depthTexture
+    // Keep material on the non-Depth placeholder until GPU depth format exists —
+    // binding DepthTexture early is what triggers depthStencil.format undefined.
 
     const prev = renderer.getRenderTarget()
     const shadows = renderer.shadowMap?.autoUpdate
@@ -256,7 +259,6 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     }
     try {
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
-      // Ensure GPU depth format exists before any async pipeline compile samples it.
       if (!depthReady && typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
         depthReady = true
@@ -265,6 +267,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
       renderer.render(scene, pad)
       hasCapture = true
       depthReady = true
+      if (bind.depth) bind.depth.value = target.depthTexture
       opaqueSceneStats.captures++
       return true
     } finally {

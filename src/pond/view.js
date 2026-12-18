@@ -133,16 +133,21 @@ export async function makeView(canvas) {
   setNight(skyName === 'natt', skyIndex)
   uniforms.quality.value = tier
   uniforms.weather.value.set(cloud, dusk, snow)
-  // Keep sky.json solar/daylight for sol (~9.6° alt) so the disc stays in skim FOV.
-  // High custom elevations (~40°) put Vintersol above the film gate.
+  // Keep sky.json daylight for lighting. Lift solar disc slightly so skim/lobby
+  // FOV still catches Vintersol (Mac recheck: disc still missing on pond).
   if (evening) {
     uniforms.daylight.value.set(-0.4, 0.64, -0.67).normalize()
     uniforms.solar.value.copy(uniforms.daylight.value)
+  } else {
+    const d = uniforms.daylight.value
+    uniforms.solar.value.set(d.x, Math.max(0.32, d.y + 0.14), d.z).normalize()
   }
   uniforms.toySky.capture()
   const direction = uniforms.daylight.value
   const dome = horizon(scene, low, uniforms, true)
   sky.horizon = dome
+  // Open the solar quarter toward the valley skim (park uses ~1.66 on its dome).
+  dome.rotation.y = 0.42
   dome.children[0].renderOrder = 6
   const sun = new T.DirectionalLight(light, power)
   sun.castShadow = true
@@ -165,8 +170,9 @@ export async function makeView(canvas) {
   const poolBounce = new T.HemisphereLight(WATER_BOUNCE_COLOR, 0x1a3a42, waterBounceIntensity(sun.intensity))
   scene.add(sun, sun.target, hemi, poolBounce)
 
-  // Soft point discs help WebGL; WebGPU still needs denser sheet/froth (1px points).
-  const options = { renderer, camera, sky, sun, mobile, tier, reduced, softPoints: true }
+  // Soft discs need gl_PointCoord — WebGL only. Native WebGPU PointsNodeMaterial
+  // rejects pointUV/gl_PointCoord (Mac Metal recheck on c6402d0).
+  const options = { renderer, camera, sky, sun, mobile, tier, reduced, softPoints: backend === 'webgl' }
   const rider = createJumper(uniforms, { obstacles: [] })
   scene.add(rider.root)
   const arena = createArena(scene, options)

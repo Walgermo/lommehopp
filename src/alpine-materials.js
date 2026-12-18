@@ -219,7 +219,7 @@ function summitFragment(sky, seconds, layer) {
     const view = normalize(p)
     const face = normalize(cross(dFdx(p), dFdy(p)))
     // Prefer smooth vertex normals — face blend was reading as distant peak facets.
-    const normal = normalize(mix(face.mul(sign(face.y)), nv.mul(sign(nv.y)), 0.92))
+    const normal = normalize(mix(face.mul(sign(face.y)), nv.mul(sign(nv.y)), 0.96))
     const uv = p.xz.add(vec2(0.41, 1.1).mul(p.y)).mul(0.064)
     const grit = fb(uv.mul(vec2(0.86, 0.36)))
     const cut = ridge(uv.mul(0.4).add(grit.mul(0.5)))
@@ -645,8 +645,9 @@ export function makePisteMaterial({
     const micro = snowWindGradient(p, glass, fluff, footprint)
     albedo.mulAssign(mix(float(1), micro.z, 0.35))
     // Cool shade only — never lift sunlit albedo (clips to white under Lambert + sun).
-    // Soften dFdx face normals with vertex normals so coarse piste tris don't facet.
-    const faceN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.78))
+    // Soften dFdx face normals with vertex normals so coarse piste tris don't facet
+    // (Mac #31 recheck: ski photo + fri mid-run still showed shaded triangles).
+    const faceN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.9))
     const sunAmt = smoothstep(-0.05, 0.4, dot(faceN, skyUniforms.daylight))
     albedo.mulAssign(mix(vec3(0.9, 0.94, 1.03), vec3(1), sunAmt))
     return albedo
@@ -666,7 +667,7 @@ export function makePisteMaterial({
       vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(vec2(22, 0.94)).add(wind.mul(2.73)),
     )
     const V = normalize(cameraPosition.sub(wp))
-    const geoN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.78))
+    const geoN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.9))
     const micro = snowWindGradient(p, glass, fluff, footprint)
     const bedOn = smoothstep(0, 0.0001, bedOrigin.z)
     const h = bedSample(p)

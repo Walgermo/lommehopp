@@ -326,11 +326,12 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       )
     })
     // Reflection path is specialized in JS — only one of these graphs is compiled.
+    // Soft-occlude factor — fade instead of hard Discard (hard cuts sheared the pool edge).
+    const occlude = float(1).toVar()
     if (mode === 'ssr') {
       If(uniforms.ssrWeight.greaterThan(0.45), () => {
         // Soft occlude against the opaque depth so the water pass can draw after a
         // colour blit without a shared depth buffer (avoids RT read/write feedback).
-        // Skip far/clear/broken depth — hard Discard there shears the flat pool.
         const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
         const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
         If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
@@ -341,9 +342,9 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
               uniforms.ssrNearFar.x,
               uniforms.ssrNearFar.y,
             ).negate()
-            If(clip.w.greaterThan(opaqueDist.add(0.14)), () => {
-              Discard()
-            })
+            // Fade over ~0.55m past the bank instead of a binary cut (jagged seam).
+            const over = clip.w.sub(opaqueDist.add(0.22))
+            occlude.assign(float(1).sub(smoothstep(0, 0.55, over)))
           })
         })
         const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)).add(uniforms.time.mul(0.13)))
@@ -360,7 +361,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
           ceiling: 90,
           steps: 22,
         })
-        reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight)))
+        reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight).mul(occlude)))
       })
     } else if (mode === 'planar') {
       If(uniforms.weight.greaterThan(0), () => {
@@ -403,7 +404,10 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     col.assign(mix(col, vec3(0.82, 0.94, 1).mul(float(0.93).add(fine.y.mul(0.32)).sub(bubbles.mul(0.2))), froth))
     col.assign(mix(col, vec3(0.46, 0.65, 0.81), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000025)))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
-    const alpha = mix(float(0.83).sub(clear.mul(0.54)), float(1), max(fresnel.mul(0.65), froth))
+    const alpha = mix(float(0.83).sub(clear.mul(0.54)), float(1), max(fresnel.mul(0.65), froth)).mul(occlude)
+    If(alpha.lessThan(0.02), () => {
+      Discard()
+    })
     return vec4(col, alpha)
   })()
 

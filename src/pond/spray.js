@@ -237,8 +237,13 @@ function sheet(root, low) {
   mesh.renderOrder = 4
   root.add(mesh)
   function draw(r, history) {
-    const crash = (r.tick - r.crashAt) * DT
-    mesh.visible = !!r.entryAt && (r.crashAt ? crash < 0.71 : !r.exitAt || r.tick - r.exitAt < span)
+    // Crash sheet was leaving large pale triangle facets over the splash (Mac #31
+    // recheck). Wake sheet only — particles/confetti own the tip-under FX.
+    if (r.crashAt) {
+      mesh.visible = false
+      return
+    }
+    mesh.visible = !!r.entryAt && (!r.exitAt || r.tick - r.exitAt < span)
     if (!mesh.visible) return
     for (let i = -span; i <= span; i++) {
       const age = Math.abs(i)
@@ -247,32 +252,22 @@ function sheet(root, low) {
       const h = history[(r.tick - age + history.length) % history.length]
       const travel = (1 - Math.exp(-1.45 * t)) / 1.45
       const a = (i * PI) / span
-      const lobe = 0.58 + 0.18 * mcos(2 * a) + 0.15 * mcos(7 * a) + 0.1 * msin(11 * a) + 0.08 * msin(19 * a)
       for (let j = 0; j <= rows; j++) {
         const f = j / rows
         const k = span + i + j * (2 * span + 1)
-        if (r.crashAt) {
-          const u = crash / 0.71
-          // Keep crash sheet compact — large rim spanned half the pool as a grey triangle.
-          const rim = (0.18 + 1.05 * u + f * f * 0.95 * u + 0.14 * lobe) * (1 + 0.05 * msin(13 * a + 4 * f))
-          const lift = 9 * u * (1 - u) * lobe
-          pos.setXYZ(k, r.x + rim * mcos(a), -0.08 + lift * f, -r.s + rim * msin(a))
-          film.setXYZ(k, 2 * a + 0.27 * msin(7 * a) * f, f, mmin(1, u * 9, (1 - u) * 2.1))
-        } else {
-          const strength = sign < 0 ? h.left : h.right
-          const lateral = 0.16 + strength * travel * (5.7 + 1.3 * msin(PI * f) - 0.8 * f)
-          const behind = 0.05 + t * h.v * 0.08 + (1 - f) * 0.18
-          const lift = 5.5 * strength * f * travel - (30 * (t - travel)) / 1.45
-          pos.setXYZ(
-            k,
-            h.x + sign * lateral * h.c - behind * h.d + h.vx * travel * 0.21,
-            -0.04 + lift,
-            -h.s + sign * lateral * h.d + behind * h.c - h.v * travel * 0.21,
-          )
-          const sinceEntry = (r.tick - age - r.entryAt) * DT
-          const fade = h.wet ? mmin(1, sinceEntry * 26, age * 0.6, (1 - age / span) * 2.1) * 1.15 : 0
-          film.setXYZ(k, sign * h.s, f, mmin(1, fade))
-        }
+        const strength = sign < 0 ? h.left : h.right
+        const lateral = 0.16 + strength * travel * (5.7 + 1.3 * msin(PI * f) - 0.8 * f)
+        const behind = 0.05 + t * h.v * 0.08 + (1 - f) * 0.18
+        const lift = 5.5 * strength * f * travel - (30 * (t - travel)) / 1.45
+        pos.setXYZ(
+          k,
+          h.x + sign * lateral * h.c - behind * h.d + h.vx * travel * 0.21,
+          -0.04 + lift,
+          -h.s + sign * lateral * h.d + behind * h.c - h.v * travel * 0.21,
+        )
+        const sinceEntry = (r.tick - age - r.entryAt) * DT
+        const fade = h.wet ? mmin(1, sinceEntry * 26, age * 0.6, (1 - age / span) * 2.1) * 1.15 : 0
+        film.setXYZ(k, sign * h.s, f, mmin(1, fade))
       }
     }
     pos.needsUpdate = film.needsUpdate = true
