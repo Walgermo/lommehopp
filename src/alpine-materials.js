@@ -248,6 +248,8 @@ function summitFragment(sky, seconds, layer) {
     If(sky.night.greaterThan(0.5), () => {
       col.assign(col.mul(mix(vec3(0.125, 0.186, 0.305), vec3(0.348, 0.499, 0.708), side.mul(0.74))))
     })
+    // Accents before aerial fog so rim/sparkle fade with distance (avoids re-clipping peaks).
+    col.assign(horizonSnowAccent(col, nrm, view, sky.daylight, sky.night, snow, grit))
     const fog = heightFog(view, length(p), float(0.000122), float(0.0061))
     const inversion = smoothstep(
       0.03,
@@ -258,8 +260,6 @@ function summitFragment(sky, seconds, layer) {
     col.assign(col.mul(mix(vec3(1), vec3(1.25, 0.87, 0.81), max(sky.weather.y, 0).mul(side))))
     col.assign(mix(col, vec3(0.771, 0.829, 0.895), sky.weather.x.mul(float(0.49).add(sky.weather.z.mul(0.46)))))
     col.assign(col.mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(sky.weather.y.negate(), 0))))
-    // Photoreal snow accents: Fresnel rim, facet sparkle, warm/cool sun contrast.
-    col.assign(horizonSnowAccent(col, nrm, view, sky.daylight, sky.night, snow, grit))
     return vec4(col, 1)
   })()
 }
@@ -345,13 +345,13 @@ function coastFragment(sky, seconds, strata) {
     If(sky.night.greaterThan(0.5), () => {
       col.assign(col.mul(mix(vec3(0.12, 0.19, 0.34), vec3(0.36, 0.51, 0.75), sun)))
     })
+    // Accents before aerial fog so coastal frost sparkle does not re-blow distant ridges.
+    col.assign(horizonSnowAccent(col, n, view, sky.daylight, sky.night, snow, grit))
     const fog = heightFog(view, length(p), float(0.000149), float(0.0028))
     col.assign(mix(col, airColor(view, sky.daylight, sky.night), min(0.94, fog.add(0.014))))
     col.assign(valleyMist(col, p, seconds, sky.weather, sky.night))
     col.assign(mix(col, vec3(0.771, 0.829, 0.895), sky.weather.x.mul(float(0.49).add(sky.weather.z.mul(0.46)))))
     col.assign(col.mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(sky.weather.y.negate(), 0))))
-    // Photoreal snow accents on coastal frost (rim + sparkle + warm/cool).
-    col.assign(horizonSnowAccent(col, n, view, sky.daylight, sky.night, snow, grit))
     return vec4(col, 1)
   })()
 }

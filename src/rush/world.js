@@ -10,6 +10,7 @@ import {
   cameraPosition,
   mix,
   max,
+  min,
   abs,
   clamp,
   smoothstep,
@@ -20,6 +21,7 @@ import {
   cross,
   pow,
   dot,
+  exp,
 } from 'three/tsl'
 import { horizon } from '../alpine.js'
 import { makeSky } from '../sky.js'
@@ -78,7 +80,8 @@ function snow(bed, tier, { sections, glades }) {
       .add(float(0.18).mul(broad))
       .add(float(0.155).mul(crust))
       .add(float(0.39).mul(grit.sub(0.5)).mul(dust))
-    const snowCol = mix(vec3(0.91, 0.961, 1), vec3(0.7, 0.82, 1), bank)
+    // Cool powder base — warm Rush sun + pink albedo washed the track salmon.
+    const snowCol = mix(vec3(0.86, 0.935, 1), vec3(0.66, 0.8, 1), bank)
     const glass = mix(vec3(0.38, 0.63, 0.83), vec3(0.7, 0.88, 0.99), float(0.43).mul(broad).add(float(0.37).mul(crust)))
     const cliff = mix(vec3(0.05, 0.08, 0.13), vec3(0.38, 0.48, 0.57), broad)
     const rock = smoothstep(0.25, 0.74, vColor.b.add(float(0.42).mul(broad.sub(0.5))))
@@ -93,8 +96,10 @@ function snow(bed, tier, { sections, glades }) {
     const vColor = vertexColor()
     const footprint = max(length(dFdx(p)), length(dFdy(p)))
     const fine = float(1).sub(smoothstep(0.006, 0.024, footprint))
+    const broad = fb3(p.mul(vec2(0.19, 0.34)))
     const rock = smoothstep(0.25, 0.74, vColor.b)
-    const ice = smoothstep(0.14, 0.81, vColor.r)
+    // Match colorNode ice mask (broad noise) so glaze lands on the same patches.
+    const ice = smoothstep(0.14, 0.81, vColor.r.add(float(0.25).mul(broad.sub(0.5))))
     const V = normalize(cameraPosition.sub(point))
     const N = normalize(cross(dFdx(point), dFdy(point)))
     const sunDir = normalize(vec3(-0.84, 0.48, -0.62))
@@ -112,8 +117,10 @@ function snow(bed, tier, { sections, glades }) {
       .mul(vec3(0.85, 0.93, 1))
       .mul(ice)
       .mul(sunlit)
-    // Keep extras sparse — freeride snow already sits near albedo 1 under the sun.
-    return glitter.add(rim).add(wrap).add(iceSpec).add(vec3(0.042, 0.125, 0.22).mul(bankLight)).mul(0.22)
+    // Soft highlight compression (same rolloff as snowScatterLight) then sparse scale.
+    const light = glitter.add(rim).add(wrap).add(iceSpec).add(vec3(0.042, 0.125, 0.22).mul(bankLight))
+    const high = max(light.sub(0.55), vec3(0))
+    return min(light, vec3(0.55)).add(float(1).sub(exp(high.div(-0.28))).mul(0.22)).mul(0.22)
   })()
   return mat
 }
