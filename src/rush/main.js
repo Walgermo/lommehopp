@@ -875,7 +875,7 @@ function setup() {
 }
 formDisabled(true)
 try {
-  view = makeView($('view'), $('tags'), () => split?.active ? 'left' : myId ?? 'preview')
+  view = await makeView($('view'), $('tags'), () => split?.active ? 'left' : myId ?? 'preview')
   await Promise.all([ridersReady, view.ready])
   makeCourse(dailySeed())
   lineup()

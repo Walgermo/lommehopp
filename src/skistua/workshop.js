@@ -1,4 +1,5 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
 
 // Match the shift-free Blender camera, including its landscape sensor fit.
 const aspect = 2760 / 1227,
@@ -335,11 +336,11 @@ async function atmosphere(scene, time, light, canvas) {
   return wall.material.uniforms
 }
 export async function workshop(canvas, control) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
+  const { renderer } = await createGameRenderer(canvas, { antialias: true, alpha: false })
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.04
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.PCFShadowMap
+  renderer.shadowMap.type = PCFShadowMap
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(fov, 1, 0.06, 7)
   camera.position.set(0, 0.515, 1.48)

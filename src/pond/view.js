@@ -1,4 +1,5 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
 import { makeSky } from '../sky.js'
 import { horizon } from '../alpine.js'
 import { createJumper } from '../jumper.js'
@@ -98,9 +99,9 @@ export async function makeView(canvas) {
   const index = tiers.indexOf(prefs.get('grafikk') || storage.getItem('graphics'))
   const tier = index < 0 ? (mobile ? 0 : 1) : index
   const low = mobile || tier === 0
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.PCFShadowMap
+  renderer.shadowMap.type = PCFShadowMap
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(47, 1, 0.07, 5700)
   const target = new T.Vector3()
