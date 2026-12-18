@@ -4,7 +4,7 @@ import { playerCode } from './src/player-code.js'
 import { nickname } from './src/nickname.js'
 import { models } from './src/models.js'
 import { HZ, SECOND } from './src/physics.js'
-import { HZ as PARK_HZ } from './src/park/physics.js'
+import { courses } from './courses.mjs'
 
 export class Rejection extends Error {
   constructor(status, message) {
@@ -43,7 +43,8 @@ function compact(rows, kind, day) {
   return rows.filter((r) => r.day > cutoff || keep.has(r) || r.status !== 'live' || r.reviewed)
 }
 function flags({ ticks }, inputs, sport, age) {
-  const shortest = sport === 'park' ? ticks / PARK_HZ : (ticks * SECOND) / HZ / (sport === 'jump' ? 0.24 : 0.5)
+  const course = courses.get(sport)
+  const shortest = course ? ticks / course.physics.HZ : (ticks * SECOND) / HZ / (sport === 'jump' ? 0.24 : 0.5)
   const reasons = []
   if (age + 1500 < shortest * 850)
     reasons.push('Kort spilletid · ' + (age / 1000).toFixed(1) + ' s av minst ' + shortest.toFixed(1) + ' s')
@@ -110,7 +111,7 @@ export function protection(boards, now, adminHash, season = '') {
       !name ||
       !Number.isFinite(start) ||
       Math.abs(start) > 9 ||
-      (sport === 'park' && start !== 0) ||
+      (courses.has(sport) && start !== 0) ||
       (sport === 'jump' && !Number.isInteger(start)) ||
       typeof model !== 'string' ||
       !Object.hasOwn(models, model)
@@ -140,7 +141,7 @@ export function protection(boards, now, adminHash, season = '') {
     const rows = await vault.read(boardKey(kind))
     if (rows) return rows
     // These competitions started with signed runs and have no legacy history.
-    if (season || kind === 'park' || /^(alp|tur3)-/.test(kind)) return []
+    if (season || courses.has(kind) || /^(alp|tur3)-/.test(kind)) return []
     return (await board.history()).map(([day, name, ms, details]) => ({
       id: hash(JSON.stringify([kind, day, name, ms])),
       day,
@@ -351,11 +352,14 @@ export function protection(boards, now, adminHash, season = '') {
     if (!until || Number(until) <= now() || !equal(sig, await sign('admin:' + adminHash + until)))
       throw denied()
     if (action === 'boards') {
-      const modes = ['race', 'points', 'fall', 'jump', 'park']
+      const modes = ['race', 'points', 'fall', 'jump', ...courses.keys()]
       return { boards: [...modes, ...((await vault.read(mountainIndex)) || [])] }
     }
     const { kind, id } = data
-    if (typeof kind !== 'string' || !/^(race|jump|points|fall|park|(tur|fri|alp|tur3)-[1-9]\d{5})$/.test(kind))
+    if (
+      typeof kind !== 'string' ||
+      (!courses.has(kind) && !/^(race|jump|points|fall|(tur|fri|alp|tur3)-[1-9]\d{5})$/.test(kind))
+    )
       throw new Rejection(400, 'Ukjent liste.')
     const board = kind.includes('-')
       ? boards.free((kind.startsWith('fri') ? 1 : -1) * Number(kind.split('-')[1]))
@@ -408,7 +412,7 @@ export function protection(boards, now, adminHash, season = '') {
     let partial = false
     for await (const key of vault.keys(prefix + 'results/' + day + '/')) {
       const [mode, tag, id] = key.split(/[\/-]/)
-      if (mode === 'park') rounds.park ??= 0
+      if (courses.has(mode)) rounds[mode] ??= 0
       if (!Object.hasOwn(rounds, mode) || !tag || !id) continue
       players.add(tag)
       rounds[mode]++

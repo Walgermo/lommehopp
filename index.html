@@ -49,6 +49,9 @@
         <circle cx="12" cy="12" r="9.5" />
         <path d="M9 9a3 3 0 1 1 4.5 2.6c-1.3.7-1.5 1-1.5 2.2M12 17h.01" />
       </symbol>
+      <symbol id="pondIcon" viewBox="0 0 24 24">
+        <path d="M3 11h12q5 0 7-5M5 7l4 1m0-5 3 3M2 16q2.5-3 5 0t5 0 5 0 5 0M2 21q2.5-3 5 0t5 0 5 0 5 0" />
+      </symbol>
       <symbol id="builderIcon" viewBox="0 0 24 24">
         <path d="m8 3-6 4 3 5 2-1v10h10V11l2 1 3-5-6-4a4 4 0 0 1-8 0Z" />
       </symbol>
@@ -129,15 +132,19 @@
           <span><strong>Frikjøring</strong>Velg din egen linje i pudderet.</span>
           <svg aria-hidden="true"><use href="#go" /></svg>
         </button>
-        <button data-preview="triksparken" data-href="/triksparken.html">
+        <button data-preview="triksparken" data-link="parkLink">
           <small>Solo</small>
           <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
-          <span><strong><svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M2 21q7-1 11-7v7H2ZM7 11a7 7 0 1 1 13 3m-3-4 3 4 3-4"/>
-          </svg>Triksparken</strong>Snurr og ta salto på tre hopp.</span>
+          <span><strong>Triksparken</strong>Snurr og ta salto på tre hopp.</span>
           <svg aria-hidden="true"><use href="#go" /></svg>
         </button>
-        <button id="pickerRush" data-preview="fjordrush" hidden>
+        <button data-preview="vannsklie" data-link="pondLink">
+          <small>Solo</small>
+          <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
+          <span><strong>Vannsklie</strong>Gli gjennom fem porter på vannet.</span>
+          <svg aria-hidden="true"><use href="#go" /></svg>
+        </button>
+        <button id="pickerRush" data-preview="fjordrush" data-link="rushLink" hidden>
           <small>Flerspiller</small>
           <video aria-hidden="true" muted loop playsinline disablepictureinpicture preload="none"></video>
           <span><strong>Fjordrush</strong>2–12 spillere · Nett og delt skjerm</span>
@@ -198,13 +205,12 @@
             <path d="m1 19 8.5-15 5 9 3.4-5L23 19M6 10l3 1 2-3m6.6 4C12 17 4 14 14 20H3" /></svg
           >Frikjøring</a
         >
-        <div id="route" hidden>
-          <span id="rid"></span>
-          <a id="reroll" href="/?fri"><svg aria-hidden="true"><use href="#redo" /></svg>Nytt fjell</a>
-        </div>
         <a id="parkLink" href="/triksparken.html">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 21q7-1 11-7v7H2ZM7 11a7 7 0 1 1 13 3m-3-4 3 4 3-4"/></svg>
           Triksparken
+        </a>
+        <a id="pondLink" href="/vannsklie.html">
+          <svg aria-hidden="true"><use href="#pondIcon" /></svg>Vannsklie
         </a>
         <a id="rushLink" role="link" aria-disabled="true"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="7" r="4"/><path d="M1 21v-3a7 6 0 0 1 14 0v3M16 4a4 4 0 1 1 0 7m1 3q5 0 5 7"/></svg>Fjordrush<small class="coming">Kommer snart</small></a>
         <button id="menuBuilder" aria-haspopup="dialog" aria-controls="collection">
@@ -212,6 +218,10 @@
         </button>
       </div>
       <div class="menuActions">
+        <div id="route" hidden>
+          <span id="rid"></span>
+          <a id="reroll" href="/?fri"><svg aria-hidden="true"><use href="#redo" /></svg>Nytt fjell</a>
+        </div>
         <button id="leaders" aria-label="Toppliste" data-key="T" aria-haspopup="dialog" aria-keyshortcuts="t" title="Toppliste (T)">
           <svg><use href="#trophy" /></svg>Toppliste
         </button>
@@ -412,7 +422,13 @@
       </h2>
       <details id="todayStats" hidden>
         <summary id="todaySummary"></summary>
-        <div><span>Fjellside <b id="raceCount"></b></span><span>Hoppbakke <b id="jumpCount"></b></span><span>Frikjøring <b id="turCount"></b></span><span>Triksparken <b id="parkCount"></b></span></div>
+        <div>
+          <span>Fjellside <b id="raceCount"></b></span>
+          <span>Hoppbakke <b id="jumpCount"></b></span>
+          <span>Frikjøring <b id="turCount"></b></span>
+          <span>Triksparken <b id="parkCount"></b></span>
+          <span>Vannsklie <b id="pondCount"></b></span>
+        </div>
         <span id="listCount"></span><span id="statsNote"></span>
       </details>
       <div id="boardTypes" role="group" aria-label="Konkurranse">

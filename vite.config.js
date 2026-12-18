@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
   const preview = !remote && process.env.VERCEL_ENV === 'preview' && process.env.RUSH_PREVIEW === '1'
   const hosted = preview || (!remote && process.env.VERCEL_ENV === 'production' && process.env.RUSH_BETA === '1')
   const rush = local || hosted || Boolean(remote)
-  const input = ['index.html', 'spillguide.html', 'triksparken.html']
+  const input = ['index.html', 'spillguide.html', 'triksparken.html', 'vannsklie.html']
   if (rush) input.push('fjordrush.html')
   return {
     define: {

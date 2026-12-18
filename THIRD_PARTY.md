@@ -17,6 +17,37 @@ The [Nazaré Waves Simulator](https://github.com/pwittchen/nazarewav.es) by Piot
 
 [AnyWater](https://github.com/apekshik/anywater) by apekshik and its [Breakwater](https://github.com/apekshik/anywater/tree/main/interactions) study informed Fjordrush’s wave sampling, slope-dependent highlights, underwater refraction, motion-stretched spray and returning foam. Lommehopp implements these effects independently using its own real-time wave field. No AnyWater code, assets or simulation caches are bundled.
 
+[Swash](https://github.com/Zicore/swash/tree/4aac29721a0c83984e98498414086ebcfc0d335f) by Zicore informed the separation of shallow-water waves, foam density and optical detail in Pond Skimming. The pond uses its own fixed-depth solver and WebGL shaders. No Swash source or assets are bundled.
+
+<details>
+<summary>Swash reference license</summary>
+
+```text
+MIT License
+
+Copyright (c) 2026 Zicore
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+</details>
+
 The [Norwegian guide](docs/GUIDE.md) links individual shaders, rendering references and examples of vintage ski toys that inspired the 3D models. The project includes its own renders. Linked product photographs belong to their respective owners.
 
 ## Field recordings and voices

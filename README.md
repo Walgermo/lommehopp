@@ -64,12 +64,18 @@ A lost connection reserves your seat for 15 seconds. A normal refresh in the sam
 
 </details>
 
-## Four solo modes
+## Five solo modes
 
 | [Fjellside](https://lommehopp.com/duell/6343) | [Hoppbakke](https://lommehopp.com/?hopp) | [Frikjøring](https://lommehopp.com/?fri) | [Triksparken](https://lommehopp.com/triksparken.html) |
 | :--- | :--- | :--- | :--- |
 | <a href="https://lommehopp.com/duell/6343"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fjellside.webp"><img src="public/modus/fjellside.webp" alt="Carving through the spruce forest at dawn"></picture></a> | <a href="https://lommehopp.com/?hopp"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/hoppbakke.webp"><img src="public/modus/hoppbakke.webp" alt="Taking off from a handmade snow ramp"></picture></a> | <a href="https://lommehopp.com/?fri"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fri.webp"><img src="public/modus/fri.webp" alt="Dropping into fresh powder above the fjord"></picture></a> | [![Flipping above the park](public/modus/triksparken.webp)](https://lommehopp.com/triksparken.html) |
 | **Downhill** · Race the clock through 33.6 m of snow, ice and trees in Granskaret. | **Ski jumping** · Pick one of 19 gates. Time a single push and land on your ski. | **Freeride** · Link turns, close passes and jumps above a fjord for up to ten minutes. | **Trick park** · Three jumps. Combine flips and spins and land all three tricks for double points on the last jump. |
+
+### Pond Skimming · Vannsklie
+
+[![Carving between two buoys on a spring pond](public/modus/vannsklie.webp)](vannsklie.html)
+
+Take a straight line across the 9.6 m pool or race through five buoy gates. Each gate earns 150 points, or 250 through the middle. Chain gates for up to 3×. A splash keeps your points. Reaching the snow adds 600 points plus a speed bonus. Watch the replay or try again against the daily, weekly and all-time Top 100.
 
 **Your first challenge** · [Can you beat 6.343 seconds without steering?](https://lommehopp.com/duell/6343) That's the time from a dead-centre drop in Granskaret. Move the start a few centimetres and let gravity do the rest.
 
@@ -93,6 +99,7 @@ Open the game in a WebGL 2 browser and tap the start screen or press **Enter**. 
 | Take off in Hoppbakke | Tap Space once just before the edge | Tap **Take off** once |
 | Lower / raise the ski tip | ↑ / ↓ | Hold **Jump** to raise, slide up to lower. In Hoppbakke use **Lower** / **Raise**. |
 | Flip / spin in Triksparken | Hold ↑ ↓ / ← → and release on green | Hold the corresponding buttons together for a combination |
+| Skim across the pond | Hold ↑ on snow, then tap ↓ to lift the tip or ↑ to lower it | Steer with the left thumb and balance with the right |
 | Take a photo in any solo mode | Esc then F, drag and scroll | Pause → **Photo mode**, drag and pinch |
 | Pause or skip a replay | Esc | Pause or **Skip** |
 | Return to the start | R | Circular arrow |

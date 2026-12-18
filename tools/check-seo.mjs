@@ -34,12 +34,12 @@ try {
     if (doc.querySelector('parsererror')) throw Error('Invalid sitemap XML')
     return Array.from(doc.querySelectorAll('urlset > url > loc'), (n) => n.textContent)
   }, sitemap)
-  assert.deepEqual(urls.sort(), ['/', '/?hopp', '/?fri', '/triksparken.html', '/spillguide.html'].map((p) => site + p).sort())
+  assert.deepEqual(urls.sort(), ['/', '/?hopp', '/?fri', '/triksparken.html', '/vannsklie.html', '/spillguide.html'].map((p) => site + p).sort())
   const titles = new Set()
   for (const url of urls) {
     const path = url.slice(site.length)
     const guide = path === '/spillguide.html'
-    const park = path === '/triksparken.html'
+    const standalone = path === '/triksparken.html' || path === '/vannsklie.html'
     const res = await page.goto(base + path)
     assert.equal(res.status(), 200)
     assert.equal(page.url(), base + path)
@@ -48,7 +48,7 @@ try {
       page.locator('meta[name="' + key + '"],meta[property="' + key + '"]').getAttribute('content')
     assert.equal(await meta('robots'), 'max-image-preview:large')
     const canonical = await page.locator('link[rel="canonical"]').getAttribute('href')
-    assert.equal(canonical, (guide || park ? site : base) + path)
+    assert.equal(canonical, (guide || standalone ? site : base) + path)
     assert.equal(await meta('og:url'), canonical)
     assert.equal(await page.title(), await meta('og:title'))
     titles.add(await page.title())
@@ -63,7 +63,7 @@ try {
     if (guide) {
       assert.equal(
         await page.locator('main img').evaluateAll((imgs) => imgs.filter((i) => i.naturalWidth > 0).length),
-        4,
+        5,
       )
       for (const width of [320, 390, 844, 1280]) {
         await page.setViewportSize({ width, height: 800 })
@@ -71,7 +71,7 @@ try {
       }
     } else {
       const data = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent())
-      if (park) {
+      if (standalone) {
         assert.equal(data['@type'], 'VideoGame')
         assert.equal(await page.isVisible('#sound'), false)
         assert.equal(data.url, canonical)

@@ -1,0 +1,464 @@
+import { language, translatePage, t as tr } from '../i18n.js'
+import { currentProfile } from '../rewards.js'
+import { storage, sessionOnly } from '../storage.js'
+import { nickname } from '../nickname.js'
+import { courseBoard } from '../course-board.js'
+import { createAudio } from './audio.js'
+import { HZ, createRun, step, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
+import { photoMode } from '../photo.js'
+import { METRE } from '../physics.js'
+
+translatePage(document)
+const { startRun, saveRun, leaders } = courseBoard('pond')
+const $ = (id) => document.getElementById(id)
+const num = new Intl.NumberFormat(language).format
+const meters = (d) => num(Math.round(d * METRE * 100) / 100) + ' m'
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const audio = createAudio()
+const silentHandoff = location.hash === '#fortsett-stille'
+if (silentHandoff) history.replaceState(null, '', location.pathname)
+let muted = storage.getItem('sound') === 'off' || silentHandoff
+let phase = 'loading',
+  r = createRun(),
+  view,
+  ticket,
+  inputs,
+  result
+let time = 0,
+  last = 0,
+  elapsed = 0,
+  previousMask = 0,
+  cursor = 0
+let name = nickname(storage.getItem('nick'))
+const controls = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, KeyW: 1, KeyS: 2, KeyA: 4, KeyD: 8 }
+const held = new Map()
+const buttons = [...document.querySelectorAll('[data-bit]')]
+let mask = 0
+function control(key, bit) {
+  if (bit) held.set(key, bit)
+  else held.delete(key)
+  mask = 0
+  for (const value of held.values()) mask |= value
+  for (const b of buttons) b.classList.toggle('held', !!(mask & +b.dataset.bit))
+}
+function change(next) {
+  held.clear()
+  control()
+  phase = document.body.dataset.phase = next
+  for (const id of ['lodge', 'leaders', 'help', 'brand']) $(id).hidden = next !== 'ready'
+  for (const id of ['points', 'hud', 'pause']) $(id).hidden = next !== 'play'
+  $('filmTitle').hidden = $('exitReplay').hidden = next !== 'replay'
+  if (next === 'result') $('resultAudio').append($('audioControls'))
+  else $('exitReplay').before($('audioControls'))
+  audio.update(r, phase)
+  last = performance.now()
+  if (next === 'play') hud()
+  if (next !== 'pause') view.draw(r, time, phase)
+}
+function reset(next) {
+  view.reset()
+  audio.reset()
+  elapsed = time = previousMask = cursor = 0
+  r = createRun()
+  change(next)
+}
+function ready() {
+  reset('ready')
+  $('drop').focus({ preventScroll: true })
+}
+const playerKey = (value) => value.normalize('NFKC').toLowerCase()
+function personalBest() {
+  if (!name) return 0
+  return Number(storage.getItem('pond-best-' + playerKey(name))) || 0
+}
+function showBest() {
+  const best = personalBest()
+  $('best').textContent = best ? tr('Lokal rekord · ') + num(best) + ' p' : tr('Fem porter · Én tur')
+}
+function setName(value) {
+  name = value
+  $('name').textContent = name
+  $('name').hidden = !name
+  showBest()
+}
+function edit(start, error = '') {
+  $('nameError').hidden = !error
+  $('nameError').textContent = error
+  $('nick').value = name
+  $('nick').setCustomValidity('')
+  $('confirm').textContent = start ? tr('Slipp hopperen') : tr('Lagre navn')
+  $('player').showModal()
+  if (matchMedia('(pointer: fine)').matches) $('nick').select()
+  $('identity').onsubmit = (event) => {
+    event.preventDefault()
+    const value = nickname($('nick').value)
+    if (!value) {
+      $('nick').setCustomValidity(tr('Bruk 1–16 tegn med minst én bokstav eller ett tall.'))
+      $('nick').reportValidity()
+      return
+    }
+    setName(value)
+    storage.setItem('nick', value)
+    const profile = currentProfile()
+    if (profile && value !== profile.name) storage.setItem('lh-outfit-dirty', profile.id)
+    $('player').close()
+    if (start) begin()
+  }
+}
+$('nick').oninput = () => {
+  $('nick').setCustomValidity('')
+  $('nameError').hidden = true
+  $('nameError').textContent = ''
+}
+$('name').onclick = () => edit(false)
+let music = storage.getItem('music') !== 'off'
+function updateMusic() {
+  audio.setMusic(music)
+  $('music').setAttribute('aria-pressed', String(music))
+  $('music').ariaLabel = $('music').title = music ? tr('Slå av musikk') : tr('Slå på musikk')
+}
+$('music').onclick = () => {
+  music = !music
+  storage.setItem('music', music ? 'on' : 'off')
+  updateMusic()
+  if (music && !muted) audio.unlock()
+}
+updateMusic()
+$('music').hidden = false
+function sound() {
+  const silentReturn = muted && (sessionOnly('sound') || silentHandoff)
+  for (const link of document.querySelectorAll('a[href^="/#modus"]'))
+    link.href = silentReturn ? '/#modus-stille' : '/#modus'
+  audio.setMuted(muted)
+  $('sound')
+    .querySelector('use')
+    .setAttribute('href', muted ? '#off' : '#on')
+  $('sound').ariaLabel = $('sound').title = muted ? tr('Slå på lyd') : tr('Slå av lyd')
+}
+$('sound').onclick = () => {
+  muted = !muted
+  storage.setItem('sound', muted ? 'off' : 'on')
+  sound()
+  if (!muted) audio.unlock()
+}
+sound()
+$('sound').hidden = false
+setName(name)
+function row(label, detail, points) {
+  const li = document.createElement('li'),
+    span = document.createElement('span'),
+    strong = document.createElement('strong')
+  span.textContent = label
+  if (detail) {
+    const sub = document.createElement('i')
+    sub.textContent = detail
+    span.append(sub)
+  }
+  strong.textContent = num(points) + ' p'
+  li.append(span, strong)
+  return li
+}
+let boardRequest = 0
+async function showBoard(period = 'day') {
+  const request = ++boardRequest
+  if (!$('board').open) $('board').showModal()
+  $('board').scrollTop = 0
+  $('scores').replaceChildren()
+  $('message').textContent = tr('Henter resultater …')
+  for (const b of document.querySelectorAll('[data-period]'))
+    b.setAttribute('aria-pressed', String(b.dataset.period === period))
+  try {
+    const scores = await leaders(period)
+    if (request !== boardRequest) return
+    $('message').textContent = scores.length ? '' : tr('Ingen resultater ennå. Bli den første!')
+    $('scores').replaceChildren(
+      ...scores.map((entry) => {
+        const li = row(entry.name, '', entry.score)
+        li.dataset.rank = entry.rank
+        li.classList.toggle('me', playerKey(entry.name) === playerKey(name))
+        return li
+      }),
+    )
+  } catch (e) {
+    if (request === boardRequest) $('message').textContent = e.message
+  }
+}
+$('leaders').onclick = $('ranking').onclick = () => showBoard()
+for (const b of document.querySelectorAll('[data-period]')) b.onclick = () => showBoard(b.dataset.period)
+$('board').onclose = () => {
+  if (location.hash === '#toppliste') history.replaceState(null, '', location.pathname)
+}
+if (location.hash === '#toppliste') showBoard()
+
+async function begin() {
+  if (phase !== 'ready' || $('drop').disabled || document.querySelector('dialog[open]')) return
+  audio.unlock()
+  if (!name) return edit(true)
+  const label = $('drop').querySelector('span')
+  $('drop').disabled = $('name').disabled = true
+  label.textContent = tr('Gjør klar …')
+  ticket = await startRun(name)
+  $('drop').disabled = $('name').disabled = false
+  label.textContent = tr('Slipp hopperen')
+  if (document.hidden || document.querySelector('dialog[open]')) return
+  if (ticket.taken) return edit(true, ticket.error)
+  inputs = []
+  document.activeElement.blur()
+  reset('play')
+}
+$('drop').onclick = begin
+let photoDirty = false
+const drawStill = () => view.draw(r, time, phase === 'pause' ? 'play' : phase, photo())
+const photo = photoMode(
+  $('view'),
+  () => {
+    photoDirty = true
+  },
+  drawStill,
+)
+function pause() {
+  if (phase !== 'play') return
+  change('pause')
+  $('pauseMenu').showModal()
+}
+$('pause').onclick = pause
+$('resume').onclick = () => $('pauseMenu').close()
+$('pauseMenu').onclose = () => {
+  if (phase === 'pause' && !document.hidden) change('play')
+}
+$('reset').onclick = () => {
+  $('pauseMenu').close()
+  ready()
+  begin()
+}
+$('help').onclick = $('instructions').onclick = () => $('guide').showModal()
+for (const b of document.querySelectorAll('.close,.closeGuide')) b.onclick = () => b.closest('dialog').close()
+for (const b of buttons) {
+  b.onpointerdown = (e) => {
+    if (e.button !== 0 || phase !== 'play') return
+    e.preventDefault()
+    b.setPointerCapture(e.pointerId)
+    control(e.pointerId, +b.dataset.bit)
+  }
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = (e) => control(e.pointerId, 0)
+}
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'INPUT') return
+  if (e.code === 'KeyB' && !e.repeat) return $('music').click()
+  if (e.code === 'KeyF' && $('pauseMenu').open && !$('guide').open && !photo() && !e.repeat)
+    return $('photoMode').click()
+  if (document.querySelector('dialog[open]')) return
+  if (e.code === 'KeyT' && phase === 'ready' && !e.repeat) return showBoard()
+  if (e.code === 'KeyR' && phase === 'play' && !e.repeat) return ready()
+  if (phase === 'play' && controls[e.code]) {
+    e.preventDefault()
+    if (!e.repeat) control(e.code, controls[e.code])
+  } else if (e.code === 'Escape' && (phase === 'play' || phase === 'replay')) {
+    e.preventDefault()
+    if (!e.repeat) phase === 'play' ? pause() : endReplay()
+  } else if (e.code === 'Space' && phase === 'ready' && e.target === document.body) {
+    e.preventDefault()
+    if (!e.repeat) begin()
+  }
+})
+window.addEventListener('keyup', (e) => {
+  if (held.has(e.code)) control(e.code, 0)
+})
+window.addEventListener('blur', pause)
+document.addEventListener('visibilitychange', () => {
+  last = performance.now()
+  if (document.hidden) pause()
+  else if (phase === 'pause' && !$('pauseMenu').open) $('pauseMenu').showModal()
+})
+
+const markers = GATES.map((gate) => {
+  const dot = document.createElement('i')
+  dot.style.left = ((gate.s - ENTRY) / (EXIT - ENTRY)) * 100 + '%'
+  $('track').append(dot)
+  return dot
+})
+const scale = 0.14
+$('safe').style.width = (SAFE / scale) * 100 + '%'
+$('sweet').style.width = (SWEET / scale) * 100 + '%'
+function text(id, value) {
+  if ($(id).textContent !== value) $(id).textContent = value
+}
+function hud() {
+  const snow = r.phase === 'snow'
+  text('score', num(r.score))
+  text('combo', '×' + num(r.combo))
+  text('meters', meters(r.distance))
+  $('track').style.setProperty('--progress', (r.distance / (EXIT - ENTRY)) * 100 + '%')
+  markers.forEach((dot, i) => {
+    dot.className = !r.results[i] ? '' : r.results[i].hit ? 'hit' : 'miss'
+  })
+  const gate = r.results.at(-1)
+  const recent = gate && r.tick - gate.tick < 0.85 * HZ
+  const reward = r.crash
+    ? tr('Plask!')
+    : r.success
+      ? tr('I mål!') + ' +' + r.finishPoints
+      : recent
+        ? gate.hit
+          ? (gate.center ? tr('Blink!') : tr('Port!')) + ' +' + num(gate.points)
+          : gate.multiplier > 1
+            ? tr('Serien brutt')
+            : ''
+        : ticket.error && snow
+          ? tr('Øvingsrunde uten lagring · ') + ticket.error
+          : ''
+  if ($('reward').textContent !== reward) {
+    text('reward', reward)
+    if (reward && !reduced.matches)
+      $('reward').animate(
+        [
+          { transform: 'translate(-50%,8px) scale(.8)' },
+          { transform: 'translate(-50%,0) scale(1.08)' },
+          { transform: 'translate(-50%,0)' },
+        ],
+        { duration: 240 },
+      )
+  }
+  $('balance').hidden = $('paddles').hidden = !!r.crash || r.success
+  $('lift').disabled = snow
+  $('rail').hidden = snow
+  const diff = r.trim - r.target
+  $('needle').style.left = 50 + Math.min(49, Math.max(-49, (diff / scale) * 50)) + '%'
+  $('balance').className = snow ? '' : Math.abs(diff) <= SWEET ? 'good' : r.danger > 0 ? 'danger' : ''
+  text(
+    'cue',
+    snow
+      ? tr('Hold ↑ for fart')
+      : Math.abs(diff) <= SWEET
+        ? tr('Perfekt balanse')
+        : diff < 0
+          ? tr('↓ Løft tuppen')
+          : tr('↑ Senk tuppen'),
+  )
+  text('upLabel', snow ? tr('Fart') : tr('Senk'))
+}
+const advice = {
+  dive: 'Tuppen gikk under. Trykk kort på ↓ for å løfte den.',
+  stall: 'Tuppen kom for høyt. Trykk kort på ↑ for å senke den.',
+  edge: 'Du traff kanten. Slipp svingen litt tidligere.',
+  slow: 'Du mistet farten. Prøv en rettere linje.',
+}
+function showResult() {
+  change('result')
+  $('results').showModal()
+  $('again').focus({ preventScroll: true })
+}
+function finish() {
+  const run = (result = r)
+  const record = r.score > personalBest()
+  if (record) {
+    storage.setItem('pond-best-' + playerKey(name), String(r.score))
+    showBest()
+  }
+  text('verdict', tr(record ? 'Ny personlig rekord' : r.success ? 'I mål!' : 'Plask!'))
+  text(
+    'advice',
+    tr(
+      advice[r.crash] ??
+        (r.hits === GATES.length ? 'Full serie!' : 'Du klarte vannet! Prøv å treffe alle portene.'),
+    ),
+  )
+  text('glide', tr('Gli og balanse') + ' · ' + meters(r.distance))
+  text('gates', tr('Porter') + ' · ' + r.hits + '/' + GATES.length)
+  text('glidePoints', num(r.score - r.gatePoints - r.finishPoints) + ' p')
+  text('gatePoints', num(r.gatePoints) + ' p')
+  text('finishPoints', num(r.finishPoints) + ' p')
+  text('status', tr('Lagrer på topplisten …'))
+  showResult()
+  const start = performance.now()
+  function count(now) {
+    if (run !== result) return
+    const t = reduced.matches ? 1 : Math.max(0, Math.min(1, (now - start) / 640))
+    text('total', num(Math.round(run.score * (1 - (1 - t) ** 3))) + ' p')
+    if (t < 1) requestAnimationFrame(count)
+  }
+  count(start)
+  const status = (message) => {
+    if (run === result) text('status', message)
+  }
+  saveRun(ticket, inputs, run, status).then(status)
+}
+$('results').onclose = () => {
+  if (phase === 'result' && !$('results').open) ready()
+}
+$('again').onclick = () => {
+  $('results').close()
+  ready()
+  begin()
+}
+$('replay').onclick = () => {
+  $('results').close()
+  reset('replay')
+}
+function endReplay() {
+  r = result
+  time = r.tick / HZ
+  showResult()
+}
+$('exitReplay').onclick = endReplay
+
+function loop(now) {
+  requestAnimationFrame(loop)
+  if (document.hidden) return
+  if (phase === 'pause') {
+    if (photoDirty) drawStill()
+    photoDirty = false
+    return
+  }
+  const active = phase === 'play' || phase === 'replay'
+  if (!active && (now - last < 40 || reduced.matches || $('board').open || $('guide').open)) return
+  const dt = Math.min(0.25, Math.max(0, (now - last) / 1000))
+  last = now
+  if (active) {
+    elapsed += dt * HZ
+    while (elapsed >= 1 && !r.done) {
+      if (phase === 'replay') {
+        if (inputs[cursor]?.[0] === r.tick) previousMask = inputs[cursor++][1]
+      } else if (mask !== previousMask) {
+        inputs.push([r.tick, mask])
+        previousMask = mask
+      }
+      step(r, previousMask)
+      // A held acceleration button changes function at the waterline.
+      // Require a fresh press to lower the tip instead of causing an accidental dive.
+      if (phase === 'play' && r.tick === r.entryAt) {
+        for (const [id, bit] of held) if (bit === 1) control(id, 0)
+      }
+      elapsed--
+    }
+    time = r.tick / HZ
+    if (r.done) return phase === 'play' ? finish() : endReplay()
+    if (phase === 'play') hud()
+    audio.update(r, phase)
+  } else time += dt
+  view.draw(r, time, phase)
+}
+async function load() {
+  try {
+    const { makeView } = await import('./view.js')
+    view = await makeView($('view'))
+    change('ready')
+    $('loading').hidden = true
+    $('drop').disabled = false
+    window.addEventListener('resize', drawStill)
+    window.addEventListener('pagehide', (e) => {
+      if (!e.persisted) {
+        view.dispose()
+        audio.dispose()
+      }
+    })
+    requestAnimationFrame(loop)
+  } catch (error) {
+    console.error(error)
+    const retry = document.createElement('button')
+    retry.textContent = tr('Last inn på nytt')
+    retry.onclick = () => location.reload()
+    $('loading').replaceChildren(retry)
+  }
+}
+load()

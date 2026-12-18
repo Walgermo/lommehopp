@@ -1,6 +1,6 @@
 import { t as tr } from './i18n.js'
 // The downhill start is already loaded behind the picker. Other modes use
-// the game menu links or point directly to a standalone game.
+// the game menu links, including the current mute preference for standalone games.
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   const cards = [...dialog.querySelectorAll('[data-preview]:enabled:not([hidden])')]
   const builder = dialog.querySelector('#pickerBuilder')
@@ -20,7 +20,8 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   }
 
   // The welcome screen is one large button. A second tap can land on
-  // the new control underneath it. Never delay keyboard or distant clicks.
+  // the new control underneath it. Loading previews can stretch a native
+  // double tap past the fallback window for browsers that reset click counts.
   dialog.addEventListener(
     'click',
     (event) => {
@@ -28,7 +29,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
       const { clientX, clientY, timeStamp } = opening
       opening = null
       if (
-        event.timeStamp - timeStamp < 320 &&
+        (event.detail > 1 || event.timeStamp - timeStamp < 320) &&
         Math.hypot(event.clientX - clientX, event.clientY - clientY) < 32
       ) {
         event.preventDefault()
@@ -41,11 +42,11 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   cards.forEach((card, i) => {
     if (card === builder) return
     const title = card.querySelector('strong')
-    const link = card.dataset.href ? null : links[i]
-    if (link) title.prepend(link.querySelector('svg').cloneNode(true))
+    const link = card.dataset.link ? document.getElementById(card.dataset.link) : links[i]
+    title.prepend(link.querySelector('svg').cloneNode(true))
     card.onclick = () => {
       if (pending) return
-      if (link?.hasAttribute('aria-current')) {
+      if (link.hasAttribute('aria-current')) {
         dialog.close('start')
         return
       }
@@ -60,8 +61,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
           if (pending !== card) return
           // A cancelled navigation may never fire pagehide. Let the player retry.
           timeout = setTimeout(clearPending, 10000)
-          if (link) link.click()
-          else location.assign(card.dataset.href)
+          link.click()
         }),
       )
     }
@@ -109,9 +109,13 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
       event.preventDefault()
       const current = cards.indexOf(document.activeElement)
       const columns = cards.findIndex((card) => card.offsetTop !== cards[0].offsetTop)
-      const step = columns > 0 && ['ArrowUp', 'ArrowDown'].includes(event.key) ? columns : 1
-      const index =
-        current < 0 ? (dir > 0 ? 0 : cards.length - 1) : (current + step * dir + cards.length) % cards.length
+      let index = current < 0 ? (dir > 0 ? 0 : cards.length - 1) : (current + dir + cards.length) % cards.length
+      if (current >= 0 && columns > 0 && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+        // Builder spans the last row when all six games are available.
+        const rows = Math.ceil(cards.length / columns)
+        const row = (Math.floor(current / columns) + dir + rows) % rows
+        index = Math.min(row * columns + (current % columns), cards.length - 1)
+      }
       if (!pending) cards[index].focus()
     } else if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault()
   }

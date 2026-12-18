@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#102843" />
+    <title>Vannsklie – stå på ski over vannet | Lommehopp</title>
+    <meta
+      name="description"
+      content="Få fart på skihopperen, hold balansen på vannet og treff fem bøyeporter på vei mot mål. Spill Vannsklie gratis i Lommehopp."
+    />
+    <link rel="canonical" href="https://lommehopp.com/vannsklie.html" />
+    <meta property="og:url" content="https://lommehopp.com/vannsklie.html" />
+    <meta name="robots" content="max-image-preview:large" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="nb_NO" />
+    <meta property="og:site_name" content="Lommehopp" />
+    <meta property="og:title" content="Vannsklie – stå på ski over vannet | Lommehopp" />
+    <meta
+      property="og:description"
+      content="Hvor langt kommer du på vannet? Treff alle fem portene og hold skituppen oppe!"
+    />
+    <meta property="og:image" content="https://lommehopp.com/lommehopp.png" />
+    <meta property="og:image:alt" content="Rød lekehopper i den snødekte granskogen" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "Lommehopp – Vannsklie",
+        "url": "https://lommehopp.com/vannsklie.html",
+        "gamePlatform": "Web browser",
+        "inLanguage": "nb",
+        "isAccessibleForFree": true
+      }
+    </script>
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/pond/pond.css" />
+  </head>
+  <body data-phase="loading">
+    <noscript
+      ><a href="/spillguide.html"
+        >Les om Lommehopp i spillguiden. Slå på JavaScript for å spille.</a
+      ></noscript
+    >
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="redo" viewBox="0 0 24 24">
+        <path d="M3 5v6h6m-5 0a8 8 0 1 1 2 7" />
+      </symbol>
+      <symbol id="trophy" viewBox="0 0 24 24">
+        <path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 6m11-6h4q0 7-5 6M12 14v6m-5 1h10" />
+      </symbol>
+      <symbol id="on" viewBox="0 0 24 24">
+        <path d="M2 9h4l5-5v16l-5-5H2zM15 8q4 4 0 8M18 5q7 7 0 14" />
+      </symbol>
+      <symbol id="off" viewBox="0 0 24 24"><path d="M2 9h4l5-5v16l-5-5H2zM16 9l6 6m0-6-6 6" /></symbol>
+      <symbol id="note" viewBox="0 0 24 24">
+        <path d="M9 17V5l12-2v12M9 9l12-2" />
+        <ellipse cx="6" cy="17" rx="3" ry="2.6" />
+        <ellipse cx="18" cy="15" rx="3" ry="2.6" />
+      </symbol>
+
+      <symbol id="bars" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4" /></symbol>
+      <symbol id="go" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9-14 7 7-7 7" stroke-width="3" /></symbol>
+      <symbol id="exit" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></symbol>
+    </svg>
+    <canvas id="view" aria-label="Vannsklie med fem bøyeporter"></canvas>
+    <header>
+      <a id="brand" href="/#modus" aria-label="Lommehopp – velg modus"
+        ><img src="/peak.svg" alt="" />LOMMEHOPP</a
+      >
+      <div id="points" hidden><small>Poeng</small><b id="score">0</b><em id="combo">×1</em></div>
+      <div id="filmTitle" hidden><b>Reprise</b></div>
+      <nav>
+        <button hidden id="leaders" title="Toppliste" aria-label="Toppliste">
+          <svg><use href="#trophy" /></svg>
+        </button>
+        <button hidden id="help" title="Slik spiller du" aria-label="Slik spiller du">?</button>
+        <div id="audioControls">
+          <button id="music" hidden aria-label="Musikk" aria-keyshortcuts="b">
+            <svg><use href="#note" /></svg>
+          </button>
+          <button id="sound" hidden aria-label="Lyd">
+            <svg><use href="#on" /></svg>
+          </button>
+        </div>
+        <button id="exitReplay" hidden title="Avslutt reprise (Esc)" aria-label="Avslutt reprise">
+          <svg><use href="#exit" /></svg>
+        </button>
+        <button id="pause" hidden title="Pause (Esc)" aria-label="Pause">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4" /></svg>
+        </button>
+      </nav>
+    </header>
+
+    <div id="loading" role="status">Gjør klar …</div>
+    <main id="lodge" hidden>
+      <small id="best">Fem porter · Én tur</small>
+      <h1>Vannsklie</h1>
+      <p>Skli over vannet. Treff portene mellom de gule bøyene for å bygge en serie.</p>
+      <div class="moves">
+        <b>← →</b><span>Styr mellom bøyene</span><b>↓ ↑</b><span>Løft eller senk skituppen</span>
+      </div>
+      <button id="drop" class="primary" disabled>
+        <svg><use href="#go" /></svg><span>Slipp hopperen</span><kbd>Space</kbd>
+      </button>
+      <button id="name" hidden></button>
+    </main>
+    <div id="hud" hidden>
+      <div id="course">
+        <div id="track"></div>
+        <span id="meters"></span>
+      </div>
+      <div id="reward"></div>
+      <div id="balance">
+        <strong id="cue"></strong>
+        <div id="rail">
+          <div id="safe"></div>
+          <div id="sweet"></div>
+          <div id="needle"></div>
+        </div>
+      </div>
+      <div id="paddles">
+        <div>
+          <button data-bit="4" aria-label="Venstre">←</button
+          ><button data-bit="8" aria-label="Høyre">→</button>
+        </div>
+        <div>
+          <button id="lift" data-bit="2">↓ <span>Løft</span></button
+          ><button data-bit="1">↑ <span id="upLabel">Senk</span></button>
+        </div>
+      </div>
+    </div>
+    <dialog id="player" aria-labelledby="playerTitle">
+      <form id="identity">
+        <button type="button" class="close" aria-label="Lukk">
+          <svg><use href="#exit" /></svg>
+        </button>
+        <h2 id="playerTitle"><label for="nick">Navnet på skiløper</label></h2>
+        <input
+          id="nick"
+          required
+          maxlength="16"
+          autocomplete="nickname"
+          placeholder="F.eks. Snøfres"
+          aria-describedby="nameInfo nameError"
+        />
+        <p id="nameError" role="alert" hidden></p>
+        <p id="nameInfo">Navnet vises på topplisten.</p>
+        <button class="primary" id="confirm">Slipp hopperen</button>
+      </form>
+    </dialog>
+    <dialog id="guide" aria-labelledby="guideTitle">
+      <button class="close" aria-label="Lukk">
+        <svg><use href="#exit" /></svg>
+      </button>
+      <h2 id="guideTitle">Slik spiller du</h2>
+
+      <p>Hold ↑ i tilløpet for ekstra fart. Sving med ← og →. Den rette veien over vannet er tryggest.</p>
+      <p>
+        På vannet løfter du skituppen med ↓ og senker den med ↑. Gi korte trykk for å holde markøren i det
+        grønne feltet.
+      </p>
+      <p>
+        Du får 10 poeng per 8 cm på vannet og 5 ekstra i grønt. Hver port gir 150 poeng, eller 250 midt i.
+        Hvert treff øker neste bonus med 0,5 opp til 3×. Bom bryter serien.
+      </p>
+      <p>Kom deg over for 600 poeng pluss fartsbonus. Du beholder opptjente poeng selv om du plumper.</p>
+      <button class="primary closeGuide">Til bakken</button>
+    </dialog>
+    <dialog id="pauseMenu" aria-labelledby="pauseTitle">
+      <h2 id="pauseTitle">Pause</h2>
+      <button class="primary" id="resume">Fortsett<kbd>Esc</kbd></button>
+      <button id="reset">Start på nytt</button>
+      <button id="photoMode" aria-keyshortcuts="f" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24">
+          <path d="M2 7h5l2-3h6l2 3h5v13H2Z" />
+          <circle cx="12" cy="13" r="4" /></svg
+        >Fotomodus<kbd>F</kbd>
+      </button>
+      <button id="instructions">Slik spiller du</button>
+      <a href="/#modus">Velg modus</a>
+    </dialog>
+    <dialog id="results" aria-labelledby="total">
+      <button class="close" aria-label="Til start">
+        <svg><use href="#exit" /></svg>
+      </button>
+      <div id="resultAudio"></div>
+      <small id="verdict"></small>
+      <h2 id="total"></h2>
+
+      <p id="advice"></p>
+      <dl id="split">
+        <dt id="glide"></dt>
+        <dd id="glidePoints"></dd>
+        <dt id="gates"></dt>
+        <dd id="gatePoints"></dd>
+        <dt>Mål og fart</dt>
+        <dd id="finishPoints"></dd>
+      </dl>
+      <p id="status" role="status"></p>
+      <button id="again" class="primary">Nytt forsøk<kbd>Space</kbd></button>
+      <div id="films">
+        <button id="replay">
+          <svg><use href="#redo" /></svg>Reprise
+        </button>
+        <button id="ranking">
+          <svg><use href="#trophy" /></svg>Toppliste
+        </button>
+      </div>
+      <a href="/#modus">Velg modus</a>
+    </dialog>
+    <dialog id="board" aria-labelledby="boardTitle">
+      <button class="close" aria-label="Lukk">
+        <svg><use href="#exit" /></svg>
+      </button>
+      <small>Vannsklie · Topp 100</small>
+      <h2 id="boardTitle">Toppliste</h2>
+      <div id="tabs">
+        <button data-period="day">I dag</button><button data-period="week">Denne uka</button
+        ><button data-period="all">Alle tider</button>
+      </div>
+      <p id="message" role="status"></p>
+      <ol id="scores"></ol>
+    </dialog>
+    <script type="module" src="/src/pond/main.js"></script>
+  </body>
+</html>

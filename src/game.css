@@ -32,14 +32,14 @@ body {
 }
 /* A long press belongs to the control, including its label or image.
    Text fields, results and ordinary links keep native selection and menus. */
-:is(button, [role="button"], #sports a, a[download], #view, .launch, #hud),
-:is(button, [role="button"], #sports a, a[download], .launch, #hud) * {
+:is(button, [role="button"], #gameMenu a, a[download], #view, .launch, #hud),
+:is(button, [role="button"], #gameMenu a, a[download], .launch, #hud) * {
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
 }
 button img,
-#sports a svg {
+#gameMenu a svg {
   -webkit-user-drag: none;
 }
 [hidden],
@@ -3234,11 +3234,30 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   filter: drop-shadow(0 .055em #112d51);
 }
 .modes {
+  --rows: 2;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-auto-rows: minmax(0, 1fr);
   align-self: stretch;
   gap: var(--gutter);
+}
+/* With six games, keep the workshop in a single row beneath them. */
+.modes:has(#pickerRush:not([hidden])) {
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr)) clamp(44px, 10dvh, 88px);
+}
+#pickerRush:not([hidden]) + #pickerBuilder {
+  grid-column: 1 / -1;
+  grid-template: 100% / minmax(0, 30%) 1fr auto;
+  align-items: center;
+}
+#pickerRush:not([hidden]) + #pickerBuilder video {
+  grid-column: 1;
+  height: 100%;
+}
+#pickerRush:not([hidden]) + #pickerBuilder span {
+  align-self: center;
+  min-height: 0;
+  padding-block: 0;
 }
 .modes small {
   position: absolute;
@@ -3406,7 +3425,7 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 }
 @media (max-width: 720px) and (min-height: 541px), (orientation: portrait) and (min-height: 900px) and (max-width: 1040px) {
   #modePicker { --gutter: clamp(8px, 2.6vw, 17px); }
-  .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .modes { --rows: 3; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .modes strong { font-size: var(--card-title); }
   .modes { --card-title: clamp(18px, 5.5vw, 34px); }
   .modes span { font-size: clamp(13px, 3.55vw, 17px); }
@@ -3431,6 +3450,7 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
 }
 @media (max-height: 405px) {
   .modes [data-preview] { grid-template-rows: minmax(0, 1fr); }
+  #pickerRush:not([hidden]) + #pickerBuilder span { grid-area: 1 / 2; background: none; }
   .modes video, .modes span { grid-area: 1 / 1; }
   .modes video { height: max(80px, 50dvh - 69px); }
   .modes span {
@@ -3475,10 +3495,11 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   user-select: none;
 }
 #todayStats div {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(85px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   text-align: center;
 }
+#todayStats div span { flex: 1 0 104px; }
 #todayStats b {
   display: block;
   font: italic 800 23px var(--sport);
@@ -3520,7 +3541,7 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
    menu opens, including on deep links that skip the picker altogether. */
 #gameMenu {
   --gap: clamp(8px, 1.5dvh, 22px);
-  --banner: clamp(76px, 15.5dvh, 178px);
+  --banner: clamp(76px, 14dvh, 178px);
   width: min(1050px, 54vw);
   max-width: none;
   max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)));
@@ -3558,7 +3579,7 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
   gap: var(--gap);
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-#sports a {
+#gameMenu a {
   color: white;
   text-decoration: none;
   display: flex;
@@ -3595,8 +3616,17 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
 #sports [data-sport=jump] { --slope: url('/modus/hoppbakke.webp'); }
 #sports [data-sport=tur] { --slope: url('/modus/fri.webp'); --horizon: 72%; }
 #sports #parkLink { --slope: url('/modus/triksparken.webp'); }
+#sports #pondLink { --slope: url('/modus/vannsklie.webp'); }
 #sports #rushLink { --slope: url('/modus/fjordrush.webp'); }
-#sports #menuBuilder { --slope: url('/modus/skistua.webp'); --horizon: 30%; border-color: #ffd197ab; }
+#sports #menuBuilder {
+  --slope: url('/modus/skistua.webp');
+  --horizon: 30%;
+  grid-column: 1 / -1;
+  height: clamp(44px, 8dvh, 90px);
+  padding-block: 0;
+  align-items: center;
+  border-color: #ffd197ab;
+}
 #sports > a[aria-current] {
   border-color: white;
   box-shadow: 0 0 0 2px white, 0 5px 0 #03132c80;
@@ -3628,7 +3658,6 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
   text-shadow: none;
 }
 #route {
-  order: 1;
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
@@ -3680,13 +3709,13 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
 }
 #gameMenu :is(button, a):focus-visible { outline: 3px solid white; outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) {
-  #sports a[href]:hover, #gameMenu button:hover { filter: brightness(1.15); border-color: white; }
+  #gameMenu a[href]:hover, #gameMenu button:hover { filter: brightness(1.15); border-color: white; }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   #sports > :is(a[href], button)::before { transition: transform .28s ease-out; }
   #sports > :is(a[href], button):not([aria-current]):is(:hover,:focus-visible)::before { transform: scale(1.05); }
 }
-#sports a[href]:active { transform: translateY(2px); }
+#gameMenu a[href]:active { transform: translateY(2px); }
 @media (min-width: 1300px) and (min-height: 541px) {
   #sports { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #gameMenu { --banner: clamp(100px, 19dvh, 220px); }
@@ -3709,20 +3738,20 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
   .menuActions svg { width: 15px; }
 }
 @media (max-height: 640px) {
-  #gameMenu { --gap: 6px; --banner: max(60px, 14dvh); }
+  #gameMenu { --gap: 6px; --banner: max(60px, 12dvh); }
   #sports .coming { font-size: 11px; top: 4px; left: 5px; }
 }
 @media (orientation: landscape) and (max-height: 540px) and (min-width: 460px) {
   #gameMenu {
     width: min(980px, 100vw - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right)));
-    --banner: clamp(49px, 25dvh - 23px, 95px);
+    --banner: clamp(44px, 25dvh - 28px, 95px);
   }
   #gameMenu[open] { display: grid; grid-template-columns: 1.25fr 1fr; gap: var(--gap) 12px; }
   #gameMenuTitle { font-size: 31px; grid-column: 1 / -1; margin: 0; }
   #sports > :is(a, button) { padding: 5px; font-size: clamp(16px, 2.9vw, 24px); }
   .menuActions { margin: 0; align-content: start; }
   .menuActions :is(button,#openProfile,#leaders,#visual) { grid-column: span 3; height: var(--banner); }
-  #route { font-size: 13px; padding-left: 6px; }
+  #route { order: 1; font-size: 13px; padding-left: 6px; }
   #reroll { padding-inline: 6px; gap: 4px; }
 }
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 599px) {

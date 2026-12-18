@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
-import { once } from 'node:events'
 import { test } from 'node:test'
-import { createApp } from '../server.mjs'
+import { adminKey, courseBoard, skier } from './course-board.mjs'
 import { createRun, step, HZ } from '../src/park/physics.js'
 
-const adminKey = 'park-test'
-const skier = { name: 'Pia', model: 'modern', start: 0 }
+const fixture = (t) => courseBoard(t, 'park')
 
 function play(jumps, trick = (r) => (r.flight < 1 ? 2 : 0)) {
   const run = createRun()
@@ -23,39 +20,6 @@ function play(jumps, trick = (r) => (r.flight < 1 ? 2 : 0)) {
 }
 const straight = play(0)
 const tricks = play(3)
-
-async function fixture(t) {
-  let now = Date.parse('2026-12-16T12:00Z')
-  const server = createApp({
-    dbPath: ':memory:',
-    adminHash: createHash('sha256').update(adminKey).digest('hex'),
-    now: () => now,
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(() => server.close())
-  const base = 'http://127.0.0.1:' + server.address().port + '/api/'
-  const advance = (ms) => (now += ms)
-  const get = async (query) => (await fetch(base + 'scores?' + query)).json()
-  const list = (period = 'day') => get('sport=park&period=' + period)
-  const post = (path, data, headers) =>
-    fetch(base + path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + 'c'.repeat(64), ...headers },
-      body: JSON.stringify(data),
-    })
-  async function issue(player = skier) {
-    const res = await post('ticket?sport=park', player)
-    assert.equal(res.status, 200)
-    return { 'X-Run-Ticket': (await res.json()).ticket }
-  }
-  async function submit(run, player = skier) {
-    const headers = await issue(player)
-    advance(30000)
-    return post('scores?sport=park', { ...player, ticks: run.ticks, inputs: run.inputs }, headers)
-  }
-  return { base, advance, get, list, post, issue, submit }
-}
 
 test('Triksparken awards the same rank to tied players and keeps names in stable order', async (t) => {
   const { list, submit } = await fixture(t)

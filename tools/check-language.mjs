@@ -27,6 +27,7 @@ try {
     const norwegian = locale === 'nn-NO'
     assert.equal(await p.getAttribute('html', 'lang'), norwegian ? 'nb' : 'en')
     assert.equal(await p.textContent('#modeTitle'), norwegian ? 'Velg modus' : 'Choose a mode')
+    assert.equal(await p.textContent('[data-preview=vannsklie] strong'), norwegian ? 'Vannsklie' : 'Pond Skimming')
     if (!norwegian) {
       await p.click('#pickerBuilder')
       await p.waitForSelector('#collection #backToGame')

@@ -1,0 +1,449 @@
+/* Same typographic scale, score dialogs, podium and controls as Trick Park. */
+@import '../park/park.css';
+
+#loading,
+#lodge,
+#balance,
+#course,
+#reward,
+#paddles {
+  position: fixed;
+}
+#loading {
+  inset: 45% 0 auto;
+  text-align: center;
+  font: var(--sport);
+}
+body[data-phase='ready']::before {
+  background: linear-gradient(#02173670, transparent 25%), linear-gradient(90deg, transparent 50%, #09284a6e);
+}
+#lodge {
+  right: var(--right);
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(390px, 42vw);
+  max-height: calc(100dvh - 2 * var(--top) - 112px);
+  padding: clamp(20px, 2.3vw, 34px);
+  overflow: auto;
+  border-radius: 24px;
+  border: 1px solid #ffffff66;
+  box-shadow:
+    0 14px 40px #08203855,
+    inset 0 1px #ffffff36;
+  background: linear-gradient(150deg, #123e61ed, #091f38fa 84%);
+  backdrop-filter: blur(12px);
+}
+#best {
+  color: var(--gold);
+  letter-spacing: 0.11em;
+}
+#lodge h1 {
+  font-size: clamp(40px, min(6.4vw, 9vh), 77px);
+  text-shadow: 0 4px #061c36;
+}
+#lodge:lang(en) h1 {
+  font-size: clamp(30px, 4.7vw, 54px);
+}
+#lodge p {
+  color: #e2f1ff;
+  text-wrap: pretty;
+}
+.moves {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 22px 0;
+  font-size: 16px;
+}
+.moves b {
+  background: #081e39;
+  border-bottom: 2px solid #ffffff52;
+  border-radius: 8px;
+  padding: 3px 10px;
+  text-align: center;
+  color: #83f5ed;
+  font-size: 20px;
+}
+#lodge #drop {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 4px;
+  min-height: 60px;
+  font-size: clamp(20px, 2vw, 27px);
+  gap: 8px;
+  margin: 0 0 6px;
+}
+#name {
+  width: 100%;
+  margin-top: 10px;
+}
+#points {
+  min-width: 132px;
+}
+#course,
+#balance,
+#reward {
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+#course,
+#balance {
+  padding: 10px 20px;
+  background: var(--glass);
+  border: 1px solid #fff4;
+  border-radius: 16px;
+  box-shadow: 0 3px 14px #08274c22;
+}
+#course {
+  top: var(--top);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 16px;
+  width: min(340px, 40vw);
+}
+#meters {
+  min-width: 59px;
+  font-variant-numeric: tabular-nums;
+}
+#track {
+  height: 5px;
+  border-radius: 4px;
+  flex: 1;
+  background: linear-gradient(to right, #6ef2e2 var(--progress), #56779b var(--progress));
+  position: relative;
+}
+#track i {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(45deg);
+  border: 2px solid #152f4b;
+  border-radius: 4px;
+  background: #ffd257;
+  width: 14px;
+  height: 14px;
+}
+#track .hit {
+  background: #39fbb3;
+}
+#track .miss {
+  background: #7086a4;
+}
+#reward {
+  top: calc(var(--top) + 61px);
+  font: var(--sport);
+  font-size: 27px;
+  text-transform: uppercase;
+  padding: 8px 16px;
+}
+#reward:empty {
+  display: none;
+}
+#balance {
+  width: min(290px, 38vw);
+  bottom: var(--bottom);
+  font: var(--sport);
+  text-transform: uppercase;
+  font-size: 24px;
+}
+#balance.good {
+  color: #58faca;
+}
+#balance.danger {
+  background: #ad2112;
+}
+#rail {
+  position: relative;
+  height: 10px;
+  margin: 10px 0 5px;
+  border-radius: 8px;
+  background: #e96247;
+}
+#rail div {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 100%;
+  background: #ffcc62;
+}
+#rail #sweet {
+  background: #07d693;
+}
+#rail #needle {
+  background: white;
+  border-radius: 4px;
+  box-shadow: 0 1px 5px #0008;
+  outline: 2px solid var(--ink);
+  top: -6px;
+  width: 6px;
+  height: 22px;
+}
+#paddles {
+  bottom: var(--bottom);
+  left: var(--left);
+  right: var(--right);
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+#paddles div {
+  display: flex;
+  gap: 8px;
+}
+#paddles button {
+  pointer-events: auto;
+  touch-action: none;
+  min-width: 62px;
+  min-height: 56px;
+  font-size: 24px;
+  gap: 5px;
+  padding: 6px 12px;
+}
+#paddles span {
+  font-size: 16px;
+}
+#paddles .held {
+  background: #ee371e;
+}
+#split {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0;
+  padding: 12px 0;
+  border-block: 1px solid #9db6d3;
+}
+#split dd {
+  margin: 0;
+  font: var(--sport);
+  font-size: 23px;
+  text-align: right;
+}
+#status {
+  color: #0b5961;
+  min-height: 20px;
+}
+#films {
+  margin: 15px 0 0;
+  grid-template-columns: 1fr 1fr;
+}
+#results {
+  width: min(412px, 49vw);
+  padding: 26px;
+}
+#results #verdict {
+  min-height: 32px;
+}
+#results #again {
+  margin-top: 0;
+}
+#results #advice {
+  margin: 0;
+}
+#lodge,
+dialog {
+  scrollbar-width: thin;
+}
+@media (max-width: 850px) {
+  #course {
+    width: 32vw;
+    padding: 9px 12px;
+    gap: 8px;
+  }
+  #points {
+    min-width: 0;
+  }
+  #paddles button {
+    min-width: 54px;
+    flex-direction: column;
+    padding: 4px;
+    gap: 0;
+    line-height: 1.05;
+  }
+  #paddles span {
+    font-size: 13px;
+  }
+  #balance {
+    font-size: 20px;
+    padding: 10px;
+  }
+}
+@media (max-width: 759px) and (orientation: portrait) {
+  #lodge,
+  #results {
+    inset: auto auto var(--bottom) 50%;
+    transform: translateX(-50%);
+    width: min(94vw, 414px);
+    margin: 0;
+    padding: 19px 21px 14px;
+  }
+  #lodge {
+    max-height: 52dvh;
+  }
+  #lodge h1,
+  #lodge:lang(en) h1 {
+    font-size: clamp(36px, 11vw, 48px);
+    margin: 0 0 6px;
+  }
+  .moves {
+    margin: 12px 0;
+    font-size: 15px;
+    gap: 4px 8px;
+  }
+  .moves b {
+    font-size: 16px;
+    padding: 2px 7px;
+  }
+  #lodge p {
+    font-size: 15px;
+  }
+  #lodge #drop {
+    min-height: 49px;
+  }
+  #name {
+    margin-top: 6px;
+  }
+  #results {
+    max-height: 66dvh;
+  }
+  #split {
+    margin: 7px 0;
+    padding: 6px 0;
+    gap: 2px;
+  }
+  #status {
+    margin: 8px 0;
+  }
+  #results h2 {
+    font-size: 44px;
+  }
+  #results #verdict {
+    padding-right: 80px;
+  }
+  #results #again {
+    min-height: 48px;
+  }
+  #balance {
+    bottom: calc(var(--bottom) + 78px);
+    width: min(66vw, 252px);
+  }
+  #paddles button {
+    width: clamp(56px, 16vw, 86px);
+    height: 64px;
+  }
+  #course {
+    top: calc(var(--top) + 72px);
+    width: 64vw;
+  }
+  #reward {
+    top: calc(var(--top) + 125px);
+    font-size: 22px;
+    width: max-content;
+    max-width: 90vw;
+  }
+  #music {
+    display: none;
+  }
+  #resultAudio #music {
+    display: inline-flex;
+  }
+}
+@media (max-height: 670px) {
+  #lodge p {
+    display: none;
+  }
+  #lodge {
+    padding: 15px 18px;
+  }
+  .moves {
+    margin: 10px 0;
+  }
+  #lodge #drop {
+    min-height: 44px;
+    padding: 6px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #lodge {
+    top: auto;
+    bottom: var(--bottom);
+    transform: none;
+    width: min(330px, 45vw);
+    max-height: calc(100dvh - var(--bottom) - var(--top) - 52px);
+  }
+  #lodge h1,
+  #lodge:lang(en) h1 {
+    font-size: 29px;
+    margin: 0 0 6px;
+  }
+  .moves {
+    font-size: 13px;
+    gap: 3px 8px;
+    margin: 7px 0;
+  }
+  .moves b {
+    font-size: 14px;
+    padding: 1px 5px;
+  }
+  #best {
+    display: none;
+  }
+  #name {
+    margin: 0;
+  }
+  #balance {
+    font-size: 17px;
+    width: min(205px, 34vw);
+    padding: 8px;
+  }
+  #reward {
+    font-size: 20px;
+    top: calc(var(--top) + 42px);
+  }
+  #course {
+    padding: 6px 14px;
+  }
+  #results {
+    padding: 15px;
+  }
+  #split,
+  #status {
+    margin: 4px 0;
+    padding: 3px 0;
+    gap: 1px;
+    font-size: 14px;
+  }
+  #results h2 {
+    font-size: 30px;
+  }
+  #results #again {
+    min-height: 44px;
+  }
+}
+@media (max-width: 600px) and (orientation: landscape) {
+  #music,
+  #meters,
+  #lodge .moves {
+    display: none;
+  }
+  #course {
+    width: 28vw;
+  }
+  #paddles button {
+    min-width: 44px;
+  }
+}
+#lodge #name {
+  position: static;
+}
+@media (max-height: 400px) and (orientation: landscape) {
+  #lodge {
+    padding: 9px 14px;
+  }
+  #name {
+    font-size: 14px;
+  }
+}

@@ -16,6 +16,7 @@ const status = (text) => {
 }
 const playerKey = 'lh-player-v1'
 const dirty = 'lh-outfit-dirty'
+const recordNames = { ...disciplines, pond: 'Vannsklie' }
 const oslo = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' })
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -45,7 +46,7 @@ function render() {
   $('verifyProfile').hidden = !!profile.emailVerified
   const records = $('profileRecords')
   records.replaceChildren()
-  for (const [sport, name] of Object.entries(disciplines)) {
+  for (const [sport, name] of Object.entries(recordNames)) {
     const value = profile.best[sport]
     if (!value) continue
     const row = document.createElement('div')
@@ -55,7 +56,7 @@ function render() {
         ? (value / 1000).toFixed(3).replace('.', decimal) + ' s'
         : (sport === 'jump' ? value / 10 : value).toLocaleString(language) + ' p'
     const icon = document.querySelector(
-      sport === 'park' ? '#parkLink svg' : '[data-sport="' + sport + '"] svg',
+      sport === 'park' || sport === 'pond' ? '#' + sport + 'Link svg' : '[data-sport="' + sport + '"] svg',
     )
     row.append(icon.cloneNode(true), tr(name), score)
     records.append(row)

@@ -17,6 +17,10 @@ if (!base) {
   base = 'http://127.0.0.1:' + app.address().port + '/'
 }
 const browser = process.env.WEBKIT ? await webkit.launch() : await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] })
+function mute() {
+  localStorage.sound = 'off'
+  localStorage.music = 'off'
+}
 try {
   for (const [mode, label] of ['Fjellside', 'Hoppbakke', 'Frikjøring'].entries()) {
     const mobile = mode === 2
@@ -27,6 +31,7 @@ try {
       hasTouch: mobile,
       reducedMotion: mode === 0 ? 'reduce' : 'no-preference',
     })
+    await p.addInitScript(mute)
     p.setDefaultTimeout(15000)
     const errors = [],
       assets = new Set()
@@ -61,10 +66,10 @@ try {
     else await p.keyboard.press('Enter')
     const cards = p.locator('#modePicker [data-preview]:not([hidden])')
     await cards.first().waitFor()
-    assert.equal(await cards.count(), rush ? 6 : 5)
+    assert.equal(await cards.count(), rush ? 7 : 6)
     assert.ok(await cards.last().isEnabled())
     assert.equal(await p.locator('#modePicker [data-leaders]').count(), 0)
-    assert.equal(await p.locator('#modePicker .modes :not([hidden]) > small').count(), rush ? 6 : 5)
+    assert.equal(await p.locator('#modePicker .modes :not([hidden]) > small').count(), rush ? 7 : 6)
     await cards.first().focus()
     await p.keyboard.press('ArrowLeft')
     assert.ok(await p.locator('#pickerBuilder').evaluate((card) => card === document.activeElement))
@@ -72,6 +77,12 @@ try {
     if (rush) {
       await p.keyboard.press('ArrowLeft')
       assert.ok(await p.locator('#pickerRush').evaluate((card) => card === document.activeElement))
+    }
+    await p.keyboard.press('ArrowLeft')
+    assert.ok(await p.locator('[data-preview=vannsklie]:focus').count())
+    if (rush) {
+      await p.keyboard.press('ArrowDown')
+      assert.ok(await p.locator('#pickerBuilder:focus').count())
     }
     if (mode === 0) {
       // Audio can be streaming. Check each actual poster instead of waiting for network idle.
@@ -85,7 +96,7 @@ try {
           }),
         ),
       )
-      assert.equal(assets.size, rush ? 6 : 5)
+      assert.equal(assets.size, rush ? 7 : 6)
       assert.ok([...assets].every((url) => url.endsWith('.webp')))
     } else {
       await p.waitForFunction(() =>
@@ -230,6 +241,7 @@ try {
     )
     assert.ok(await p.isHidden('#parkLink .coming'))
     assert.equal(await p.getAttribute('#parkLink', 'href'), '/triksparken.html')
+    assert.equal(await p.getAttribute('#pondLink', 'href'), '/vannsklie.html')
     for (const id of ['leaders', 'visual', 'skySwitch', 'audio', 'guide'])
       assert.ok(await p.isVisible('#gameMenu #' + id), id)
     assert.equal(await p.getAttribute('body', 'data-mode'), 'ready')
@@ -257,6 +269,8 @@ try {
     if (mode === 1) assert.equal(query.get('scoring'), 'points')
     if (mode === 2) assert.match(query.get('seed'), /^\d{6}$/)
     await p.waitForSelector('#boardCourse')
+    await p.waitForSelector('#todayStats')
+    assert.match(await p.textContent('#pondCount'), /^\d+$/)
     assert.ok((await p.innerText('#boardCourse')).startsWith(label))
     assert.equal(await p.isVisible('[data-board=distance]'), mode === 2)
     assert.equal(await p.isVisible('[data-board=legacy]'), mode === 1)
@@ -302,6 +316,10 @@ try {
       await p.click('#sports a[href="/"]')
       await p.waitForURL(base)
       await p.waitForSelector('#drop')
+      await p.click('#menuButton')
+      await p.click('#pondLink')
+      await p.waitForURL(base + 'vannsklie.html')
+      await p.waitForSelector('#drop:enabled')
     }
     assert.deepEqual(errors, [])
     console.log(label, 'passed', assets.size, 'preview assets')
@@ -312,6 +330,7 @@ try {
   {
     // The park and its leaderboard share a standalone page.
     const park = await browser.newPage({ locale: 'nb-NO', viewport: { width: 390, height: 844 } })
+    await park.addInitScript(mute)
     park.setDefaultTimeout(15000)
     await park.goto(base + '#modus')
     await park.waitForSelector('[data-preview=fjellside]:focus')
@@ -320,6 +339,10 @@ try {
     await park.waitForSelector('[data-preview=triksparken]:focus')
     await park.keyboard.press('Enter')
     await park.waitForURL(base + 'triksparken.html')
+    await park.waitForSelector('#drop:enabled')
+    await park.click('#brand')
+    await park.click('[data-preview=vannsklie]')
+    await park.waitForURL(base + 'vannsklie.html')
     await park.waitForSelector('#drop:enabled')
     await park.click('#brand')
     await park.click('[data-preview=fjellside]')
@@ -373,6 +396,12 @@ try {
     await route.continue()
   })
   await phone.tap('[data-preview=triksparken]')
+  await phone.waitForSelector('#sound')
+  assert.equal(await phone.getAttribute('#sound', 'aria-label'), 'Slå på lyd')
+  await phone.tap('#brand')
+  await phone.waitForSelector('#modePicker')
+  assert.equal(await phone.getAttribute('#modeSound', 'aria-label'), 'Slå på lyd')
+  await phone.tap('[data-preview=vannsklie]')
   await phone.waitForSelector('#sound')
   assert.equal(await phone.getAttribute('#sound', 'aria-label'), 'Slå på lyd')
   await phone.tap('#brand')

@@ -20,7 +20,7 @@ import { blobBoards } from './blob-boards.mjs'
 import { createRun, step, METRE } from './src/physics.js'
 import { createJump, stepJump } from './src/jump.js'
 import { rushOrigin } from './rush-url.mjs'
-import { createRun as createParkRun, step as stepPark, HZ as PARK_HZ } from './src/park/physics.js'
+import { courses } from './courses.mjs'
 
 const here = import.meta.dirname
 function leaderboard(path) {
@@ -101,13 +101,13 @@ function leaderboard(path) {
   }
 }
 
-function validatePark({ name, ticks, inputs }) {
-  if (!Number.isInteger(ticks) || ticks < 1 || ticks > 60 * PARK_HZ)
-    throw new Rejection(400, 'Ugyldig varighet i Triksparken.')
+function validateCourse({ name, ticks, inputs }, { title, physics, maxTicks, maxMask, details }) {
+  if (!Number.isInteger(ticks) || ticks < 1 || ticks > maxTicks)
+    throw new Rejection(400, 'Ugyldig varighet i ' + title + '.')
   if (!Array.isArray(inputs) || inputs.length > ticks) throw new Rejection(400, 'Ugyldige styredata.')
-  const run = createParkRun()
+  const run = physics.createRun()
   let mask = 0
-  // A change affects this tick and persists until the next change, including the pop button.
+  // A mask applies at the given tick and stays active until the next change.
   for (const change of inputs) {
     if (!Array.isArray(change) || change.length !== 2) throw new Rejection(400, 'Ugyldige styredata.')
     const [tick, next] = change
@@ -117,18 +117,18 @@ function validatePark({ name, ticks, inputs }) {
       tick >= ticks ||
       !Number.isInteger(next) ||
       next < 0 ||
-      next > 31
+      next > maxMask
     )
       throw new Rejection(400, 'Ugyldige styredata.')
-    while (run.tick < tick && !run.done) stepPark(run, mask)
+    while (run.tick < tick && !run.done) physics.step(run, mask)
     if (run.done) throw new Rejection(422, 'Styredata etter målgang.')
     mask = next
-    stepPark(run, mask)
+    physics.step(run, mask)
   }
-  while (run.tick < ticks && !run.done) stepPark(run, mask)
+  while (run.tick < ticks && !run.done) physics.step(run, mask)
   if (!run.done || run.tick !== ticks || !Number.isSafeInteger(run.score) || run.score < 0)
-    throw new Rejection(422, 'Runden i Triksparken kunne ikke bekreftes.')
-  return { name: nickname(name), ms: run.score, ticks, details: { total: run.score, results: run.results } }
+    throw new Rejection(422, 'Runden i ' + title + ' kunne ikke bekreftes.')
+  return { name: nickname(name), ms: run.score, ticks, details: details(run) }
 }
 
 function validate(data, jump, seed, endless, scoring) {
@@ -402,19 +402,19 @@ export function createHandler({
       }
       const route = url.pathname
       const sport = url.searchParams.get('sport') ?? 'race'
+      const course = courses.get(sport)
       if (
         route.startsWith('/api/') &&
         sport !== 'race' &&
         sport !== 'jump' &&
-        sport !== 'park' &&
+        !course &&
         sport !== 'fri' &&
         sport !== 'tur'
       )
         throw new Rejection(400, 'Ukjent konkurranse.')
       const jump = sport === 'jump',
-        park = sport === 'park',
         endless = sport === 'tur'
-      if (park && route === '/api/challenge') throw new Rejection(400, 'Triksparken har ingen duellkort.')
+      if (course && route === '/api/challenge') throw new Rejection(400, course.title + ' har ingen duellkort.')
       const scope = url.searchParams.get('scope')
       const combined = scope === 'all' && endless && route === '/api/scores' && req.method === 'GET'
       if (route.startsWith('/api/') && scope !== null && !combined)
@@ -475,7 +475,7 @@ export function createHandler({
         scoring !== null &&
         !distance &&
         !(jump && scoring === 'points') &&
-        !(scoring === 'fall' && route === '/api/scores' && !park)
+        !(scoring === 'fall' && route === '/api/scores' && !course)
       )
         throw new Rejection(400, 'Ukjent poengberegning.')
       if (combined && scoring === 'fall') throw new Rejection(400, 'Beste fall gjelder alle grener.')
@@ -580,12 +580,17 @@ export function createHandler({
       }
       const data = await readJSON(req, endless)
       const result = await guard.submit(req, data, { sport, seed, kind, board, day: dates(now()).day }, () =>
-        park ? validatePark(data) : validate(data, jump, seed, endless, scoring),
+        course ? validateCourse(data, course) : validate(data, jump, seed, endless, scoring),
       )
       // Guests never query the profile store. A profile outage must not
       // change the leaderboard acknowledgement or burn a verified run.
       const profileId = req.headers['x-lh-profile']
-      if (profileId && !result.pending && kind !== 'fall' && ['race','points','park','tur'].includes(scoring || sport)) {
+      if (
+        profileId &&
+        !result.pending &&
+        kind !== 'fall' &&
+        (course || ['race', 'points', 'tur'].includes(scoring || sport))
+      ) {
         const issued = Number(req.headers['x-run-ticket'].split('.')[0])
         const day = dates(issued).day
         try {

@@ -100,10 +100,7 @@ const modes = all('#sports > a[data-sport]')
 if (__RUSH_ENABLED__) {
   const link = $('rushLink')
   link.href = '/fjordrush.html'
-  const picker = $('pickerRush')
-  picker.dataset.href = link.getAttribute('href')
-  picker.querySelector('strong').prepend(link.querySelector('svg').cloneNode(true))
-  picker.hidden = false
+  $('pickerRush').hidden = false
   link.removeAttribute('aria-disabled')
   link.querySelector('.coming').remove()
 }
@@ -199,9 +196,8 @@ const bestUI = () => {
 bestUI()
 const silentHandoff = location.hash === '#fortsett-stille' || location.hash === '#modus-stille'
 function setSound() {
-  const silentPark = !sound.enabled && (sessionOnly('sound') || silentHandoff)
-  $('parkLink').href = '/triksparken.html' + (silentPark ? '#fortsett-stille' : '')
-  document.querySelector('[data-preview=triksparken]').dataset.href = $('parkLink').getAttribute('href')
+  const silent = !sound.enabled && (sessionOnly('sound') || silentHandoff)
+  for (const link of [$('parkLink'), $('pondLink')]) link.href = link.pathname + (silent ? '#fortsett-stille' : '')
   $('audio').dataset.enabled = String(sound.enabled)
   for (const button of [$('audio'), $('modeSound')]) {
     button.querySelector('use').setAttribute('href', sound.enabled ? '#speaker' : '#silent')
@@ -1042,9 +1038,10 @@ async function showToday() {
     const res = await fetch('/api/scores?stats=today', { cache: 'no-store' })
     if (!res.ok) throw Error()
     const { rounds, players, partial } = await res.json()
-    const total = rounds.race + rounds.jump + rounds.tur + (rounds.park ?? 0)
+    const modes = ['race', 'jump', 'tur', 'park', 'pond']
+    const total = modes.reduce((sum, mode) => sum + (rounds[mode] ?? 0), 0)
     $('todaySummary').textContent = tr('Hele spillet i dag · ') + players + (players === 1 ? tr(' spiller') : tr(' spillere')) + ' · ' + total + (total === 1 ? tr(' runde') : tr(' runder'))
-    for (const mode of ['race', 'jump', 'tur', 'park']) $(mode + 'Count').textContent = rounds[mode] ?? 0
+    for (const mode of modes) $(mode + 'Count').textContent = rounds[mode] ?? 0
     $('statsNote').textContent = tr('Alle grener · Norsk tid') + (partial ? tr(' · Delvis historikk fra før oppdateringen') : '')
     stats.hidden = false
   } catch { stats.hidden = true }

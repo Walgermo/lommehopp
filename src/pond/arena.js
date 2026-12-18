@@ -1,0 +1,617 @@
+import * as T from 'three'
+import { rng } from '../alpine.js'
+import { forestKit } from '../forest.js'
+import { flutter } from '../cloth.js'
+import { reflectToy } from '../toy-reflection.js'
+import noise from '../noise.glsl?raw'
+import { ENTRY, EXIT, FINISH, HALF_WIDTH, GATES, height } from './physics.js'
+
+const { sin, cos, PI, abs, min, max } = Math
+const { smoothstep } = T.MathUtils
+const navy = 0x112c56,
+  red = 0xec341e,
+  white = 0xfff7e6,
+  yellow = 0xffb51c
+const timber = 0x915130,
+  rail = 0xba7c4b,
+  W = HALF_WIDTH
+const sides = [-1, 1]
+
+function ground(x, s) {
+  const d = abs(x)
+  const bank = smoothstep(d, W - 0.1, W + 0.55)
+  const rough = smoothstep(d, W + 6, W + 18)
+  const drift = 0.55 * sin(0.45 * x + 0.23 * s) + 0.32 * cos(0.83 * x - 0.46 * s)
+  return (
+    height(s) +
+    bank * (0.44 + drift * 0.088) +
+    rough * drift -
+    max(0, d - 26) * (0.39 + 0.09 * cos(s * 0.04 + x * 0.08)) -
+    max(0, s - FINISH - 34) * 0.52
+  )
+}
+
+// Cut the basin out of the skiable mesh. A narrow strip of extra vertices
+// rolls the icy edge over to the flat spectator apron on either side.
+function piste(root) {
+  const xs = [
+    W - 0.3,
+    W,
+    W + 0.14,
+    W + 0.31,
+    W + 0.6,
+    W + 1.1,
+    W + 2,
+    W + 3,
+    W + 5,
+    17,
+    19,
+    21,
+    23,
+    26,
+    30,
+    36,
+    42,
+    52,
+    64,
+    80,
+    110,
+  ]
+  xs.unshift(...xs.map((x) => -x).reverse(), 0)
+  const vertices = [],
+    indices = []
+  for (let s = -90; s <= FINISH + 108; s += s < -10 || s >= FINISH + 28 ? 4 : 0.5) {
+    const water = s >= ENTRY && s <= EXIT
+    for (const x of xs) {
+      const i = vertices.length / 3,
+        j = i - xs.length
+      let y = ground(x, s),
+        dx = 0
+      if (water && abs(x) >= W - 0.3 && abs(x) <= W + 0.6) {
+        const l = smoothstep(min(s - ENTRY, EXIT - s), 0, 1)
+        const w = sin(5.6 * x + 2.73 * s) * 0.06 + 0.037 * cos(s * 6.6 - 2 * x)
+        dx = w * l
+        if (abs(x) === W - 0.3) y = -0.6 * l
+        if (abs(x) === W) y = l * (0.19 + w)
+        if (abs(x) > W) y += l * (0.11 + w)
+      }
+      vertices.push(x + dx, y, -s)
+      if (j <= 0 || x === xs[0] || (s > ENTRY && s <= EXIT && x > -W + 0.3 && x <= W - 0.3)) continue
+      indices.push(j - 1, j, i, j - 1, i, i - 1)
+    }
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  g.setIndex(indices)
+  g.computeVertexNormals()
+  const snow = new T.MeshPhongMaterial({ shininess: 25, specular: 0x23272e })
+  snow.onBeforeCompile = (sh) => {
+    // Feather the edge of the moving sun shadow map so that the shadow
+    // of the arch grows in smoothly as the finish comes into range.
+    const shadow = T.ShaderChunk.shadowmap_pars_fragment.replace(
+      'return mix( 1.0, shadow, shadowIntensity );',
+      `vec2 edge=abs(shadowCoord.xy-.5);
+       return mix(1.,shadow,shadowIntensity*(1.-smoothstep(.37,.5,max(edge.x,edge.y))));`,
+    )
+    sh.fragmentShader = sh.fragmentShader.replace('#include <shadowmap_pars_fragment>', shadow)
+    sh.vertexShader =
+      'varying vec2 snowXY;\n' +
+      sh.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nsnowXY=vec2(position.x,-position.z);',
+      )
+    sh.fragmentShader =
+      noise +
+      '\nvarying vec2 snowXY;\n' +
+      sh.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+      vec2 p=snowXY;
+      float s=p.y, d=abs(p.x), aa=fwidth(p.x);
+      float frost=fb3(p*vec2(.6,.29)), grit=valueNoise(p*vec2(7.,5.));
+      float grain=valueNoise(R*p*65.)-.5;
+      float loose=smoothstep(${W - 1}.0,${W + 1}.0,d+.48*frost);
+      float ridges=sin(p.x*81.+.36*grit);
+      float comb=(1.-smoothstep(.01,.042,aa))*(1.-loose);
+      float value=.78+.18*frost+.08*grit+(.07*ridges+.14*grain)*comb;
+      vec3 snow=mix(vec3(.83,.919,1.),vec3(.65,.79,.96),loose)*value;
+      float lane=mix(3.2,${W - 1}.0,smoothstep(3.,${ENTRY}.0,s));
+      lane+=.82*step(${EXIT}.0,s);
+      float dye=1.-smoothstep(.065,.105+aa,abs(d-lane));
+      float arrow=1.-smoothstep(.145,.20+aa,abs(mod(${ENTRY}.0-s-.73*d+1.,2.1)-1.05));
+      arrow*=smoothstep(1.3,1.6,d)*(1.-smoothstep(3.3,3.5,d))*step(${ENTRY - 10}.0,s)*step(s,${ENTRY - 2}.0);
+      snow=mix(snow,vec3(.014,.24,.69),max(dye,arrow)*(.59+.31*grit));
+      if(abs(s-${ENTRY - 0.6})<.13 && d<lane) snow=mix(snow,vec3(.98,.062,.008),.84);
+      if(abs(s-${FINISH}.0)<1. && d<lane) snow*=.09+.89*mod(floor(p.x*2.)+floor(s*2.),2.);
+      float bleacher=smoothstep(39.,42.,s)*(1.-smoothstep(${FINISH + 8}.0,${FINISH + 11}.0,s));
+      float occlusion=1.-smoothstep(.14,1.32,abs(d-${W + 2.63})+.24*grit);
+      snow*=1.-bleacher*(occlusion*.52+.21*smoothstep(${W + 2}.0,${W + 5}.0,d));
+      diffuseColor.rgb=snow;
+    `,
+      )
+  }
+  const mound = new T.Mesh(g, snow)
+  mound.receiveShadow = true
+  root.add(mound)
+  const basin = new T.Mesh(
+    new T.BoxGeometry(W * 2 + 0.3, 0.2, EXIT - ENTRY),
+    new T.MeshBasicMaterial({ color: 0x27959a }),
+  )
+  basin.position.set(0, -3.1, -(ENTRY + EXIT) / 2)
+  root.add(basin)
+}
+
+function canvasMap(w, h, draw) {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  draw(canvas.getContext('2d'))
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  map.anisotropy = 4
+  return map
+}
+
+function vinyl(sky, options) {
+  const material = new T.MeshStandardMaterial({ roughness: 0.25, ...options })
+  material.onBeforeCompile = (sh) => {
+    reflectToy(sh, sky.uniforms.toySky)
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `
+      // Snow bounce on the shaded face and the secondary broad highlight
+      // of the plastic film keep the red and yellow bands visible uphill.
+      vec3 fillLight=normalize(vec3(-.37,.63,.68));
+      float glint=max(0.,dot(normal,normalize(toyEye+fillLight)));
+      outgoingLight+=diffuseColor.rgb*(.16+.25*max(0.,dot(normal,fillLight)));
+      outgoingLight+=.25*pow(glint,64.)+.42*pow(glint,260.);
+      #include <opaque_fragment>`,
+    )
+  }
+  return material
+}
+
+// Print the wordmark around the inflated tube. The ribs pinch in slightly
+// where each heat-welded panel meets the next.
+function finishArch(root, sky) {
+  const map = canvasMap(2048, 512, (c) => {
+    c.fillStyle = '#122e59'
+    c.fillRect(0, 0, 2048, 512)
+    for (const x of [0, 2048 - 481]) {
+      c.fillStyle = '#ed361a'
+      c.fillRect(x, 0, 481, 512)
+    }
+    for (const x of [136, 185, 2048 - 156, 2048 - 205]) {
+      c.fillStyle = '#fff4db'
+      c.fillRect(x, 0, 20, 512)
+    }
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.font = '1000 160px Arial Black, sans-serif'
+    c.fillStyle = '#fff8e7'
+    c.fillText('LOMMEHOPP', 1024, 262, 957)
+  })
+  const g = new T.PlaneGeometry(1, 1, 216, 32)
+  const { position: p, uv } = g.attributes
+  for (let i = 0; i < p.count; i++) {
+    const u = uv.getX(i),
+      v = uv.getY(i),
+      a = PI * (1 - u),
+      b = 2 * PI * (v - 0.5)
+    const r = 1.54 - 0.055 * cos(PI * u * 24) ** 14
+    const x = W + 1.8,
+      y = 8.4
+    p.setXYZ(i, (x + r * sin(b)) * cos(a), (y + r * sin(b)) * sin(a), r * cos(b))
+  }
+  g.computeVertexNormals()
+  const arch = new T.Mesh(g, vinyl(sky, { map }))
+  arch.position.set(0, height(FINISH) - 0.03, -FINISH)
+  arch.castShadow = arch.receiveShadow = true
+  root.add(arch)
+}
+
+function buoys(root, sky) {
+  const points = [
+    [0, -0.28],
+    [0.41, -0.26],
+    [0.51, -0.16],
+    [0.535, -0.07],
+    [0.52, 0.08],
+    [0.505, 0.13],
+    [0.501, 0.14],
+    [0.36, 0.48],
+    [0.355, 0.49],
+    [0.239, 0.74],
+    [0.234, 0.75],
+    [0.13, 0.94],
+    [0.077, 0.98],
+    [0, 0.99],
+  ]
+  const g = new T.LatheGeometry(
+    points.map((p) => new T.Vector2(...p)),
+    32,
+  )
+  const color = new T.Color()
+  const colors = []
+  for (let i = 0; i < g.attributes.position.count; i++) {
+    const y = g.attributes.position.getY(i)
+    color.set(y < 0.135 || (y > 0.485 && y < 0.745) ? 0xff4310 : 0xffbc09)
+    colors.push(color.r, color.g, color.b)
+  }
+  g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  const paint = vinyl(sky, { vertexColors: true })
+  const pair = new T.InstancedMesh(g, paint, GATES.length * 2)
+  pair.castShadow = pair.receiveShadow = true
+  root.add(pair)
+  const post = new T.Object3D()
+  return (r, time) => {
+    let i = 0
+    for (const gate of GATES)
+      for (const side of sides) {
+        const phase = 2.82 * time + i * 2.51
+        const wake = max(0, 1 - abs(r.s - gate.s - 1.3) / 3.1)
+        const offset = gate.x + side * gate.half - r.x
+        const push = max(0, 1 - abs(offset) / 1.08) * max(0, 1 - abs(r.s - gate.s) / 2.1)
+        const shift = (Math.sign(offset) || side) * push
+        post.position.set(
+          gate.x + side * gate.half + shift,
+          0.033 * sin(phase) + 0.048 * wake - 0.14 * push,
+          -gate.s,
+        )
+        post.rotation.set(
+          0.044 * sin(phase + 0.5) + 0.16 * wake,
+          0,
+          0.066 * cos(phase) - 0.11 * side * wake - 0.64 * shift,
+        )
+        post.updateMatrix()
+        pair.setMatrixAt(i++, post.matrix)
+      }
+    pair.instanceMatrix.needsUpdate = true
+  }
+}
+
+// Preserve frustum culling along the course, with one draw per primitive
+// and section instead of thousands of individual meshes.
+function batch(root) {
+  const groups = new Map(),
+    part = new T.Object3D()
+  const paint = new T.MeshPhongMaterial({ shininess: 24, specular: 0x1b1b1b })
+  function add(
+    g,
+    color,
+    x,
+    y,
+    s,
+    w,
+    h,
+    d,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    material = paint,
+    depth = null,
+    shadow = true,
+  ) {
+    part.position.set(x, y, -s)
+    part.scale.set(w, h, d)
+    part.rotation.set(rx, ry, rz)
+    part.updateMatrix()
+    const key = g.id + '-' + material.id + '-' + Math.floor((s + 10) / 76)
+    if (!groups.has(key)) groups.set(key, { g, material, depth, shadow, items: [] })
+    groups.get(key).items.push([part.matrix.clone(), color])
+  }
+  function finish() {
+    const rgb = new T.Color()
+    for (const { g, material, items, depth, shadow } of groups.values()) {
+      const mesh = new T.InstancedMesh(g, material, items.length)
+      items.forEach(([matrix, color], i) => {
+        mesh.setMatrixAt(i, matrix)
+        if (color != null) mesh.setColorAt(i, rgb.set(color))
+      })
+      if (depth) mesh.customDepthMaterial = depth
+      mesh.castShadow = mesh.receiveShadow = shadow
+      root.add(mesh)
+    }
+    groups.clear()
+  }
+  return { add, finish }
+}
+
+function trees(add, low) {
+  const random = rng(414)
+  const { fir, leaves, depth, wood, trunk, distantTrunk, time } = forestKit(low, {})
+  const near = fir(false, low),
+    far = fir(true, true)
+  for (let i = 0; i < (low ? 360 : 710); i++) {
+    const s = -32 + random() * 275
+    const x = (random() < 0.5 ? -1 : 1) * ((s < 35 ? 13 : 25) + random() ** 1.6 * 54)
+    const h = 5 + random() * (s < 44 ? 10 : 7),
+      w = h * (0.72 + random() * 0.22)
+    const y = ground(x, s) - 0.61
+    const close = abs(x) < 30
+    add(close ? near : far, null, x, y, s, w, h, w, 0, random() * 6, 0, leaves, depth, close)
+    add(close ? trunk : distantTrunk, null, x, y, s, h, h, h, 0, 0, 0, wood, null, close)
+  }
+  return time
+}
+
+function cabins(box) {
+  // Gables face the inrun. White verge boards, sash windows, chimney pots.
+  for (const [x, s, wall] of [
+    [-19, 65, 0xab3521],
+    [19, 82, 0x8f3022],
+    [-19, 130, 0xb04429],
+    [20, 158, 0xad6326],
+    [-18, 203, 0xaa3726],
+  ]) {
+    const y = height(s)
+    box(wall, x, y + 1.9, s, 7, 6.1, 8)
+    box(timber, x, y + 5.6, s - 1.6, 6.5, 1.3, 4.8)
+    for (let i = 0; i < 14; i++) box(wall, x, y + 4.98 + i * 0.155, s - 3.94, 6.74 - i * 0.477, 0.17, 0.2)
+    for (const side of sides) {
+      const tilt = -side * 0.57
+      box(timber, x + side * 1.97, y + 6, s, 4.75, 0.38, 9.2, 0, 0, tilt)
+      box(white, x + side * 1.97, y + 6.18, s, 4.81, 0.28, 9.33, 0, 0, tilt)
+      box(white, x + side * 3.45, y + 2.67, s - 4, 0.19, 4.57, 0.19)
+      for (const z of [-2.38, 0, 2.38]) {
+        box(white, x + side * 3.52, y + 2.65, s + z, 0.14, 1.93, 1.52)
+        box(0xffbf59, x + side * 3.59, y + 2.65, s + z, 0.07, 1.67, 1.28)
+        box(timber, x + side * 3.64, y + 2.65, s + z, 0.065, 1.67, 0.07)
+        box(timber, x + side * 3.64, y + 2.65, s + z, 0.065, 0.08, 1.28)
+      }
+      const wx = x + side * 2.18
+      box(white, wx, y + 2.67, s - 4, 0.99, 1.78, 0.16)
+      box(0xffbf56, wx, y + 2.67, s - 4.1, 0.79, 1.56, 0.08)
+      box(timber, wx, y + 2.67, s - 4.15, 0.07, 1.56, 0.08)
+      box(timber, wx, y + 2.67, s - 4.15, 0.79, 0.07, 0.08)
+    }
+    box(white, x, y + 2, s - 4, 2.1, 3.8, 0.17)
+    box(0x63321e, x, y + 1.9, s - 4.1, 1.78, 3.66, 0.13)
+    box(white, x, y + 5.45, s - 4.06, 1.12, 1.16, 0.16)
+    box(0xffbf56, x, y + 5.45, s - 4.18, 0.9, 0.94, 0.12)
+    box(0x683b34, x + 1.84, y + 6.81, s + 2.1, 0.79, 2.69, 0.86)
+    box(white, x + 1.84, y + 8.18, s + 2.1, 0.96, 0.29, 1.08)
+  }
+}
+
+function crowd(add, box, low) {
+  const rnd = rng(934),
+    pick = (palette) => palette[Math.floor(rnd() * palette.length)]
+  const coats = [0xc32229, 0xf5a42d, 0x31a697, navy, white, 0x793e71, 0x266baf, 0xf15b12]
+  const faces = [0xf7b990, 0xb9764b, 0xf3a676, 0x975338]
+  const sphere = new T.SphereGeometry(1, low ? 5 : 7, low ? 3 : 4)
+  const cloth = new T.MeshLambertMaterial()
+  const cheer = { value: new T.Vector2() }
+  // Spectators jump in a travelling wave as the skier passes. Transform
+  // the vertical offset back to local axes for the tilted sleeves.
+  cloth.onBeforeCompile = (sh) => {
+    sh.uniforms.cheer = cheer
+    sh.vertexShader =
+      'uniform vec2 cheer;\n' +
+      sh.vertexShader.replace(
+        '#include <project_vertex>',
+        `
+      float z=instanceMatrix[3].z;
+      float wave=1.-smoothstep(0.,18.,abs(z+cheer.y));
+      float phase=cheer.x*8.4+3.7*floor(abs(instanceMatrix[3].x))+.32*z;
+      float rise=.16*wave*max(0.,sin(phase));
+      transformed.y+=rise*instanceMatrix[1].y/dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz);
+      transformed.z+=rise*instanceMatrix[2].y/dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz);
+      #include <project_vertex>
+    `,
+      )
+  }
+  function fan(side, dist, y, s) {
+    const x = side * (dist + rnd() * 0.21),
+      k = 0.79 + 0.29 * rnd()
+    const coat = pick(coats),
+      hat = pick(coats),
+      face = pick(faces),
+      scarf = pick([white, navy, red])
+    function ball(color, h, z, w, b, d, angle = 0, front = 0) {
+      add(
+        sphere,
+        color,
+        x - side * front * k,
+        y + h * k,
+        s + z * k,
+        w * k,
+        b * k,
+        d * k,
+        angle,
+        0,
+        0,
+        cloth,
+        null,
+        !low,
+      )
+    }
+    for (const arm of sides) {
+      ball(navy, 0.35, arm * 0.127, 0.134, 0.419, 0.121)
+      if (!low) ball(0x182335, 0.113, arm * 0.127, 0.19, 0.111, 0.12, 0, 0.046)
+      const lift = rnd() < 0.34 ? -1.34 : 1.02 + rnd() * 0.44
+      ball(
+        coat,
+        1.14 + 0.345 * sin(lift),
+        arm * (0.24 + 0.345 * cos(lift)),
+        0.121,
+        0.411,
+        0.122,
+        -arm * (PI / 2 - lift),
+        0.055,
+      )
+      ball(scarf, 1.14 + 0.71 * sin(lift), arm * (0.24 + 0.71 * cos(lift)), 0.121, 0.131, 0.122, 0, 0.077)
+    }
+    ball(coat, 0.97, 0, 0.279, 0.535, 0.33)
+    ball(scarf, 1.37, 0, 0.263, 0.11, 0.27)
+    ball(face, 1.58, 0, 0.244, 0.263, 0.24)
+    ball(0x152540, 1.61, 0, 0.123, 0.105, 0.215, 0, 0.154)
+    ball(hat, 1.78, 0, 0.265, 0.189, 0.266)
+    ball(scarf, 1.69, 0, 0.27, 0.062, 0.269)
+    if (!low) ball(hat, 1.98, 0, 0.091, 0.093, 0.091)
+  }
+  for (const side of sides) {
+    for (let s = 41; s < FINISH + 10; s += low ? 1.42 : 1.13) {
+      if (abs(s - FINISH) > 2 && rnd() > 0.07) fan(side, W + 2.55, ground(side * (W + 2.55), s) - 0.045, s)
+    }
+    for (const mid of side < 0 ? [89, 156] : [111]) {
+      for (let row = 0; row < 3; row++) {
+        const dist = W + 4.3 + row * 1.22,
+          y = 1.47 + row * 0.75
+        box(timber, side * dist, y - 0.25, mid, 1.24, 0.5, 17)
+        for (let s = mid - 7.6; s < mid + 8; s += low ? 1.35 : 1) fan(side, dist, y, s)
+      }
+      for (const dist of [W + 3.68, W + 7.53]) {
+        for (const z of [-8.35, 0, 8.35]) {
+          box(timber, side * dist, 2.58, mid + z, 0.19, 7.63, 0.2)
+        }
+        box(rail, side * dist, 5.77, mid, 0.23, 0.33, 17.4)
+        box(rail, side * dist, 1.98, mid, 0.15, 0.19, 17.4)
+      }
+      box(timber, side * (W + 5.7), 6.08, mid, 5.63, 0.31, 18, 0, 0, -side * 0.11)
+      box(white, side * (W + 5.7), 6.29, mid, 5.77, 0.18, 18.16, 0, 0, -side * 0.11)
+    }
+  }
+  return cheer
+}
+
+function festival(root, add, box, low) {
+  const flag = canvasMap(440, 320, (c) => {
+    for (const [color, w] of [
+      ['#dc1530', 440],
+      ['#fff', 80],
+      ['#002457', 40],
+    ]) {
+      c.fillStyle = color
+      c.fillRect(160 - w / 2, 0, w, 320)
+      c.fillRect(0, 160 - w / 2, 440, w)
+    }
+  })
+  const pole = new T.CylinderGeometry(0.5, 0.5, 1, 8)
+  const triangle = new T.BufferGeometry()
+  triangle.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0.5, 0, 0, -0.5, 0.17, -1, 0], 3))
+  triangle.computeVertexNormals()
+  const cloth = new T.MeshLambertMaterial({ side: T.DoubleSide })
+  const flags = []
+  function garland(x, s, length, h, steps, size, sag) {
+    const span = length / steps
+    const y = (u) => ground(x, s + u * length) + h - 4 * sag * u * (1 - u)
+    let a = y(0)
+    for (let i = 0; i < steps; i++) {
+      const b = y((i + 1) / steps),
+        z = s + span * (i + 0.5)
+      const angle = Math.atan2(b - a, span)
+      const d = Math.hypot(b - a, span)
+      box(rail, x, (a + b) / 2, z, 0.043, 0.043, d + 0.015, angle)
+      add(
+        triangle,
+        [red, white, navy, white, red, yellow][i % 6],
+        x,
+        (a + b) / 2,
+        z,
+        size,
+        size,
+        size * 0.91,
+        angle,
+        0,
+        0,
+        cloth,
+      )
+      a = b
+    }
+  }
+  for (const side of sides) {
+    const edge = side * (W + 1.6)
+    for (let s = -5; s <= FINISH + 9; s += 3) {
+      if (abs(s - FINISH) < 2) continue
+      const y = ground(edge, s)
+      add(pole, timber, edge, y + 0.42, s, 0.123, 1.18, 0.123)
+      if (abs(s + 3 - FINISH) < 2) continue
+      if (s < 40 || s > FINISH - 4) {
+        const end = ground(edge, s + 3)
+        const a = Math.atan2(end - y, 3)
+        box(
+          s % 12 === 1 ? red : navy,
+          edge,
+          (y + end) / 2 + 0.54,
+          s + 1.5,
+          0.081,
+          0.62,
+          Math.hypot(3, end - y),
+          a,
+        )
+        box(white, edge, (y + end) / 2 + 0.87, s + 1.5, 0.088, 0.068, Math.hypot(3, end - y), a)
+      } else {
+        garland(edge, s, 3, 0.91, 5, 0.49, 0.15)
+      }
+    }
+    for (let s = ENTRY - 42; s <= FINISH; s += 20) {
+      const x = side * (W + 3.48),
+        y = ground(x, s)
+      add(pole, rail, x, y + 3.14, s, 0.123, 6.69, 0.123)
+      add(pole, yellow, x, y + 6.52, s, 0.185, 0.17, 0.185)
+      flags.push({
+        s,
+        update: flutter(root, x, y + 5.8, s, 1.96, 1.43, { map: flag, wind: { along: -0.6, cross: 0.96 } }),
+      })
+      if (s + 20 <= FINISH) garland(x, s, 20, 4.81, 25, 0.68, 0.77)
+    }
+    for (let s = 0; s < ENTRY; s += 9) {
+      const x = side * (W + 0.1)
+      const y = height(s)
+      add(pole, red, x, y + 0.64, s, 0.12, 1.64, 0.12)
+      add(pole, white, x, y + 1.23, s, 0.124, 0.18, 0.124)
+      add(pole, yellow, x, y + 1.47, s, 0.141, 0.08, 0.141)
+    }
+  }
+  return (s, t) => {
+    for (const f of flags) if (abs(f.s - s) < (low ? 33 : 75)) f.update(t)
+  }
+}
+
+export function createArena(scene, { mobile, tier, reduced, sky }) {
+  const root = new T.Group()
+  const low = mobile || tier === 0
+  scene.add(root)
+  piste(root)
+  finishArch(root, sky)
+  const float = buoys(root, sky)
+  const { add, finish } = batch(root)
+  const cube = new T.BoxGeometry()
+  const box = (...args) => add(cube, ...args)
+  const wind = trees(add, low)
+  cabins(box)
+  const cheer = crowd(add, box, low)
+  const flags = festival(root, add, box, low)
+  finish()
+  function update(r, t) {
+    if (reduced?.matches) t = 0
+    wind.value = t
+    cheer.value.set(t, r.s)
+    flags(r.s, t)
+    float(r, t)
+  }
+  function reset() {
+    update({ s: 0 }, 0)
+  }
+  reset()
+  return {
+    update,
+    reset,
+    dispose() {
+      scene.remove(root)
+      const resources = new Set()
+      root.traverse((obj) => {
+        if (obj.isInstancedMesh) resources.add(obj)
+        if (obj.geometry) resources.add(obj.geometry)
+        if (obj.customDepthMaterial) resources.add(obj.customDepthMaterial)
+        if (obj.material) {
+          resources.add(obj.material)
+          if (obj.material.map) resources.add(obj.material.map)
+          if (obj.material.normalMap) resources.add(obj.material.normalMap)
+        }
+      })
+      for (const res of resources) res.dispose()
+    },
+  }
+}

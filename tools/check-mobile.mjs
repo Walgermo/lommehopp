@@ -144,7 +144,7 @@ async function exercise(browser, base, { width, height, dpr, top, bottom }) {
     await rotate(false)
     await page.goto(base)
     await tap('#welcome')
-    await targets('[data-preview]:not([hidden])', 6)
+    await targets('[data-preview]:not([hidden])', 7)
     await tap('[data-preview=fjellside]')
     await tap('#choose')
     await tap('#collection #colors button[aria-label=Granskog]')
