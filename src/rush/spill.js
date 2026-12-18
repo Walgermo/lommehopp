@@ -1,7 +1,15 @@
 // Same fixed clock on the host, both split-screen views and replays.
 // Only the start tick and skier impulses have to cross the wire.
+import {
+  PICNIC_BOARD_HALF_S,
+  PICNIC_BOARD_HALF_X,
+  PICNIC_FRUIT_RADIUS,
+  PICNIC_GLOVE_PAD,
+  PICNIC_SCALE,
+} from '../diorama-scale.js'
+
 const { abs, hypot, max, min, sqrt } = Math
-const radius = 0.47
+const radius = PICNIC_FRUIT_RADIUS
 const dt = 1 / 120
 
 export function pyramid({ x, y, s, side }) {
@@ -43,15 +51,17 @@ export function glovePose(t) {
 }
 
 function mitten(p, t) {
+  // glovePose is authored in picnic design space; spill runs in world units.
   const a = glovePose(t - dt),
     b = glovePose(t)
+  const k = PICNIC_SCALE
   return {
-    x: p.x + p.side * b.x,
-    y: p.y + b.y,
-    s: p.s + b.s,
-    vx: (p.side * (b.x - a.x)) / dt,
-    vy: (b.y - a.y) / dt,
-    v: (b.s - a.s) / dt,
+    x: p.x + p.side * b.x * k,
+    y: p.y + b.y * k,
+    s: p.s + b.s * k,
+    vx: (p.side * (b.x - a.x) * k) / dt,
+    vy: ((b.y - a.y) * k) / dt,
+    v: ((b.s - a.s) * k) / dt,
   }
 }
 
@@ -60,7 +70,7 @@ function separate(a, b, glove) {
   const x = a.x - b.x,
     s = a.s - b.s,
     y = a.y - b.y
-  const limit = glove ? radius + 0.65 : 2 * radius
+  const limit = glove ? radius + PICNIC_GLOVE_PAD : 2 * radius
   const d2 = x * x + s * s + y * y
   if (d2 >= limit * limit || d2 < 1e-9) return
   const d = sqrt(d2)
@@ -89,7 +99,7 @@ function separate(a, b, glove) {
 function floor(f, course, trace) {
   const { picnic, height } = course
   const { x, s } = f
-  const board = abs(x - picnic.x) < 1.78 && abs(s - picnic.s) < 1.7
+  const board = abs(x - picnic.x) < PICNIC_BOARD_HALF_X && abs(s - picnic.s) < PICNIC_BOARD_HALF_S
   const y = board ? picnic.y : height(x, s)
   f.grounded = false
   if (f.y > y + 1.5) return

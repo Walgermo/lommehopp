@@ -12,6 +12,10 @@ import {
   RUSH_DISTANT_TREE,
   FINISH_POST_HEIGHT,
   FINISH_ARCH_LIFT,
+  PICNIC_SCALE,
+  PICNIC_SCALE_PENDING,
+  PICNIC_FRUIT_RADIUS,
+  PICNIC_BOARD_HALF_X,
   cm,
   metres,
   modelTreeHeight,
@@ -72,4 +76,14 @@ test('finish gate posts stay a few toy-heights, not metre towers', () => {
   assert.ok(FINISH_POST_HEIGHT < 7)
   assert.ok(FINISH_POST_HEIGHT / TOY_HEIGHT < 4)
   assert.ok(FINISH_ARCH_LIFT < FINISH_POST_HEIGHT)
+})
+
+test('picnic craft scale shrinks hikers and fruit together', () => {
+  assert.equal(PICNIC_SCALE_PENDING, false)
+  assert.ok(PICNIC_SCALE > 0.3 && PICNIC_SCALE < 0.6)
+  // Adults ~11 u design × scale stay under ~40 cm craft figurines.
+  assert.ok(cm(11 * PICNIC_SCALE) < 45)
+  assert.ok(PICNIC_FRUIT_RADIUS < 0.47)
+  assert.ok(PICNIC_BOARD_HALF_X < 1.78)
+  assert.ok(Math.abs(PICNIC_FRUIT_RADIUS / 0.47 - PICNIC_SCALE) < 1e-9)
 })

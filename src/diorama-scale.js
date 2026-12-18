@@ -46,10 +46,28 @@ export const FINISH_ARCH_LIFT = 3.35
 export const FINISH_ARCH_DEPTH = 2.05
 
 /**
- * Picnic set (hikers + board + fruit + mitten) needs a coordinated visual+spill
- * retune — deferred so verified clementine trajectories stay intact.
+ * Påskepiknik set (hikers + board + fruit + mitten). Design-space units in
+ * picnic.js stay as authored; apply this uniform scale to the visual group and
+ * to spill physics so the family reads as craft figurines (~0.45× ≈ 30–40 cm
+ * adults) beside the ~12 cm toy instead of ~90 cm “full-size” hikers.
  */
-export const PICNIC_SCALE_PENDING = true
+export const PICNIC_SCALE = 0.45
+
+/** Unscaled cutting-board half-extents (RoundedBox 3.56 × 3.4). */
+export const PICNIC_BOARD_DESIGN_HALF_X = 1.78
+export const PICNIC_BOARD_DESIGN_HALF_S = 1.7
+/** Unscaled clementine radius (matches mandarin mesh scale). */
+export const PICNIC_FRUIT_DESIGN_RADIUS = 0.47
+/** Unscaled mitten collision pad beyond fruit radius. */
+export const PICNIC_GLOVE_DESIGN_PAD = 0.65
+
+export const PICNIC_BOARD_HALF_X = PICNIC_BOARD_DESIGN_HALF_X * PICNIC_SCALE
+export const PICNIC_BOARD_HALF_S = PICNIC_BOARD_DESIGN_HALF_S * PICNIC_SCALE
+export const PICNIC_FRUIT_RADIUS = PICNIC_FRUIT_DESIGN_RADIUS * PICNIC_SCALE
+export const PICNIC_GLOVE_PAD = PICNIC_GLOVE_DESIGN_PAD * PICNIC_SCALE
+
+/** @deprecated Cleared once picnic+spill share PICNIC_SCALE. */
+export const PICNIC_SCALE_PENDING = false
 
 export function metres(units) {
   return units * METRE

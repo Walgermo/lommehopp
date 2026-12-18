@@ -1,5 +1,6 @@
 import { hikers } from './banks.js'
 import { glovePose } from './spill.js'
+import { PICNIC_SCALE } from '../diorama-scale.js'
 import * as T from 'three/webgpu'
 import { Fn, vec3, max, dot, transformDirection, normalView, cameraViewMatrix, vertexColor } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -19,7 +20,8 @@ export function createPicnic(root, picnic) {
   const scene = new T.Group()
   scene.name = 'Påskepiknik'
   scene.position.set(x, y, -s)
-  scene.scale.x = side
+  // Uniform craft scale; negative X mirrors the set onto the opposite bank.
+  scene.scale.set(side * PICNIC_SCALE, PICNIC_SCALE, PICNIC_SCALE)
   root.add(scene)
 
   const wool = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.78 })
