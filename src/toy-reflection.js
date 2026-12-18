@@ -7,10 +7,12 @@ import {
   vec4,
   uniform,
   texture,
+  textureLevel,
   uv,
   normalView,
   positionViewDirection,
   materialRoughness,
+  materialMetalness,
   specularColorBlended,
   specularF90,
   cameraWorldMatrix,
@@ -35,6 +37,12 @@ import {
   EnvironmentBRDF,
 } from 'three/tsl'
 import { makeShaderQuad } from './gpu/shader-quad.js'
+import {
+  fresnelDielectric,
+  beerTransmittance,
+  ETA_AIR,
+  ETA_WATER,
+} from './gpu/optics.js'
 
 // Compact value-noise for toy-sky bake (noise.glsl subset).
 const hash12 = Fn(([p]) => {
@@ -245,8 +253,13 @@ function watchSkyTexture(sky, onChange) {
  * Replaces onBeforeCompile + toy-reflection.glsl.
  * TextureNode stays live when `sky.value` is assigned later (Fjordrush raceSky).
  *
+ * Photoreal Iris path — imports shared `gpu/optics.js` (LOM-12 / shader-skills), no local Fresnel/GGX fork:
+ * roughness-prefiltered sky, metal kills diffuse snow fill, wet film via fresnelDielectric, immersion via Beer.
+ *
  * @param {object} [options]
  * @param {import('three/tsl').Node} [options.snowNormal] Private snow-plane normal (e.g. cheese slicer grade).
+ * @param {import('three/tsl').Node | number} [options.wet] 0..1 wetness (Node or scalar → uniform).
+ * @param {import('three/tsl').Node | number} [options.immersion] 0..1 underwater path (Beer extinction).
  */
 export function applyToyReflection(material, sky, trees, options = {}) {
   const placeholder = new T.DataTexture(new Uint8Array([140, 170, 210, 255]), 1, 1)
@@ -260,19 +273,37 @@ export function applyToyReflection(material, sky, trees, options = {}) {
     ? Array.from({ length: 6 }, (_, i) => uniform(trees.value?.[i] || new T.Vector3(0, 0, 0.1)))
     : null
 
+  const asAmount = (value) =>
+    value == null ? uniform(0) : typeof value === 'number' ? uniform(value) : value
+  const wet = asAmount(options.wet)
+  const immersion = asAmount(options.immersion)
+  material.userData.toyWet = wet
+  material.userData.toyImmersion = immersion
+
   const prevEmissive = material.emissiveNode
   material.emissiveNode = Fn(() => {
     const toyEye = normalize(positionViewDirection)
     const nView = normalView
     const viewReflect = positionViewDirection.negate().reflect(nView)
     const ray = normalize(viewReflect.transformDirection(cameraWorldMatrix))
-    const spread = materialRoughness
+    const metal = clamp(materialMetalness, 0, 1)
+    const wetAmt = clamp(wet, 0, 1)
+    const immerAmt = clamp(immersion, 0, 1)
+    // Wet (glsl-studies Materials / Liquid film): tighter lobe; GGX alpha floor 0.045.
+    const drySpread = materialRoughness
+    const spread = mix(drySpread, max(float(0.045), drySpread.mul(0.42)), wetAmt)
     const oct = ray.xz.div(abs(ray.x).add(max(0, ray.y)).add(abs(ray.z)).add(0.00001))
     const skyUV = vec2(oct.x.add(oct.y), oct.x.sub(oct.y)).mul(0.5).add(0.5)
-    // gap: textureLod(..., spread*6) — use default LOD
-    const skyLight = toySkyMap.sample(skyUV).rgb
+    // Legacy toy-reflection.glsl: textureLod(toySky, skyUV, spread*6). RT is 128² with mips.
+    const lod = clamp(spread.mul(6), 0, 7)
+    const skyLight = textureLevel(toySkyMap, skyUV, lod).rgb
 
-    const snowLight = vec3(0.55, 0.62, 0.78).mul(0.3183).mul(vec3(0.94, 0.976, 1))
+    // Diffuse snow irradiance (albedo/π). Metals skip this fill — specular sees sky/probes only
+    // (shader-skills shadePBR: diffuse *= 1 - metallic).
+    const snowLight = vec3(0.55, 0.62, 0.78)
+      .mul(0.3183)
+      .mul(vec3(0.94, 0.976, 1))
+      .mul(float(1).sub(metal))
     const width = float(0.035).add(spread.mul(spread).mul(0.54))
     let landscape = mix(snowLight, skyLight, smoothstep(width.negate(), width, dot(ray, snowNormal)))
 
@@ -295,19 +326,35 @@ export function applyToyReflection(material, sky, trees, options = {}) {
       )
     }
 
+    // Immersion: Beer–Lambert cool extinction (shared optics — do not fork).
+    const underwater = beerTransmittance(vec3(0.55, 0.18, 0.07), immerAmt.mul(2.8))
+    landscape = landscape.mul(mix(vec3(1), underwater, immerAmt))
+
+    const NoV = max(dot(nView, toyEye), 0)
+    // Wet film F0 from exact dielectric Fresnel (air→water), not a magic emissive boost.
+    const filmF = fresnelDielectric(NoV, float(ETA_AIR), float(ETA_WATER))
+    const wetWeight = float(1).add(filmF.mul(wetAmt).mul(0.45))
     const response = EnvironmentBRDF({
-      dotNV: max(dot(nView, toyEye), 0),
+      dotNV: NoV,
       specularColor: specularColorBlended,
       specularF90,
       roughness: spread,
-    })
-    const add = landscape.mul(response).mul(float(1).sub(spread.mul(0.8)))
+    }).mul(wetWeight)
+    // Energy fade with roughness; metals keep a touch more lobe energy (no diffuse IBL).
+    const fade = float(1).sub(spread.mul(mix(float(0.8), float(0.55), metal)))
+    // Immersion collapses specular faster than diffuse landscape (already Beer-tinted).
+    const immerSpec = float(1).sub(immerAmt.mul(0.72))
+    const add = landscape.mul(response).mul(fade).mul(immerSpec)
     return prevEmissive ? vec3(prevEmissive).add(add) : add
   })()
 
   if (material.map) {
     const prevRough = material.roughnessNode
-    material.roughnessNode = prevRough ? max(prevRough, 0.12) : float(Math.max(material.roughness || 0.5, 0.12))
+    // Dielectrics keep the 0.12 floor (map aliasing); metals may go down to GGX min.
+    const floorR = mix(float(0.12), float(0.045), clamp(materialMetalness, 0, 1))
+    material.roughnessNode = prevRough
+      ? max(prevRough, floorR)
+      : max(float(Math.max(material.roughness || 0.5, 0.045)), floorR)
   }
 
   return material
