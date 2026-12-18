@@ -16,6 +16,7 @@ import {
   texture,
   uv,
   screenCoordinate,
+  positionView,
   mix,
   max,
   min,
@@ -40,6 +41,12 @@ import {
 import { makeEdgeSpray } from './edge-spray.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
+import {
+  beginDepthlessSkyCapture,
+  endDepthlessSkyCapture,
+  hideSkyDomeAtmosphere,
+} from './gpu/atmosphere-pass.js'
+import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -103,8 +110,16 @@ function meterFragment(u) {
 function shaftsFragment(u) {
   return Fn(() => {
     const tex = uv()
-    const depth = u.deviceDepth.sample(tex).x
-    const hit = u.inverseVP.mul(vec4(tex.mul(2).sub(1), depth.mul(2).sub(1), 1))
+    // Packed linear view-Z (colour R) — never a DepthTexture (Metal LOM-29).
+    const viewZ = u.viewZ.sample(tex).x
+    const deviceZ = select(
+      viewZ.lessThan(0.001),
+      float(1),
+      float(1)
+        .sub(float(0.08).div(max(viewZ, float(0.08))))
+        .div(float(1).sub(float(0.08).div(5700))),
+    )
+    const hit = u.inverseVP.mul(vec4(tex.mul(2).sub(1), deviceZ.mul(2).sub(1), 1))
     const ray = hit.xyz.div(hit.w).sub(u.origin).toVar()
     const farD = min(length(ray), select(u.night.greaterThan(0.5), float(21), float(38)))
     ray.assign(normalize(ray))
@@ -125,19 +140,8 @@ function shaftsFragment(u) {
         Break()
       })
       const p = u.origin.add(ray.mul(float(i).add(jitter).mul(stride)))
-      const v = u.shadowVP.mul(vec4(p, 1))
-      const shadowUV = v.xyz.div(v.w)
-      const lit = float(0).toVar()
-      lit.assign(select(u.night.greaterThan(0.5), float(0), float(0.68)))
-      If(
-        v.w
-          .greaterThan(0.056)
-          .and(all(lessThan(abs(shadowUV.sub(0.5)), vec3(0.5)))),
-        () => {
-          // Soft compare against shadow depth texture.
-          lit.assign(u.shadowDepth.sample(shadowUV.xy).compare(shadowUV.z.sub(0.00005)).r)
-        },
-      )
+      // No shadow DepthTexture compare — sampling it left depthStencil.format undefined on Metal.
+      const lit = select(u.night.greaterThan(0.5), float(0), float(0.68))
       const extinction = float(0).toVar()
       extinction.assign(scatter)
       const light = vec3(0).toVar()
@@ -195,15 +199,24 @@ function shutterFragment(u) {
     const tex = uv()
     const clip = tex.mul(2).sub(1)
     const ratio = vec2(u.aspect, 1)
-    const col = u.frame.sample(tex).rgb.toVar()
-    const z = u.deviceDepth.sample(tex).x
-    const linearDepth = Fn(([d]) => float(0.08).div(float(1).sub(d.mul(float(1).sub(float(0.08).div(5700))))))
-    const d = linearDepth(z)
+    // Scene colour (*Atmosphere omitted from the depth RT) + depthless atmosphere.
+    const sceneCol = u.frame.sample(tex).rgb
+    // Packed linear view-Z colour (0 = sky/background). Never sample DepthTexture.
+    const viewZ = u.viewZ.sample(tex).x
+    const col = select(viewZ.lessThan(0.001), u.skyFrame.sample(tex).rgb, sceneCol).toVar()
+    const d = select(viewZ.lessThan(0.001), float(5700), viewZ)
+    const deviceZ = select(
+      viewZ.lessThan(0.001),
+      float(1),
+      float(1)
+        .sub(float(0.08).div(max(viewZ, float(0.08))))
+        .div(float(1).sub(float(0.08).div(5700))),
+    )
     const seed = hash2(screenCoordinate.xy)
     const angle = float(6.28318).mul(seed)
     const disk = vec2(cos(angle), sin(angle)).toVar()
     const spin = mat2(-0.737369, 0.67549, -0.67549, -0.737369)
-    const then = u.backProject.mul(vec4(clip, z.mul(2).sub(1), 1))
+    const then = u.backProject.mul(vec4(clip, deviceZ.mul(2).sub(1), 1))
     const travel = then.xy.div(max(then.w, 0.001)).sub(clip).mul(0.5)
     const dist = tex.sub(u.subject).mul(ratio)
     const mask = float(1)
@@ -231,7 +244,8 @@ function shutterFragment(u) {
         disk.assign(spin.mul(disk))
         const sign = select(float(i).mod(2).equal(0), float(-0.82), float(1))
         const p = tex.add(disk.mul(t.sqrt().mul(coc)).add(motion.mul(sign).mul(t)).div(u.resolution))
-        const sampleD = linearDepth(u.deviceDepth.sample(p).x)
+        const sampleView = u.viewZ.sample(p).x
+        const sampleD = select(sampleView.lessThan(0.001), float(5700), sampleView)
         const reject = mix(abs(d.sub(sampleD)), max(0, d.sub(sampleD)), smoothstep(0.5, 1.5, coc))
         const w = float(1)
           .sub(t.mul(0.29))
@@ -257,7 +271,11 @@ function shutterFragment(u) {
           const radius = float(0.047).add(float(0.37).mul(float(i).add(seed)).div(float(n)))
           disk.assign(spin.mul(disk))
           const delta = disk.mul(radius).mul(u.focal).div(ratio).div(d)
-          const h = d.sub(vec2(linearDepth(u.deviceDepth.sample(tex.add(delta)).x), linearDepth(u.deviceDepth.sample(tex.sub(delta)).x)))
+          const aView = u.viewZ.sample(tex.add(delta)).x
+          const bView = u.viewZ.sample(tex.sub(delta)).x
+          const h = d.sub(
+            vec2(select(aView.lessThan(0.001), float(5700), aView), select(bView.lessThan(0.001), float(5700), bView)),
+          )
           const w = float(1).sub(smoothstep(radius.mul(0.72), radius.mul(2.2), abs(h)))
           const curvature = dot(w, h).sub(radius.mul(0.08))
           ao.addAssign(smoothstep(0, radius.mul(0.67), curvature))
@@ -279,10 +297,13 @@ function shutterFragment(u) {
       If(
         u.night
           .lessThan(0.5)
-          .and(u.sunUV.z.lessThan(1))
+          .and(u.sunUV.z.greaterThan(0.5))
           .and(all(lessThan(abs(u.sunUV.xy.sub(0.5)), vec2(0.5)))),
         () => {
-          const sun = step(0.999998, u.deviceDepth.sample(u.sunUV.xy).x).mul(float(1).sub(u.weather.x))
+          // Packed view-Z: 0 = sky. Soft corona only when the sun sits on background.
+          const sun = select(u.viewZ.sample(u.sunUV.xy).x.lessThan(0.001), float(1), float(0)).mul(
+            float(1).sub(u.weather.x),
+          )
           const xy = tex.sub(u.sunUV.xy).mul(ratio)
           const ghost = tex.sub(0.5).add(u.sunUV.xy.sub(0.5).mul(0.64)).mul(ratio)
           col.addAssign(
@@ -327,6 +348,23 @@ function shutterFragment(u) {
       col.addAssign(vec3(0.002, 0.004, 0.007).mul(float(1).sub(smoothstep(0, 0.3, light))))
       col.mulAssign(mix(vec3(0.964, 1, 1.025), vec3(1.009, 0.998, 0.978), smoothstep(0.15, 0.84, light)))
     })
+    // Hard limb+core LAST — after gain/tonemap/vignette so clear-day wash cannot erase it.
+    // sunUV.z is a visibility flag (far-sun remapped NDC z≈1 made lessThan(1) skip mid-run).
+    If(
+      u.night
+        .lessThan(0.5)
+        .and(u.sunUV.z.greaterThan(0.5))
+        .and(all(greaterThan(u.sunUV.xy, vec2(0.02))))
+        .and(all(lessThan(u.sunUV.xy, vec2(0.98)))),
+      () => {
+        const clear = float(1).sub(u.weather.x)
+        const dSun = length(tex.sub(u.sunUV.xy).mul(vec2(u.aspect, 1)))
+        const core = float(1).sub(smoothstep(float(0.014), float(0.024), dSun))
+        const limb = float(1).sub(smoothstep(float(0.024), float(0.055), dSun)).sub(core)
+        col.assign(mix(col, col.mul(vec3(0.14, 0.18, 0.28)), limb.mul(clear)))
+        col.assign(mix(col, vec3(1.35, 1.18, 0.78), core.mul(clear)))
+      },
+    )
     return vec4(col, 1)
   })()
 }
@@ -334,16 +372,56 @@ function shutterFragment(u) {
 export function makeLens(renderer, mobile, terrain) {
   const spray = makeEdgeSpray()
   const size = new T.Vector2()
+  // Internal depth (auto DepthTexture). samples=0 — MSAA depth broke Metal.
+  // Do NOT attach an explicit Float DepthTexture here: that washed vannsklie to
+  // fog-void (Mac e9fe582). *Atmosphere mats never draw into this RT.
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
-    depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType),
+    depthBuffer: true,
+    stencilBuffer: false,
+    samples: 0,
   })
+  // Depthless atmosphere capture — *Atmosphere pipelines omit depthStencil (LOM-29).
+  const skyTarget = new T.RenderTarget(1, 1, {
+    colorSpace: T.SRGBColorSpace,
+    depthBuffer: false,
+    stencilBuffer: false,
+  })
+  skyTarget.texture.name = 'lensAtmosphere'
+  // View-Z pack is colour-only (no depth attachment) so pack material pipelines never
+  // need a depthStencil state on Metal.
+  const viewZTarget = new T.RenderTarget(1, 1, {
+    type: T.FloatType,
+    format: T.RGBAFormat,
+    colorSpace: T.NoColorSpace,
+    depthBuffer: false,
+    stencilBuffer: false,
+  })
+  viewZTarget.texture.name = 'lensViewZ'
+  const viewZMaterial = new T.NodeMaterial()
+  viewZMaterial.name = 'lensViewZPack'
+  viewZMaterial.fog = false
+  viewZMaterial.transparent = false
+  viewZMaterial.blending = T.NoBlending
+  viewZMaterial.depthTest = false
+  viewZMaterial.depthWrite = false
+  viewZMaterial.toneMapped = false
+  viewZMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
+
   const fog = new T.RenderTarget(1, 1, { depthBuffer: false })
   const meters = [0, 1].map(() => new T.RenderTarget(1, 1, { depthBuffer: false }))
   const view = new T.Matrix4(),
     prev = new T.Matrix4(),
-    focus = new T.Vector3()
+    focus = new T.Vector3(),
+    sunWorld = new T.Vector3(),
+    camFwd = new T.Vector3()
   const bed = hollowMap(terrain)
+  const clearScratch = new T.Color()
+
+  // Cleared view-Z stand-in (0 = background) so warmCompile never samples a live map.
+  const viewZPlaceholder = new T.DataTexture(new Float32Array([0]), 1, 1, T.RedFormat, T.FloatType)
+  viewZPlaceholder.needsUpdate = true
+  viewZPlaceholder.name = 'lensViewZPlaceholder'
 
   const u = {
     hollows: texture(bed.tex),
@@ -351,7 +429,8 @@ export function makeLens(renderer, mobile, terrain) {
     windTime: uniform(0),
     fjordFilm: uniform(false, 'bool'),
     frame: texture(target.texture),
-    deviceDepth: texture(target.depthTexture),
+    skyFrame: texture(skyTarget.texture),
+    viewZ: texture(viewZPlaceholder),
     resolution: uniform(size),
     subject: uniform(new T.Vector2()),
     backProject: uniform(new T.Matrix4()),
@@ -360,7 +439,6 @@ export function makeLens(renderer, mobile, terrain) {
     aspect: uniform(1),
     inverseVP: uniform(new T.Matrix4()),
     shadowVP: uniform(new T.Matrix4()),
-    shadowDepth: texture(new T.DepthTexture(1, 1)),
     origin: uniform(new T.Vector3()),
     source: uniform(new T.Vector3()),
     axis: uniform(new T.Vector3()),
@@ -384,14 +462,78 @@ export function makeLens(renderer, mobile, terrain) {
   }
 
   const film = makeShaderQuad({ fragmentNode: shutterFragment(u) })
+  film.material.name = 'lensFilm'
   const air = makeShaderQuad({ fragmentNode: shaftsFragment(u) })
+  air.material.name = 'lensShafts'
   const adaptPass = makeShaderQuad({ fragmentNode: meterFragment(u) })
+  adaptPass.material.name = 'lensAdapt'
 
   let last = -1,
     quality = -1,
     light,
     flip = 0
+  let viewZPacked = false
   if (renderer.info) renderer.info.autoReset = false
+
+  function packViewZ(scene, camera) {
+    if (viewZTarget.width !== size.x || viewZTarget.height !== size.y) {
+      viewZTarget.setSize(size.x, size.y)
+    }
+    // Allocate depth format before lensViewZPack compiles (Metal NodeMaterial_359).
+    if (typeof renderer.initRenderTarget === 'function') {
+      renderer.initRenderTarget(viewZTarget)
+    }
+    const prevOverride = scene.overrideMaterial
+    const prevAutoClear = renderer.autoClear
+    const hadClearColor = typeof renderer.getClearColor === 'function'
+    const prevAlpha = hadClearColor && typeof renderer.getClearAlpha === 'function' ? renderer.getClearAlpha() : 1
+    if (hadClearColor) renderer.getClearColor(clearScratch)
+    try {
+      scene.overrideMaterial = viewZMaterial
+      if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 1)
+      renderer.autoClear = true
+      renderer.setRenderTarget(viewZTarget)
+      renderer.render(scene, camera)
+      viewZPacked = true
+      u.viewZ.value = viewZTarget.texture
+    } finally {
+      scene.overrideMaterial = prevOverride
+      renderer.autoClear = prevAutoClear
+      if (hadClearColor && typeof renderer.setClearColor === 'function') {
+        renderer.setClearColor(clearScratch, prevAlpha)
+      }
+    }
+  }
+
+  function updateSunUV(camera, sky) {
+    // sunUV.z = visibility flag. QuadMesh default UVs have y=0 at the TOP of the
+    // film (flipY=false) — NDC y=+1 (top) maps to uv.y≈0. Forcing uv.y=0.8 put the
+    // hard disc on downhill snow (Mac 2178089).
+    if (sky.night.value > 0.5) {
+      u.sunUV.value.set(0.5, 0.18, 0)
+      return
+    }
+    camera.getWorldDirection(camFwd)
+    const facing = sky.solar.value.dot(camFwd) > 0.02
+    sunWorld.copy(camera.position).addScaledVector(sky.solar.value, 3000).project(camera)
+    // NDC → QuadMesh UV (y flipped vs typical bottom-origin screen space).
+    let sx = sunWorld.x * 0.5 + 0.5
+    let sy = 0.5 - sunWorld.y * 0.5
+    const inNdc = Math.abs(sunWorld.x) < 1.05 && Math.abs(sunWorld.y) < 1.05 && sunWorld.z > -1 && sunWorld.z < 1
+    if (!facing) {
+      u.sunUV.value.set(0.5, 0.18, 0)
+      return
+    }
+    if (!inNdc || sx < 0.04 || sx > 0.96 || sy < 0.03 || sy > 0.92) {
+      sx = 0.5
+      sy = 0.18
+    } else {
+      // Upper film band in QuadMesh UV (low y = top of screen).
+      sy = Math.min(0.32, Math.max(0.08, sy))
+      sx = Math.min(0.9, Math.max(0.1, sx))
+    }
+    u.sunUV.value.set(sx, sy, 1)
+  }
 
   return (scene, camera, subject, now, intensity, options) => {
     const { tier, lamp, sun, sky, macro, splash, clock } = options
@@ -402,23 +544,47 @@ export function makeLens(renderer, mobile, terrain) {
     const dt = now - last
     if (tier === 0 && intensity === 0 && !options.paused) {
       last = -1
+      hideSkyDomeAtmosphere(scene)
+      primeDepthAttachment(renderer)
       renderer.render(scene, camera)
       return
     }
     if (tier !== quality) {
       quality = tier
-      target.dispose()
-      const maxSamples = renderer.capabilities?.maxSamples ?? 0
-      target.samples = Math.min(maxSamples, tier === 2 ? 4 : tier === 1 && !mobile ? 2 : 0)
+      viewZPacked = false
+      u.viewZ.value = viewZPlaceholder
+      // Keep samples at 0 (MSAA depth = Metal NodeMaterial_359). Do not dispose() the RT.
+      target.samples = 0
       last = -1
     }
     renderer.getDrawingBufferSize(size)
     u.resolution.value.copy(size)
-    target.setSize(size.x, size.y)
+    if (target.width !== size.x || target.height !== size.y) {
+      viewZPacked = false
+      u.viewZ.value = viewZPlaceholder
+      target.setSize(size.x, size.y)
+      skyTarget.setSize(size.x, size.y)
+    }
+    if (typeof renderer.initRenderTarget === 'function') {
+      renderer.initRenderTarget(target)
+      renderer.initRenderTarget(skyTarget)
+      renderer.initRenderTarget(viewZTarget)
+    }
+    primeDepthAttachment(renderer, target)
+    // Depthless sky only — ridges stay in the main depth pass (bright day sky).
+    const skyCapture = beginDepthlessSkyCapture(scene)
+    try {
+      renderer.setRenderTarget(skyTarget)
+      renderer.render(scene, camera)
+      u.skyFrame.value = skyTarget.texture
+    } finally {
+      endDepthlessSkyCapture(skyCapture)
+    }
+    hideSkyDomeAtmosphere(scene)
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
     u.frame.value = target.texture
-    u.deviceDepth.value = target.depthTexture
+    packViewZ(scene, camera)
     view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     focus.copy(subject)
     focus.y += 0.58
@@ -442,19 +608,17 @@ export function makeLens(renderer, mobile, terrain) {
     prev.copy(view)
     u.weather.value.copy(sky.weather.value)
     u.night.value = sky.night.value
+    updateSunUV(camera, sky)
     if (tier) {
       bed.sample(camera.position.x, -camera.position.z)
       u.windTime.value = options.windTime
       const key = lamp.visible ? lamp : sun
       u.shadowVP.value.copy(key.shadow.matrix)
-      u.shadowDepth.value = key.shadow.map.depthTexture
       u.origin.value.copy(camera.position)
       u.source.value.copy(key.position)
       if (lamp.visible) u.axis.value.subVectors(lamp.target.position, lamp.position).normalize()
       else u.axis.value.copy(sky.daylight.value)
       volumeSunTint(u.sunTint.value, sun)
-      u.sunUV.value.copy(camera.position).addScaledVector(sky.solar.value, 3000).project(camera)
-      u.sunUV.value.multiplyScalar(0.5).addScalar(0.5)
       const ratio = tier === 2 ? 3 : 5
       fog.setSize(Math.ceil(size.x / ratio), Math.ceil(size.y / ratio))
       u.mist.value = fog.texture

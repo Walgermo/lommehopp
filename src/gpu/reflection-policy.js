@@ -45,8 +45,9 @@ export const INVALIDATION = Object.freeze({
  * @param {number} tier 0 lav · 1 kvalitet · 2 ultra
  */
 export function tierOpaqueBase(tier) {
-  if (tier >= 2) return 0.85
-  if (tier > 0) return 0.55
+  // Kvalitet was 0.55 — blocky depth sheared the soft-occlude cut into a pool seam.
+  if (tier >= 2) return 0.9
+  if (tier > 0) return 0.78
   return 0
 }
 

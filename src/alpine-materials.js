@@ -13,6 +13,7 @@ import {
   textureLevel,
   positionLocal,
   normalLocal,
+  normalWorld,
   cameraPosition,
   varying,
   dFdx,
@@ -113,30 +114,37 @@ function skyDomeFragment(sky, seconds) {
       c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
       c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
       c.assign(skyGrade(c, d, f, weather))
-      // Clear-day corona + disk: physical solar radius is ~0.27° (few pixels);
-      // boost the soft glow so Vintersol reads as a visible sun on the dome.
+      // Corona on daylight; readable disc on `solar`. Additive-on-white failed mid-run
+      // (Mac 56a4d69) — replace a dark limb then a hard warm core so the circle reads
+      // through clear-day bloom (mesh disc in scene.js is the primary silhouette).
       const clear = float(1).sub(weather.x)
+      const sunMu = clamp(dot(d, solar), -1, 1)
       c.addAssign(
         clear
           .mul(vec3(1, 0.78, 0.48))
           .mul(
-            phaseHG(mu, float(0.72))
-              .mul(0.028)
-              .add(phaseHG(mu, float(0.9)).mul(0.014))
-              .add(phaseHG(mu, float(0.97)).mul(0.0055)),
+            phaseHG(mu, float(0.55))
+              .mul(0.042)
+              .add(phaseHG(mu, float(0.82)).mul(0.022))
+              .add(phaseHG(mu, float(0.94)).mul(0.01)),
           ),
       )
       c.addAssign(
-        pow(clear, 3)
-          .mul(vec3(8, 6.5, 4.2))
-          .mul(sunDisk(d, solar, float(0.032), px))
-          .mul(float(1).sub(wisps.mul(0.7))),
+        clear
+          .mul(vec3(1, 0.86, 0.58))
+          .mul(phaseHG(sunMu, float(0.9)).mul(0.04).add(phaseHG(sunMu, float(0.97)).mul(0.018))),
       )
+      const limb = sunDisk(d, solar, float(0.09), px)
+      const core = sunDisk(d, solar, float(0.04), px)
+      const limbW = max(limb.x, max(limb.y, limb.z)).mul(clear)
+      const coreW = max(core.x, max(core.y, core.z)).mul(clear)
+      c.assign(mix(c, c.mul(vec3(0.16, 0.2, 0.3)), limbW))
+      c.assign(mix(c, vec3(1.28, 1.1, 0.76), coreW))
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(32, 28, 22))
-          .mul(sunDisk(d, solar, radii.x.mul(2.4), px))
-          .mul(float(1).sub(wisps.mul(0.82))),
+          .mul(vec3(55, 42, 24))
+          .mul(sunDisk(d, solar, max(radii.x.mul(8), float(0.05)), px))
+          .mul(float(1).sub(wisps.mul(0.35))),
       )
     }).Else(() => {
       c.assign(vec3(0.0018, 0.004, 0.014).add(vec3(0.024, 0.073, 0.194).mul(float(1).sub(exp(energy.mul(-0.61))))))
@@ -217,7 +225,8 @@ function summitFragment(sky, seconds, layer) {
     const nv = normalLocal
     const view = normalize(p)
     const face = normalize(cross(dFdx(p), dFdy(p)))
-    const normal = normalize(mix(face.mul(sign(face.y)), nv.mul(sign(nv.y)), 0.76))
+    // Prefer smooth vertex normals — face blend was reading as distant peak facets.
+    const normal = normalize(mix(face.mul(sign(face.y)), nv.mul(sign(nv.y)), 0.96))
     const uv = p.xz.add(vec2(0.41, 1.1).mul(p.y)).mul(0.064)
     const grit = fb(uv.mul(vec2(0.86, 0.36)))
     const cut = ridge(uv.mul(0.4).add(grit.mul(0.5)))
@@ -469,35 +478,38 @@ function fjordFragment(sky, seconds, mirrored) {
  * dome at clear-day density ~0.01 fully washes to fog colour — whiteout with
  * no horizon. Keep fog off so sky and ridgelines stay readable.
  */
-function atmosphereMaterial() {
+function atmosphereMaterial(name) {
   const mat = new T.NodeMaterial()
+  mat.name = name
   mat.fog = false
   return mat
 }
 
 export function makeSkyDomeMaterial(skyUniforms, seconds) {
-  const mat = atmosphereMaterial()
+  const mat = atmosphereMaterial('skyDomeAtmosphere')
   mat.side = T.BackSide
+  // Sky is depthless-capture only (composited where viewZ≈0). Ridges use normal depth.
+  mat.depthTest = false
   mat.depthWrite = false
   mat.fragmentNode = skyDomeFragment(skyUniforms, seconds)
   return mat
 }
 
 export function makeSummitMaterial(skyUniforms, seconds, layer) {
-  const mat = atmosphereMaterial()
+  const mat = atmosphereMaterial('summitAtmosphere')
   mat.side = T.DoubleSide
   mat.fragmentNode = summitFragment(skyUniforms, seconds, layer)
   return mat
 }
 
 export function makeCoastMaterial(skyUniforms, seconds, strata) {
-  const mat = atmosphereMaterial()
+  const mat = atmosphereMaterial('coastAtmosphere')
   mat.fragmentNode = coastFragment(skyUniforms, seconds, strata)
   return mat
 }
 
 export function makeFjordMaterial(skyUniforms, seconds, mirrored) {
-  const mat = atmosphereMaterial()
+  const mat = atmosphereMaterial('fjordAtmosphere')
   mat.fragmentNode = fjordFragment(skyUniforms, seconds, mirrored)
   // Exposed for rush water / ice / world lookups (replaces uniforms.mirrored).
   mat.mirrored = mirrored
@@ -643,7 +655,9 @@ export function makePisteMaterial({
     const micro = snowWindGradient(p, glass, fluff, footprint)
     albedo.mulAssign(mix(float(1), micro.z, 0.35))
     // Cool shade only — never lift sunlit albedo (clips to white under Lambert + sun).
-    const faceN = normalize(cross(dFdx(wp), dFdy(wp)))
+    // Soften dFdx face normals with vertex normals so coarse piste tris don't facet
+    // (Mac #31 recheck: ski photo + fri mid-run still showed shaded triangles).
+    const faceN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.96))
     const sunAmt = smoothstep(-0.05, 0.4, dot(faceN, skyUniforms.daylight))
     albedo.mulAssign(mix(vec3(0.9, 0.94, 1.03), vec3(1), sunAmt))
     return albedo
@@ -663,7 +677,7 @@ export function makePisteMaterial({
       vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(vec2(22, 0.94)).add(wind.mul(2.73)),
     )
     const V = normalize(cameraPosition.sub(wp))
-    const geoN = normalize(cross(dFdx(wp), dFdy(wp)))
+    const geoN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.96))
     const micro = snowWindGradient(p, glass, fluff, footprint)
     const bedOn = smoothstep(0, 0.0001, bedOrigin.z)
     const h = bedSample(p)

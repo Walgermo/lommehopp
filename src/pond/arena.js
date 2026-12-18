@@ -53,14 +53,24 @@ function ground(x, s) {
 // rolls the icy edge over to the flat spectator apron on either side.
 function piste(root) {
   const xs = [
-    W - 0.3,
-    W,
-    W + 0.14,
-    W + 0.31,
-    W + 0.6,
-    W + 1.1,
-    W + 2,
-    W + 3,
+    // Interior columns keep a continuous submerged bed (was a hard cutout hole).
+    W - 8,
+    W - 5,
+    W - 3,
+    W - 1.5,
+    W - 0.35,
+    W - 0.22,
+    W - 0.12,
+    W - 0.04,
+    W + 0.04,
+    W + 0.12,
+    W + 0.22,
+    W + 0.35,
+    W + 0.55,
+    W + 0.9,
+    W + 1.5,
+    W + 2.4,
+    W + 3.5,
     W + 5,
     17,
     19,
@@ -78,23 +88,36 @@ function piste(root) {
   xs.unshift(...xs.map((x) => -x).reverse(), 0)
   const vertices = [],
     indices = []
-  for (let s = -90; s <= FINISH + 108; s += s < -10 || s >= FINISH + 28 ? 4 : 0.5) {
-    const water = s >= ENTRY && s <= EXIT
+  // Continuous snow bed under the pool — the hard water↔snow silhouette on Metal was
+  // the piste INDEX hole, not water alpha (Mac 2be634b: gray overhang + hard clip).
+  const lipStart = ENTRY - 0.85
+  const lipEnd = EXIT + 0.45
+  for (let s = -90; s <= FINISH + 108; s += s < -10 || s >= FINISH + 28 ? 4 : s >= lipStart && s <= lipEnd ? 0.28 : 0.5) {
+    const water = s >= lipStart && s <= lipEnd
     for (const x of xs) {
       const i = vertices.length / 3,
         j = i - xs.length
       let y = ground(x, s),
         dx = 0
-      if (water && abs(x) >= W - 0.3 && abs(x) <= W + 0.6) {
-        const l = smoothstep(min(s - ENTRY, EXIT - s), 0, 1)
-        const w = sin(5.6 * x + 2.73 * s) * 0.06 + 0.037 * cos(s * 6.6 - 2 * x)
+      const ax = abs(x)
+      if (water && ax <= W + 0.9) {
+        const l = smoothstep(min(s - lipStart, lipEnd - s), 0, 0.95)
+        const w = sin(5.6 * x + 2.73 * s) * 0.045 + 0.028 * cos(s * 6.6 - 2 * x)
         dx = w * l
-        if (abs(x) === W - 0.3) y = -0.6 * l
-        if (abs(x) === W) y = l * (0.19 + w)
-        if (abs(x) > W) y += l * (0.11 + w)
+        if (ax <= W - 0.35) {
+          // Submerged bed under the water plane (y≈0) so shore fade reveals snow, not a hole.
+          y = ground(x, s) * (1 - l) + l * (-0.14 + w * 0.08)
+        } else if (ax <= W - 0.22) y = ground(x, s) * (1 - l) + l * (-0.02 + w * 0.15)
+        else if (ax <= W - 0.12) y = ground(x, s) * (1 - l) + l * (0.04 + w * 0.25)
+        else if (ax <= W - 0.04) y = ground(x, s) * (1 - l) + l * (0.1 + w * 0.35)
+        else if (ax <= W + 0.04) y = ground(x, s) * (1 - l) + l * (0.15 + w)
+        else if (ax <= W + 0.12) y = ground(x, s) * (1 - l) + l * (0.17 + w)
+        else if (ax <= W + 0.22) y = ground(x, s) * (1 - l) + l * (0.2 + w)
+        else if (ax <= W + 0.55) y += l * (0.12 + w * 0.5)
+        else if (ax <= W + 0.9) y += l * (0.08 + w * 0.3)
       }
       vertices.push(x + dx, y, -s)
-      if (j <= 0 || x === xs[0] || (s > ENTRY && s <= EXIT && x > -W + 0.3 && x <= W - 0.3)) continue
+      if (j <= 0 || x === xs[0]) continue
       indices.push(j - 1, j, i, j - 1, i, i - 1)
     }
   }

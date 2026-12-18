@@ -1,5 +1,6 @@
 import { WebGPURenderer, PCFShadowMap, REVISION } from 'three/webgpu'
 import { preferWebGPU, rendererPreference, webgpuAvailable, webgpuUsable } from './detect.js'
+import { patchMetalDepthStencilFormat, primeDepthAttachment } from './metal-depth-stencil.js'
 
 /**
  * Optional r187 renderer flags from URL / localStorage.
@@ -78,6 +79,12 @@ export async function createGameRenderer(canvas, options = {}) {
     }
   }
 
+  // Metal LOM-29: never let pipelines compile with depthStencil.format undefined.
+  if (renderer.backend?.isWebGPUBackend) {
+    patchMetalDepthStencilFormat(renderer)
+    primeDepthAttachment(renderer)
+  }
+
   const backend = renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl'
   canvas.dataset.rendererApi = 'webgpu'
   canvas.dataset.rendererBackend = backend
@@ -114,6 +121,11 @@ export async function createGameRenderer(canvas, options = {}) {
 export async function warmCompile(renderer, scene, camera) {
   if (!renderer?.compileAsync || !scene || !camera) return null
   try {
+    // Allocate canvas depth before any NodeMaterial binds depthStencil (Metal LOM-29).
+    if (renderer.backend?.isWebGPUBackend) {
+      patchMetalDepthStencilFormat(renderer)
+      primeDepthAttachment(renderer)
+    }
     await renderer.compileAsync(scene, camera)
     return true
   } catch (error) {

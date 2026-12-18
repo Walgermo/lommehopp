@@ -19,14 +19,15 @@ import {
   greaterThanEqual,
   smoothstep,
   pow,
-  perspectiveDepthToViewZ,
-  isBackgroundDepth,
+  positionView,
   texture,
   uv,
   uniform,
 } from 'three/tsl'
 import { mirrorsDisabled } from './planar-mirror.js'
 import { makeShaderQuad } from './shader-quad.js'
+import { hideSkyDomeAtmosphere } from './atmosphere-pass.js'
+import { primeDepthAttachment } from './metal-depth-stencil.js'
 import {
   createReflectionPolicy,
   opaqueScale,
@@ -55,8 +56,9 @@ export function screenReflectionEnabled(tier = 1) {
 }
 
 /**
- * Growing-step screen-space reflection against an opaque colour+depth buffer.
- * Inspired by Swash `screen_reflection` (MIT) — reimplemented in TSL; no FarMap.
+ * Growing-step screen-space reflection against an opaque colour + linear view-Z buffer.
+ * Depth is a packed R32F colour texture (positive camera distance), never a DepthTexture —
+ * sampling DepthTexture from NodeMaterials left depthStencil.format undefined on Metal.
  *
  * @returns {import('three/tsl').Node} vec4(rgb, confidence)
  */
@@ -102,10 +104,9 @@ export function screenReflectionSample({
         done.assign(true)
         Break()
       })
-      const raw = depth.sample(at).x
-      // r187: isBackgroundDepth honors reversedDepthBuffer; perspectiveDepthToViewZ already does too.
-      const background = isBackgroundDepth(raw)
-      const sceneDist = perspectiveDepthToViewZ(raw, nearFar.x, nearFar.y).negate()
+      // Packed linear view distance (R32F colour). Cleared texels stay ~0.
+      const sceneDist = depth.sample(at).x
+      const background = sceneDist.lessThan(0.001)
       const gap = c.w.sub(sceneDist)
       If(
         background
@@ -120,7 +121,7 @@ export function screenReflectionSample({
               const m = a.add(b).mul(0.5)
               const cm = c0.add(cd.mul(m))
               const am = cm.xy.div(cm.w).mul(0.5).add(0.5)
-              const md = perspectiveDepthToViewZ(depth.sample(am).x, nearFar.x, nearFar.y).negate()
+              const md = depth.sample(am).x
               If(cm.w.greaterThan(md), () => {
                 b.assign(m)
               }).Else(() => {
@@ -129,7 +130,7 @@ export function screenReflectionSample({
             })
             const ch = c0.add(cd.mul(b))
             const ah = ch.xy.div(ch.w).mul(0.5).add(0.5)
-            const behind = ch.w.sub(perspectiveDepthToViewZ(depth.sample(ah).x, nearFar.x, nearFar.y).negate())
+            const behind = ch.w.sub(depth.sample(ah).x)
             const thickness = float(0.1).add(ch.w.mul(0.02)).add(abs(cd.w).mul(b.sub(a)).mul(2))
             If(
               behind.lessThan(thickness).and(all(greaterThanEqual(ah, vec2(0)))).and(all(lessThan(ah, vec2(1)))),
@@ -155,25 +156,69 @@ export function screenReflectionSample({
 }
 
 /**
- * Opaque colour+depth capture with a guard band so SSR rays that bend slightly
- * out of the final frame still hit banks. Callers composite water into the same
- * RT with the pad camera, then blit the cropped centre to the screen.
+ * Opaque colour capture + a second override pass that packs linear view-Z into an
+ * R32F colour target. No DepthTexture is created or sampled — Metal LOM-29 left
+ * depthStencil.format undefined whenever a NodeMaterial touched DepthTexture
+ * (NodeMaterial_359), including the prior depth→colour blit that still sampled it.
+ *
+ * Callers composite water into the same RT with the pad camera, then blit the
+ * cropped centre to the screen.
  */
 export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, getScale = () => 1 }) {
-  const depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
+  // Cleared view-Z stand-in (0 = background). Materials never sample a DepthTexture.
+  const depthPlaceholder = new T.DataTexture(new Float32Array([0]), 1, 1, T.RedFormat, T.FloatType)
+  depthPlaceholder.needsUpdate = true
+  depthPlaceholder.name = 'opaqueSceneDepthPlaceholder'
+
+  // Internal depth for opaque order. samples=0. No explicit Float DepthTexture —
+  // that washed vannsklie fog-void (Mac e9fe582). Sky is hidden on first capture
+  // so depth allocates before skyDomeAtmosphere compiles.
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
-    depthTexture,
+    depthBuffer: true,
+    stencilBuffer: false,
+    samples: 0,
   })
+  target.texture.name = 'opaqueSceneColour'
+
+  // View-Z pack is colour-only (no depth attachment) so opaqueViewZPack never needs
+  // a depthStencil state. RGBA + NoBlending stays Metal-legal (Mac 56a4d69).
+  const depthColor = new T.RenderTarget(1, 1, {
+    type: T.FloatType,
+    format: T.RGBAFormat,
+    colorSpace: T.NoColorSpace,
+    depthBuffer: false,
+    stencilBuffer: false,
+  })
+  depthColor.texture.name = 'opaqueSceneViewZ'
+
+  const depthMaterial = new T.NodeMaterial()
+  depthMaterial.name = 'opaqueViewZPack'
+  depthMaterial.fog = false
+  depthMaterial.transparent = false
+  depthMaterial.blending = T.NoBlending
+  depthMaterial.depthTest = false
+  depthMaterial.depthWrite = false
+  depthMaterial.toneMapped = false
+  // Positive camera distance — matches clip.w comparisons in SSR / soft-occlude.
+  depthMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
+
   const pad = new T.PerspectiveCamera()
   const size = new T.Vector2()
   const viewProj = new T.Matrix4()
   const nearFar = new T.Vector2()
+  const clearScratch = new T.Color()
   let lastW = 0
   let lastH = 0
   let lastGuard = 0
   let hasCapture = false
+  let depthPacked = false
   const hidden = []
+
+  function bindPackedDepth(bind) {
+    if (!bind?.depth) return
+    bind.depth.value = depthPacked ? depthColor.texture : depthPlaceholder
+  }
 
   function syncPad(camera, guard) {
     pad.copy(camera)
@@ -204,13 +249,60 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     lastGuard = guard
   }
 
+  function hideForCapture() {
+    hidden.length = 0
+    for (const object of getHide()) {
+      if (!object || object.visible === false) continue
+      hidden.push(object)
+      object.visible = false
+    }
+  }
+
+  function restoreHidden() {
+    for (const object of hidden) object.visible = true
+    hidden.length = 0
+  }
+
+  /** Second scene pass: override materials write linear view-Z into a colour RT. */
+  function packViewZ(renderer) {
+    if (depthColor.width !== lastW || depthColor.height !== lastH) {
+      depthColor.setSize(lastW, lastH)
+    }
+    // Allocate internal depth format before opaqueViewZPack compiles (Metal LOM-29).
+    if (typeof renderer.initRenderTarget === 'function') {
+      renderer.initRenderTarget(depthColor)
+    }
+    const prev = renderer.getRenderTarget()
+    const prevOverride = scene.overrideMaterial
+    const prevAutoClear = renderer.autoClear
+    const hadClearColor = typeof renderer.getClearColor === 'function'
+    const prevAlpha = hadClearColor && typeof renderer.getClearAlpha === 'function' ? renderer.getClearAlpha() : 1
+    if (hadClearColor) renderer.getClearColor(clearScratch)
+    try {
+      scene.overrideMaterial = depthMaterial
+      // Cleared texels stay 0 → background in SSR / soft-occlude.
+      if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 1)
+      renderer.autoClear = true
+      renderer.setRenderTarget(depthColor)
+      renderer.render(scene, pad)
+      depthPacked = true
+    } finally {
+      scene.overrideMaterial = prevOverride
+      renderer.autoClear = prevAutoClear
+      if (hadClearColor && typeof renderer.setClearColor === 'function') {
+        renderer.setClearColor(clearScratch, prevAlpha)
+      }
+      renderer.setRenderTarget(prev)
+    }
+  }
+
   /** Hold last colour/depth + viewProj (no scene redraw). */
   function rebind(bind) {
-    if (!hasCapture || !bind) return false
+    if (!hasCapture || !bind || !depthPacked) return false
     if (bind.viewProj) bind.viewProj.copy(viewProj)
     if (bind.nearFar) bind.nearFar.copy(nearFar)
     if (bind.colour) bind.colour.value = target.texture
-    if (bind.depth) bind.depth.value = target.depthTexture
+    bindPackedDepth(bind)
     opaqueSceneStats.reuses++
     return true
   }
@@ -229,6 +321,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     const w = Math.max(1, Math.round(size.x * scale * (1 + 2 * guard)))
     const h = Math.max(1, Math.round(size.y * scale * (1 + 2 * guard)))
     if (w !== lastW || h !== lastH) {
+      depthPacked = false
+      bindPackedDepth(bind)
       target.setSize(w, h)
       lastW = w
       lastH = h
@@ -238,28 +332,30 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     bind.viewProj.copy(viewProj)
     bind.nearFar.set(pad.near, pad.far)
     if (bind.colour) bind.colour.value = target.texture
-    if (bind.depth) bind.depth.value = target.depthTexture
+    bindPackedDepth(bind)
 
     const prev = renderer.getRenderTarget()
     const shadows = renderer.shadowMap?.autoUpdate
-    hidden.length = 0
-    for (const object of getHide()) {
-      if (!object || object.visible === false) continue
-      hidden.push(object)
-      object.visible = false
-    }
+    hideForCapture()
+    hideSkyDomeAtmosphere(scene)
     try {
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
+      if (typeof renderer.initRenderTarget === 'function') {
+        renderer.initRenderTarget(target)
+        renderer.initRenderTarget(depthColor)
+      }
+      primeDepthAttachment(renderer, target)
       renderer.setRenderTarget(target)
       renderer.render(scene, pad)
       hasCapture = true
+      packViewZ(renderer)
+      bindPackedDepth(bind)
       opaqueSceneStats.captures++
       return true
     } finally {
       renderer.setRenderTarget(prev)
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
-      for (const object of hidden) object.visible = true
-      hidden.length = 0
+      restoreHidden()
     }
   }
 
@@ -289,8 +385,11 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     captureOrReuse,
     dispose() {
       target.dispose()
-      depthTexture.dispose()
+      depthPlaceholder.dispose()
+      depthColor.dispose()
+      depthMaterial.dispose()
       hasCapture = false
+      depthPacked = false
     },
   }
 }

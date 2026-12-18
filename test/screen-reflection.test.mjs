@@ -33,9 +33,16 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
     renderCalls: 0,
     render() {
       this.renderCalls++
+      // Colour capture then view-Z override pass — water stays hidden for both.
       assert.equal(water.visible, false)
       assert.equal(bank.visible, true)
     },
+    getClearColor(out) {
+      return out.set(0, 0, 0)
+    },
+    getClearAlpha: () => 1,
+    setClearColor() {},
+    autoClear: true,
   }
   const camera = new T.PerspectiveCamera(50, 16 / 9, 0.1, 100)
   camera.position.set(0, 4, 8)
@@ -53,11 +60,14 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
     nearFar: new T.Vector2(),
   }
   assert.equal(pass.capture(renderer, camera, bind), true)
-  assert.equal(renderer.renderCalls, 1)
+  // Opaque colour + linear view-Z override. Materials bind packed colour view-Z only.
+  assert.equal(renderer.renderCalls, 2)
   assert.equal(opaqueSceneStats.captures, 1)
   assert.equal(water.visible, true)
   assert.ok(bind.colour.value)
   assert.ok(bind.depth.value)
+  assert.equal(bind.depth.value.isDepthTexture, undefined)
+  assert.equal(!!pass.target.depthTexture, false)
   assert.ok(pass.target.width >= 1)
   pass.dispose()
 })

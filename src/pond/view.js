@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { createGameRenderer, PCFShadowMap, warmCompile } from '../gpu/renderer.js'
+import { hideSkyDomeAtmosphere } from '../gpu/atmosphere-pass.js'
 import { attachGpuTimestamps, timePass, endPassFrame } from '../gpu/pass-timing.js'
 import {
   applySolarPenumbra,
@@ -9,6 +10,7 @@ import {
 } from '../gpu/architectural-light.js'
 import { makeSky } from '../sky.js'
 import { horizon } from '../alpine.js'
+import { aimSolarIntoUpperFilm } from '../sky.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { skies, tiers } from '../graphics.js'
@@ -113,16 +115,38 @@ export async function makeView(canvas) {
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(47, 1, 0.07, 5700)
   const target = new T.Vector3()
-  const [, light, power, ambient, bounce, fill, haze] = skies.sol
+  // Match park/alpine weather bootstrap so ?vaer=sol keeps winter sun on-screen.
+  const storedLight = storage.getItem('light')
+  const skyName = prefs.has('natt')
+    ? 'natt'
+    : prefs.has('dag')
+      ? 'sol'
+      : prefs.get('vaer') || (storedLight === 'night' ? 'natt' : storedLight)
+  const evening = skyName === 'natt' || skyName === 'blaatime'
+  const [skyIndex, light, power, ambient, bounce, fill, haze, , cloud, dusk, snow] = Object.hasOwn(
+    skies,
+    skyName,
+  )
+    ? skies[skyName]
+    : skies.sol
   scene.fog = new T.FogExp2(haze, 0.0033)
   const sky = makeSky(renderer)
-  const { uniforms } = sky
+  const { uniforms, setNight } = sky
+  setNight(skyName === 'natt', skyIndex)
   uniforms.quality.value = tier
-  const direction = uniforms.daylight.value.set(-0.4, 0.64, -0.67).normalize()
-  uniforms.solar.value.copy(direction)
+  uniforms.weather.value.set(cloud, dusk, snow)
+  // Evening: custom low disc. Clear-day lighting from sky.json; solar is re-aimed
+  // each frame from the camera so lobby + skim FOVs both catch a readable disc.
+  if (evening) {
+    uniforms.daylight.value.set(-0.4, 0.64, -0.67).normalize()
+  }
+  uniforms.solar.value.copy(uniforms.daylight.value)
   uniforms.toySky.capture()
+  const direction = uniforms.daylight.value
   const dome = horizon(scene, low, uniforms, true)
   sky.horizon = dome
+  // Open the solar quarter toward the valley skim (park uses ~1.66 on its dome).
+  dome.rotation.y = 0.42
   dome.children[0].renderOrder = 6
   const sun = new T.DirectionalLight(light, power)
   sun.castShadow = true
@@ -139,18 +163,22 @@ export async function makeView(canvas) {
   sun.shadow.bias = -0.00014
   sun.shadow.normalBias = 0.021
   applySolarPenumbra(sun, { tier, occluderDistance: 10 })
-  const hemi = new T.HemisphereLight(ambient, bounce, fill)
-  balanceSunSky({ sun, hemi }, { evening: false })
+  const hemi = new T.HemisphereLight(ambient, bounce, evening ? fill + 0.44 : fill)
+  balanceSunSky({ sun, hemi }, { evening })
   // Diffuse water bounce onto banks / cabin undersides (LOM-13 owns specular water).
   const poolBounce = new T.HemisphereLight(WATER_BOUNCE_COLOR, 0x1a3a42, waterBounceIntensity(sun.intensity))
   scene.add(sun, sun.target, hemi, poolBounce)
 
+  // Soft discs need gl_PointCoord — WebGL only. Native WebGPU PointsNodeMaterial
+  // rejects pointUV/gl_PointCoord (Mac Metal recheck on c6402d0).
   const options = { renderer, camera, sky, sun, mobile, tier, reduced, softPoints: backend === 'webgl' }
   const rider = createJumper(uniforms, { obstacles: [] })
   scene.add(rider.root)
   const arena = createArena(scene, options)
   const spray = createSpray(scene, options)
   const water = createWater(scene, options)
+  // Sky dome stays off warmCompile; depthStencil format is patched at renderer init.
+  hideSkyDomeAtmosphere(scene)
   // r187 parallel pipeline compile — non-blocking; first frames may still hitch slightly.
   void warmCompile(renderer, scene, camera)
   let dirty = true
@@ -186,6 +214,10 @@ export async function makeView(canvas) {
     // The fjord mesh spans a half circle. Face it into the reverse finish shot.
     dome.rotation.y = mode === 'result' && r.success ? Math.PI : 0
     dome.userData.seconds.value = time
+    // Upper-third film aim (same mid-run fix as freeride — not camera centre).
+    if (!evening) {
+      aimSolarIntoUpperFilm(camera, uniforms.solar.value, 0.78)
+    }
     sun.target.position.set(0.6 * x, height(s), -s - 6 + 5 * ease(s, EXIT, FINISH))
     sun.position.copy(sun.target.position).addScaledVector(direction, 46)
     uniforms.toySky.snowNormal.value.set(0, 1, slope(s)).normalize()

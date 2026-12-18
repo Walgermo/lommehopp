@@ -1,4 +1,6 @@
 import * as T from 'three/webgpu'
+import { hideSkyDomeAtmosphere } from './atmosphere-pass.js'
+import { primeDepthAttachment } from './metal-depth-stencil.js'
 
 /**
  * Shared planar Y≈0 reflection camera pass for pond / Fjordrush water.
@@ -56,7 +58,14 @@ export function makePlanarMirrorPass({
   getLimit,
   getInterval,
 }) {
-  const target = new T.RenderTarget(1, 1)
+  // Internal depth + samples=0. No explicit Float DepthTexture (Mac e9fe582 fog-void).
+  // Sky is hidden on first capture so depth allocates before skyDomeAtmosphere compiles.
+  const target = new T.RenderTarget(1, 1, {
+    depthBuffer: true,
+    stencilBuffer: false,
+    samples: 0,
+  })
+  target.texture.name = 'planarMirrorColour'
   const mirror = new T.PerspectiveCamera()
   const flip = new T.Vector3(-1, 1, 1)
   const clip = [new T.Plane(new T.Vector3(0, 1, 0), clipBias)]
@@ -128,6 +137,12 @@ export function makePlanarMirrorPass({
     try {
       renderer.clippingPlanes = clip
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
+      // Allocate depth format before any scene NodeMaterial pipeline builds (LOM-29).
+      if (typeof renderer.initRenderTarget === 'function') {
+        renderer.initRenderTarget(target)
+      }
+      hideSkyDomeAtmosphere(scene)
+      primeDepthAttachment(renderer, target)
       renderer.setRenderTarget(target)
       renderer.render(scene, mirror)
       captured = time

@@ -21,8 +21,8 @@ import {
 
 test('tierOpaqueBase matches pond SSR defaults', () => {
   assert.equal(tierOpaqueBase(0), 0)
-  assert.equal(tierOpaqueBase(1), 0.55)
-  assert.equal(tierOpaqueBase(2), 0.85)
+  assert.equal(tierOpaqueBase(1), 0.78)
+  assert.equal(tierOpaqueBase(2), 0.9)
 })
 
 test('opaqueScale stays within mild caps (no regression-hiding cuts)', () => {
@@ -129,14 +129,16 @@ test('opaque rebind holds matrices without a second render', () => {
     nearFar: new T.Vector2(),
   }
   assert.equal(pass.capture(renderer, camera, bind), true)
-  assert.equal(renderer.renderCalls, 1)
+  // Opaque colour + linear view-Z override (no DepthTexture).
+  assert.equal(renderer.renderCalls, 2)
+  assert.equal(bind.depth.value?.isDepthTexture, undefined)
   const vp = bind.viewProj.clone()
   assert.equal(pass.rebind(bind), true)
-  assert.equal(renderer.renderCalls, 1)
+  assert.equal(renderer.renderCalls, 2)
   assert.equal(opaqueSceneStats.reuses, 1)
   assert.ok(bind.viewProj.equals(vp))
   assert.equal(pass.captureOrReuse(renderer, camera, bind, { capture: false, reuse: true, scale: 0.5 }), 'reused')
-  assert.equal(renderer.renderCalls, 1)
+  assert.equal(renderer.renderCalls, 2)
   pass.dispose()
 })
 
@@ -171,13 +173,14 @@ test('createScheduledOpaqueReflection captures then reuses', () => {
   }
   const a = scheduled.update(renderer, camera, 1, bind, { weight: 1 })
   assert.equal(a.result, 'captured')
-  assert.equal(renderer.renderCalls, 1)
+  assert.equal(renderer.renderCalls, 2)
+  assert.equal(bind.depth.value?.isDepthTexture, undefined)
   const b = scheduled.update(renderer, camera, 1.01, bind, { weight: 1 })
   assert.equal(b.result, 'reused')
-  assert.equal(renderer.renderCalls, 1)
+  assert.equal(renderer.renderCalls, 2)
   scheduled.invalidate('weather')
   const c = scheduled.update(renderer, camera, 1.02, bind, { weight: 1 })
   assert.equal(c.result, 'captured')
-  assert.equal(renderer.renderCalls, 2)
+  assert.equal(renderer.renderCalls, 4)
   scheduled.dispose()
 })

@@ -218,7 +218,14 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     new T.SphereGeometry(5350, 48, 24),
     makeSkyDomeMaterial(skyUniforms, seconds),
   )
+  sky.name = 'skyDomeAtmosphereMesh'
   sky.renderOrder = -3
+  sky.castShadow = false
+  sky.receiveShadow = false
+  sky.frustumCulled = false
+  // Sky dome only: depthless capture + film/pond composite. Ridges stay in-scene.
+  sky.visible = false
+  dome.userData.skyDome = sky
   dome.add(sky)
   // Successive ridgelines with independent glacial folds, talus and snow cover.
   const rnd = rng(141),
@@ -244,7 +251,11 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     const strata = granite(values)
     const ridge = new T.Mesh(geo, makeCoastMaterial(skyUniforms, seconds, strata))
     // Draw the opaque mountains before shading the visible water.
+    ridge.name = 'coastAtmosphereMesh'
     ridge.renderOrder = 3
+    ridge.castShadow = false
+    ridge.receiveShadow = false
+    dome.userData.coast = ridge
     dome.add(ridge)
     const mirrored = new T.DataTexture(new Uint8Array((samples + 1) * rows * 4), samples + 1, rows)
     bakeReflection(geo, mirrored, sea)
@@ -254,7 +265,11 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     mirrored.needsUpdate = true
     const water = grid(1, 1, (i, j) => [(i - 0.5) * 8300, sea, -60 - j * 3900])
     const inlet = new T.Mesh(water, makeFjordMaterial(skyUniforms, seconds, mirrored))
+    inlet.name = 'fjordAtmosphereMesh'
     inlet.renderOrder = 5
+    inlet.castShadow = false
+    inlet.receiveShadow = false
+    dome.userData.fjord = inlet
     dome.add(inlet)
     return dome
   }
@@ -299,7 +314,11 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
       return [sin(a) * radius, y, -cos(a) * radius]
     })
     const layerU = uniform(layer)
-    dome.add(new T.Mesh(geo, makeSummitMaterial(skyUniforms, seconds, layerU)))
+    const summit = new T.Mesh(geo, makeSummitMaterial(skyUniforms, seconds, layerU))
+    summit.name = `summitAtmosphereMesh${layer}`
+    summit.castShadow = false
+    summit.receiveShadow = false
+    dome.add(summit)
   }
   return dome
 }

@@ -6,7 +6,7 @@ import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
 import { reference } from './scale.js'
 import { skies, tiers } from './graphics.js'
-import { makeSky } from './sky.js'
+import { makeSky, aimSolarIntoUpperFilm } from './sky.js'
 import { makeLens } from './lens.js'
 import { lowBranches } from './twigs.js'
 import { landingMesh } from './landing.js'
@@ -144,6 +144,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     const n = name === 'natt'
     sky.setNight(n, index)
     skyUniforms.weather.value.set(cloud, dusk, snow)
+    // Disc aim is updated each frame from the camera (see draw). Daylight keeps lighting.
+    if (!n) skyUniforms.solar.value.copy(skyUniforms.daylight.value)
     skyUniforms.toySky.capture()
     sun.color.setHex(light)
     sun.intensity = power
@@ -163,6 +165,43 @@ export async function makeScene(canvas, jump = false, mountain) {
   scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
   const alpine = terrain.endless && terrain.treeline === Infinity
   const dome = horizon(scene, mobile, skyUniforms, alpine),
+    // High-contrast mesh disc (cream-on-white washed out in lens bloom — Mac 1e982bf).
+    // Limb is dark shell; core is hot. depthTest off so mountains never eat it.
+    // Lens shutter punches a hard disc after gain as the primary mid-run read.
+    sunOrb = (() => {
+      const group = new T.Group()
+      group.name = 'solarDisc'
+      group.frustumCulled = false
+      const limbMat = new T.MeshBasicNodeMaterial({
+        color: 0x1a2233,
+        fog: false,
+        toneMapped: false,
+        depthTest: false,
+        depthWrite: false,
+      })
+      limbMat.name = 'solarDiscLimbMat'
+      const limb = new T.Mesh(new T.SphereGeometry(1, 24, 18), limbMat)
+      limb.name = 'solarDiscLimb'
+      limb.frustumCulled = false
+      limb.scale.setScalar(90)
+      limb.renderOrder = -2
+      const coreMat = new T.MeshBasicNodeMaterial({
+        color: 0xffe2a0,
+        fog: false,
+        toneMapped: false,
+        depthTest: false,
+        depthWrite: false,
+      })
+      coreMat.name = 'solarDiscCoreMat'
+      const core = new T.Mesh(new T.SphereGeometry(1, 24, 18), coreMat)
+      core.name = 'solarDiscCore'
+      core.frustumCulled = false
+      core.scale.setScalar(48)
+      core.renderOrder = -1
+      group.add(limb, core)
+      dome.add(group)
+      return group
+    })(),
     { parts, nx, ny, contactPoint, bed, syncBed, stream } = piste(scene, mobile, terrain, skyUniforms),
     caps = rockSnow(terrain),
     forest = scenery(scene, mobile, terrain, caps),
@@ -653,6 +692,14 @@ export async function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
+    // NDC-unproject into upper film; closer disc so angular size reads mid-run.
+    if (skyName !== 'natt') {
+      aimSolarIntoUpperFilm(camera, skyUniforms.solar.value, 0.78)
+      sunOrb.visible = true
+      sunOrb.position.copy(skyUniforms.solar.value).multiplyScalar(700)
+    } else {
+      sunOrb.visible = false
+    }
     contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
     // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.
     sun.target.position.copy(focus).add(new T.Vector3(0, -1.6, -16))
