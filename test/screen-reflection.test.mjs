@@ -60,7 +60,8 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
     nearFar: new T.Vector2(),
   }
   assert.equal(pass.capture(renderer, camera, bind), true)
-  // Opaque colour + linear view-Z override (no DepthTexture anywhere).
+  // Opaque colour + linear view-Z override. DepthTexture may attach for Z-buffering
+  // but materials must bind the packed colour view-Z, never the DepthTexture.
   assert.equal(renderer.renderCalls, 2)
   assert.equal(opaqueSceneStats.captures, 1)
   assert.equal(water.visible, true)
@@ -68,7 +69,6 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
   assert.ok(bind.depth.value)
   assert.equal(bind.depth.value.isDepthTexture, undefined)
   assert.ok(pass.target.width >= 1)
-  assert.equal(pass.target.depthTexture, null)
   pass.dispose()
 })
 

@@ -133,24 +133,28 @@ function scatterFragment(lightDir) {
   })()
 }
 
-const _solarAim = new T.Vector3()
+const _solarFwd = new T.Vector3()
+const _solarUp = new T.Vector3()
 
 /**
  * Place the readable solar disc in the upper third of the live film gate.
- * Camera-forward aim puts the disc at screen centre (slope/skier on mid-run) —
- * washed haze with no disc (Mac 2be634b fri-midrun). Unproject NDC (0, ndcY).
+ * NDC unproject still landed in washed mid-run haze (Mac 56a4d69). Lift along
+ * camera-up by a fraction of vertical half-FOV so the disc sits in open sky.
+ * @param {number} [lift=0.72] Fraction of tan(halfFovV) along camera up (0.55–0.85 → upper third).
  */
-export function aimSolarIntoUpperFilm(camera, solar, ndcY = 0.62) {
+export function aimSolarIntoUpperFilm(camera, solar, lift = 0.72) {
   if (!camera || !solar) return
-  _solarAim.set(0, ndcY, 0.35).unproject(camera)
-  solar.copy(_solarAim).sub(camera.position)
+  camera.getWorldDirection(_solarFwd)
+  _solarUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize()
+  const half = Math.tan(((camera.fov ?? 50) * Math.PI) / 360)
+  solar.copy(_solarFwd).addScaledVector(_solarUp, half * lift)
   if (solar.lengthSq() < 1e-10) {
-    camera.getWorldDirection(solar)
+    solar.copy(_solarFwd)
   } else {
     solar.normalize()
   }
-  if (solar.y < 0.05) {
-    solar.y = 0.05
+  if (solar.y < 0.06) {
+    solar.y = 0.06
     solar.normalize()
   }
 }

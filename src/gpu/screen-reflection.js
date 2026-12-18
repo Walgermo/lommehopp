@@ -163,23 +163,35 @@ export function screenReflectionSample({
  * cropped centre to the screen.
  */
 export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, getScale = () => 1 }) {
-  // Far-plane stand-in so warmCompile / pre-capture never bind a live depth map.
+  // Cleared view-Z stand-in (0 = background). Materials never sample a DepthTexture.
   const depthPlaceholder = new T.DataTexture(new Float32Array([0]), 1, 1, T.RedFormat, T.FloatType)
   depthPlaceholder.needsUpdate = true
   depthPlaceholder.name = 'opaqueSceneDepthPlaceholder'
 
-  // Colour + internal depth only — never attach a sampleable DepthTexture.
+  // Explicit Float depth attachments (initialized before draw) — auto DepthTexture
+  // can leave depthStencil.format undefined on Metal. Never sample these.
+  const colourDepth = new T.DepthTexture(1, 1)
+  colourDepth.type = T.FloatType
+  colourDepth.format = T.DepthFormat
+  colourDepth.name = 'opaqueSceneColourDepth'
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
+    depthTexture: colourDepth,
   })
   target.depthBuffer = true
   target.texture.name = 'opaqueSceneColour'
 
-  // Linear view-Z as ordinary colour. Own internal depth for the override pass.
+  // RGBA float — RedFormat has no alpha; NormalBlending (SrcAlpha) fails Metal validation
+  // on opaqueViewZPack (Mac 56a4d69). NoBlending + RGBA keeps the pack legal.
+  const packDepth = new T.DepthTexture(1, 1)
+  packDepth.type = T.FloatType
+  packDepth.format = T.DepthFormat
+  packDepth.name = 'opaqueSceneViewZDepth'
   const depthColor = new T.RenderTarget(1, 1, {
     type: T.FloatType,
-    format: T.RedFormat,
+    format: T.RGBAFormat,
     colorSpace: T.NoColorSpace,
+    depthTexture: packDepth,
     depthBuffer: true,
     stencilBuffer: false,
   })
@@ -188,8 +200,11 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   const depthMaterial = new T.NodeMaterial()
   depthMaterial.name = 'opaqueViewZPack'
   depthMaterial.fog = false
+  depthMaterial.transparent = false
+  depthMaterial.blending = T.NoBlending
   depthMaterial.depthTest = true
   depthMaterial.depthWrite = true
+  depthMaterial.toneMapped = false
   // Positive camera distance — matches clip.w comparisons in SSR / soft-occlude.
   depthMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
 
@@ -325,8 +340,10 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     hideForCapture()
     try {
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
+      // Allocate GPU depth formats before any NodeMaterial pipeline is built (LOM-29).
       if (typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
+        renderer.initRenderTarget(depthColor)
       }
       renderer.setRenderTarget(target)
       renderer.render(scene, pad)
@@ -368,6 +385,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     captureOrReuse,
     dispose() {
       target.dispose()
+      colourDepth.dispose()
+      packDepth.dispose()
       depthPlaceholder.dispose()
       depthColor.dispose()
       depthMaterial.dispose()

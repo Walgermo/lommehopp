@@ -114,9 +114,9 @@ function skyDomeFragment(sky, seconds) {
       c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
       c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
       c.assign(skyGrade(c, d, f, weather))
-      // Lighting corona stays on daylight; the readable disc rides `solar` (aimed into
-      // the upper film third). Additive-on-white haze washes out — punch a dark limb
-      // then a hot core so mid-run still shows a disc (Mac 2be634b: haze only).
+      // Corona on daylight; readable disc on `solar`. Additive-on-white failed mid-run
+      // (Mac 56a4d69) — replace a dark limb then a hard warm core so the circle reads
+      // through clear-day bloom (mesh disc in scene.js is the primary silhouette).
       const clear = float(1).sub(weather.x)
       const sunMu = clamp(dot(d, solar), -1, 1)
       c.addAssign(
@@ -132,27 +132,19 @@ function skyDomeFragment(sky, seconds) {
       c.addAssign(
         clear
           .mul(vec3(1, 0.86, 0.58))
-          .mul(phaseHG(sunMu, float(0.9)).mul(0.045).add(phaseHG(sunMu, float(0.97)).mul(0.02))),
+          .mul(phaseHG(sunMu, float(0.9)).mul(0.04).add(phaseHG(sunMu, float(0.97)).mul(0.018))),
       )
-      // Darken a ring so the core contrasts against clear-day white sky.
-      c.mulAssign(float(1).sub(clear.mul(0.62).mul(sunDisk(d, solar, float(0.06), px))))
-      c.addAssign(
-        pow(clear, 2)
-          .mul(vec3(255, 220, 140))
-          .mul(sunDisk(d, solar, float(0.028), px))
-          .mul(float(1).sub(wisps.mul(0.12))),
-      )
+      const limb = sunDisk(d, solar, float(0.07), px)
+      const core = sunDisk(d, solar, float(0.032), px)
+      const limbW = max(limb.x, max(limb.y, limb.z)).mul(clear)
+      const coreW = max(core.x, max(core.y, core.z)).mul(clear)
+      c.assign(mix(c, c.mul(vec3(0.22, 0.28, 0.38)), limbW.mul(0.92)))
+      c.assign(mix(c, vec3(1.2, 1.05, 0.78), coreW))
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(40, 30, 16))
-          .mul(sunDisk(d, solar, float(0.1), px))
-          .mul(float(1).sub(wisps.mul(0.28))),
-      )
-      c.addAssign(
-        pow(clear, 3)
-          .mul(vec3(90, 70, 42))
-          .mul(sunDisk(d, solar, max(radii.x.mul(10), float(0.045)), px))
-          .mul(float(1).sub(wisps.mul(0.4))),
+          .mul(vec3(55, 42, 24))
+          .mul(sunDisk(d, solar, max(radii.x.mul(8), float(0.05)), px))
+          .mul(float(1).sub(wisps.mul(0.35))),
       )
     }).Else(() => {
       c.assign(vec3(0.0018, 0.004, 0.014).add(vec3(0.024, 0.073, 0.194).mul(float(1).sub(exp(energy.mul(-0.61))))))
