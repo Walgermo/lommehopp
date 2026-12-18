@@ -1,0 +1,153 @@
+{
+  "when": "2026-12-18T19:43:45.711Z",
+  "host": "Apple M5 Pro",
+  "tip": "main@f7822ab (SSR default from #9 @8956a7e)",
+  "note": "SSR is default for kvalitet/ultra (tier>0). Planar mirror camera is not used on that path. A/B is default SSR vs ?mirror=off (and lav/ytelse has no SSR).",
+  "scene": "pond-ready",
+  "modes": {
+    "ssr-default-kvalitet": {
+      "query": "renderer=webgl&grafikk=kvalitet",
+      "backend": "webgl",
+      "frame": {
+        "n": 24,
+        "median": 16.699999999999818,
+        "p95": 16.800000000000182
+      },
+      "mirror": {
+        "attempts": 0,
+        "renders": 0,
+        "skippedWeight": 0,
+        "skippedThrottle": 0,
+        "lastRtWidth": 0,
+        "lastRtHeight": 0
+      },
+      "pass": {
+        "simMs": 0,
+        "mirrorMs": 0,
+        "opaqueMs": 293.50000001490116,
+        "pictureMs": 26.900000005960464,
+        "frames": 40
+      },
+      "passPerFrameMs": {
+        "sim": 0,
+        "mirror": 0,
+        "opaque": 7.337500000372529,
+        "picture": 0.6725000001490116
+      },
+      "ssr": {
+        "opaqueStats": {
+          "captures": 40
+        }
+      },
+      "errors": []
+    },
+    "ssr-default-ultra": {
+      "query": "renderer=webgl&grafikk=ultra",
+      "backend": "webgl",
+      "frame": {
+        "n": 24,
+        "median": 16.699999999999818,
+        "p95": 16.700000000000273
+      },
+      "mirror": {
+        "attempts": 0,
+        "renders": 0,
+        "skippedWeight": 0,
+        "skippedThrottle": 0,
+        "lastRtWidth": 0,
+        "lastRtHeight": 0
+      },
+      "pass": {
+        "simMs": 0,
+        "mirrorMs": 0,
+        "opaqueMs": 270.99999998509884,
+        "pictureMs": 32.19999994337559,
+        "frames": 40
+      },
+      "passPerFrameMs": {
+        "sim": 0,
+        "mirror": 0,
+        "opaque": 6.774999999627471,
+        "picture": 0.8049999985843896
+      },
+      "ssr": {
+        "opaqueStats": {
+          "captures": 40
+        }
+      },
+      "errors": []
+    },
+    "lav-no-ssr": {
+      "query": "renderer=webgl&grafikk=ytelse",
+      "backend": "webgl",
+      "frame": {
+        "n": 24,
+        "median": 16.699999999999818,
+        "p95": 16.700000000000273
+      },
+      "mirror": {
+        "attempts": 39,
+        "renders": 0,
+        "skippedWeight": 39,
+        "skippedThrottle": 0,
+        "lastRtWidth": 0,
+        "lastRtHeight": 0
+      },
+      "pass": {
+        "simMs": 0.10000000894069672,
+        "mirrorMs": 1.800000011920929,
+        "opaqueMs": 0,
+        "pictureMs": 579.1999999731779,
+        "frames": 39
+      },
+      "passPerFrameMs": {
+        "sim": 0.002564102793351198,
+        "mirror": 0.046153846459511,
+        "opaque": 0,
+        "picture": 14.851282050594305
+      },
+      "ssr": {
+        "opaqueStats": {
+          "captures": 0
+        }
+      },
+      "errors": []
+    },
+    "mirror-off": {
+      "query": "renderer=webgl&grafikk=kvalitet&mirror=off",
+      "backend": "webgl",
+      "frame": {
+        "n": 24,
+        "median": 16.699999999999818,
+        "p95": 16.700000000000273
+      },
+      "mirror": {
+        "attempts": 40,
+        "renders": 0,
+        "skippedWeight": 40,
+        "skippedThrottle": 0,
+        "lastRtWidth": 0,
+        "lastRtHeight": 0
+      },
+      "pass": {
+        "simMs": 0.10000000894069672,
+        "mirrorMs": 1.800000011920929,
+        "opaqueMs": 0,
+        "pictureMs": 295.5000000298023,
+        "frames": 40
+      },
+      "passPerFrameMs": {
+        "sim": 0.0025000002235174177,
+        "mirror": 0.04500000029802322,
+        "opaque": 0,
+        "picture": 7.387500000745058
+      },
+      "ssr": {
+        "opaqueStats": {
+          "captures": 0
+        }
+      },
+      "errors": []
+    }
+  }
+}
