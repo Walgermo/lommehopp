@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 
 // One short knitted tail behind the collar. Bend along its length so that the
 // knot stays fixed to the neck through turns, landings and replay seeks.

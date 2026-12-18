@@ -1,4 +1,4 @@
-import { Vector3 } from 'three'
+import { Vector3 } from 'three/webgpu'
 import data from '../../rig-data.json' with { type: 'json' }
 import { physicsRig } from '../rig.js'
 import { collision, fallPose, simulateFall } from '../fall.js'

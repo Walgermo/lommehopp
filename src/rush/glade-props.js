@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { roofLine } from './bridge.js'
 import { rng } from '../alpine.js'
 

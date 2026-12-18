@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { frozenLight } from './snow-light.js'
 import { inletBuoys } from './inlets.js'
 import noise from '../noise.glsl?raw'

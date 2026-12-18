@@ -1,5 +1,5 @@
 import { looseObjects, scatter } from './loose.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { rng } from './alpine.js'
 const { sin, cos, PI } = Math
 const v = (...xyz) => new T.Vector3(...xyz)

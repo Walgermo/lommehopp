@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { duration, settleTicks } from './spill.js'
 import { frozenLight } from './snow-light.js'
 const { sin, cos, PI, min, max, hypot } = Math

@@ -1,5 +1,5 @@
 import { looseObjects, scatter } from '../loose.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import noise from '../noise.glsl?raw'
 import { rng } from '../alpine.js'
 import { forestKit } from '../forest.js'

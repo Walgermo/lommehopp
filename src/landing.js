@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { clamp } from './physics.js'
 
 // Replace only the rows around the fall. Matching both boundary rows

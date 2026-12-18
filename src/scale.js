@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { height, METRE, slope } from './physics.js'
 import { rng } from './alpine.js'
 

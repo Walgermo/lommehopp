@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { snowField } from './sluff-sound.js'
 import { simulateSlide } from './sluff.js'
 import { clamp } from './physics.js'

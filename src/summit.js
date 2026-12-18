@@ -1,5 +1,5 @@
 import { flutter } from './cloth.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
 // A small route marker and wind pennant at the cairn. No start gate.
 export function summit(scene, m) {
   const cairn = new T.Group()

@@ -1,30 +1,16 @@
-import * as WebGPUThree from 'three/webgpu'
-import * as WebGLThree from 'three/webgpu'
+import { WebGPURenderer, PCFShadowMap } from 'three/webgpu'
 import { preferWebGPU, rendererPreference, webgpuAvailable } from './detect.js'
 
 /**
- * Create the game renderer. Prefers Three.js WebGPURenderer (WebGPU backend,
- * with automatic WebGL2 backend when the device lacks WebGPU). Falls back to
- * classic WebGLRenderer when forced via ?renderer=webgl or when init fails.
+ * Create the game renderer via Three.js WebGPURenderer (official migration path).
  *
- * Callers that use ShaderMaterial / onBeforeCompile must either:
- * - run on the legacy (`api: 'webgl'`) path, or
- * - supply NodeMaterial / TSL equivalents for the WebGPU path.
+ * Prefers the WebGPU backend when available. Uses the WebGL 2 backend when
+ * WebGPU is missing or when `?renderer=webgl` / `forceWebGL` is set.
+ * Custom ShaderMaterial and onBeforeCompile are not supported — use node
+ * materials / TSL.
  *
  * @param {HTMLCanvasElement} canvas
  * @param {object} [options]
- * @param {boolean} [options.antialias]
- * @param {boolean} [options.alpha]
- * @param {string} [options.powerPreference]
- * @param {boolean} [options.forceWebGL] Force WebGPURenderer's WebGL2 backend
- * @returns {Promise<{
- *   renderer: import('three').WebGLRenderer | import('three/webgpu').WebGPURenderer,
- *   api: 'webgpu' | 'webgl',
- *   backend: 'webgpu' | 'webgl',
- *   three: typeof WebGPUThree | typeof WebGLThree,
- *   preference: string,
- *   dispose: () => void,
- * }>}
  */
 export async function createGameRenderer(canvas, options = {}) {
   const preference = rendererPreference()
@@ -32,63 +18,45 @@ export async function createGameRenderer(canvas, options = {}) {
     antialias = true,
     alpha = false,
     powerPreference = 'high-performance',
-    forceWebGL = false,
+    forceWebGL: forceWebGLOption = false,
   } = options
 
-  const useWebGPU = forceWebGL ? false : await preferWebGPU()
+  const wantWebGPU =
+    !forceWebGLOption && (preference === 'webgpu' || (preference === 'auto' && (await preferWebGPU())))
+  const forceWebGL = forceWebGLOption || preference === 'webgl' || !wantWebGPU
 
-  if (useWebGPU) {
-    try {
-      const renderer = new WebGPUThree.WebGPURenderer({
-        canvas,
-        antialias,
-        alpha,
-        powerPreference,
-        forceWebGL: false,
-      })
-      await renderer.init()
-      const backend = renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl'
-      // Expose which path booted for HUD / benchmarks.
-      canvas.dataset.rendererApi = 'webgpu'
-      canvas.dataset.rendererBackend = backend
-      return {
-        renderer,
-        api: 'webgpu',
-        backend,
-        three: WebGPUThree,
-        preference,
-        dispose() {
-          renderer.dispose()
-        },
-      }
-    } catch (error) {
-      console.warn('[lommehopp] WebGPURenderer init failed; using WebGLRenderer', error)
-    }
-  }
-
-  const renderer = new WebGLThree.WebGLRenderer({
+  const renderer = new WebGPURenderer({
     canvas,
     antialias,
     alpha,
     powerPreference,
+    forceWebGL,
   })
-  canvas.dataset.rendererApi = 'webgl'
-  canvas.dataset.rendererBackend = 'webgl'
+  await renderer.init()
+
+  const backend = renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl'
+  canvas.dataset.rendererApi = 'webgpu'
+  canvas.dataset.rendererBackend = backend
+  canvas.dataset.rendererPreference = preference
+
   return {
     renderer,
-    api: 'webgl',
-    backend: 'webgl',
-    three: WebGLThree,
+    api: 'webgpu',
+    backend,
     preference,
+    forceWebGL,
     dispose() {
       renderer.dispose()
     },
   }
 }
 
+export { PCFShadowMap }
+
 export async function describeRenderer() {
   return {
     preference: rendererPreference(),
     webgpu: await webgpuAvailable(),
+    prefer: await preferWebGPU(),
   }
 }

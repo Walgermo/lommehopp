@@ -1,6 +1,6 @@
 import { exchange, simulateSlide } from './sluff.js'
 import { surface } from './contact.js'
-import { Vector3, Quaternion, Matrix4 } from 'three'
+import { Vector3, Quaternion, Matrix4 } from 'three/webgpu'
 import * as meadow from './physics.js'
 import { clamp } from './physics.js'
 const V = (...x) => new Vector3(...x)

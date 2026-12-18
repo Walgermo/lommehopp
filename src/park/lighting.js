@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { height, length } from './physics.js'
 
 // Fixed towers, two overlapping pools of live light. Interpolate by distance

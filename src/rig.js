@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 
 export function makeRig(template) {
   const root = template.clone()

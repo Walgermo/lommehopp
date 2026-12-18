@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { horizon } from '../alpine.js'
 import { makeSky } from '../sky.js'
 import oldTracks from '../old-tracks.glsl?raw'

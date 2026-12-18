@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { grindEnergy } from './workbench.js'
 import { contacts } from './snow-bed.js'
 import { rockGlideAt } from './joints.js'

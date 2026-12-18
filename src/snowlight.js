@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 
 // Quadrature over the illuminated snow. The centre and four off-axis rays
 // represent the hot spot and its skirt, even when the centre misses a lip.

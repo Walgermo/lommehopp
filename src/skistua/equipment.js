@@ -1,6 +1,6 @@
 import { createScarf } from './scarf.js'
 import { t as tr } from '../i18n.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 const options = (label, ...choices) => ({ label, choices })
 export const parts = {

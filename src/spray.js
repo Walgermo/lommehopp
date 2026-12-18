@@ -1,6 +1,6 @@
 import { slideAt } from './finish.js'
 import { granules } from './granules.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { rng } from './alpine.js'
 import { snowLight } from './snowlight.js'
 import scattering from './snowlight.glsl?raw'

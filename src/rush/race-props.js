@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { latheFinish } from './craft.js'
 import { armAngle, armRadius, buoyOffset, buoyRadius, hubRadius } from './sections.js'
 

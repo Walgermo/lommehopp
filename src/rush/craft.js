@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { reflectToy } from '../toy-reflection.js'
 import noise from '../noise.glsl?raw'
 

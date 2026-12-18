@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { drift, spectrum, strength } from './waves.js'
 import waterSurface from './water.glsl?raw'
 import noise from '../noise.glsl?raw'
