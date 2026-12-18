@@ -21,12 +21,13 @@ import {
 import { snowField } from './sluff-sound.js'
 import { simulateSlide } from './sluff.js'
 import { clamp as clampNum } from './physics.js'
+import { softPointDisc } from './gpu/point-soft.js'
 const { sin: msin, abs, max: mmax } = Math
 function hash(i) {
   const v = msin(i * 13.178) * 41732.4
   return v - Math.floor(v)
 }
-export function powderClouds(scene, terrain, sky) {
+export function powderClouds(scene, terrain, sky, { softPoints = false } = {}) {
   const capacity = 450,
     geo = new T.BufferGeometry()
   const pos = new T.BufferAttribute(new Float32Array(capacity * 3), 3)
@@ -64,8 +65,8 @@ export function powderClouds(scene, terrain, sky) {
     mix(vec3(0.78, 0.88, 1), vec3(0.09, 0.16, 0.34), max(night, weather.y.negate().mul(0.56))),
   )()
   mat.opacityNode = Fn(() => {
-    // gap: gl_PointCoord soft disc — approximate with age/opacity channel only
-    return v.x.mul(0.55)
+    const alpha = v.x.mul(0.55)
+    return softPoints ? alpha.mul(softPointDisc()) : alpha
   })()
 
   const cloud = new T.Points(geo, mat)

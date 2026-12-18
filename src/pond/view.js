@@ -99,7 +99,7 @@ export async function makeView(canvas) {
   const index = tiers.indexOf(prefs.get('grafikk') || storage.getItem('graphics'))
   const tier = index < 0 ? (mobile ? 0 : 1) : index
   const low = mobile || tier === 0
-  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  const { renderer, backend } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
   const scene = new T.Scene()
@@ -133,7 +133,7 @@ export async function makeView(canvas) {
   sun.shadow.radius = 2
   scene.add(sun, sun.target, new T.HemisphereLight(ambient, bounce, fill))
 
-  const options = { renderer, camera, sky, sun, mobile, tier, reduced }
+  const options = { renderer, camera, sky, sun, mobile, tier, reduced, softPoints: backend === 'webgl' }
   const rider = createJumper(uniforms, { obstacles: [] })
   scene.add(rider.root)
   const arena = createArena(scene, options)

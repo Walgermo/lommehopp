@@ -36,11 +36,13 @@ export async function makeScene(canvas, jump = false, mountain) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const mobile =
     matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 570 || innerWidth < 760
-  const { renderer } = await createGameRenderer(canvas, {
+  const { renderer, backend } = await createGameRenderer(canvas, {
     antialias: true,
     alpha: false,
     powerPreference: 'high-performance',
   })
+  // Soft point discs need gl_PointCoord (WebGL backend). Native WebGPU points are 1px.
+  const softPoints = backend === 'webgl'
   const lens = makeLens(renderer, mobile, terrain)
   const settings = {
     camera: readCamera(),
@@ -163,7 +165,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     flags = mountain ? summit(scene, mountain) : jump ? stadium(scene) : raceKit(scene)
   const scaleProps = jump || mountain ? null : reference(scene)
   const crystals = edgeCamera(scene, terrain)
-  const drift = powderClouds(scene, terrain, skyUniforms)
+  const drift = powderClouds(scene, terrain, skyUniforms, { softPoints })
   const jumper = createJumper(skyUniforms, terrain)
   scene.add(jumper.root)
   const gondola = jump ? null : createDrop(scene)
@@ -181,6 +183,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       skyUniforms.weather,
       skyUniforms.quality,
       caps,
+      { softPoints },
     ),
     target = new T.Vector3()
   function resize() {
