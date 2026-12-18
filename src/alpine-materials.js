@@ -134,24 +134,24 @@ function skyDomeFragment(sky, seconds) {
           .mul(vec3(1, 0.86, 0.58))
           .mul(phaseHG(sunMu, float(0.9)).mul(0.045).add(phaseHG(sunMu, float(0.97)).mul(0.02))),
       )
-      // Hard core first so mid-run frames catch a distinct Vintersol, not blown glare.
+      // Large hard core — mid-run downhill FOV only catches a few degrees of sky.
       c.addAssign(
         pow(clear, 2)
-          .mul(vec3(190, 155, 95))
-          .mul(sunDisk(d, solar, float(0.016), px))
-          .mul(float(1).sub(wisps.mul(0.2))),
+          .mul(vec3(220, 175, 105))
+          .mul(sunDisk(d, solar, float(0.022), px))
+          .mul(float(1).sub(wisps.mul(0.15))),
       )
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(22, 17, 10))
-          .mul(sunDisk(d, solar, float(0.07), px))
-          .mul(float(1).sub(wisps.mul(0.35))),
+          .mul(vec3(28, 22, 12))
+          .mul(sunDisk(d, solar, float(0.09), px))
+          .mul(float(1).sub(wisps.mul(0.3))),
       )
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(58, 48, 32))
-          .mul(sunDisk(d, solar, max(radii.x.mul(7), float(0.03)), px))
-          .mul(float(1).sub(wisps.mul(0.5))),
+          .mul(vec3(70, 55, 36))
+          .mul(sunDisk(d, solar, max(radii.x.mul(9), float(0.04)), px))
+          .mul(float(1).sub(wisps.mul(0.45))),
       )
     }).Else(() => {
       c.assign(vec3(0.0018, 0.004, 0.014).add(vec3(0.024, 0.073, 0.194).mul(float(1).sub(exp(energy.mul(-0.61))))))

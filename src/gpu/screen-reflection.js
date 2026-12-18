@@ -158,25 +158,44 @@ export function screenReflectionSample({
  * Opaque colour+depth capture with a guard band so SSR rays that bend slightly
  * out of the final frame still hit banks. Callers composite water into the same
  * RT with the pad camera, then blit the cropped centre to the screen.
+ *
+ * Metal LOM-29: scene materials never sample the DepthTexture. After each opaque
+ * draw we pack raw depth into a colour R32F target; water/SSR bind that instead.
+ * Sampling DepthTexture from a Discard NodeMaterial was leaving
+ * depthStencil.format undefined on Mac (NodeMaterial_359).
  */
 export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, getScale = () => 1 }) {
-  // Float depth — UnsignedInt DepthTexture can leave depthStencil.format undefined
-  // when a material samples it before the backend allocates the GPU format (LOM-29).
   const depthTexture = new T.DepthTexture(1, 1)
   depthTexture.type = T.FloatType
   depthTexture.format = T.DepthFormat
   depthTexture.name = 'opaqueSceneDepth'
-  // Far-plane colour stand-in while GPU depth format is missing / being resized.
-  // Sampling a destroyed DepthTexture mid-resize is what leaves one NodeMaterial
-  // depthStencil.format undefined on Metal after a clean c404102 tip (f27a8c9).
+
+  // Far-plane stand-in so warmCompile / pre-capture never bind a DepthTexture.
   const depthPlaceholder = new T.DataTexture(new Float32Array([1]), 1, 1, T.RedFormat, T.FloatType)
   depthPlaceholder.needsUpdate = true
   depthPlaceholder.name = 'opaqueSceneDepthPlaceholder'
+
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthTexture,
   })
   target.depthBuffer = true
+
+  // Packed depth as a regular colour texture — safe for water NodeMaterials on Metal.
+  const depthColor = new T.RenderTarget(1, 1, {
+    type: T.FloatType,
+    format: T.RedFormat,
+    colorSpace: T.NoColorSpace,
+    depthBuffer: false,
+    stencilBuffer: false,
+  })
+  depthColor.texture.name = 'opaqueSceneDepthColor'
+
+  const packDepthMap = texture(depthPlaceholder)
+  const packQuad = makeShaderQuad({
+    fragmentNode: Fn(() => vec4(packDepthMap.sample(uv()).x, 0, 0, 1))(),
+  })
+
   const pad = new T.PerspectiveCamera()
   const size = new T.Vector2()
   const viewProj = new T.Matrix4()
@@ -185,22 +204,12 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   let lastH = 0
   let lastGuard = 0
   let hasCapture = false
-  let depthReady = false
+  let depthPacked = false
   const hidden = []
 
-  function gpuDepthFormatReady(renderer) {
-    // Mock / WebGL renderers have no WebGPU backend — trust depthReady after a capture.
-    if (!renderer?.backend?.get) return depthReady
-    try {
-      return Boolean(renderer.backend.get(depthTexture)?.format)
-    } catch {
-      return false
-    }
-  }
-
-  function bindDepthOrPlaceholder(bind, renderer) {
+  function bindPackedDepth(bind) {
     if (!bind?.depth) return
-    bind.depth.value = depthReady && gpuDepthFormatReady(renderer) ? depthTexture : depthPlaceholder
+    bind.depth.value = depthPacked ? depthColor.texture : depthPlaceholder
   }
 
   function syncPad(camera, guard) {
@@ -232,13 +241,25 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     lastGuard = guard
   }
 
+  function packDepth(renderer) {
+    packDepthMap.value = depthTexture
+    if (depthColor.width !== lastW || depthColor.height !== lastH) {
+      depthColor.setSize(lastW, lastH)
+    }
+    const prev = renderer.getRenderTarget()
+    renderer.setRenderTarget(depthColor)
+    packQuad.render(renderer)
+    renderer.setRenderTarget(prev)
+    depthPacked = true
+  }
+
   /** Hold last colour/depth + viewProj (no scene redraw). */
-  function rebind(bind, renderer) {
-    if (!hasCapture || !bind || !depthReady || !gpuDepthFormatReady(renderer)) return false
+  function rebind(bind) {
+    if (!hasCapture || !bind || !depthPacked) return false
     if (bind.viewProj) bind.viewProj.copy(viewProj)
     if (bind.nearFar) bind.nearFar.copy(nearFar)
     if (bind.colour) bind.colour.value = target.texture
-    bindDepthOrPlaceholder(bind, renderer)
+    bindPackedDepth(bind)
     opaqueSceneStats.reuses++
     return true
   }
@@ -257,9 +278,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     const w = Math.max(1, Math.round(size.x * scale * (1 + 2 * guard)))
     const h = Math.max(1, Math.round(size.y * scale * (1 + 2 * guard)))
     if (w !== lastW || h !== lastH) {
-      // Drop DepthTexture from materials BEFORE setSize destroys its GPU format.
-      depthReady = false
-      bindDepthOrPlaceholder(bind, renderer)
+      depthPacked = false
+      bindPackedDepth(bind)
       target.setSize(w, h)
       lastW = w
       lastH = h
@@ -269,9 +289,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     bind.viewProj.copy(viewProj)
     bind.nearFar.set(pad.near, pad.far)
     if (bind.colour) bind.colour.value = target.texture
-    // Keep material on the non-Depth placeholder until GPU depth format exists —
-    // binding DepthTexture early is what triggers depthStencil.format undefined.
-    bindDepthOrPlaceholder(bind, renderer)
+    // Materials stay on the colour placeholder until packDepth finishes.
+    bindPackedDepth(bind)
 
     const prev = renderer.getRenderTarget()
     const shadows = renderer.shadowMap?.autoUpdate
@@ -283,16 +302,14 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     }
     try {
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
-      if (!depthReady && typeof renderer.initRenderTarget === 'function') {
+      if (typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
       }
       renderer.setRenderTarget(target)
       renderer.render(scene, pad)
       hasCapture = true
-      // A completed RT render allocates depth; only demote if WebGPU reports no format.
-      depthReady = true
-      if (renderer?.backend?.get && !gpuDepthFormatReady(renderer)) depthReady = false
-      bindDepthOrPlaceholder(bind, renderer)
+      packDepth(renderer)
+      bindPackedDepth(bind)
       opaqueSceneStats.captures++
       return true
     } finally {
@@ -310,7 +327,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   function captureOrReuse(renderer, camera, bind, decision) {
     if (!decision || !(decision.scale > 0)) return false
     if (decision.reuse && !decision.capture && hasCapture) {
-      return rebind(bind, renderer) ? 'reused' : false
+      return rebind(bind) ? 'reused' : false
     }
     return capture(renderer, camera, bind) ? 'captured' : false
   }
@@ -331,8 +348,10 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
       target.dispose()
       depthTexture.dispose()
       depthPlaceholder.dispose()
+      depthColor.dispose()
+      packQuad.dispose()
       hasCapture = false
-      depthReady = false
+      depthPacked = false
     },
   }
 }

@@ -57,9 +57,10 @@ import {
 } from '../gpu/optics.js'
 import { timePass } from '../gpu/pass-timing.js'
 
-// Overhang banks slightly so the water↔snow cut isn't a hard vertical seam.
-const width = 2 * (HALF_WIDTH + 0.55)
-const length = EXIT - ENTRY
+// Overhang banks + ENTRY/EXIT lips so lobby/approach don't show a hard water clip.
+const width = 2 * (HALF_WIDTH + 0.85)
+const lengthPad = 1.1
+const length = EXIT - ENTRY + 2 * lengthPad
 
 // Swash's separation of moving water, foam density and optical detail works
 // here on a much smaller, fixed bed. Linearized shallow water with constant
@@ -79,7 +80,8 @@ function waveField(resolution) {
   const dx = (cols - 1) / width
   function disturb(x, s, radius, force, froth) {
     const u = (x + width / 2) * dx
-    const v = (s - ENTRY) * resolution
+    // Plane starts at ENTRY - lengthPad; keep wake cells aligned with world s.
+    const v = (s - (ENTRY - lengthPad)) * resolution
     const r = radius * resolution
     const x0 = Math.max(1, Math.floor(u - r))
     const x1 = Math.min(cols - 2, Math.ceil(u + r))
@@ -389,9 +391,9 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(1.85)))
     col.addAssign(vec3(0.015, 0.098, 0.095).mul(max(0, point.y.mul(4))))
 
-    const shore = float(1).sub(smoothstep(0, float(0.32).add(wave.x.mul(0.28)), edge))
+    const shore = float(1).sub(smoothstep(0, float(0.55).add(wave.x.mul(0.35)), edge))
     const density = wake.a
-      .add(shore.mul(0.62))
+      .add(shore.mul(0.85))
       .add(ripple.mul(float(0.1).add(float(0.42).mul(float(1).sub(smoothstep(0.48, 0.62, radius))))))
       .toVar()
     const drift = p.mul(0.37).add(wave.mul(0.06)).add(chop.mul(0.019)).add(wind.mul(0.24))
@@ -407,11 +409,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     col.assign(mix(col, vec3(0.82, 0.94, 1).mul(float(0.93).add(fine.y.mul(0.32)).sub(bubbles.mul(0.2))), froth))
     col.assign(mix(col, vec3(0.46, 0.65, 0.81), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000025)))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
-    // Soft shore alpha into banks — stronger than f27a8c9 so the white lip seam eases,
-    // but not so low mid-pool that finish water clips flat again.
-    const shoreFade = smoothstep(float(-0.32), float(0.48), edge)
-    const alpha = mix(float(0.8).sub(clear.mul(0.6)), float(1), max(fresnel.mul(0.65), froth))
-      .mul(mix(float(0.34), float(1), shoreFade))
+    // Aggressive shore alpha so ENTRY/EXIT lips + side banks blend into snow from lobby
+    // (Mac bad840a: hard straight clip + mid-pool seam). Keep mid-pool opaque for SSR.
+    const shoreFade = smoothstep(float(-0.55), float(0.72), edge)
+    const alpha = mix(float(0.82).sub(clear.mul(0.55)), float(1), max(fresnel.mul(0.65), froth))
+      .mul(mix(float(0.12), float(1), shoreFade))
       .mul(occlude)
     If(alpha.lessThan(0.02), () => {
       Discard()
@@ -472,7 +474,13 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   let field = null
   if (useGpu) {
     try {
-      field = createWaveFieldGPU(renderer, { cols, rows, resolution, width, entry: ENTRY })
+      field = createWaveFieldGPU(renderer, {
+        cols,
+        rows,
+        resolution,
+        width,
+        entry: ENTRY - lengthPad,
+      })
     } catch (error) {
       console.warn('[lommehopp] WebGPU wave field unavailable; using CPU', error)
     }
@@ -521,6 +529,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   }
   const geometry = new T.PlaneGeometry(width, length, field.cols - 1, field.rows - 1)
   geometry.rotateX(-Math.PI / 2)
+  // Plane is longer than ENTRY…EXIT by lengthPad on each end; keep the pool centred.
   geometry.translate(0, 0, -(ENTRY + EXIT) / 2)
   const surface = new T.Mesh(geometry, buildWaterMaterial(uniforms, { reflection }))
   surface.name = 'pondWater'

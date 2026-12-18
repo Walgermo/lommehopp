@@ -144,14 +144,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     const n = name === 'natt'
     sky.setNight(n, index)
     skyUniforms.weather.value.set(cloud, dusk, snow)
-    if (!n && name === 'sol') {
-      // Mid-run looks downhill (−Z) with a downward tilt; sky.json Vintersol sits
-      // ~37° off azimuth so the disc clips beside/above the film. Aim solar into
-      // the open forward sky while daylight keeps the light/shadow direction.
-      skyUniforms.solar.value.set(-0.16, 0.34, -0.93).normalize()
-    } else if (!n) {
-      skyUniforms.solar.value.copy(skyUniforms.daylight.value)
-    }
+    // Disc aim is updated each frame from the camera (see draw). Daylight keeps lighting.
+    if (!n) skyUniforms.solar.value.copy(skyUniforms.daylight.value)
     skyUniforms.toySky.capture()
     sun.color.setHex(light)
     sun.intensity = power
@@ -661,6 +655,13 @@ export async function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
+    // Keep Vintersol disc inside the live film gate: static sky.json / forward aims
+    // clip above downhill FOV (Mac bad840a). Lift camera forward into the upper third.
+    if (skyName !== 'natt') {
+      camera.getWorldDirection(skyUniforms.solar.value)
+      skyUniforms.solar.value.y = Math.max(0.1, Math.min(0.28, skyUniforms.solar.value.y + 0.16))
+      skyUniforms.solar.value.normalize()
+    }
     contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
     // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.
     sun.target.position.copy(focus).add(new T.Vector3(0, -1.6, -16))

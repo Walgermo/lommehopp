@@ -133,14 +133,12 @@ export async function makeView(canvas) {
   setNight(skyName === 'natt', skyIndex)
   uniforms.quality.value = tier
   uniforms.weather.value.set(cloud, dusk, snow)
-  // Evening: custom low disc. Clear-day: keep sky.json daylight for lighting and aim
-  // solar into the valley skim FOV so lobby/approach still catch a readable disc.
+  // Evening: custom low disc. Clear-day lighting from sky.json; solar is re-aimed
+  // each frame from the camera so lobby + skim FOVs both catch a readable disc.
   if (evening) {
     uniforms.daylight.value.set(-0.4, 0.64, -0.67).normalize()
-    uniforms.solar.value.copy(uniforms.daylight.value)
-  } else {
-    uniforms.solar.value.set(-0.2, 0.3, -0.93).normalize()
   }
+  uniforms.solar.value.copy(uniforms.daylight.value)
   uniforms.toySky.capture()
   const direction = uniforms.daylight.value
   const dome = horizon(scene, low, uniforms, true)
@@ -212,6 +210,12 @@ export async function makeView(canvas) {
     // The fjord mesh spans a half circle. Face it into the reverse finish shot.
     dome.rotation.y = mode === 'result' && r.success ? Math.PI : 0
     dome.userData.seconds.value = time
+    // Keep the disc inside the live film gate (same mid-run fix as freeride).
+    if (!evening) {
+      camera.getWorldDirection(uniforms.solar.value)
+      uniforms.solar.value.y = Math.max(0.1, Math.min(0.28, uniforms.solar.value.y + 0.16))
+      uniforms.solar.value.normalize()
+    }
     sun.target.position.set(0.6 * x, height(s), -s - 6 + 5 * ease(s, EXIT, FINISH))
     sun.position.copy(sun.target.position).addScaledVector(direction, 46)
     uniforms.toySky.snowNormal.value.set(0, 1, slope(s)).normalize()
