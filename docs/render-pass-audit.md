@@ -79,12 +79,33 @@ Re-run `tools/bench-render-passes.mjs` on Apple M5 Pro to replace the calculated
 
 | Item | Risk | Suggestion |
 | --- | --- | --- |
-| Depth-aware SSR / reuse main colour+depth | Visual; WebGPU depth sampling quirks | Prototype behind a flag after M5 numbers |
+| Depth-aware SSR / reuse main colour+depth | Visual; WebGPU depth sampling quirks | Prototype behind a flag after M5 numbers — see Swash map below |
 | Static scenery cache for mirrors | Stale reflections when riders / props move | Only cache far banks; keep dynamics live |
 | GPU-driven / tighter reflection frustum | Implementation cost; Three layer books | Layers for “mirror-static” vs FX |
 | Shadow-map cadence | Shadow swimming if throttled aggressively | Update on sun/rider delta only |
 | Temporal mirror ghosting | Visible on ultra-fast pans | Ultra already ~16 ms; keep as-is |
 | `?mirror=off` | Debug/bench only — looks flatter | Do not ship as a user setting without copy |
+
+## Swash follow-ups ([Zicore/swash](https://github.com/Zicore/swash), MIT — already credited in `THIRD_PARTY.md`)
+
+Inspiration only; no Swash source is copied. Swash’s water path is the clearest match for Stian’s brief leftovers (reuse colour/depth, analytic surfaces, static bake, drop full-res secondary cameras).
+
+| Swash technique | Where in Swash | Fit for Lommehopp | Priority |
+| --- | --- | --- | --- |
+| **Screen-space reflection** against the opaque colour + depth (26-step growing march, binary refine, edge fade) | `src/render/common.wgsl` `screen_reflection`; water samples it in `materials/water.wgsl` | Replace planar mirror cameras entirely for near water; keep baked fjord / sky when the ray leaves the picture | **P0** — eliminates the ~17% secondary draw measured here |
+| **Opaque “guard” band** — opaque RT larger than the lens so refracted / mirrored rays that bend out of frame still hit bed/banks | `View.guard`, `frame_guard()`, `scene_reach()` | If we SSR/refract from a main colour buffer (pond or lens RT), pad below/sides before the water pass | **P0** with SSR |
+| **FarMap** — bake terrain + canopy once at load; SSR falls back to it off-screen | `src/render/FarMap.ts`; flora writes canopy | Extend existing `bakeReflection` / arena statics into a small height+cover map for pond banks & rush shores (dynamics stay live) | **P1** |
+| **Frame order:** caustics → shadows → opaque → water on a copy → spray → post | `View.ts` header comment | Pond already draws spray after water conceptually; document/enforce “no FX in mirror source” (this PR’s hide list is the cheap version) | **P1** |
+| **Adaptive internal resolution** (GPU-timestamp aware; leave alone when CPU-bound) | Settings + `docs/notes/gpu-load.md` / resolution lab | Pair with existing tier pixel budgets; only step down on sustained GPU pressure | **P2** |
+| **Profiler split: simulation vs picture** | Timings UI (`T`) | Extend `__LOMMEHOPP_MIRROR__` / benches to sim (waves) vs picture (opaque + water + lens) for M5 load runs | **P2** |
+| Cascaded sun shadows + selective plant casters | `SunShadow.ts`, flora shadow pass | Optional later; Lommehopp’s single directional + mirror `autoUpdate=false` is enough for now | **P3** |
+
+### Suggested next experiment (not in this PR)
+
+1. Pond (or rush water) after the main opaque into a colour+depth RT (lens already has colour+depth for alpine).
+2. In the water TSL: march `screen_reflection`-style along the reflect ray; blend with today’s sky / baked fjord when miss.
+3. Keep `?mirror=off` and the planar helper as fallback until SSR wins on M5 under skim load.
+4. Credit stays “inspired by Swash” — re-implement in TSL/WGSL; do not vendor Swash files.
 
 ## Reproduce
 
