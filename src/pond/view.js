@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
-import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
+import { createGameRenderer, PCFShadowMap, warmCompile } from '../gpu/renderer.js'
+import { attachGpuTimestamps, timePass, endPassFrame } from '../gpu/pass-timing.js'
 import {
   applySolarPenumbra,
   balanceSunSky,
@@ -16,7 +17,6 @@ import { HZ, ENTRY, EXIT, FINISH, GATES, HALF_WIDTH, height, slope } from './phy
 import { createArena } from './arena.js'
 import { createWater } from './water.js'
 import { createSpray } from './spray.js'
-import { timePass, endPassFrame } from '../gpu/pass-timing.js'
 
 const { sin, cos, min, max, abs } = Math
 const { smoothstep: ease, lerp, clamp } = T.MathUtils
@@ -107,6 +107,7 @@ export async function makeView(canvas) {
   const tier = index < 0 ? (mobile ? 0 : 1) : index
   const low = mobile || tier === 0
   const { renderer, backend } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  attachGpuTimestamps(renderer)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
   const scene = new T.Scene()
@@ -150,6 +151,8 @@ export async function makeView(canvas) {
   const arena = createArena(scene, options)
   const spray = createSpray(scene, options)
   const water = createWater(scene, options)
+  // r187 parallel pipeline compile — non-blocking; first frames may still hitch slightly.
+  void warmCompile(renderer, scene, camera)
   let dirty = true
   function changed() {
     dirty = true

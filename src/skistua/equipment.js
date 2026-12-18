@@ -303,7 +303,8 @@ export function createGear(models, rig, palette, onLand = () => {}) {
   const tint = {
     gloves: material(0xffffff),
     bindings: material(0xffffff, 0.22, 0.44),
-    goggles: new T.MeshPhysicalMaterial({
+    // MeshPhysicalNodeMaterial + r187 thickness min/max (Range deprecated).
+    goggles: new T.MeshPhysicalNodeMaterial({
       name: 'Aurora',
       roughness: 0.12,
       metalness: 0.52,
@@ -311,7 +312,8 @@ export function createGear(models, rig, palette, onLand = () => {}) {
       clearcoatRoughness: 0.08,
       iridescence: 0.44,
       iridescenceIOR: 1.38,
-      iridescenceThicknessRange: [220, 430],
+      iridescenceThicknessMinimum: 220,
+      iridescenceThicknessMaximum: 430,
     }),
     lamp: material(0xffffff),
   }

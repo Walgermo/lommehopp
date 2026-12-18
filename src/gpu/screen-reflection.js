@@ -20,6 +20,7 @@ import {
   smoothstep,
   pow,
   perspectiveDepthToViewZ,
+  isBackgroundDepth,
   texture,
   uv,
   uniform,
@@ -102,12 +103,13 @@ export function screenReflectionSample({
         Break()
       })
       const raw = depth.sample(at).x
+      // r187: isBackgroundDepth honors reversedDepthBuffer; perspectiveDepthToViewZ already does too.
+      const background = isBackgroundDepth(raw)
       const sceneDist = perspectiveDepthToViewZ(raw, nearFar.x, nearFar.y).negate()
       const gap = c.w.sub(sceneDist)
       If(
-        raw
-          .greaterThan(0.0001)
-          .and(raw.lessThan(0.9999))
+        background
+          .not()
           .and(gap.greaterThan(0))
           .and(gap.lessThan(float(0.35).add(t.mul(0.35)))),
         () => {
@@ -142,7 +144,7 @@ export function screenReflectionSample({
           front.assign(false)
         },
       ).Else(() => {
-        front.assign(raw.lessThan(0.0001).or(gap.lessThanEqual(0)))
+        front.assign(background.or(gap.lessThanEqual(0)))
       })
       last.assign(t)
       t.mulAssign(grow)
