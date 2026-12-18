@@ -113,21 +113,29 @@ function skyDomeFragment(sky, seconds) {
       c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
       c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
       c.assign(skyGrade(c, d, f, weather))
+      // Clear-day corona + disk: physical solar radius is ~0.27° (few pixels);
+      // boost the soft glow so Vintersol reads as a visible sun on the dome.
+      const clear = float(1).sub(weather.x)
       c.addAssign(
-        float(1)
-          .sub(weather.x)
-          .mul(vec3(1, 0.758, 0.41))
+        clear
+          .mul(vec3(1, 0.78, 0.48))
           .mul(
-            phaseHG(mu, float(0.8))
-              .mul(0.005)
-              .add(phaseHG(mu, float(0.955)).mul(0.00043))
-              .add(phaseHG(mu, float(0.985)).mul(0.00018)),
+            phaseHG(mu, float(0.72))
+              .mul(0.028)
+              .add(phaseHG(mu, float(0.9)).mul(0.014))
+              .add(phaseHG(mu, float(0.97)).mul(0.0055)),
           ),
       )
       c.addAssign(
-        pow(float(1).sub(weather.x), 3)
-          .mul(vec3(25, 22, 18))
-          .mul(sunDisk(d, solar, radii.x, px))
+        pow(clear, 3)
+          .mul(vec3(8, 6.5, 4.2))
+          .mul(sunDisk(d, solar, float(0.032), px))
+          .mul(float(1).sub(wisps.mul(0.7))),
+      )
+      c.addAssign(
+        pow(clear, 3)
+          .mul(vec3(32, 28, 22))
+          .mul(sunDisk(d, solar, radii.x.mul(2.4), px))
           .mul(float(1).sub(wisps.mul(0.82))),
       )
     }).Else(() => {
