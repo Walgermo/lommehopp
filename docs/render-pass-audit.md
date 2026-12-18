@@ -25,7 +25,7 @@ Goal: cut repeated full-scene work from planar reflections, wet-floor / refracti
 ## Concrete reductions (this PR)
 
 1. **Shared `makePlanarMirrorPass`** — one implementation for pond + Fjordrush; stats for benches; `?mirror=off` A/B.
-2. **Fjordrush temporal throttle** (was every frame) — tier/coarse aware (`0.016`…`0.05` s). Split-screen’s second camera reuses the first capture in the same tick.
+2. **Fjordrush temporal throttle** (was every frame) — tier/coarse aware (`0.016`…`0.05` s). Throttle only applies when the **same** camera asks again; split-screen (alternating cameras, shared water uniforms) still re-captures per viewport so `mirrorMatrix` / colour stay correct.
 3. **Quality- and weight-scaled RT** on Fjordrush (was always 384 / 640).
 4. **Hide more FX** in the mirror (rail sparks, slipstream) so the secondary draw does less shading work.
 5. **Skip `setSize`** when RT dimensions are unchanged.
@@ -70,7 +70,7 @@ Throttle skips are **0** here because each frame takes ~2.5 s of game time, so t
 | Path | Before | After (kvalitet / desktop) | Mirror draws saved |
 | --- | --- | --- | --- |
 | Pond mirror | already ~1 / 46 ms | unchanged cadence; shared helper | — |
-| Fjordrush near-bank | **1 / frame** (2× in split) | ~1 / 33 ms (~30 Hz); **1× in split** | ~45% solo; **~70%+** split |
+| Fjordrush near-bank | **1 / frame** (2× in split) | ~1 / 33 ms (~30 Hz) solo; **still 2× in split** (correctness) | ~45% solo; split unchanged vs pre-PR |
 | Fjordrush RT | 640 edge (desktop) | ≤480 at tier 1; shrinks with weight | fewer pixels shaded |
 
 Re-run `tools/bench-render-passes.mjs` on Apple M5 Pro to replace the calculated row with measured medians (vsync may clamp both sides near 16.7 ms; use mirror renders/s + GPU frame time under load).

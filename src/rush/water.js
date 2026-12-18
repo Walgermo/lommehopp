@@ -621,7 +621,8 @@ export function createWater(scene, course, daylight, tier = 1) {
       wisps ??= scene.getObjectByName('slipstream')
       return [...surfaces, sparks, wisps]
     },
-    // Before: every frame (and twice in split-screen). After: reuse colour between captures.
+    // Solo: reuse colour between captures. Split-screen alternates cameras; the pass
+    // re-captures whenever the camera object changes so shared uniforms stay correct.
     getInterval: () => (tier === 2 ? (coarse ? 0.028 : 0.016) : tier === 1 ? 0.033 : 0.05),
     getLimit() {
       const base = coarse ? [256, 320, 384][tier] : [320, 480, 640][tier]

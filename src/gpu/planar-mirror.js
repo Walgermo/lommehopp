@@ -61,6 +61,7 @@ export function makePlanarMirrorPass({
   const flip = new T.Vector3(-1, 1, 1)
   const clip = [new T.Plane(new T.Vector3(0, 1, 0), clipBias)]
   let captured = -Infinity
+  let lastCamera = null
   let lastW = 0
   let lastH = 0
   const hidden = []
@@ -81,8 +82,16 @@ export function makePlanarMirrorPass({
       planarMirrorStats.skippedWeight++
       return false
     }
+    // Shared water uniforms: split-screen alternates cameras each draw. Reusing a
+    // capture from the other viewport leaves the wrong mirrorMatrix / colour on screen.
+    // Only throttle when the same camera asks again within the interval.
     const interval = getInterval()
-    if (interval > 0 && time > captured && time - captured < interval) {
+    if (
+      interval > 0 &&
+      camera === lastCamera &&
+      time > captured &&
+      time - captured < interval
+    ) {
       planarMirrorStats.skippedThrottle++
       return false
     }
@@ -122,6 +131,7 @@ export function makePlanarMirrorPass({
       renderer.setRenderTarget(target)
       renderer.render(scene, mirror)
       captured = time
+      lastCamera = camera
       planarMirrorStats.renders++
       return true
     } finally {
@@ -138,6 +148,7 @@ export function makePlanarMirrorPass({
     update,
     reset() {
       captured = -Infinity
+      lastCamera = null
     },
     dispose() {
       target.dispose()

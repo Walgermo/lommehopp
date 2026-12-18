@@ -88,6 +88,31 @@ test('planar mirror skips zero weight and throttles captures', () => {
   pass.dispose()
 })
 
+test('planar mirror re-captures when the camera object changes (split-screen)', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const renderer = mockRenderer()
+  const left = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  const right = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  left.updateMatrixWorld()
+  right.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0.05,
+    getLimit: () => 64,
+  })
+  const projectionMatrix = new T.Matrix4()
+  const textureUniform = { value: null }
+  assert.equal(pass.update(renderer, left, 1.0, { weight: 1, projectionMatrix, textureUniform }), true)
+  assert.equal(pass.update(renderer, left, 1.02, { weight: 1, projectionMatrix, textureUniform }), false)
+  assert.equal(planarMirrorStats.skippedThrottle, 1)
+  // Other viewport at the same time must not reuse the first camera's capture.
+  assert.equal(pass.update(renderer, right, 1.02, { weight: 1, projectionMatrix, textureUniform }), true)
+  assert.equal(planarMirrorStats.renders, 2)
+  pass.dispose()
+})
+
 test('planar mirror hides listed objects for the capture only', () => {
   resetPlanarMirrorStats()
   const scene = new T.Scene()
