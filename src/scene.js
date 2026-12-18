@@ -6,7 +6,7 @@ import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
 import { reference } from './scale.js'
 import { skies, tiers } from './graphics.js'
-import { makeSky } from './sky.js'
+import { makeSky, aimSolarIntoUpperFilm } from './sky.js'
 import { makeLens } from './lens.js'
 import { lowBranches } from './twigs.js'
 import { landingMesh } from './landing.js'
@@ -655,12 +655,9 @@ export async function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
-    // Keep Vintersol disc inside the live film gate: static sky.json / forward aims
-    // clip above downhill FOV (Mac bad840a). Lift camera forward into the upper third.
+    // Aim disc into the upper film third — camera-forward lands on the slope (Mac 2be634b).
     if (skyName !== 'natt') {
-      camera.getWorldDirection(skyUniforms.solar.value)
-      skyUniforms.solar.value.y = Math.max(0.1, Math.min(0.28, skyUniforms.solar.value.y + 0.16))
-      skyUniforms.solar.value.normalize()
+      aimSolarIntoUpperFilm(camera, skyUniforms.solar.value)
     }
     contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
     // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.

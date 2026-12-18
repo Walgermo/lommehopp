@@ -33,8 +33,6 @@ import {
   reflect,
   vertexStage,
   fract,
-  perspectiveDepthToViewZ,
-  isBackgroundDepth,
   all,
   lessThan,
   greaterThan,
@@ -57,9 +55,10 @@ import {
 } from '../gpu/optics.js'
 import { timePass } from '../gpu/pass-timing.js'
 
-// Overhang banks + ENTRY/EXIT lips so lobby/approach don't show a hard water clip.
-const width = 2 * (HALF_WIDTH + 0.85)
-const lengthPad = 1.1
+// Modest shore overhang — soft alpha fades to zero over the continuous snow bed
+// (Mac 2be634b: large lengthPad read as a gray plane lip past the hard snow cut).
+const width = 2 * (HALF_WIDTH + 0.4)
+const lengthPad = 0.4
 const length = EXIT - ENTRY + 2 * lengthPad
 
 // Swash's separation of moving water, foam density and optical detail works
@@ -328,9 +327,9 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
         mix(skyCol, paint, float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(3, 6, d)))),
       )
     })
-    // Soft-occlude only near banks. A global fade punched jumper-mesh holes in the
-    // splash; a 0.9 floor left the jagged bank seam. Shore-gated fade keeps both
-    // wins without a second solids pass (depthStencil / LOM-29).
+    // Soft-occlude only near banks against packed linear view-Z (R32F colour — never
+    // a DepthTexture). Shore-gated fade keeps splash holes closed without a second
+    // solids pass (depthStencil / LOM-29).
     const occlude = float(1).toVar()
     if (mode === 'ssr') {
       If(uniforms.ssrWeight.greaterThan(0.45), () => {
@@ -339,13 +338,8 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
           const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
           const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
           If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
-            const rawDepth = uniforms.ssrDepth.sample(screenAt).x
-            If(isBackgroundDepth(rawDepth).not(), () => {
-              const opaqueDist = perspectiveDepthToViewZ(
-                rawDepth,
-                uniforms.ssrNearFar.x,
-                uniforms.ssrNearFar.y,
-              ).negate()
+            const opaqueDist = uniforms.ssrDepth.sample(screenAt).x
+            If(opaqueDist.greaterThan(0.001), () => {
               const over = clip.w.sub(opaqueDist.add(0.18))
               const soft = float(1).sub(smoothstep(0, 0.62, over))
               occlude.assign(mix(float(1), soft, shoreMask))
@@ -409,11 +403,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     col.assign(mix(col, vec3(0.82, 0.94, 1).mul(float(0.93).add(fine.y.mul(0.32)).sub(bubbles.mul(0.2))), froth))
     col.assign(mix(col, vec3(0.46, 0.65, 0.81), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000025)))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
-    // Aggressive shore alpha so ENTRY/EXIT lips + side banks blend into snow from lobby
-    // (Mac bad840a: hard straight clip + mid-pool seam). Keep mid-pool opaque for SSR.
-    const shoreFade = smoothstep(float(-0.55), float(0.72), edge)
+    // Fade shore alpha to true zero over the snow bed so no gray plane lip remains
+    // (Mac 2be634b: 0.12 floor + overhang still read as a hard clip / gray border).
+    const shoreFade = smoothstep(float(-0.2), float(0.65), edge)
     const alpha = mix(float(0.82).sub(clear.mul(0.55)), float(1), max(fresnel.mul(0.65), froth))
-      .mul(mix(float(0.12), float(1), shoreFade))
+      .mul(shoreFade)
       .mul(occlude)
     If(alpha.lessThan(0.02), () => {
       Discard()
@@ -503,9 +497,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   reflectedPlaceholder.needsUpdate = true
   const ssrPlaceholder = new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1)
   ssrPlaceholder.needsUpdate = true
-  // Far-plane placeholder (not a DepthTexture) so warmCompile never builds a
-  // depthStencil pipeline against an unallocated GPU depth format.
-  const ssrDepthPlaceholder = new T.DataTexture(new Float32Array([1]), 1, 1, T.RedFormat, T.FloatType)
+  // Cleared view-Z stand-in (0 = background) so warmCompile never samples a live map.
+  const ssrDepthPlaceholder = new T.DataTexture(new Float32Array([0]), 1, 1, T.RedFormat, T.FloatType)
   ssrDepthPlaceholder.needsUpdate = true
   const reflection = pondWaterReflectionMode(tier)
   const useSsr = reflection === 'ssr'

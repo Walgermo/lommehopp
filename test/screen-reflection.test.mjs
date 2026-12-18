@@ -33,13 +33,16 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
     renderCalls: 0,
     render() {
       this.renderCalls++
-      // First call is the opaque scene capture (water hidden). Depth-pack blit may
-      // also invoke render via QuadMesh — visibility is restored only in finally.
-      if (this.renderCalls === 1) {
-        assert.equal(water.visible, false)
-        assert.equal(bank.visible, true)
-      }
+      // Colour capture then view-Z override pass — water stays hidden for both.
+      assert.equal(water.visible, false)
+      assert.equal(bank.visible, true)
     },
+    getClearColor(out) {
+      return out.set(0, 0, 0)
+    },
+    getClearAlpha: () => 1,
+    setClearColor() {},
+    autoClear: true,
   }
   const camera = new T.PerspectiveCamera(50, 16 / 9, 0.1, 100)
   camera.position.set(0, 4, 8)
@@ -57,7 +60,7 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
     nearFar: new T.Vector2(),
   }
   assert.equal(pass.capture(renderer, camera, bind), true)
-  // Opaque scene + depth→colour pack (water never samples DepthTexture on Metal).
+  // Opaque colour + linear view-Z override (no DepthTexture anywhere).
   assert.equal(renderer.renderCalls, 2)
   assert.equal(opaqueSceneStats.captures, 1)
   assert.equal(water.visible, true)
@@ -65,6 +68,7 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
   assert.ok(bind.depth.value)
   assert.equal(bind.depth.value.isDepthTexture, undefined)
   assert.ok(pass.target.width >= 1)
+  assert.equal(pass.target.depthTexture, null)
   pass.dispose()
 })
 

@@ -53,6 +53,11 @@ function ground(x, s) {
 // rolls the icy edge over to the flat spectator apron on either side.
 function piste(root) {
   const xs = [
+    // Interior columns keep a continuous submerged bed (was a hard cutout hole).
+    W - 8,
+    W - 5,
+    W - 3,
+    W - 1.5,
     W - 0.35,
     W - 0.22,
     W - 0.12,
@@ -83,8 +88,8 @@ function piste(root) {
   xs.unshift(...xs.map((x) => -x).reverse(), 0)
   const vertices = [],
     indices = []
-  // Ease lip a short way before ENTRY / after EXIT so the leading snow→water cut
-  // isn't a hard vertical step (Mac f27a8c9: jagged white mid-pool seam).
+  // Continuous snow bed under the pool — the hard water↔snow silhouette on Metal was
+  // the piste INDEX hole, not water alpha (Mac 2be634b: gray overhang + hard clip).
   const lipStart = ENTRY - 0.85
   const lipEnd = EXIT + 0.45
   for (let s = -90; s <= FINISH + 108; s += s < -10 || s >= FINISH + 28 ? 4 : s >= lipStart && s <= lipEnd ? 0.28 : 0.5) {
@@ -94,13 +99,15 @@ function piste(root) {
         j = i - xs.length
       let y = ground(x, s),
         dx = 0
-      if (water && abs(x) >= W - 0.35 && abs(x) <= W + 0.9) {
+      const ax = abs(x)
+      if (water && ax <= W + 0.9) {
         const l = smoothstep(min(s - lipStart, lipEnd - s), 0, 0.95)
         const w = sin(5.6 * x + 2.73 * s) * 0.045 + 0.028 * cos(s * 6.6 - 2 * x)
         dx = w * l
-        // Dense lip rings ease apron → waterline (Mac recheck: jagged banks remain).
-        const ax = abs(x)
-        if (ax <= W - 0.22) y = ground(x, s) * (1 - l) + l * (-0.02 + w * 0.15)
+        if (ax <= W - 0.35) {
+          // Submerged bed under the water plane (y≈0) so shore fade reveals snow, not a hole.
+          y = ground(x, s) * (1 - l) + l * (-0.14 + w * 0.08)
+        } else if (ax <= W - 0.22) y = ground(x, s) * (1 - l) + l * (-0.02 + w * 0.15)
         else if (ax <= W - 0.12) y = ground(x, s) * (1 - l) + l * (0.04 + w * 0.25)
         else if (ax <= W - 0.04) y = ground(x, s) * (1 - l) + l * (0.1 + w * 0.35)
         else if (ax <= W + 0.04) y = ground(x, s) * (1 - l) + l * (0.15 + w)
@@ -110,8 +117,7 @@ function piste(root) {
         else if (ax <= W + 0.9) y += l * (0.08 + w * 0.3)
       }
       vertices.push(x + dx, y, -s)
-      // Keep a slightly wider water cutout so the lip meshes don't alias against the plane.
-      if (j <= 0 || x === xs[0] || (s > ENTRY - 0.35 && s <= EXIT && x > -W + 0.35 && x <= W - 0.35)) continue
+      if (j <= 0 || x === xs[0]) continue
       indices.push(j - 1, j, i, j - 1, i, i - 1)
     }
   }

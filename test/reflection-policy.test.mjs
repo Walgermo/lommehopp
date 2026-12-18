@@ -129,7 +129,7 @@ test('opaque rebind holds matrices without a second render', () => {
     nearFar: new T.Vector2(),
   }
   assert.equal(pass.capture(renderer, camera, bind), true)
-  // Opaque scene draw + depth-pack blit (Metal-safe: water never samples DepthTexture).
+  // Opaque colour + linear view-Z override (no DepthTexture).
   assert.equal(renderer.renderCalls, 2)
   assert.equal(bind.depth.value?.isDepthTexture, undefined)
   const vp = bind.viewProj.clone()

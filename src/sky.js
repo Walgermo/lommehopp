@@ -133,6 +133,28 @@ function scatterFragment(lightDir) {
   })()
 }
 
+const _solarAim = new T.Vector3()
+
+/**
+ * Place the readable solar disc in the upper third of the live film gate.
+ * Camera-forward aim puts the disc at screen centre (slope/skier on mid-run) —
+ * washed haze with no disc (Mac 2be634b fri-midrun). Unproject NDC (0, ndcY).
+ */
+export function aimSolarIntoUpperFilm(camera, solar, ndcY = 0.62) {
+  if (!camera || !solar) return
+  _solarAim.set(0, ndcY, 0.35).unproject(camera)
+  solar.copy(_solarAim).sub(camera.position)
+  if (solar.lengthSq() < 1e-10) {
+    camera.getWorldDirection(solar)
+  } else {
+    solar.normalize()
+  }
+  if (solar.y < 0.05) {
+    solar.y = 0.05
+    solar.normalize()
+  }
+}
+
 export function makeSky(renderer) {
   const uniforms = {
     night: uniform(0),

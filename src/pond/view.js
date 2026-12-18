@@ -9,6 +9,7 @@ import {
 } from '../gpu/architectural-light.js'
 import { makeSky } from '../sky.js'
 import { horizon } from '../alpine.js'
+import { aimSolarIntoUpperFilm } from '../sky.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { skies, tiers } from '../graphics.js'
@@ -210,11 +211,9 @@ export async function makeView(canvas) {
     // The fjord mesh spans a half circle. Face it into the reverse finish shot.
     dome.rotation.y = mode === 'result' && r.success ? Math.PI : 0
     dome.userData.seconds.value = time
-    // Keep the disc inside the live film gate (same mid-run fix as freeride).
+    // Upper-third film aim (same mid-run fix as freeride — not camera centre).
     if (!evening) {
-      camera.getWorldDirection(uniforms.solar.value)
-      uniforms.solar.value.y = Math.max(0.1, Math.min(0.28, uniforms.solar.value.y + 0.16))
-      uniforms.solar.value.normalize()
+      aimSolarIntoUpperFilm(camera, uniforms.solar.value)
     }
     sun.target.position.set(0.6 * x, height(s), -s - 6 + 5 * ease(s, EXIT, FINISH))
     sun.position.copy(sun.target.position).addScaledVector(direction, 46)
