@@ -79,7 +79,7 @@ Re-run `tools/bench-render-passes.mjs` on Apple M5 Pro to replace the calculated
 
 | Item | Risk | Suggestion |
 | --- | --- | --- |
-| Depth-aware SSR / reuse main colour+depth | Visual; WebGPU depth sampling quirks | **Opt-in** `?ssr=1` on pond (follow-up PR); M5 visual-QA before default |
+| Depth-aware SSR / reuse main colour+depth | Visual; WebGPU depth sampling quirks | **Default** on pond for kvalitet/ultra; `?mirror=off` for A/B |
 | Static scenery cache for mirrors | Stale reflections when riders / props move | Only cache far banks; keep dynamics live |
 | GPU-driven / tighter reflection frustum | Implementation cost; Three layer books | Layers for “mirror-static” vs FX |
 | Shadow-map cadence | Shadow swimming if throttled aggressively | Update on sun/rider delta only |
@@ -102,7 +102,7 @@ Inspiration only; no Swash source is copied. Swash’s water path is the cleares
 
 ### Implemented in follow-up (`src/gpu/screen-reflection.js`, pond wire-up)
 
-1. **P0 SSR (opt-in):** `?ssr=1` / `localStorage.ssr=1` on Pond — opaque colour+depth capture with guard band, growing-step TSL march, sky/peaks fallback on miss; skips the planar mirror camera. Soft depth discard after the colour blit (no RT read/write feedback). Default remains planar until M5 visual-QA signs off.
+1. **P0 SSR (default on pond kvalitet/ultra):** opaque colour+depth capture with guard band, growing-step TSL march, sky/peaks fallback on miss; skips the planar mirror camera. Soft depth discard after the colour blit (no RT read/write feedback). Lav stays sky/peaks only.
 2. **P0 guard band:** pad camera expands the film gate; `makeGuardBlit` crops back to the main framing.
 3. **P2 adaptive scale:** opaque RT at ~0.55× (kvalitet) / ~0.85× (ultra) of the drawing buffer.
 4. **P2 sim vs picture:** `window.__LOMMEHOPP_PASS__` (`src/gpu/pass-timing.js`) — sim / mirror / opaque / picture CPU buckets for M5 load runs.

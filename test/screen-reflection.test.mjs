@@ -8,8 +8,9 @@ import {
 } from '../src/gpu/screen-reflection.js'
 import { resetPassTiming, passTiming, timePass, endPassFrame } from '../src/gpu/pass-timing.js'
 
-test('screenReflectionEnabled defaults off (opt-in for M5 QA)', () => {
-  assert.equal(screenReflectionEnabled(1), false)
+test('screenReflectionEnabled is on for quality tiers (default path)', () => {
+  assert.equal(screenReflectionEnabled(1), true)
+  assert.equal(screenReflectionEnabled(2), true)
   assert.equal(screenReflectionEnabled(0), false)
 })
 

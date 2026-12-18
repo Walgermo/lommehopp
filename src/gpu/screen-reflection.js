@@ -32,27 +32,12 @@ export const opaqueSceneStats = {
 }
 
 /**
- * Pond SSR opt-in (M5 visual-QA). Planar mirror stays the default until SSR is signed off.
- * `?ssr=1` / localStorage.ssr=1 → opaque+SSR path (no planar secondary camera).
- * Still respects `?mirror=off` (no reflection capture of either kind).
+ * Pond uses opaque+SSR for kvalitet/ultra (tier > 0). Same path for everyone —
+ * no feature flag. Lav keeps the cheap sky/peaks fallback (no secondary draw).
+ * `?mirror=off` still disables reflection capture for A/B benches.
  */
 export function screenReflectionEnabled(tier = 1) {
-  if (mirrorsDisabled() || !(tier > 0)) return false
-  try {
-    if (typeof location !== 'undefined') {
-      const q = new URLSearchParams(location.search).get('ssr')
-      if (q === '1' || q === 'on') return true
-      if (q === 'off' || q === '0') return false
-    }
-    if (typeof localStorage !== 'undefined') {
-      const s = localStorage.getItem('ssr')
-      if (s === '1' || s === 'on') return true
-      if (s === 'off' || s === '0') return false
-    }
-  } catch {
-    /* ignore */
-  }
-  return false
+  return !mirrorsDisabled() && tier > 0
 }
 
 /**

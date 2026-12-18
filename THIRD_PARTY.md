@@ -17,7 +17,7 @@ The [Nazaré Waves Simulator](https://github.com/pwittchen/nazarewav.es) by Piot
 
 [AnyWater](https://github.com/apekshik/anywater) by apekshik and its [Breakwater](https://github.com/apekshik/anywater/tree/main/interactions) study informed Fjordrush’s wave sampling, slope-dependent highlights, underwater refraction, motion-stretched spray and returning foam. Lommehopp implements these effects independently using its own real-time wave field. No AnyWater code, assets or simulation caches are bundled.
 
-[Swash](https://github.com/Zicore/swash/tree/4aac29721a0c83984e98498414086ebcfc0d335f) by Zicore informed the separation of shallow-water waves, foam density and optical detail in Pond Skimming, and later the opt-in screen-space water reflection / opaque guard-band path (`src/gpu/screen-reflection.js`). The pond uses its own fixed-depth solver and TSL materials. No Swash source or assets are bundled.
+[Swash](https://github.com/Zicore/swash/tree/4aac29721a0c83984e98498414086ebcfc0d335f) by Zicore informed the separation of shallow-water waves, foam density and optical detail in Pond Skimming, and later the screen-space water reflection / opaque guard-band path (`src/gpu/screen-reflection.js`). The pond uses its own fixed-depth solver and TSL materials. No Swash source or assets are bundled.
 
 <details>
 <summary>Swash reference license</summary>
