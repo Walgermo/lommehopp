@@ -10,6 +10,7 @@ import { HZ, ENTRY, EXIT, FINISH, GATES, HALF_WIDTH, height, slope } from './phy
 import { createArena } from './arena.js'
 import { createWater } from './water.js'
 import { createSpray } from './spray.js'
+import { timePass, endPassFrame } from '../gpu/pass-timing.js'
 
 const { sin, cos, min, max, abs } = Math
 const { smoothstep: ease, lerp, clamp } = T.MathUtils
@@ -181,8 +182,11 @@ export async function makeView(canvas) {
     rider.root.rotation.set(pitch, -yaw, -roll, 'YXZ')
     arena.update(r, time)
     spray.update(r, time)
+    // Frame order (Swash-inspired): sim → opaque → water/spray → blit.
     water.update(r, time)
-    renderer.render(scene, camera)
+    if (water.drawPicture) water.drawPicture(renderer)
+    else timePass('picture', () => renderer.render(scene, camera))
+    endPassFrame()
   }
   function reset() {
     arena.reset()
