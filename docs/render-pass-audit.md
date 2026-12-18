@@ -79,7 +79,7 @@ Re-run `tools/bench-render-passes.mjs` on Apple M5 Pro to replace the calculated
 
 | Item | Risk | Suggestion |
 | --- | --- | --- |
-| Depth-aware SSR / reuse main colour+depth | Visual; WebGPU depth sampling quirks | Prototype behind a flag after M5 numbers — see Swash map below |
+| Depth-aware SSR / reuse main colour+depth | Visual; WebGPU depth sampling quirks | **Default** on pond for kvalitet/ultra; `?mirror=off` for A/B |
 | Static scenery cache for mirrors | Stale reflections when riders / props move | Only cache far banks; keep dynamics live |
 | GPU-driven / tighter reflection frustum | Implementation cost; Three layer books | Layers for “mirror-static” vs FX |
 | Shadow-map cadence | Shadow swimming if throttled aggressively | Update on sun/rider delta only |
@@ -100,12 +100,14 @@ Inspiration only; no Swash source is copied. Swash’s water path is the cleares
 | **Profiler split: simulation vs picture** | Timings UI (`T`) | Extend `__LOMMEHOPP_MIRROR__` / benches to sim (waves) vs picture (opaque + water + lens) for M5 load runs | **P2** |
 | Cascaded sun shadows + selective plant casters | `SunShadow.ts`, flora shadow pass | Optional later; Lommehopp’s single directional + mirror `autoUpdate=false` is enough for now | **P3** |
 
-### Suggested next experiment (not in this PR)
+### Implemented in follow-up (`src/gpu/screen-reflection.js`, pond wire-up)
 
-1. Pond (or rush water) after the main opaque into a colour+depth RT (lens already has colour+depth for alpine).
-2. In the water TSL: march `screen_reflection`-style along the reflect ray; blend with today’s sky / baked fjord when miss.
-3. Keep `?mirror=off` and the planar helper as fallback until SSR wins on M5 under skim load.
-4. Credit stays “inspired by Swash” — re-implement in TSL/WGSL; do not vendor Swash files.
+1. **P0 SSR (default on pond kvalitet/ultra):** opaque colour+depth capture with guard band, growing-step TSL march, sky/peaks fallback on miss; skips the planar mirror camera. Soft depth discard after the colour blit (no RT read/write feedback). Lav stays sky/peaks only.
+2. **P0 guard band:** pad camera expands the film gate; `makeGuardBlit` crops back to the main framing.
+3. **P2 adaptive scale:** opaque RT at ~0.55× (kvalitet) / ~0.85× (ultra) of the drawing buffer.
+4. **P2 sim vs picture:** `window.__LOMMEHOPP_PASS__` (`src/gpu/pass-timing.js`) — sim / mirror / opaque / picture CPU buckets for M5 load runs.
+
+Still open: FarMap bake (P1), Fjordrush SSR, GPU-timestamp adaptive resolution, cascaded shadows (P3).
 
 ## Reproduce
 
