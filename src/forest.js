@@ -6,12 +6,12 @@ import { flutter } from './cloth.js'
 import { undergrowth } from './undergrowth.js'
 import * as meadow from './physics.js'
 import noise from './noise.glsl?raw'
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
 const { sin, cos } = Math
 const random = rng(945)
-const vertexMat = new T.MeshLambertMaterial({
+const vertexMat = new T.MeshLambertNodeMaterial({
   vertexColors: true,
   side: T.DoubleSide,
 })
@@ -174,7 +174,7 @@ function branches(mobile) {
   return atlas
 }
 function bough(clearance, time, mobile) {
-  const mat = new T.MeshLambertMaterial({
+  const mat = new T.MeshLambertNodeMaterial({
     map: branches(mobile),
     normalMap: mobile ? null : reliefAtlas,
     normalScale: new T.Vector2(0.47, 0.47),
@@ -329,7 +329,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
   const time = { value: 0 }
   const alpine = terrain.endless && terrain.treeline === Infinity
   const { leaves, depth } = alpine ? {} : bough(clearance, time, mobile)
-  const wood = new T.MeshLambertMaterial()
+  const wood = new T.MeshLambertNodeMaterial()
   wood.customProgramCacheKey = () => 'fir-bark'
   wood.onBeforeCompile = (shader) => {
     shader.uniforms.clearance = clearance
@@ -383,7 +383,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     mobile ? 7 : 10,
   )
   const distantTrunk = new T.CylinderGeometry(0.01, 0.029, 0.98, 5, 1, true).translate(0, 0.425, 0)
-  const granite = new T.MeshPhongMaterial({ side: T.DoubleSide })
+  const granite = new T.MeshPhongNodeMaterial({ side: T.DoubleSide })
   const map = new T.DataTexture(caps.pixels, caps.N, caps.N * caps.slots, T.RGFormat)
   map.magFilter = map.minFilter = T.LinearFilter
   map.needsUpdate = true
@@ -651,7 +651,7 @@ function texture(w, h, draw, willReadFrequently = false) {
   return map
 }
 export function raceKit(scene) {
-  const paint = (color) => new T.MeshPhongMaterial({ color, specular: 0x252525, shininess: 36 })
+  const paint = (color) => new T.MeshPhongNodeMaterial({ color, specular: 0x252525, shininess: 36 })
   const white = paint(0xfefefe),
     dark = paint(navy),
     vermilion = paint(red)
@@ -714,7 +714,7 @@ export function raceKit(scene) {
   })
   put(
     new T.BoxGeometry(21.5, 2.68, 1.05),
-    new T.MeshPhongMaterial({
+    new T.MeshPhongNodeMaterial({
       map: arch,
       emissiveMap: arch,
       emissive: 0xffffff,
