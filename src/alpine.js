@@ -219,6 +219,9 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     makeSkyDomeMaterial(skyUniforms, seconds),
   )
   sky.renderOrder = -3
+  sky.castShadow = false
+  sky.receiveShadow = false
+  sky.frustumCulled = false
   dome.add(sky)
   // Successive ridgelines with independent glacial folds, talus and snow cover.
   const rnd = rng(141),

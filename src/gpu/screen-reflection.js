@@ -168,11 +168,16 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   depthPlaceholder.needsUpdate = true
   depthPlaceholder.name = 'opaqueSceneDepthPlaceholder'
 
-  // Colour capture keeps internal depth for opaque order. samples=0 — MSAA depth left
-  // depthStencil.format undefined on Metal (NodeMaterial_359 / Mac b495137).
+  // Explicit Float depth for opaque order (never sampled). Auto UnsignedInt depth left
+  // depthStencil.format undefined for skyDomeAtmosphere on Metal (Mac 5d24aec). samples=0.
+  const colourDepth = new T.DepthTexture(1, 1)
+  colourDepth.name = 'opaqueSceneColourDepth'
+  colourDepth.format = T.DepthFormat
+  colourDepth.type = T.FloatType
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthBuffer: true,
+    depthTexture: colourDepth,
     stencilBuffer: false,
     samples: 0,
   })
@@ -381,6 +386,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     captureOrReuse,
     dispose() {
       target.dispose()
+      colourDepth.dispose()
       depthPlaceholder.dispose()
       depthColor.dispose()
       depthMaterial.dispose()

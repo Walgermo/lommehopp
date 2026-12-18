@@ -60,15 +60,15 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
     nearFar: new T.Vector2(),
   }
   assert.equal(pass.capture(renderer, camera, bind), true)
-  // Opaque colour + linear view-Z override. Internal depthBuffer only — no DepthTexture
-  // (Metal left depthStencil.format undefined even on unsampled Float attachments).
+  // Opaque colour + linear view-Z override. Float DepthTexture may attach for Z-buffering
+  // but materials must bind the packed colour view-Z, never the DepthTexture.
   assert.equal(renderer.renderCalls, 2)
   assert.equal(opaqueSceneStats.captures, 1)
   assert.equal(water.visible, true)
   assert.ok(bind.colour.value)
   assert.ok(bind.depth.value)
   assert.equal(bind.depth.value.isDepthTexture, undefined)
-  assert.equal(!!pass.target.depthTexture, false)
+  assert.notEqual(bind.depth.value, pass.target.depthTexture)
   assert.ok(pass.target.width >= 1)
   pass.dispose()
 })

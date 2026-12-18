@@ -56,10 +56,15 @@ export function makePlanarMirrorPass({
   getLimit,
   getInterval,
 }) {
-  // Explicit depth + samples=0 — default RT depth without init left depthStencil.format
-  // undefined on Metal when scene NodeMaterials first compiled into the mirror (LOM-29).
+  // Explicit Float depth + samples=0. Auto UnsignedInt depth left depthStencil.format
+  // undefined for skyDomeAtmosphere on Metal (Mac 5d24aec). Never sample the depth tex.
+  const colourDepth = new T.DepthTexture(1, 1)
+  colourDepth.name = 'planarMirrorDepth'
+  colourDepth.format = T.DepthFormat
+  colourDepth.type = T.FloatType
   const target = new T.RenderTarget(1, 1, {
     depthBuffer: true,
+    depthTexture: colourDepth,
     stencilBuffer: false,
     samples: 0,
   })
@@ -163,6 +168,7 @@ export function makePlanarMirrorPass({
     },
     dispose() {
       target.dispose()
+      colourDepth.dispose()
     },
   }
 }

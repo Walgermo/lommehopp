@@ -364,11 +364,18 @@ function shutterFragment(u) {
 export function makeLens(renderer, mobile, terrain) {
   const spray = makeEdgeSpray()
   const size = new T.Vector2()
-  // Internal depth only — no DepthTexture. samples must stay 0: MSAA depth attachments
-  // left depthStencil.format undefined on Metal for unnamed NodeMaterials (LOM-29 / Mac b495137).
+  // Explicit Float depth — WebGPU auto-allocates an UnsignedInt DepthTexture for
+  // depthBuffer:true RTs; on Metal getTextureFormatGPU was still undefined when
+  // skyDomeAtmosphere async-compiled (Mac 5d24aec skyDomeAtmosphere_359). Never sample.
+  // samples must stay 0 (MSAA depth also broke Metal depthStencil).
+  const colourDepth = new T.DepthTexture(1, 1)
+  colourDepth.name = 'lensColourDepth'
+  colourDepth.format = T.DepthFormat
+  colourDepth.type = T.FloatType
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthBuffer: true,
+    depthTexture: colourDepth,
     stencilBuffer: false,
     samples: 0,
   })
