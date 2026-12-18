@@ -29,7 +29,9 @@ export function row(id, x, angle, bed, dxSlope = 0, dsSlope = 0) {
   }
 }
 export function eject(a, side, volume, speed, shock) {
-  const i = span + side * 4
+  // Seat the berm outside the ski planform (~0.28 m) so raised snow does not
+  // climb the deck when the photo camera looks down the tails.
+  const i = span + side * 5
   // Volume is per metre along the track. Divide by the cell width.
   const m = volume / dx
   a.m[i] += m
