@@ -514,8 +514,9 @@ export function makePisteMaterial({
   })()
 
   const vColor = vertexColor()
-  const jumpFlag = float(jump ? 1 : 0)
-  const freeFlag = float(free ? 1 : 0)
+  // Specialize jump / race-gate marks at material build — freeride never pays those branches.
+  const includeJumpMarks = !!jump
+  const includeGateMarks = !free
   const gate = float(gateX)
 
   mat.colorNode = Fn(() => {
@@ -544,7 +545,7 @@ export function makePisteMaterial({
     )
     albedo.mulAssign(occlusion)
 
-    If(jumpFlag.greaterThan(0.5), () => {
+    if (includeJumpMarks) {
       const s = wp.y.negate()
       const x = abs(wp.x)
       const mark = float(1)
@@ -553,13 +554,13 @@ export function makePisteMaterial({
         .mul(smoothstep(26.4, 27, s))
         .mul(float(1).sub(smoothstep(79, 80, s)))
       albedo.assign(mix(albedo, vec3(0.81, 0.035, 0.014), mark.mul(0.85)))
-    })
+    }
 
-    If(freeFlag.lessThan(0.5), () => {
+    if (includeGateMarks) {
       If(and(abs(wp.y.add(420)).lessThan(0.52), abs(wp.x.sub(gate)).lessThan(10.15)), () => {
         albedo.assign(mix(vec3(0.05, 0.09, 0.135), vec3(1), mod(floor(wp.x.mul(2)).add(floor(wp.y.mul(2))), 2)))
       })
-    })
+    }
 
     const wet = smoothstep(0.46, 0.86, swept.mul(0.63).add(glass.mul(0.39)).add(rut.mul(0.74))).mul(
       float(0.47).add(faces.mul(0.53)),

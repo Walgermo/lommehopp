@@ -1,5 +1,11 @@
 import * as T from 'three/webgpu'
 import { duration, settleTicks } from './spill.js'
+import {
+  PICNIC_BOARD_HALF_S,
+  PICNIC_BOARD_HALF_X,
+  PICNIC_FRUIT_RADIUS,
+  PICNIC_SCALE,
+} from '../diorama-scale.js'
 const { sin, cos, PI, min, max, hypot } = Math
 
 // A tile of oil glands. Bake the rolled lip, sunken centre and finer grain
@@ -98,7 +104,7 @@ function mandarin() {
     normal.setXYZ(i, 0, 1, 0)
     normal.setXYZ(position.count - i - 1, 0, -1, 0)
   }
-  return geo.scale(0.47, 0.47, 0.47)
+  return geo.scale(PICNIC_FRUIT_RADIUS, PICNIC_FRUIT_RADIUS, PICNIC_FRUIT_RADIUS)
 }
 
 function rind() {
@@ -138,7 +144,11 @@ export function createClementines(root, course) {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -3,
   })
-  const contact = new T.InstancedMesh(new T.PlaneGeometry(1.32, 1.32), dot, count)
+  const contact = new T.InstancedMesh(
+    new T.PlaneGeometry(1.32 * PICNIC_SCALE, 1.32 * PICNIC_SCALE),
+    dot,
+    count,
+  )
   const flakes = 12
   const points = new T.BufferAttribute(new Float32Array(count * flakes * 3), 3)
   const plume = new T.Points(
@@ -173,20 +183,21 @@ export function createClementines(root, course) {
     let specks = 0
     for (const f of fruits) {
       const { x, y, s } = f
-      temp.position.set(x, y - settle * 0.62, -s)
+      temp.position.set(x, y - settle * 0.62 * PICNIC_SCALE, -s)
       temp.scale.setScalar(1 - settle)
       temp.quaternion.set(f.qx, f.qy, f.qz, f.qw)
       temp.updateMatrix()
       fruit.setMatrixAt(fruit.count++, temp.matrix)
-      const board = picnic && Math.abs(x - picnic.x) < 1.78 && Math.abs(s - picnic.s) < 1.7
+      const board =
+        picnic && Math.abs(x - picnic.x) < PICNIC_BOARD_HALF_X && Math.abs(s - picnic.s) < PICNIC_BOARD_HALF_S
       const ground = board ? picnic.y : height(x, s)
-      if (y - ground > 0.8) continue
+      if (y - ground > 0.8 * PICNIC_SCALE) continue
       if (board) normal.set(0, 1, 0)
       else
         normal
           .set(height(x - 0.5, s) - height(x + 0.5, s), 1, height(x, s + 0.5) - height(x, s - 0.5))
           .normalize()
-      temp.position.set(x, ground + (board ? 0.009 : 0.035), -s)
+      temp.position.set(x, ground + (board ? 0.009 : 0.035) * PICNIC_SCALE, -s)
       temp.quaternion.setFromUnitVectors(axis, normal)
       temp.updateMatrix()
       contact.setMatrixAt(contact.count++, temp.matrix)

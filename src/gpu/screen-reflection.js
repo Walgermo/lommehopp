@@ -20,15 +20,29 @@ import {
   smoothstep,
   pow,
   perspectiveDepthToViewZ,
+  isBackgroundDepth,
   texture,
   uv,
   uniform,
 } from 'three/tsl'
 import { mirrorsDisabled } from './planar-mirror.js'
 import { makeShaderQuad } from './shader-quad.js'
+import {
+  createReflectionPolicy,
+  opaqueScale,
+  estimatePondCoverage,
+  pondRoughnessProxy,
+  reflectionPolicyStats,
+} from './reflection-policy.js'
 
 export const opaqueSceneStats = {
   captures: 0,
+  reuses: 0,
+}
+
+export function resetOpaqueSceneStats() {
+  opaqueSceneStats.captures = 0
+  opaqueSceneStats.reuses = 0
 }
 
 /**
@@ -89,12 +103,13 @@ export function screenReflectionSample({
         Break()
       })
       const raw = depth.sample(at).x
+      // r187: isBackgroundDepth honors reversedDepthBuffer; perspectiveDepthToViewZ already does too.
+      const background = isBackgroundDepth(raw)
       const sceneDist = perspectiveDepthToViewZ(raw, nearFar.x, nearFar.y).negate()
       const gap = c.w.sub(sceneDist)
       If(
-        raw
-          .greaterThan(0.0001)
-          .and(raw.lessThan(0.9999))
+        background
+          .not()
           .and(gap.greaterThan(0))
           .and(gap.lessThan(float(0.35).add(t.mul(0.35)))),
         () => {
@@ -129,7 +144,7 @@ export function screenReflectionSample({
           front.assign(false)
         },
       ).Else(() => {
-        front.assign(raw.lessThan(0.0001).or(gap.lessThanEqual(0)))
+        front.assign(background.or(gap.lessThanEqual(0)))
       })
       last.assign(t)
       t.mulAssign(grow)
@@ -153,9 +168,11 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   const pad = new T.PerspectiveCamera()
   const size = new T.Vector2()
   const viewProj = new T.Matrix4()
+  const nearFar = new T.Vector2()
   let lastW = 0
   let lastH = 0
   let lastGuard = 0
+  let hasCapture = false
   const hidden = []
 
   function syncPad(camera, guard) {
@@ -183,7 +200,19 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     pad.updateProjectionMatrix()
     pad.updateMatrixWorld(true)
     viewProj.multiplyMatrices(pad.projectionMatrix, pad.matrixWorldInverse)
+    nearFar.set(pad.near, pad.far)
     lastGuard = guard
+  }
+
+  /** Hold last colour/depth + viewProj (no scene redraw). */
+  function rebind(bind) {
+    if (!hasCapture || !bind) return false
+    if (bind.viewProj) bind.viewProj.copy(viewProj)
+    if (bind.nearFar) bind.nearFar.copy(nearFar)
+    if (bind.colour) bind.colour.value = target.texture
+    if (bind.depth) bind.depth.value = target.depthTexture
+    opaqueSceneStats.reuses++
+    return true
   }
 
   /**
@@ -223,6 +252,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
       renderer.setRenderTarget(target)
       renderer.render(scene, pad)
+      hasCapture = true
       opaqueSceneStats.captures++
       return true
     } finally {
@@ -233,16 +263,111 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     }
   }
 
+  /**
+   * Capture or reuse per `decision.capture` from `createReflectionPolicy().decide()`.
+   * @returns {'captured'|'reused'|false}
+   */
+  function captureOrReuse(renderer, camera, bind, decision) {
+    if (!decision || !(decision.scale > 0)) return false
+    if (decision.reuse && !decision.capture && hasCapture) {
+      return rebind(bind) ? 'reused' : false
+    }
+    return capture(renderer, camera, bind) ? 'captured' : false
+  }
+
   return {
     target,
     pad,
     get guard() {
       return lastGuard
     },
+    get hasCapture() {
+      return hasCapture
+    },
     capture,
+    rebind,
+    captureOrReuse,
     dispose() {
       target.dispose()
       depthTexture.dispose()
+      hasCapture = false
+    },
+  }
+}
+
+/**
+ * Integration helper for pond/rush once LOM-12 releases `pond/water.js`.
+ * Owns policy + opaque pass; caller supplies hide list / guard / bind uniforms.
+ *
+ * Wire sketch (in pond drawPicture, after release):
+ *   const scheduled = createScheduledOpaqueReflection({ scene, tier, getHide, getGuard })
+ *   const result = scheduled.update(renderer, camera, time, bind, { weight, run })
+ *
+ * Optional: multiply SSR hit confidence by LOM-12 `optics.js` fresnelDielectric /
+ * specularGGX when those land — do not invent optics here.
+ *
+ * @param {object} options
+ * @param {import('three').Scene} options.scene
+ * @param {number} [options.tier=1]
+ * @param {() => import('three').Object3D[]} [options.getHide]
+ * @param {() => number} [options.getGuard]
+ */
+export function createScheduledOpaqueReflection({
+  scene,
+  tier = 1,
+  getHide = () => [],
+  getGuard = () => (tier === 2 ? 0.1 : 0.08),
+}) {
+  const policy = createReflectionPolicy({ tier })
+  let plannedScale = opaqueScale({
+    tier,
+    coverage: 1,
+    roughness: 0.28,
+    weight: 1,
+  })
+  const opaque = makeOpaqueScenePass({
+    scene,
+    getHide,
+    getGuard,
+    getScale: () => plannedScale || 0.55,
+  })
+
+  return {
+    opaque,
+    policy,
+    /**
+     * @param {import('three').WebGPURenderer|import('three').WebGLRenderer} renderer
+     * @param {import('three').Camera} camera
+     * @param {number} time
+     * @param {object} bind colour/depth/viewProj/nearFar
+     * @param {{ weight: number, run?: object, coverage?: number, roughness?: number }} ctx
+     */
+    update(renderer, camera, time, bind, ctx) {
+      const weight = ctx?.weight ?? 0
+      const roughness = ctx?.roughness ?? pondRoughnessProxy(ctx?.run)
+      const coverage = ctx?.coverage ?? estimatePondCoverage(camera)
+      const decision = policy.decide({
+        time,
+        camera,
+        weight,
+        run: ctx?.run,
+        coverage,
+        roughness,
+      })
+      plannedScale = decision.scale
+      if (!(decision.scale > 0)) return { ...decision, result: false }
+      const result = opaque.captureOrReuse(renderer, camera, bind, decision)
+      if (result === 'captured') policy.markCaptured(time, camera)
+      return { ...decision, result }
+    },
+    invalidate(reason) {
+      policy.invalidate(reason)
+    },
+    reset() {
+      policy.reset()
+    },
+    dispose() {
+      opaque.dispose()
     },
   }
 }
@@ -282,5 +407,7 @@ if (typeof window !== 'undefined') {
   window.__LOMMEHOPP_SSR__ = {
     enabled: screenReflectionEnabled,
     opaqueStats: opaqueSceneStats,
+    resetOpaque: resetOpaqueSceneStats,
+    policyStats: reflectionPolicyStats,
   }
 }

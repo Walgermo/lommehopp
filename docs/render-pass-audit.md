@@ -130,6 +130,14 @@ Inspiration only; no Swash source is copied. Swash’s water path is the cleares
 
 Still open: FarMap bake (P1), Fjordrush SSR, GPU-timestamp adaptive resolution, cascaded shadows (P3).
 
+### Adaptive opaque reuse (LOM-13 Slice A + LOM-22 pond wire)
+
+- `src/gpu/reflection-policy.js` — coverage / roughness budgets, motion + lighting invalidation, temporal reuse intervals.
+- `src/gpu/screen-reflection.js` — `rebind` / `captureOrReuse` + `createScheduledOpaqueReflection()` helper.
+- **Pond wire (LOM-22):** `src/pond/water.js` uses `createScheduledOpaqueReflection` in `drawPicture` so opaque colour+depth can reuse across calm frames; falls back to a full scene render if no capture is available.
+- Benches: `__LOMMEHOPP_SSR__.opaqueStats.reuses` + `__LOMMEHOPP_REFLECTION__.stats` (invalidations / reuses).
+- Optics: SSR confidence can multiply by LOM-12 `optics.js` Fresnel/GGX in a later pass — water already imports those helpers for the surface BRDF.
+
 ## Reproduce
 
 ```bash

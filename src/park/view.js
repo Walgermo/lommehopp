@@ -18,10 +18,12 @@ import {
   If,
 } from 'three/tsl'
 import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
+import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
 import { positionReplay } from './replay-camera.js'
 import { powder } from './powder.js'
 import { spectators } from './spectators.js'
+import { MODEL_TREE_FAR, MODEL_TREE_NEAR, modelTreeHeight } from '../diorama-scale.js'
 import { horizon, rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
 import { flutter } from '../cloth.js'
@@ -179,10 +181,10 @@ function park(scene, mobile, evening) {
     const s = random() * (length + 100) - 50
     const x = i < 630 ? -9 - random() ** 1.5 * 85 : 11 + random() ** 1.5 * 32
     if (abs(x) < 21 && cos(0.144 * s - 0.93) > 0.02) continue
-    const h = 3.8 + random() * (x < -24 ? 9 : 5.2)
+    const distant = x < -26 || x > 0
+    const h = modelTreeHeight(random, distant ? MODEL_TREE_FAR : MODEL_TREE_NEAR)
     const y = snowLevel(x, s) - 0.55
     const w = h * (0.63 + random() * 0.28)
-    const distant = x < -26 || x > 0
     add(distant ? far : close, white, x, y, s, w, h, w, 0, random() * 6)
     add(distant ? distantTrunk : trunk, white, x, y, s, h, h, h)
   }
@@ -339,8 +341,10 @@ export async function makeView(canvas, history = pisteHistory()) {
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias = -0.00014
   sun.shadow.normalBias = 0.021
-  sun.shadow.radius = 2
-  scene.add(sun, sun.target, new T.HemisphereLight(ambient, bounce, evening ? fill + 0.44 : fill))
+  applySolarPenumbra(sun, { tier, occluderDistance: 11 })
+  const hemi = new T.HemisphereLight(ambient, bounce, evening ? fill + 0.44 : fill)
+  balanceSunSky({ sun, hemi }, { evening })
+  scene.add(sun, sun.target, hemi)
   const direction = uniforms.daylight.value.clone().applyAxisAngle(new T.Vector3(0, 1, 0), sky.rotation.y)
   const track = piste(scene, history)
   const wave = park(scene, mobile || tier === 0, evening)

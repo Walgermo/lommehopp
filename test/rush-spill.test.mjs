@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {
+  PICNIC_FRUIT_DESIGN_RADIUS,
+  PICNIC_FRUIT_RADIUS,
+  PICNIC_SCALE,
+} from '../src/diorama-scale.js'
 import { createCourse } from '../src/rush/course.js'
 import { createRace, stepRace } from '../src/rush/race.js'
 import { glovePose, pyramid, rollFruit, stepPicnic, passFruit } from '../src/rush/spill.js'
@@ -28,27 +33,29 @@ test('The mitten touches the top of the intact stack at the shared cue', () => {
   assert.deepEqual(race.fruit, pyramid(p))
   const apex = race.fruit.at(-1)
   const pose = glovePose(0)
-  assert.ok(Math.abs(pose.x - 0.65 - 0.47) < 1e-6)
-  assert.ok(Math.abs(apex.y - p.y - pose.y) < 0.002)
+  // glovePose stays in design space; apex height is craft-scaled world units.
+  assert.ok(Math.abs(pose.x - 0.65 - PICNIC_FRUIT_DESIGN_RADIUS) < 1e-6)
+  assert.ok(Math.abs(apex.y - p.y - pose.y * PICNIC_SCALE) < 0.002)
   for (race.tick = at; race.tick < at + 120; race.tick++) stepPicnic(race)
   assert.ok(race.fruit.filter((f) => Math.abs(f.x - course.line(f.s)) < 6).length >= 3)
   for (const f of race.fruit) assert.ok(Math.abs(Math.hypot(f.qx, f.qy, f.qz, f.qw) - 1) < 1e-9)
 })
 
-function approach(x, s = 1.69) {
+function approach(x, s = PICNIC_FRUIT_RADIUS * (1.69 / 0.47)) {
   const r = { x: 0, s: 0, y: 0, v: 42, vx: 0, vy: 0, yaw: 0, pitch: 0, air: 0 }
   const race = {
     tick: 120,
     spill: { at: 0, kicks: [] },
     course: { picnic: { s: 0 } },
-    fruit: [{ x, y: 0.47, s, vx: 0, vy: 0, v: 0 }],
+    fruit: [{ x, y: PICNIC_FRUIT_RADIUS, s, vx: 0, vy: 0, v: 0 }],
   }
   return { r, race }
 }
 
 test('Edge contact deflects the skier, a square hit brakes harder, a jump clears the stack', () => {
   const head = approach(0),
-    edge = approach(0.48, 1.45),
+    // Ski probe radii are unchanged; offset for a soft peel on craft fruit.
+    edge = approach(0.32, 0.65),
     high = approach(0)
   high.r.y = high.r.air = 2
   assert.equal(passFruit(head.r, head.race, 1), 'crash')
@@ -62,20 +69,21 @@ test('Edge contact deflects the skier, a square hit brakes harder, a jump clears
 })
 
 test('A near miss pays once after tail clearance, never for contact or a wide pass', () => {
-  for (const x of [0.96, 2.25]) {
-    const { r, race } = approach(x, -0.15)
+  for (const x of [0.96 * PICNIC_SCALE, 2.25 * PICNIC_SCALE]) {
+    const { r, race } = approach(x, -0.15 * PICNIC_SCALE)
     assert.equal(passFruit(r, race, 1), undefined)
     race.tick += 9
     r.s += 7
-    assert.equal(passFruit(r, race, 1), x < 1 ? 'miss' : undefined)
+    assert.equal(passFruit(r, race, 1), x < PICNIC_SCALE ? 'miss' : undefined)
     assert.equal(passFruit(r, race, 1), undefined)
   }
 })
 
 test('An actual spill can trigger a tumble or a glancing hit and replays from just the wire data', () => {
+  // Seeds retuned after PICNIC_SCALE — trajectories depend on fruit radius.
   for (const [seed, expected] of [
-    [123456, 'crash'],
-    [557856, 'graze'],
+    [100051, 'crash'],
+    [100374, 'graze'],
   ]) {
     const course = createCourse(seed)
     const race = createRace(course, [{ id: 'one', start: 0 }])

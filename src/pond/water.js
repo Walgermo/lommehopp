@@ -22,7 +22,6 @@ import {
   normalize,
   smoothstep,
   exp,
-  pow,
   sin,
   cos,
   atan,
@@ -44,10 +43,17 @@ import { createWaveFieldGPU } from '../gpu/wave-field.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
 import {
   makeGuardBlit,
-  makeOpaqueScenePass,
+  createScheduledOpaqueReflection,
   screenReflectionEnabled,
   screenReflectionSample,
 } from '../gpu/screen-reflection.js'
+import {
+  fresnelDielectric,
+  specularGGX,
+  beerTransmittance,
+  ETA_AIR,
+  ETA_WATER,
+} from '../gpu/optics.js'
 import { timePass } from '../gpu/pass-timing.js'
 
 const width = 2 * (HALF_WIDTH + 0.16)
@@ -173,12 +179,30 @@ function detailMap() {
   return map
 }
 
-function buildWaterMaterial(uniforms) {
+/**
+ * Compile-time reflection specialization for pond water.
+ * Caps variants at two live graphs (no combinatorial explosion):
+ * - `ssr` — kvalitet/ultra default: opaque capture + screen-space march
+ * - `sky` — ytelse / `?mirror=off`: baked peaks + buoy paint only (no SSR Loop, no planar)
+ *
+ * Planar sampling used to share the SSR material behind a uniform branch; that
+ * left the 22-step march compiled into ytelse. Split at material build instead.
+ */
+export function pondWaterReflectionMode(tier = 1) {
+  return screenReflectionEnabled(tier) ? 'ssr' : 'sky'
+}
+
+/**
+ * @param {object} uniforms
+ * @param {{ reflection?: 'ssr' | 'sky' | 'planar' }} [options]
+ */
+export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
   // uniforms.field/detail/peaks/reflected are already TSL texture() nodes.
   const fieldMap = uniforms.field
   const detailTex = uniforms.detail
   const peaksMap = uniforms.peaks
   const reflectedMap = uniforms.reflected
+  const mode = reflection === 'planar' || reflection === 'sky' ? reflection : 'ssr'
 
   const pointV = varying(vec3(), 'waterPoint')
   const fieldUVV = varying(vec2(), 'waterFieldUV')
@@ -187,6 +211,7 @@ function buildWaterMaterial(uniforms) {
   const material = new T.NodeMaterial()
   material.transparent = true
   material.depthWrite = true
+  material.userData.pondReflection = mode
 
   material.positionNode = Fn(() => {
     const point = positionLocal.toVar()
@@ -261,7 +286,8 @@ function buildWaterMaterial(uniforms) {
       .add(vec3(0.92, 0.89, 0.67).mul(light).mul(light))
       .toVar()
     const path = depth.mul(float(0.83).add(float(1).div(max(0.45, transmitted.y.negate()))))
-    const transmission = exp(vec3(0.94, 0.255, 0.29).negate().mul(path))
+    // Beer–Lambert RGB extinction along the refracted path (shader-skills water.glsl).
+    const transmission = beerTransmittance(vec3(0.94, 0.255, 0.29), path)
     const deep = vec3(0.001, 0.152, 0.227).mul(float(0.39).add(pools.mul(0.99)))
     const water = mix(deep, bed, transmission)
       .mul(float(0.53).add(float(0.47).mul(smoothstep(0, 1.25, bank))))
@@ -294,37 +320,40 @@ function buildWaterMaterial(uniforms) {
     reflection.assign(
       mix(skyCol, paint, float(1).sub(smoothstep(0.37, 0.58, dist)).mul(float(1).sub(smoothstep(3, 6, d)))),
     )
-    If(uniforms.ssrWeight.greaterThan(0), () => {
-      // Soft occlude against the opaque depth so the water pass can draw after a
-      // colour blit without a shared depth buffer (avoids RT read/write feedback).
-      const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
-      const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
-      If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
-        const opaqueDist = perspectiveDepthToViewZ(
-          uniforms.ssrDepth.sample(screenAt).x,
-          uniforms.ssrNearFar.x,
-          uniforms.ssrNearFar.y,
-        ).negate()
-        If(clip.w.greaterThan(opaqueDist.add(0.04)), () => {
-          Discard()
+    // Reflection path is specialized in JS — only one of these graphs is compiled.
+    if (mode === 'ssr') {
+      If(uniforms.ssrWeight.greaterThan(0), () => {
+        // Soft occlude against the opaque depth so the water pass can draw after a
+        // colour blit without a shared depth buffer (avoids RT read/write feedback).
+        const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
+        const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
+        If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
+          const opaqueDist = perspectiveDepthToViewZ(
+            uniforms.ssrDepth.sample(screenAt).x,
+            uniforms.ssrNearFar.x,
+            uniforms.ssrNearFar.y,
+          ).negate()
+          If(clip.w.greaterThan(opaqueDist.add(0.04)), () => {
+            Discard()
+          })
         })
+        const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)).add(uniforms.time.mul(0.13)))
+        const hit = screenReflectionSample({
+          colour: uniforms.ssrColour,
+          depth: uniforms.ssrDepth,
+          viewProj: uniforms.ssrViewProj,
+          nearFar: uniforms.ssrNearFar,
+          origin: point,
+          direction: ray,
+          noise: jitter,
+          first: 0.06,
+          reach: 56,
+          ceiling: 90,
+          steps: 22,
+        })
+        reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight)))
       })
-      const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)).add(uniforms.time.mul(0.13)))
-      const hit = screenReflectionSample({
-        colour: uniforms.ssrColour,
-        depth: uniforms.ssrDepth,
-        viewProj: uniforms.ssrViewProj,
-        nearFar: uniforms.ssrNearFar,
-        origin: point,
-        direction: ray,
-        noise: jitter,
-        first: 0.06,
-        reach: 56,
-        ceiling: 90,
-        steps: 22,
-      })
-      reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight)))
-    }).Else(() => {
+    } else if (mode === 'planar') {
       If(uniforms.weight.greaterThan(0), () => {
         const mirror = uniforms.projection.mul(vec4(p.x, 0, p.y, 1))
         const mUV = float(0.5)
@@ -335,13 +364,16 @@ function buildWaterMaterial(uniforms) {
         const visible = smoothstep(0, 0.046, min(margin.x, margin.y))
         reflection.assign(mix(reflection, reflectedMap.sample(mUV).rgb, visible.mul(uniforms.weight)))
       })
-    })
+    }
 
-    const fresnel = float(0.092).add(float(0.86).mul(pow(float(1).sub(facing), 3.8)))
+    // Exact air↔water Fresnel (shader-skills water.glsl) — replaces Schlick power fit.
+    const fresnel = fresnelDielectric(facing, ETA_AIR, ETA_WATER)
     const col = mix(water, reflection, fresnel).toVar()
+    // GGX sun glitter from local slope roughness (shader-skills shading.glsl).
     const sunPath = normalize(uniforms.sun.mul(vec3(1, 0.62, 1)))
-    const glint = clamp(dot(sunPath, ray), 0, 1)
-    col.addAssign(vec3(1, 0.89, 0.68).mul(pow(glint, 2380).mul(5.8).add(pow(glint, 74).mul(0.138))))
+    const slopeRough = clamp(tslLength(rough).mul(2.4).add(0.08), 0.06, 0.42)
+    const sunSpec = specularGGX(normal, view, sunPath, slopeRough, float(0.02))
+    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(1.85)))
     col.addAssign(vec3(0.015, 0.098, 0.095).mul(max(0, point.y.mul(4))))
 
     const shore = float(1).sub(smoothstep(0, float(0.19).add(wave.x.mul(0.25)), edge))
@@ -439,7 +471,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   const ssrPlaceholder = new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1)
   ssrPlaceholder.needsUpdate = true
   const ssrDepthPlaceholder = new T.DepthTexture(1, 1, T.UnsignedIntType)
-  const useSsr = screenReflectionEnabled(tier)
+  const reflection = pondWaterReflectionMode(tier)
+  const useSsr = reflection === 'ssr'
   const uniforms = {
     time: uniform(0),
     field: texture(field.map),
@@ -461,29 +494,36 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   const geometry = new T.PlaneGeometry(width, length, field.cols - 1, field.rows - 1)
   geometry.rotateX(-Math.PI / 2)
   geometry.translate(0, 0, -(ENTRY + EXIT) / 2)
-  const surface = new T.Mesh(geometry, buildWaterMaterial(uniforms))
+  const surface = new T.Mesh(geometry, buildWaterMaterial(uniforms, { reflection }))
   surface.name = 'pondWater'
   surface.renderOrder = -5
   scene.add(surface)
-  const mirror = useSsr ? null : mirrorPass(scene, surface, uniforms, renderer, camera, tier)
+  // Planar mirror only when that specialized graph is compiled (not ytelse/sky).
+  const mirror = reflection === 'planar' ? mirrorPass(scene, surface, uniforms, renderer, camera, tier) : null
   let spray
-  const opaque = useSsr
-    ? makeOpaqueScenePass({
+  // LOM-22: schedule opaque capture/reuse via LOM-13 helper (policy owns scale).
+  const scheduled = useSsr
+    ? createScheduledOpaqueReflection({
         scene,
+        tier,
         getHide() {
           spray ??= scene.getObjectByName('pondSpray')
           return [surface, spray]
         },
         getGuard: () => (tier === 2 ? 0.1 : 0.08),
-        // Adaptive internal res (Swash P2-ish): kvalitet half-ish, ultra near-full.
-        getScale: () => (tier === 2 ? 0.85 : 0.55),
       })
     : null
+  const opaque = scheduled?.opaque ?? null
   const blit = useSsr ? makeGuardBlit() : null
+  if (typeof window !== 'undefined') {
+    window.__LOMMEHOPP_WATER__ = { reflection, useSsr, tier }
+  }
 
   let lastTick = 0,
     lastX = 0,
     lastS = 0
+  let lastRun = null
+  let lastSimTime = 0
   const stride = HZ / 60
   function reflectionWeight() {
     const h = camera.position.y
@@ -492,10 +532,13 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   function reset() {
     field.reset()
     mirror?.reset()
+    scheduled?.reset()
     lastTick = lastX = lastS = 0
   }
   function update(r, time) {
     if (r.tick < lastTick) reset()
+    lastRun = r
+    lastSimTime = time
     uniforms.time.value = time
     uniforms.sun.value.subVectors(sun.position, sun.target.position).normalize()
     uniforms.ski.value.set(
@@ -535,7 +578,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       uniforms.weight.value = 0
     } else {
       uniforms.ssrWeight.value = 0
-      timePass('mirror', () => mirror.update(time))
+      if (mirror) timePass('mirror', () => mirror.update(time))
+      else uniforms.weight.value = 0
     }
   }
   /**
@@ -543,7 +587,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
    * One full-ish scene draw instead of planar mirror + main.
    */
   function drawPicture(renderer) {
-    if (!useSsr || !opaque || !(uniforms.ssrWeight.value > 0)) {
+    if (!useSsr || !scheduled || !opaque || !(uniforms.ssrWeight.value > 0)) {
       timePass('picture', () => {
         renderer.render(scene, camera)
       })
@@ -551,13 +595,26 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
     }
 
     timePass('opaque', () => {
-      opaque.capture(renderer, camera, {
-        colour: uniforms.ssrColour,
-        depth: uniforms.ssrDepth,
-        viewProj: uniforms.ssrViewProj.value,
-        nearFar: uniforms.ssrNearFar.value,
-      })
+      scheduled.update(
+        renderer,
+        camera,
+        lastSimTime,
+        {
+          colour: uniforms.ssrColour,
+          depth: uniforms.ssrDepth,
+          viewProj: uniforms.ssrViewProj.value,
+          nearFar: uniforms.ssrNearFar.value,
+        },
+        { weight: uniforms.ssrWeight.value, run: lastRun },
+      )
     })
+
+    if (!opaque.hasCapture) {
+      timePass('picture', () => {
+        renderer.render(scene, camera)
+      })
+      return false
+    }
 
     timePass('picture', () => {
       spray ??= scene.getObjectByName('pondSpray')
@@ -601,10 +658,10 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
     if (!field.gpu) field.map.dispose()
     detail.dispose()
     mirror?.dispose()
-    opaque?.dispose()
+    scheduled?.dispose()
     blit?.dispose()
     ssrPlaceholder.dispose()
     ssrDepthPlaceholder.dispose()
   }
-  return { update, drawPicture, reset, dispose, field, useSsr }
+  return { update, drawPicture, reset, dispose, field, useSsr, reflection }
 }

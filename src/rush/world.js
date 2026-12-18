@@ -23,6 +23,7 @@ import { duration, pyramid, rollFruit, settleTicks } from './spill.js'
 import { populate } from './world-props.js'
 import { snowBed, closeSnow, fruitTracks } from './snow-bed.js'
 import { fb, fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
+import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 
 const light = new T.Vector3(-0.84, 0.48, -0.62).normalize()
 
@@ -265,8 +266,10 @@ export function createWorld(scene, course, renderer, tier) {
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias = -0.00023
   sun.shadow.normalBias = 0.023
-  sun.shadow.radius = 2
-  root.add(sun, sun.target, new T.HemisphereLight(0xb4c8ff, 0xf3d8db, 1.69))
+  applySolarPenumbra(sun, { tier, occluderDistance: 18 })
+  const hemi = new T.HemisphereLight(0xb4c8ff, 0xf3d8db, 1.69)
+  balanceSunSky({ sun, hemi }, { evening: false })
+  root.add(sun, sun.target, hemi)
   const { uniforms } = makeSky(renderer)
   uniforms.quality.value = tier
   uniforms.daylight.value.copy(light)
