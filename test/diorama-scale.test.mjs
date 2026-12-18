@@ -10,6 +10,8 @@ import {
   MODEL_TREE_FAR,
   RUSH_BACKDROP_TREE,
   RUSH_DISTANT_TREE,
+  FINISH_POST_HEIGHT,
+  FINISH_ARCH_LIFT,
   cm,
   metres,
   modelTreeHeight,
@@ -64,4 +66,10 @@ test('modelTreeHeight stays inside the requested band', () => {
 
 test('Froude metre scale is unchanged', () => {
   assert.equal(METRE, 0.08)
+})
+
+test('finish gate posts stay a few toy-heights, not metre towers', () => {
+  assert.ok(FINISH_POST_HEIGHT < 7)
+  assert.ok(FINISH_POST_HEIGHT / TOY_HEIGHT < 4)
+  assert.ok(FINISH_ARCH_LIFT < FINISH_POST_HEIGHT)
 })
