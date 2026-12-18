@@ -26,6 +26,7 @@ import {
 } from 'three/tsl'
 import { mirrorsDisabled } from './planar-mirror.js'
 import { makeShaderQuad } from './shader-quad.js'
+import { hideSkyDomeAtmosphere, restoreSkyDomeAtmosphere } from './sky-dome-pass.js'
 import {
   createReflectionPolicy,
   opaqueScale,
@@ -168,16 +169,12 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   depthPlaceholder.needsUpdate = true
   depthPlaceholder.name = 'opaqueSceneDepthPlaceholder'
 
-  // Explicit Float depth for opaque order (never sampled). Auto UnsignedInt depth left
-  // depthStencil.format undefined for skyDomeAtmosphere on Metal (Mac 5d24aec). samples=0.
-  const colourDepth = new T.DepthTexture(1, 1)
-  colourDepth.name = 'opaqueSceneColourDepth'
-  colourDepth.format = T.DepthFormat
-  colourDepth.type = T.FloatType
+  // Internal depth for opaque order. samples=0. No explicit Float DepthTexture —
+  // that washed vannsklie fog-void (Mac e9fe582). Sky is hidden on first capture
+  // so depth allocates before skyDomeAtmosphere compiles.
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthBuffer: true,
-    depthTexture: colourDepth,
     stencilBuffer: false,
     samples: 0,
   })
@@ -339,6 +336,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     const prev = renderer.getRenderTarget()
     const shadows = renderer.shadowMap?.autoUpdate
     hideForCapture()
+    // Exclude skyDomeAtmosphere from the depth RT (Metal skyDomeAtmosphere_359 / LOM-29).
+    const skyHidden = hideSkyDomeAtmosphere(scene)
     try {
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
       // Allocate GPU depth formats before any NodeMaterial pipeline is built (LOM-29).
@@ -354,6 +353,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
       opaqueSceneStats.captures++
       return true
     } finally {
+      restoreSkyDomeAtmosphere(skyHidden)
       renderer.setRenderTarget(prev)
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
       restoreHidden()
@@ -386,7 +386,6 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     captureOrReuse,
     dispose() {
       target.dispose()
-      colourDepth.dispose()
       depthPlaceholder.dispose()
       depthColor.dispose()
       depthMaterial.dispose()

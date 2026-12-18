@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { hideSkyDomeAtmosphere, restoreSkyDomeAtmosphere } from './sky-dome-pass.js'
 
 /**
  * Shared planar Y≈0 reflection camera pass for pond / Fjordrush water.
@@ -56,15 +57,10 @@ export function makePlanarMirrorPass({
   getLimit,
   getInterval,
 }) {
-  // Explicit Float depth + samples=0. Auto UnsignedInt depth left depthStencil.format
-  // undefined for skyDomeAtmosphere on Metal (Mac 5d24aec). Never sample the depth tex.
-  const colourDepth = new T.DepthTexture(1, 1)
-  colourDepth.name = 'planarMirrorDepth'
-  colourDepth.format = T.DepthFormat
-  colourDepth.type = T.FloatType
+  // Internal depth + samples=0. No explicit Float DepthTexture (Mac e9fe582 fog-void).
+  // Sky is hidden on first capture so depth allocates before skyDomeAtmosphere compiles.
   const target = new T.RenderTarget(1, 1, {
     depthBuffer: true,
-    depthTexture: colourDepth,
     stencilBuffer: false,
     samples: 0,
   })
@@ -144,8 +140,14 @@ export function makePlanarMirrorPass({
       if (typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
       }
-      renderer.setRenderTarget(target)
-      renderer.render(scene, mirror)
+      // Exclude skyDomeAtmosphere — it must not compile against this depth RT (Mac e9fe582).
+      const skyHidden = hideSkyDomeAtmosphere(scene)
+      try {
+        renderer.setRenderTarget(target)
+        renderer.render(scene, mirror)
+      } finally {
+        restoreSkyDomeAtmosphere(skyHidden)
+      }
       captured = time
       lastCamera = camera
       planarMirrorStats.renders++
@@ -168,7 +170,6 @@ export function makePlanarMirrorPass({
     },
     dispose() {
       target.dispose()
-      colourDepth.dispose()
     },
   }
 }

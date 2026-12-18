@@ -41,6 +41,11 @@ import {
 import { makeEdgeSpray } from './edge-spray.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
+import {
+  hideNonSkyDomeAtmosphere,
+  hideSkyDomeAtmosphere,
+  restoreSkyDomeAtmosphere,
+} from './gpu/sky-dome-pass.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -193,9 +198,11 @@ function shutterFragment(u) {
     const tex = uv()
     const clip = tex.mul(2).sub(1)
     const ratio = vec2(u.aspect, 1)
-    const col = u.frame.sample(tex).rgb.toVar()
+    // Scene colour (sky omitted from the depth RT) + depthless sky capture.
+    const sceneCol = u.frame.sample(tex).rgb
     // Packed linear view-Z colour (0 = sky/background). Never sample DepthTexture.
     const viewZ = u.viewZ.sample(tex).x
+    const col = select(viewZ.lessThan(0.001), u.skyFrame.sample(tex).rgb, sceneCol).toVar()
     const d = select(viewZ.lessThan(0.001), float(5700), viewZ)
     const deviceZ = select(
       viewZ.lessThan(0.001),
@@ -364,21 +371,22 @@ function shutterFragment(u) {
 export function makeLens(renderer, mobile, terrain) {
   const spray = makeEdgeSpray()
   const size = new T.Vector2()
-  // Explicit Float depth — WebGPU auto-allocates an UnsignedInt DepthTexture for
-  // depthBuffer:true RTs; on Metal getTextureFormatGPU was still undefined when
-  // skyDomeAtmosphere async-compiled (Mac 5d24aec skyDomeAtmosphere_359). Never sample.
-  // samples must stay 0 (MSAA depth also broke Metal depthStencil).
-  const colourDepth = new T.DepthTexture(1, 1)
-  colourDepth.name = 'lensColourDepth'
-  colourDepth.format = T.DepthFormat
-  colourDepth.type = T.FloatType
+  // Internal depth (auto DepthTexture). samples=0 — MSAA depth broke Metal.
+  // Do NOT attach an explicit Float DepthTexture here: that washed vannsklie to
+  // fog-void (Mac e9fe582). skyDomeAtmosphere never draws into this RT.
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthBuffer: true,
-    depthTexture: colourDepth,
     stencilBuffer: false,
     samples: 0,
   })
+  // Depthless sky-only capture — skyDomeAtmosphere pipelines omit depthStencil (LOM-29).
+  const skyTarget = new T.RenderTarget(1, 1, {
+    colorSpace: T.SRGBColorSpace,
+    depthBuffer: false,
+    stencilBuffer: false,
+  })
+  skyTarget.texture.name = 'lensSky'
   // View-Z pack is colour-only (no depth attachment) so pack material pipelines never
   // need a depthStencil state on Metal.
   const viewZTarget = new T.RenderTarget(1, 1, {
@@ -420,6 +428,7 @@ export function makeLens(renderer, mobile, terrain) {
     windTime: uniform(0),
     fjordFilm: uniform(false, 'bool'),
     frame: texture(target.texture),
+    skyFrame: texture(skyTarget.texture),
     viewZ: texture(viewZPlaceholder),
     resolution: uniform(size),
     subject: uniform(new T.Vector2()),
@@ -551,15 +560,32 @@ export function makeLens(renderer, mobile, terrain) {
       viewZPacked = false
       u.viewZ.value = viewZPlaceholder
       target.setSize(size.x, size.y)
+      skyTarget.setSize(size.x, size.y)
     }
     if (typeof renderer.initRenderTarget === 'function') {
       renderer.initRenderTarget(target)
+      renderer.initRenderTarget(skyTarget)
       renderer.initRenderTarget(viewZTarget)
     }
-    renderer.setRenderTarget(target)
-    renderer.render(scene, camera)
-    u.frame.value = target.texture
-    packViewZ(scene, camera)
+    // Depthless sky pass first — skyDomeAtmosphere never sees a depthStencil state.
+    const nonSky = hideNonSkyDomeAtmosphere(scene)
+    try {
+      renderer.setRenderTarget(skyTarget)
+      renderer.render(scene, camera)
+      u.skyFrame.value = skyTarget.texture
+    } finally {
+      restoreSkyDomeAtmosphere(nonSky)
+    }
+    // Main colour + view-Z without the sky dome (composited in film where viewZ≈0).
+    const skyHidden = hideSkyDomeAtmosphere(scene)
+    try {
+      renderer.setRenderTarget(target)
+      renderer.render(scene, camera)
+      u.frame.value = target.texture
+      packViewZ(scene, camera)
+    } finally {
+      restoreSkyDomeAtmosphere(skyHidden)
+    }
     view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     focus.copy(subject)
     focus.y += 0.58
