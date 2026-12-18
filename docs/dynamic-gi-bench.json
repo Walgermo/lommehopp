@@ -1,0 +1,20 @@
+{
+  "when": "2026-12-18T20:04:36.002Z",
+  "host": "cloud-agent",
+  "suite": "dynamic-gi-aim-cpu",
+  "notes": "CPU-only aim()+EMA over 5 snow patches. No WebGPU draw. Safe without GPU-BENCH CLAIM. Moving lamp mimics flashlight / character motion.",
+  "iters": 400,
+  "warm": 40,
+  "temporal": 0.28,
+  "activePatchesLast": 4,
+  "bounceNear": 0.0038938846623718815,
+  "bounceFar": 0.0008901864227033275,
+  "aimMs": {
+    "n": 400,
+    "median": 0.013480999999998744,
+    "p95": 0.0342679999999973,
+    "mean": 0.02233923500000003,
+    "min": 0.009408999999990897,
+    "max": 1.016145999999992
+  }
+}
