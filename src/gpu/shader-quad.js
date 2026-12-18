@@ -22,6 +22,8 @@ export function makeShaderQuad({
   transparent = false,
 } = {}) {
   const material = new NodeMaterial()
+  // Full-screen / LUT quads are not scene geometry; NodeMaterial defaults fog=true.
+  material.fog = false
   material.depthTest = depthTest
   material.depthWrite = depthWrite
   material.transparent = transparent

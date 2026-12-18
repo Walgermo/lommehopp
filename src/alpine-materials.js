@@ -438,8 +438,21 @@ function fjordFragment(sky, seconds, mirrored) {
   })()
 }
 
-export function makeSkyDomeMaterial(skyUniforms, seconds) {
+/**
+ * Horizon NodeMaterials bake their own air / height fog (and swash-style
+ * aerial perspective on ridges/water). They must not also take scene FogExp2:
+ * NodeMaterial defaults fog=true (ShaderMaterial was false), and a 5350 m
+ * dome at clear-day density ~0.01 fully washes to fog colour — whiteout with
+ * no horizon. Keep fog off so sky and ridgelines stay readable.
+ */
+function atmosphereMaterial() {
   const mat = new T.NodeMaterial()
+  mat.fog = false
+  return mat
+}
+
+export function makeSkyDomeMaterial(skyUniforms, seconds) {
+  const mat = atmosphereMaterial()
   mat.side = T.BackSide
   mat.depthWrite = false
   mat.fragmentNode = skyDomeFragment(skyUniforms, seconds)
@@ -447,20 +460,20 @@ export function makeSkyDomeMaterial(skyUniforms, seconds) {
 }
 
 export function makeSummitMaterial(skyUniforms, seconds, layer) {
-  const mat = new T.NodeMaterial()
+  const mat = atmosphereMaterial()
   mat.side = T.DoubleSide
   mat.fragmentNode = summitFragment(skyUniforms, seconds, layer)
   return mat
 }
 
 export function makeCoastMaterial(skyUniforms, seconds, strata) {
-  const mat = new T.NodeMaterial()
+  const mat = atmosphereMaterial()
   mat.fragmentNode = coastFragment(skyUniforms, seconds, strata)
   return mat
 }
 
 export function makeFjordMaterial(skyUniforms, seconds, mirrored) {
-  const mat = new T.NodeMaterial()
+  const mat = atmosphereMaterial()
   mat.fragmentNode = fjordFragment(skyUniforms, seconds, mirrored)
   // Exposed for rush water / ice / world lookups (replaces uniforms.mirrored).
   mat.mirrored = mirrored
