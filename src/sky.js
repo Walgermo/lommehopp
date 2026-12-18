@@ -1,19 +1,149 @@
 import { toySky } from './toy-reflection.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  Loop,
+  If,
+  float,
+  int,
+  vec2,
+  vec3,
+  vec4,
+  uniform,
+  uv,
+  dot,
+  exp,
+  sqrt,
+  max,
+  min,
+  mix,
+  normalize,
+  length,
+  abs,
+  cos,
+  sin,
+  pow,
+  select,
+  step,
+  texture,
+} from 'three/tsl'
 import records from './sky.json'
-import scatter from './scattering.glsl?raw'
+import { makeShaderQuad } from './gpu/shader-quad.js'
+
+// TSL port of scattering.glsl atmosphereSky (16×8 single-scatter). Used once
+// per light setting to bake a hemisphere LUT the dome samples.
+function scatterFragment(lightDir) {
+  const ATMOSPHERE_GROUND_KM = float(6360)
+  const ATMOSPHERE_TOP_KM = float(6460)
+
+  const iSphere = Fn(([ro, rd, c, r]) => {
+    const oc = ro.sub(c)
+    const b = dot(oc, rd)
+    const qc = oc.sub(rd.mul(b))
+    const h = r.mul(r).sub(dot(qc, qc))
+    const result = vec2(-1).toVar()
+    If(h.greaterThanEqual(0), () => {
+      const sh = sqrt(h)
+      result.assign(vec2(b.negate().sub(sh), b.negate().add(sh)))
+    })
+    return result
+  })
+
+  const atmosphereDensity = Fn(([h]) =>
+    vec3(exp(h.negate().div(8)), exp(h.negate().div(1.2)), max(0, float(1).sub(abs(h.sub(25)).div(15)))),
+  )
+
+  const atmosphereExtinction = Fn(([density]) => {
+    const rayleigh = vec3(5.802e-3, 13.558e-3, 33.1e-3)
+    const mie = float(8.396e-3)
+    const ozone = vec3(0.65e-3, 1.881e-3, 0.085e-3)
+    return rayleigh.mul(density.x).add(mie.mul(density.y)).add(ozone.mul(density.z))
+  })
+
+  const phaseRayleigh = Fn(([mu]) => float(3 / (16 * Math.PI)).mul(float(1).add(mu.mul(mu))))
+
+  const phaseCornetteShanks = Fn(([mu, g]) => {
+    const g2 = g.mul(g)
+    return float(3 / (8 * Math.PI))
+      .mul(float(1).sub(g2))
+      .mul(float(1).add(mu.mul(mu)))
+      .div(float(2).add(g2).mul(pow(max(float(1).add(g2).sub(g.mul(2).mul(mu)), 1e-6), 1.5)))
+  })
+
+  return Fn(() => {
+    const xy = uv()
+    const y = xy.y.mul(xy.y)
+    const side = sqrt(max(0, float(1).sub(y.mul(y))))
+    const heading = normalize(vec2(lightDir.x, lightDir.z))
+    const theta = float(Math.PI).mul(xy.x)
+    const xz = side.mul(heading.mul(cos(theta)).add(vec2(heading.y.negate(), heading.x).mul(sin(theta))))
+    const rd = vec3(xz.x, y, xz.y)
+
+    const rayleighScatter = vec3(5.802e-3, 13.558e-3, 33.1e-3)
+    const mieScatter = float(3.996e-3)
+    const viewHeightKm = float(1.12)
+    const sunIntensity = float(20)
+    const sunDir = lightDir
+
+    const ro = vec3(0, ATMOSPHERE_GROUND_KM.add(max(viewHeightKm, 0.001)), 0)
+    const top = iSphere(ro, rd, vec3(0), ATMOSPHERE_TOP_KM)
+    const radiance = vec3(0).toVar()
+    If(top.y.greaterThan(0), () => {
+      const ground = iSphere(ro, rd, vec3(0), ATMOSPHERE_GROUND_KM)
+      const tStart = max(top.x, 0)
+      const tEnd = select(ground.x.greaterThan(0), ground.x, top.y)
+      const mu = dot(rd, sunDir)
+      const pR = phaseRayleigh(mu)
+      const pM = phaseCornetteShanks(mu, float(0.8))
+      const VIEW_STEPS = int(16)
+      const LIGHT_STEPS = int(8)
+      const dt = tEnd.sub(tStart).div(float(VIEW_STEPS))
+      const transmittance = vec3(1).toVar()
+
+      Loop({ start: int(0), end: VIEW_STEPS, type: 'int', condition: '<' }, ({ i }) => {
+        const p = ro.add(rd.mul(tStart.add(float(i).add(0.5).mul(dt))))
+        const dens = atmosphereDensity(length(p).sub(ATMOSPHERE_GROUND_KM))
+        const sunT = vec3(0).toVar()
+        If(iSphere(p, sunDir, vec3(0), ATMOSPHERE_GROUND_KM).x.lessThan(0), () => {
+          const tl = iSphere(p, sunDir, vec3(0), ATMOSPHERE_TOP_KM).y
+          const dl = tl.div(float(LIGHT_STEPS))
+          const depth = vec3(0).toVar()
+          Loop({ start: int(0), end: LIGHT_STEPS, type: 'int', condition: '<' }, ({ i: j }) => {
+            const q = p.add(sunDir.mul(float(j).add(0.5).mul(dl)))
+            depth.addAssign(atmosphereExtinction(atmosphereDensity(length(q).sub(ATMOSPHERE_GROUND_KM))).mul(dl))
+          })
+          sunT.assign(exp(depth.negate()))
+        })
+        const scatter = sunT
+          .mul(rayleighScatter.mul(dens.x).mul(pR).add(mieScatter.mul(dens.y).mul(pM)))
+          .mul(sunIntensity)
+        const sigmaT = atmosphereExtinction(dens)
+        const tau = sigmaT.mul(dt)
+        const stepT = exp(tau.negate())
+        const x = min(tau, vec3(0.05))
+        const thin = float(1).add(x.mul(x.mul(float(1 / 6).sub(x.div(24))).sub(0.5)))
+        const weight = mix(thin, float(1).sub(stepT).div(max(tau, vec3(0.05))), step(vec3(0.05), tau))
+        radiance.addAssign(transmittance.mul(scatter).mul(dt.mul(weight)))
+        transmittance.mulAssign(stepT)
+      })
+    })
+
+    const tone = sqrt(radiance.div(float(1).add(radiance)))
+    return vec4(tone, 1)
+  })()
+}
 
 export function makeSky(renderer) {
   const uniforms = {
-    night: { value: 0 },
-    weather: { value: new T.Vector3() },
-    quality: { value: 1 },
-    bounceTint: { value: new T.Color() },
-    daylight: { value: new T.Vector3() },
-    solar: { value: new T.Vector3() },
-    lunar: { value: new T.Vector3() },
-    radii: { value: new T.Vector2() },
-    scatterMap: { value: null },
+    night: uniform(0),
+    weather: uniform(new T.Vector3()),
+    quality: uniform(1),
+    bounceTint: uniform(new T.Color()),
+    daylight: uniform(new T.Vector3()),
+    solar: uniform(new T.Vector3()),
+    lunar: uniform(new T.Vector3()),
+    radii: uniform(new T.Vector2()),
+    scatterMap: texture(new T.Texture()),
   }
   uniforms.toySky = toySky(renderer, uniforms)
   const maps = []
@@ -25,21 +155,15 @@ export function makeSky(renderer) {
     uniforms.daylight.value.fromArray((n ? moon : sun).dir)
     uniforms.night.value = +n
     if (!maps[i]) {
-      const target = new T.WebGLRenderTarget(192, 96, { depthBuffer: false })
-      const quad = new T.Mesh(
-        new T.PlaneGeometry(2, 2),
-        new T.ShaderMaterial({
-          uniforms: { lightDir: uniforms.daylight },
-          fragmentShader: scatter,
-          vertexShader: 'varying vec2 xy;void main(){xy=uv;gl_Position=vec4(position.xy,0.,1.);}',
-        }),
-      )
+      const target = new T.RenderTarget(192, 96, { depthBuffer: false })
+      const lightDir = uniform(uniforms.daylight.value.clone())
+      lightDir.value.copy(uniforms.daylight.value)
+      const quad = makeShaderQuad({ fragmentNode: scatterFragment(lightDir) })
       const old = renderer.getRenderTarget()
       renderer.setRenderTarget(target)
-      renderer.render(quad, new T.OrthographicCamera(-1, 1, 1, -1, 0, 2))
+      quad.render(renderer)
       renderer.setRenderTarget(old)
-      quad.material.dispose()
-      quad.geometry.dispose()
+      quad.dispose()
       maps[i] = target
     }
     uniforms.scatterMap.value = maps[i].texture

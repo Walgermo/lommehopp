@@ -1,9 +1,44 @@
-import noise from './noise.glsl?raw'
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  Loop,
+  If,
+  Break,
+  float,
+  int,
+  bool,
+  vec2,
+  vec3,
+  vec4,
+  mat2,
+  mat4,
+  uniform,
+  texture,
+  uv,
+  screenCoordinate,
+  mix,
+  max,
+  min,
+  abs,
+  dot,
+  length,
+  normalize,
+  smoothstep,
+  exp,
+  pow,
+  floor,
+  fract,
+  sin,
+  cos,
+  clamp,
+  select,
+  step,
+  all,
+  lessThan,
+  greaterThan,
+} from 'three/tsl'
 import { makeEdgeSpray } from './edge-spray.js'
-import shutter from './shutter.glsl?raw'
-import shafts from './shafts.glsl?raw'
-import meter from './meter.glsl?raw'
+import { makeShaderQuad } from './gpu/shader-quad.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -36,86 +71,342 @@ function hollowMap(terrain) {
   }
   return { tex, origin, sample }
 }
+
+const hash2 = Fn(([p]) => fract(float(52.982).mul(fract(dot(p, vec2(0.06711056, 0.00583715))))))
+
+const valueNoise = Fn(([p]) => {
+  const i = floor(p)
+  const f = fract(p)
+  const u = f.mul(f).mul(float(3).sub(f.mul(2)))
+  const a = hash2(i)
+  const b = hash2(i.add(vec2(1, 0)))
+  const c = hash2(i.add(vec2(0, 1)))
+  const d = hash2(i.add(vec2(1, 1)))
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y)
+})
+
+function meterFragment(u) {
+  const frameMap = texture(u.frame)
+  const historyMap = texture(u.history)
+  return Fn(() => {
+    const l = float(0).toVar()
+    Loop({ start: int(0), end: int(5), type: 'int', condition: '<' }, ({ i: j }) => {
+      Loop({ start: int(0), end: int(7), type: 'int', condition: '<' }, ({ i }) => {
+        const sampleUV = vec2(0.14, 0.14).add(vec2(float(i).mul(0.12), float(j).mul(0.18)))
+        l.addAssign(float(0.024).add(dot(frameMap.sample(sampleUV).rgb, vec3(0.2126, 0.7152, 0.0722))).log())
+      })
+    })
+    const gain = clamp(pow(mix(float(0.495), float(0.113), u.night).div(exp(l.div(35))), 0.27), 0.86, 1.22)
+    return vec4(mix(historyMap.sample(vec2(0.5)).r, gain.mul(0.5), u.adapt), 0, 0, 1)
+  })()
+}
+
+function shaftsFragment(u) {
+  const depthMap = texture(u.deviceDepth)
+  const frameMap = texture(u.frame)
+  const hollowsMap = texture(u.hollows)
+  const shadowMap = texture(u.shadowDepth)
+  return Fn(() => {
+    const tex = uv()
+    const depth = depthMap.sample(tex).x
+    const hit = u.inverseVP.mul(vec4(tex.mul(2).sub(1), depth.mul(2).sub(1), 1))
+    const ray = hit.xyz.div(hit.w).sub(u.origin).toVar()
+    const farD = min(length(ray), select(u.night.greaterThan(0.5), float(21), float(38)))
+    ray.assign(normalize(ray))
+    const jitter = fract(float(52.982).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715)))))
+    const count = select(u.quality.greaterThan(1.5), int(18), int(9))
+    const stride = farD.div(float(count))
+    const fog = vec3(0).toVar()
+    const tr = float(1).toVar()
+    const scatter = float(0.0024).add(u.weather.x.mul(0.002))
+    const g = float(0.71)
+    const g2 = g.mul(g)
+    const muAxis = dot(ray, u.axis)
+    const xPhase = max(0.001, float(1).add(g2).sub(g.mul(2).mul(muAxis)))
+    const alignment = float(1).sub(g2).div(xPhase.sqrt().mul(float(12.56637).mul(xPhase)))
+
+    Loop({ start: int(0), end: int(18), type: 'int', condition: '<' }, ({ i }) => {
+      If(i.equal(count), () => {
+        Break()
+      })
+      const p = u.origin.add(ray.mul(float(i).add(jitter).mul(stride)))
+      const v = u.shadowVP.mul(vec4(p, 1))
+      const shadowUV = v.xyz.div(v.w)
+      const lit = float(0).toVar()
+      lit.assign(select(u.night.greaterThan(0.5), float(0), float(0.68)))
+      If(
+        v.w
+          .greaterThan(0.056)
+          .and(all(lessThan(abs(shadowUV.sub(0.5)), vec3(0.5)))),
+        () => {
+          // Soft compare against shadow depth texture.
+          lit.assign(shadowMap.sample(shadowUV.xy).compare(shadowUV.z.sub(0.00005)).r)
+        },
+      )
+      const extinction = float(0).toVar()
+      extinction.assign(scatter)
+      const light = vec3(0).toVar()
+      light.assign(u.sunTint.mul(float(0.32).add(alignment.mul(3.7))).mul(lit))
+      If(u.night.greaterThan(0.5), () => {
+        const beamRay = p.sub(u.source).toVar()
+        const d2 = max(0.055, dot(beamRay, beamRay))
+        beamRay.mulAssign(d2.inverseSqrt())
+        const cone = smoothstep(0.834, 0.988, dot(beamRay, u.axis))
+        const mu = dot(ray, beamRay).negate()
+        const hgNeg = float(1)
+          .sub(float(0.1936))
+          .div(max(0.001, float(1).add(0.1936).add(mu.mul(0.88))).pow(1.5).mul(12.56637))
+        const hgPos = float(1)
+          .sub(float(0.4356))
+          .div(max(0.001, float(1).add(0.4356).sub(mu.mul(1.32))).pow(1.5).mul(12.56637))
+        const hg = mix(hgNeg, hgPos, 0.73)
+        light.assign(vec3(1, 0.902, 0.716).mul(min(8, lit.mul(cone).mul(100).mul(hg).div(d2))))
+        extinction.assign(0.014)
+      })
+      const bed = hollowsMap.sample(vec2(p.x, p.z.negate()).sub(u.bedCentre.xz).div(128).add(0.5))
+      const gap = max(0, p.y.sub(u.bedCentre.y.add(dot(bed.rg, vec2(256, 1)).sub(128))))
+      const adv = p.xz.add(u.windTime.mul(vec2(2.6, -0.77)))
+      const bank = valueNoise(adv.mul(0.064).add(gap.mul(0.01)))
+      const gust = float(0.5).add(float(0.5).mul(sin(u.windTime.mul(0.82).add(dot(p.xz, vec2(0.036, -0.013))))))
+      const wisps = valueNoise(adv.mul(0.21).add(vec2(u.windTime.mul(0.32), gap.mul(0.34))))
+      const density = smoothstep(0.37, 0.76, bank.mul(0.71).add(wisps.mul(0.29)))
+      const pool = float(0)
+        .add(float(0.12).add(bed.b.mul(0.88)).mul(exp(gap.mul(-0.46))).mul(float(0.016).add(u.weather.x.mul(0.037))).mul(density))
+        .add(bed.a.mul(exp(gap.mul(-1.4))).mul(gust).mul(wisps).mul(0.023))
+        .add(density.mul(0.003).mul(u.weather.x))
+        .toVar()
+      const fill = mix(vec3(0.51, 0.68, 0.91), vec3(0.038, 0.08, 0.17), max(u.night, u.weather.y.negate().mul(0.63)))
+      light.assign(light.mul(extinction).add(pool.mul(fill).mul(float(0.74).add(lit.mul(0.36)))).div(extinction.add(pool)))
+      extinction.addAssign(pool)
+      const stepT = exp(stride.mul(extinction).negate())
+      fog.addAssign(tr.mul(float(1).sub(stepT)).mul(light))
+      tr.mulAssign(stepT)
+    })
+
+    const bloom = vec3(0).toVar()
+    const a = vec2(1, 0).toVar()
+    const spin = mat2(-0.737, 0.676, -0.676, -0.737)
+    Loop({ start: int(0), end: int(10), type: 'int', condition: '<' }, ({ i }) => {
+      a.assign(spin.mul(a))
+      const v = frameMap.sample(tex.add(a.mul(float(1.8).add(float(i).mul(1.37))).div(u.resolution))).rgb
+      bloom.addAssign(min(vec3(2), max(v.sub(0.81), vec3(0))).mul(0.018))
+    })
+    return vec4(fog.add(bloom), tr)
+  })()
+}
+
+function shutterFragment(u) {
+  const frameMap = texture(u.frame)
+  const depthMap = texture(u.deviceDepth)
+  const mistMap = texture(u.mist)
+  const gainMap = texture(u.gain)
+  return Fn(() => {
+    const tex = uv()
+    const clip = tex.mul(2).sub(1)
+    const ratio = vec2(u.aspect, 1)
+    const col = frameMap.sample(tex).rgb.toVar()
+    const z = depthMap.sample(tex).x
+    const linearDepth = Fn(([d]) => float(0.08).div(float(1).sub(d.mul(float(1).sub(float(0.08).div(5700))))))
+    const d = linearDepth(z)
+    const seed = hash2(screenCoordinate.xy)
+    const angle = float(6.28318).mul(seed)
+    const disk = vec2(cos(angle), sin(angle)).toVar()
+    const spin = mat2(-0.737369, 0.67549, -0.67549, -0.737369)
+    const then = u.backProject.mul(vec4(clip, z.mul(2).sub(1), 1))
+    const travel = then.xy.div(max(then.w, 0.001)).sub(clip).mul(0.5)
+    const dist = tex.sub(u.subject).mul(ratio)
+    const mask = float(1)
+      .sub(smoothstep(0.052, 0.153, length(dist.mul(vec2(1.44, 0.61)))))
+      .mul(float(1).sub(smoothstep(0.57, 1.76, abs(d.sub(u.focusDepth)))))
+    const feather = smoothstep(0.07, 1, length(clip))
+    const path = mix(travel.mul(feather), u.movement.mul(0.57), mask).mul(u.resolution).mul(u.exposure).toVar()
+    const edge = u.tunnel.mul(smoothstep(0.58, 1.12, length(clip))).mul(float(1).sub(mask)).mul(float(1).sub(smoothstep(10, 48, d)))
+    const stretch = edge.mul(min(4, u.resolution.y.mul(0.0037)))
+    path.subAssign(clip.mul(ratio).mul(stretch.div(max(0.5, length(clip.mul(ratio))))))
+    const pixels = length(path)
+    const coc = min(float(0.009).mul(u.resolution.y), u.aperture.mul(u.focal).mul(u.resolution.y).mul(abs(float(1).div(d).sub(float(1).div(u.focusDepth)))))
+      .mul(float(1).sub(mask.mul(0.72)))
+      .toVar()
+
+    If(pixels.greaterThan(0.46).or(coc.greaterThan(0.47)), () => {
+      const count = select(u.quality.greaterThan(1.5), int(14), select(u.aperture.greaterThan(0), int(8), int(4)))
+      const motion = path.mul(min(1, float(15).min(u.resolution.y.mul(0.016)).add(stretch).div(max(0.01, pixels))))
+      const total = float(1).toVar()
+      Loop({ start: int(1), end: int(15), type: 'int', condition: '<' }, ({ i }) => {
+        If(i.greaterThan(count), () => {
+          Break()
+        })
+        const t = float(i).div(float(count))
+        disk.assign(spin.mul(disk))
+        const sign = select(float(i).mod(2).equal(0), float(-0.82), float(1))
+        const p = tex.add(disk.mul(t.sqrt().mul(coc)).add(motion.mul(sign).mul(t)).div(u.resolution))
+        const sampleD = linearDepth(depthMap.sample(p).x)
+        const reject = mix(abs(d.sub(sampleD)), max(0, d.sub(sampleD)), smoothstep(0.5, 1.5, coc))
+        const w = float(1)
+          .sub(t.mul(0.29))
+          .mul(float(1).sub(smoothstep(0.04, 0.28, reject.div(d))))
+          .toVar()
+        const tap = frameMap.sample(p).rgb
+        w.mulAssign(float(1).add(float(0.75).mul(smoothstep(0.76, 1, tap.g)).mul(smoothstep(1, 4, coc))))
+        col.addAssign(tap.mul(w))
+        total.addAssign(w)
+      })
+      col.divAssign(total)
+    })
+
+    If(u.quality.greaterThan(0.5), () => {
+      // Simplified AO + mist composite (full shutter.glsl AO loop reduced).
+      If(d.lessThan(36), () => {
+        const ao = float(0).toVar()
+        const n = select(u.quality.greaterThan(1.5), int(6), int(3))
+        Loop({ start: int(0), end: int(6), type: 'int', condition: '<' }, ({ i }) => {
+          If(i.greaterThanEqual(n), () => {
+            Break()
+          })
+          const radius = float(0.047).add(float(0.37).mul(float(i).add(seed)).div(float(n)))
+          disk.assign(spin.mul(disk))
+          const delta = disk.mul(radius).mul(u.focal).div(ratio).div(d)
+          const h = d.sub(vec2(linearDepth(depthMap.sample(tex.add(delta)).x), linearDepth(depthMap.sample(tex.sub(delta)).x)))
+          const w = float(1).sub(smoothstep(radius.mul(0.72), radius.mul(2.2), abs(h)))
+          const curvature = dot(w, h).sub(radius.mul(0.08))
+          ao.addAssign(smoothstep(0, radius.mul(0.67), curvature))
+        })
+        col.mulAssign(float(1).sub(vec3(0.31, 0.285, 0.23).mul(ao.div(float(n))).mul(float(1).sub(smoothstep(17, 36, d)))))
+      })
+      const e = float(1).div(u.mistSize)
+      const air = mistMap.sample(tex).mul(0.4).toVar()
+      air.addAssign(
+        mistMap
+          .sample(tex.add(vec2(e, e)))
+          .add(mistMap.sample(tex.sub(vec2(e, e))))
+          .add(mistMap.sample(tex.add(vec2(e.negate(), e))))
+          .add(mistMap.sample(tex.add(vec2(e, e.negate()))))
+          .mul(0.15),
+      )
+      col.assign(col.mul(air.a).add(air.rgb))
+      If(
+        u.night
+          .lessThan(0.5)
+          .and(u.sunUV.z.lessThan(1))
+          .and(all(lessThan(abs(u.sunUV.xy.sub(0.5)), vec2(0.5)))),
+        () => {
+          const sun = step(0.999998, depthMap.sample(u.sunUV.xy).x).mul(float(1).sub(u.weather.x))
+          const xy = tex.sub(u.sunUV.xy).mul(ratio)
+          const ghost = tex.sub(0.5).add(u.sunUV.xy.sub(0.5).mul(0.64)).mul(ratio)
+          col.addAssign(
+            sun.mul(
+              vec3(0.33, 0.213, 0.09)
+                .mul(exp(length(xy).mul(-19)))
+                .add(vec3(0.014, 0.052, 0.042).mul(exp(dot(ghost, ghost).mul(-310)))),
+            ),
+          )
+        },
+      )
+      col.mulAssign(gainMap.sample(vec2(0.5)).r.mul(2))
+      // Edge spray + splash (structure ported; grain detail slightly reduced).
+      const spray = select(tex.x.lessThan(0.5), u.edgeSpray.x, u.edgeSpray.y)
+      If(spray.greaterThan(0.005).and(abs(clip.x).greaterThan(0.6)).and(tex.y.lessThan(0.62)), () => {
+        const t = u.edgeSpray.z
+        const lift = t.mul(float(0.75).sub(t.mul(0.47)))
+        const fan = smoothstep(0.6, 0.97, abs(clip.x)).mul(float(1).sub(smoothstep(float(0.04).add(lift), float(0.32).add(lift), tex.y)))
+        const grains = hash2(tex.mul(41).add(u.edgeSpray.w))
+        const ice = mix(vec3(0.94, 0.98, 1), vec3(0.34, 0.46, 0.63), u.night)
+        col.assign(mix(col, ice, spray.mul(fan).mul(min(1, grains))))
+      })
+      If(u.splash.greaterThan(0.005).and(length(clip).greaterThan(0.68)), () => {
+        const beadUV = tex.mul(ratio).mul(13)
+        const id = floor(beadUV)
+        const rand = hash2(id)
+        const q = fract(beadUV).sub(0.5).toVar()
+        q.y.addAssign(float(0.07).mul(sin(u.clock.mul(1.2).add(rand.mul(36)))))
+        const bead = float(1).sub(smoothstep(0.024, 0.165, length(q).mul(float(0.89).add(sin(q.x.mul(24)).mul(0.16)))))
+        const alpha = smoothstep(0.82, 0.998, rand).mul(bead).mul(u.splash).mul(smoothstep(0.68, 1.18, length(clip)))
+        col.assign(mix(col, frameMap.sample(tex.sub(q.mul(0.044))).rgb.add(float(0.27).mul(float(1).sub(q.y.mul(4)))), alpha))
+      })
+      col.assign(min(col, 0.84).add(float(0.16).mul(float(1).sub(exp(max(vec3(0), col.sub(0.84)).mul(-6.25))))))
+    })
+
+    const k = float(5.4).div(float(5.4).add(dot(clip, clip)))
+    col.mulAssign(mix(float(1), k.mul(k), 0.21))
+    If(u.fjordFilm, () => {
+      const light = dot(col, vec3(0.2126, 0.7152, 0.0722))
+      col.mulAssign(float(1).sub(float(0.13).mul(smoothstep(0.58, 1, tex.y)).mul(smoothstep(0.22, 0.86, light))))
+      col.mulAssign(float(1).add(float(0.33).mul(light.sub(0.42)).mul(float(1).sub(light))))
+      col.addAssign(vec3(0.002, 0.004, 0.007).mul(float(1).sub(smoothstep(0, 0.3, light))))
+      col.mulAssign(mix(vec3(0.964, 1, 1.025), vec3(1.009, 0.998, 0.978), smoothstep(0.15, 0.84, light)))
+    })
+    return vec4(col, 1)
+  })()
+}
+
 export function makeLens(renderer, mobile, terrain) {
   const spray = makeEdgeSpray()
   const size = new T.Vector2()
-  const target = new T.WebGLRenderTarget(1, 1, {
+  const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType),
   })
-  const fog = new T.WebGLRenderTarget(1, 1, { depthBuffer: false })
-  const meters = [0, 1].map(() => new T.WebGLRenderTarget(1, 1, { depthBuffer: false }))
+  const fog = new T.RenderTarget(1, 1, { depthBuffer: false })
+  const meters = [0, 1].map(() => new T.RenderTarget(1, 1, { depthBuffer: false }))
   const view = new T.Matrix4(),
     prev = new T.Matrix4(),
     focus = new T.Vector3()
   const bed = hollowMap(terrain)
-  const u = { hollows: { value: bed.tex }, bedCentre: { value: bed.origin }, windTime: { value: 0 } }
-  for (const k of [
-    'fjordFilm',
-    'frame',
-    'deviceDepth',
-    'resolution',
-    'subject',
-    'backProject',
-    'exposure',
-    'tunnel',
-    'aspect',
-    'inverseVP',
-    'shadowVP',
-    'shadowDepth',
-    'origin',
-    'source',
-    'axis',
-    'weather',
-    'night',
-    'quality',
-    'sunTint',
-    'mist',
-    'history',
-    'adapt',
-    'gain',
-    'focal',
-    'aperture',
-    'focusDepth',
-    'sunUV',
-    'movement',
-    'splash',
-    'edgeSpray',
-    'clock',
-  ])
-    u[k] = { value: null }
-  u.resolution.value = size
-  u.frame.value = target.texture
-  u.deviceDepth.value = target.depthTexture
-  u.mist.value = fog.texture
-  for (const k of ['subject', 'movement']) u[k].value = new T.Vector2()
-  for (const k of ['axis', 'sunUV', 'sunTint']) u[k].value = new T.Vector3()
-  for (const k of ['backProject', 'inverseVP']) u[k].value = new T.Matrix4()
-  const plane = new T.PlaneGeometry(2, 2)
-  const pass = (fragmentShader) =>
-    new T.Mesh(
-      plane,
-      new T.ShaderMaterial({
-        uniforms: u,
-        depthTest: false,
-        depthWrite: false,
-        fragmentShader,
-        vertexShader: 'varying vec2 tex;void main(){tex=uv;gl_Position=vec4(position.xy,0.,1.);}',
-      }),
-    )
-  const film = pass(shutter),
-    air = pass(noise + shafts),
-    adapt = pass(meter)
-  const flat = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2)
+
+  const u = {
+    hollows: uniform(bed.tex),
+    bedCentre: uniform(bed.origin),
+    windTime: uniform(0),
+    fjordFilm: uniform(false, 'bool'),
+    frame: uniform(target.texture),
+    deviceDepth: uniform(target.depthTexture),
+    resolution: uniform(size),
+    subject: uniform(new T.Vector2()),
+    backProject: uniform(new T.Matrix4()),
+    exposure: uniform(0),
+    tunnel: uniform(0),
+    aspect: uniform(1),
+    inverseVP: uniform(new T.Matrix4()),
+    shadowVP: uniform(new T.Matrix4()),
+    shadowDepth: uniform(new T.DepthTexture(1, 1)),
+    origin: uniform(new T.Vector3()),
+    source: uniform(new T.Vector3()),
+    axis: uniform(new T.Vector3()),
+    weather: uniform(new T.Vector3()),
+    night: uniform(0),
+    quality: uniform(0),
+    sunTint: uniform(new T.Vector3()),
+    mist: uniform(fog.texture),
+    mistSize: uniform(new T.Vector2(1, 1)),
+    history: uniform(meters[0].texture),
+    adapt: uniform(1),
+    gain: uniform(meters[0].texture),
+    focal: uniform(1),
+    aperture: uniform(0),
+    focusDepth: uniform(1),
+    sunUV: uniform(new T.Vector3()),
+    movement: uniform(new T.Vector2()),
+    splash: uniform(0),
+    edgeSpray: uniform(new T.Vector4()),
+    clock: uniform(0),
+  }
+
+  const film = makeShaderQuad({ fragmentNode: shutterFragment(u) })
+  const air = makeShaderQuad({ fragmentNode: shaftsFragment(u) })
+  const adaptPass = makeShaderQuad({ fragmentNode: meterFragment(u) })
+
   let last = -1,
     quality = -1,
     light,
     flip = 0
-  renderer.info.autoReset = false
+  if (renderer.info) renderer.info.autoReset = false
+
   return (scene, camera, subject, now, intensity, options) => {
     const { tier, lamp, sun, sky, macro, splash, clock } = options
-    u.edgeSpray.value = spray(tier && !options.paused ? options.sprayRider : null, clock, options.firstPerson)
-    renderer.info.reset()
+    const sprayVal = spray(tier && !options.paused ? options.sprayRider : null, clock, options.firstPerson)
+    u.edgeSpray.value.set(sprayVal[0], sprayVal[1], sprayVal[2], sprayVal[3])
+
+    renderer.info?.reset?.()
     const dt = now - last
     if (tier === 0 && intensity === 0 && !options.paused) {
       last = -1
@@ -125,16 +416,17 @@ export function makeLens(renderer, mobile, terrain) {
     if (tier !== quality) {
       quality = tier
       target.dispose()
-      target.samples = Math.min(
-        renderer.capabilities.maxSamples,
-        tier === 2 ? 4 : tier === 1 && !mobile ? 2 : 0,
-      )
+      const maxSamples = renderer.capabilities?.maxSamples ?? 0
+      target.samples = Math.min(maxSamples, tier === 2 ? 4 : tier === 1 && !mobile ? 2 : 0)
       last = -1
     }
     renderer.getDrawingBufferSize(size)
+    u.resolution.value.copy(size)
     target.setSize(size.x, size.y)
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
+    u.frame.value = target.texture
+    u.deviceDepth.value = target.depthTexture
     view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     focus.copy(subject)
     focus.y += 0.58
@@ -156,16 +448,16 @@ export function makeLens(renderer, mobile, terrain) {
     u.inverseVP.value.copy(view).invert()
     u.backProject.value.copy(u.inverseVP.value).premultiply(prev)
     prev.copy(view)
-    u.weather.value = sky.weather.value
+    u.weather.value.copy(sky.weather.value)
     u.night.value = sky.night.value
     if (tier) {
       bed.sample(camera.position.x, -camera.position.z)
       u.windTime.value = options.windTime
       const key = lamp.visible ? lamp : sun
-      u.shadowVP.value = key.shadow.matrix
+      u.shadowVP.value.copy(key.shadow.matrix)
       u.shadowDepth.value = key.shadow.map.depthTexture
-      u.origin.value = camera.position
-      u.source.value = key.position
+      u.origin.value.copy(camera.position)
+      u.source.value.copy(key.position)
       if (lamp.visible) u.axis.value.subVectors(lamp.target.position, lamp.position).normalize()
       else u.axis.value.copy(sky.daylight.value)
       u.sunTint.value.copy(sun.color).multiplyScalar(sun.intensity * 0.24)
@@ -173,18 +465,20 @@ export function makeLens(renderer, mobile, terrain) {
       u.sunUV.value.multiplyScalar(0.5).addScalar(0.5)
       const ratio = tier === 2 ? 3 : 5
       fog.setSize(Math.ceil(size.x / ratio), Math.ceil(size.y / ratio))
+      u.mist.value = fog.texture
+      u.mistSize.value.set(fog.width, fog.height)
       renderer.setRenderTarget(fog)
-      renderer.render(air, flat)
+      air.render(renderer)
       u.adapt.value = last < 0 || light !== key || dt <= 0 ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 3.4)
       light = key
       u.history.value = meters[flip].texture
       flip = 1 - flip
       renderer.setRenderTarget(meters[flip])
-      renderer.render(adapt, flat)
+      adaptPass.render(renderer)
       u.gain.value = meters[flip].texture
     }
     last = options.paused ? -1 : now
     renderer.setRenderTarget(null)
-    renderer.render(film, flat)
+    film.render(renderer)
   }
 }

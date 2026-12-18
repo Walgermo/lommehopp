@@ -1,5 +1,40 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  If,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  uniform,
+  texture,
+  varying,
+  uv,
+  positionLocal,
+  cameraPosition,
+  mix,
+  max,
+  min,
+  abs,
+  dot,
+  length as tslLength,
+  normalize,
+  smoothstep,
+  exp,
+  pow,
+  sin,
+  cos,
+  atan,
+  clamp,
+  select,
+  sqrt,
+  sign,
+  refract,
+  reflect,
+  vertexStage,
+} from 'three/tsl'
 import { ENTRY, EXIT, HALF_WIDTH, GATES, HZ } from './physics.js'
+import { createWaveFieldGPU } from '../gpu/wave-field.js'
 
 const width = 2 * (HALF_WIDTH + 0.16)
 const length = EXIT - ENTRY
@@ -7,8 +42,6 @@ const length = EXIT - ENTRY
 // Swash's separation of moving water, foam density and optical detail works
 // here on a much smaller, fixed bed. Linearized shallow water with constant
 // depth reduces to h'' = g d ∇²h. Store two height fields, not a flow solver.
-// The outer row is a fixed waterline. Waves travel at 6 units/sec, so even
-// the finest grid has a Courant number of 0.5 (< 1/sqrt(2)).
 function waveField(resolution) {
   const cols = Math.round(width * resolution) + 1
   const rows = length * resolution + 1
@@ -22,8 +55,6 @@ function waveField(resolution) {
   const dt = 1 / 60
   const k = (6 * dt * resolution) ** 2
   const dx = (cols - 1) / width
-  // A moving depression surrounded by a displaced rim launches two
-  // intersecting wave trains. Use the same input for stationary impacts.
   function disturb(x, s, radius, force, froth) {
     const u = (x + width / 2) * dx
     const v = (s - ENTRY) * resolution
@@ -58,7 +89,6 @@ function waveField(resolution) {
   }
   function upload() {
     for (let i = cols; i < size - cols; i++) {
-      // The shader works in x,z. Increasing row number means decreasing z.
       bytes[4 * i] = Math.min(255, Math.max(0, 128.5 + h[i] * 320))
       bytes[4 * i + 1] = Math.min(255, Math.max(0, 128.5 + (h[i + 1] - h[i - 1]) * 85 * dx))
       bytes[4 * i + 2] = Math.min(255, Math.max(0, 128.5 + (h[i - cols] - h[i + cols]) * 85 * resolution))
@@ -75,12 +105,9 @@ function waveField(resolution) {
     map.needsUpdate = true
   }
   reset()
-  return { map, cols, rows, disturb, step, upload, reset }
+  return { map, cols, rows, disturb, step, upload, reset, gpu: false }
 }
 
-// A seamless tile. RG is a smooth, multiscale normal perturbation. BA store
-// distance from a cell wall and light on rounded stones. Mips filter out
-// subpixel detail for the lengthwise view over the pond.
 function detailMap() {
   const n = 256,
     cells = 12
@@ -111,7 +138,6 @@ function detailMap() {
       }
       const edge = Math.sqrt(second) - Math.sqrt(first)
       const i = 4 * (x + y * n)
-      // Periodic gradient spectrum with non-parallel wave vectors.
       const a = phases[(3 * x + 5 * y) & 255],
         b = phases[(7 * x - 4 * y) & 255]
       const c = phases[(x + 9 * y) & 255],
@@ -133,167 +159,169 @@ function detailMap() {
   return map
 }
 
-const common = `
-  uniform sampler2D field;
-  uniform float time;
-  uniform vec2 size;
-  varying vec3 point;
-  varying vec2 fieldUV;
-  varying vec2 swell;
-`
+function buildWaterMaterial(uniforms) {
+  const fieldMap = texture(uniforms.field)
+  const detailTex = texture(uniforms.detail)
+  const peaksMap = texture(uniforms.peaks)
+  const reflectedMap = texture(uniforms.reflected)
 
-const vertexShader =
-  common +
-  `
-  void main(){
-    point=position;
-    fieldUV=(uv*(size-1.)+.5)/size;
-    float h=(texture2D(field,fieldUV).r*255.-128.)/320.;
-    vec2 a=vec2(1.24,2.13), b=vec2(-2.63,1.17);
-    float p=dot(a,point.xz)-time*2.7;
-    float q=dot(b,point.xz)-time*3.5;
-    swell=.009*a*cos(p)+.006*b*cos(q);
-    point.y=h+(.009*sin(p)+.006*sin(q))*smoothstep(0.,.006,min(uv.y,1.-uv.y));
-    gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
-  }
-`
+  const pointV = varying(vec3(), 'waterPoint')
+  const fieldUVV = varying(vec2(), 'waterFieldUV')
+  const swellV = varying(vec2(), 'waterSwell')
 
-const fragmentShader =
-  common +
-  `
-  uniform sampler2D detail;
-  uniform vec3 sun;
-  uniform vec3 gates[${GATES.length}];
-  uniform vec4 ski;
-  uniform sampler2D peaks;
-  uniform sampler2D reflected;
-  uniform mat4 projection;
-  uniform float weight;
+  const material = new T.NodeMaterial()
+  material.transparent = true
+  material.depthWrite = true
 
-  vec2 ripples(vec2 uv){return texture2D(detail,uv).rg-.5;}
-  float web(vec2 uv){return 1.-smoothstep(.0,.136,texture2D(detail,uv).b);}
+  material.positionNode = Fn(() => {
+    const point = positionLocal.toVar()
+    const fieldUV = uv().mul(uniforms.size.sub(1)).add(0.5).div(uniforms.size)
+    const h = fieldMap.sample(fieldUV).r.mul(255).sub(128).div(320)
+    const a = vec2(1.24, 2.13),
+      b = vec2(-2.63, 1.17)
+    const p = dot(a, point.xz).sub(uniforms.time.mul(2.7))
+    const q = dot(b, point.xz).sub(uniforms.time.mul(3.5))
+    const swell = a.mul(0.009).mul(cos(p)).add(b.mul(0.006).mul(cos(q)))
+    point.y.assign(h.add(float(0.009).mul(sin(p)).add(float(0.006).mul(sin(q))).mul(smoothstep(0, 0.006, min(uv().y, float(1).sub(uv().y))))))
+    vertexStage(pointV.assign(point))
+    vertexStage(fieldUVV.assign(fieldUV))
+    vertexStage(swellV.assign(swell))
+    return point
+  })()
 
-  void main(){
-    vec2 p=point.xz;
-    vec3 eye=cameraPosition-point;
-    float distanceToEye=length(eye);
-    vec3 view=eye/distanceToEye;
-    vec4 wake=texture2D(field,fieldUV);
-    vec2 slope=(wake.gb*255.-128.)/170.;
-    vec2 wind=vec2(-.062,.037)*time;
-    vec2 swellUV=p*vec2(.084,.143);
-    vec2 wave=ripples(swellUV+wind*.45);
-    vec2 chop=ripples(p*vec2(.29,.49)-wind+wave*.075);
-    vec2 fine=ripples(p*vec2(.82,1.18)+wind*1.47+chop*.052);
-    vec2 rough=.172*wave+.135*chop+.102*fine;
+  material.fragmentNode = Fn(() => {
+    const point = pointV
+    const fieldUV = fieldUVV
+    const swell = swellV
+    const p = point.xz
+    const eye = cameraPosition.sub(point)
+    const distanceToEye = tslLength(eye)
+    const view = eye.div(distanceToEye)
+    const wake = fieldMap.sample(fieldUV)
+    const slope = wake.gb.mul(255).sub(128).div(170).toVar()
+    const wind = vec2(-0.062, 0.037).mul(uniforms.time)
+    const ripples = Fn(([tUV]) => detailTex.sample(tUV).rg.sub(0.5))
+    const web = Fn(([tUV]) => float(1).sub(smoothstep(0, 0.136, detailTex.sample(tUV).b)))
+    const wave = ripples(p.mul(vec2(0.084, 0.143)).add(wind.mul(0.45)))
+    const chop = ripples(p.mul(vec2(0.29, 0.49)).sub(wind).add(wave.mul(0.075)))
+    const fine = ripples(p.mul(vec2(0.82, 1.18)).add(wind.mul(1.47)).add(chop.mul(0.052)))
+    const rough = wave.mul(0.172).add(chop.mul(0.135)).add(fine.mul(0.102))
 
-    // Nearest pair. Each float casts a shadow and launches small rings.
-    float d=1.e5;
-    vec2 buoy=vec2(1.);
-    for(int i=0;i<${GATES.length};i++){
-      vec2 delta=p-gates[i].xy;
-      delta.x-=sign(delta.x)*gates[i].z;
-      float r2=dot(delta,delta);
-      if(r2<d){d=r2;buoy=delta;}
+    const d = float(1e5).toVar()
+    const buoy = vec2(1).toVar()
+    // Nearest gate — unroll GATES.length in JS for TSL.
+    const gateNodes = uniforms.gates
+    for (let i = 0; i < GATES.length; i++) {
+      const g = gateNodes[i]
+      const delta = p.sub(g.xy).toVar()
+      delta.x.subAssign(sign(delta.x).mul(g.z))
+      const r2 = dot(delta, delta)
+      const closer = r2.lessThan(d)
+      d.assign(select(closer, r2, d))
+      buoy.assign(select(closer, delta, buoy))
     }
-    d=sqrt(d);
-    float radius=d+.047*wave.x;
-    float ring=sin(radius*17.-time*5.7);
-    float ripple=1.-smoothstep(.48,1.68,radius);
-    slope+=buoy/max(.25,d)*(.054*ring*ripple);
-    slope+=swell+rough*(1.+1.35*wake.a);
-    vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
-    float facing=clamp(dot(normal,view),.0,1.);
-    vec3 ray=reflect(-view,normal);
-    vec3 transmitted=refract(-view,normal,.75);
+    d.assign(sqrt(d))
+    const radius = d.add(wave.x.mul(0.047))
+    const ring = sin(radius.mul(17).sub(uniforms.time.mul(5.7)))
+    const ripple = float(1).sub(smoothstep(0.48, 1.68, radius))
+    slope.addAssign(buoy.div(max(0.25, d)).mul(ring.mul(ripple).mul(0.054)))
+    slope.addAssign(swell.add(rough.mul(float(1).add(wake.a.mul(1.35)))))
+    const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
+    const facing = clamp(dot(normal, view), 0, 1)
+    const ray = reflect(view.negate(), normal)
+    const transmitted = refract(view.negate(), normal, 0.75)
 
-    // Refraction to the gravel bed. A pale meltwater shelf at each end
-    // gives way to deeper blue in the middle and cool occluded banks.
-    float bank=${HALF_WIDTH.toFixed(2)}-abs(p.x);
-    float lip=min(-p.y-${ENTRY.toFixed(2)},${EXIT.toFixed(2)}+p.y);
-    float edge=max(0.,min(bank,lip));
-    float depth=.67+1.95*smoothstep(0.,5.,min(lip,bank*1.75));
-    vec2 floorXZ=p+transmitted.xz*(depth/max(.45,-transmitted.y));
-    vec2 jitter=ripples(floorXZ*.097+wind*.45);
-    vec2 caustic=floorXZ*.102+jitter*.084;
-    float light=web(caustic+wind*.27)+.62*web(caustic.yx*1.22-wind*.38);
-    float pebbles=texture2D(detail,floorXZ*.251).a;
-    float pools=texture2D(detail,floorXZ*.024).a;
-    vec3 bed=mix(vec3(.36,.57,.55),vec3(.86,.95,.82),pebbles);
-    bed*=.53+.76*pools;
-    bed+=vec3(.92,.89,.67)*light*light;
-    float path=depth*(.83+1./max(.45,-transmitted.y));
-    vec3 transmission=exp(-vec3(.94,.255,.29)*path);
-    vec3 deep=vec3(.001,.152,.227)*(.39+.99*pools);
-    vec3 water=mix(deep,bed,transmission);
-    water*=.53+.47*smoothstep(0.,1.25,bank);
-    water*=.36+.64*smoothstep(.3,1.08,length(buoy+sun.xz*.38));
-    water*=1.-.7*ski.z*(1.-smoothstep(.16,.83,length((p-ski.xy+sun.xz*.43)*vec2(1.,.48))));
+    const bank = float(HALF_WIDTH).sub(abs(p.x))
+    const lip = min(p.y.negate().sub(ENTRY), float(EXIT).add(p.y))
+    const edge = max(0, min(bank, lip))
+    const depth = float(0.67).add(float(1.95).mul(smoothstep(0, 5, min(lip, bank.mul(1.75)))))
+    const floorXZ = p.add(transmitted.xz.mul(depth.div(max(0.45, transmitted.y.negate()))))
+    const jitter = ripples(floorXZ.mul(0.097).add(wind.mul(0.45)))
+    const caustic = floorXZ.mul(0.102).add(jitter.mul(0.084))
+    const light = web(caustic.add(wind.mul(0.27))).add(web(caustic.yx.mul(1.22).sub(wind.mul(0.38))).mul(0.62))
+    const pebbles = detailTex.sample(floorXZ.mul(0.251)).a
+    const pools = detailTex.sample(floorXZ.mul(0.024)).a
+    const bed = mix(vec3(0.36, 0.57, 0.55), vec3(0.86, 0.95, 0.82), pebbles)
+      .mul(float(0.53).add(pools.mul(0.76)))
+      .add(vec3(0.92, 0.89, 0.67).mul(light).mul(light))
+      .toVar()
+    const path = depth.mul(float(0.83).add(float(1).div(max(0.45, transmitted.y.negate()))))
+    const transmission = exp(vec3(0.94, 0.255, 0.29).negate().mul(path))
+    const deep = vec3(0.001, 0.152, 0.227).mul(float(0.39).add(pools.mul(0.99)))
+    const water = mix(deep, bed, transmission)
+      .mul(float(0.53).add(float(0.47).mul(smoothstep(0, 1.25, bank))))
+      .mul(float(0.36).add(float(0.64).mul(smoothstep(0.3, 1.08, tslLength(buoy.add(uniforms.sun.xz.mul(0.38)))))))
+      .mul(
+        float(1).sub(
+          uniforms.ski.z
+            .mul(0.7)
+            .mul(float(1).sub(smoothstep(0.16, 0.83, tslLength(p.sub(uniforms.ski.xy).add(uniforms.sun.xz.mul(0.43)).mul(vec2(1, 0.48)))))),
+        ),
+      )
+      .toVar()
 
-    // Reproject the last mirror image and perturb it with the moving
-    // surface. Off-screen rays gradually pick up the sky instead.
-    vec3 sky=mix(vec3(.47,.71,.95),vec3(.063,.27,.64),smoothstep(.0,.78,ray.y));
-    vec3 reflection=sky;
-    if(weight>0.){
-      vec4 mirror=projection*vec4(p.x,0.,p.y,1.);
-      vec2 uv=.5+.5*mirror.xy/max(.05,mirror.w);
-      uv+=clamp(vec2(dot(projection[0].xy,slope)*.044,slope.y*.21+point.y*.045),vec2(-.08),vec2(.08));
-      vec2 margin=min(uv,1.-uv);
-      float visible=smoothstep(.0,.046,min(margin.x,margin.y));
-      reflection=mix(sky,texture2D(reflected,uv).rgb,visible*weight);
-    }else{
-      // The alpine dome already bakes an atlas of the surrounding peaks.
-      // Correct its elevation as in Fjordrush, then intersect a tapered
-      // buoy. No additional scene draw is needed on the lowest tier.
-      float u=.5+atan(ray.x,-ray.z)/3.6;
-      if(u>0. && u<1.){
-        vec2 size=vec2(textureSize(peaks,0));
-        vec2 coast=textureLod(peaks,vec2(u,.5/size.y),0.).rg;
-        float range=max(50.,dot(coast,vec2(256.,1.))*(255./16.));
-        float elevation=atan(max(0.,ray.y)+394./range,length(ray.xz));
-        vec4 atlas=textureLod(peaks,vec2(u,elevation),1.85);
-        vec3 land=mix(vec3(.026,.082,.17),vec3(.62,.79,.96),atlas.b);
-        sky=mix(sky,land,atlas.a*smoothstep(0.,.12,min(u,1.-u)));
-      }
-      float along=max(0.,dot(-buoy,ray.xz));
-      float h=along*max(.09,ray.y);
-      float dist=length(buoy+ray.xz*along)+h*.44;
-      vec3 paint=mix(vec3(.79,.044,.003),vec3(.89,.46,.01),smoothstep(.045,.21,h));
-      reflection=mix(sky,paint,(1.-smoothstep(.37,.58,dist))*(1.-smoothstep(3.,6.,d)));
-    }
-    float fresnel=.092+.86*pow(1.-facing,3.8);
-    vec3 col=mix(water,reflection,fresnel);
-    // The low, broad solar path breaks into narrow pinpoints on resolved
-    // wavelets. Mip filtering the normal map also softens it in the distance.
-    vec3 sunPath=normalize(sun*vec3(1.,.62,1.));
-    float glint=clamp(dot(sunPath,ray),0.,1.);
-    col+=vec3(1.,.89,.68)*(5.8*pow(glint,2380.)+.138*pow(glint,74.));
-    col+=vec3(.015,.098,.095)*max(0.,point.y*4.);
+    const skyCol = mix(vec3(0.47, 0.71, 0.95), vec3(0.063, 0.27, 0.64), smoothstep(0, 0.78, ray.y)).toVar()
+    const reflection = skyCol.toVar()
+    If(uniforms.weight.greaterThan(0), () => {
+      const mirror = uniforms.projection.mul(vec4(p.x, 0, p.y, 1))
+      // gap: exact projection[0].xy tap — use slope-based nudge
+      const mUV = float(0.5)
+        .add(mirror.xy.mul(0.5).div(max(0.05, mirror.w)))
+        .add(clamp(vec2(slope.x.mul(0.044), slope.y.mul(0.21).add(point.y.mul(0.045))), vec2(-0.08), vec2(0.08)))
+        .toVar()
+      const margin = min(mUV, float(1).sub(mUV))
+      const visible = smoothstep(0, 0.046, min(margin.x, margin.y))
+      reflection.assign(mix(skyCol, reflectedMap.sample(mUV).rgb, visible.mul(uniforms.weight)))
+    }).Else(() => {
+      const uCoord = float(0.5).add(atan(ray.x, ray.z.negate()).div(3.6)).toVar()
+      If(uCoord.greaterThan(0).and(uCoord.lessThan(1)), () => {
+        // gap: textureSize(peaks) / textureLod — use fixed mip bias via sample
+        const coast = peaksMap.sample(vec2(uCoord, 0.002)).rg
+        const range = max(50, dot(coast, vec2(256, 1)).mul(255 / 16))
+        const elevation = atan(max(0, ray.y).add(float(394).div(range)), tslLength(ray.xz))
+        const atlas = peaksMap.sample(vec2(uCoord, elevation))
+        const land = mix(vec3(0.026, 0.082, 0.17), vec3(0.62, 0.79, 0.96), atlas.b)
+        skyCol.assign(mix(skyCol, land, atlas.a.mul(smoothstep(0, 0.12, min(uCoord, float(1).sub(uCoord))))))
+      })
+      const along = max(0, dot(buoy.negate(), ray.xz))
+      const hLift = along.mul(max(0.09, ray.y))
+      const dist = tslLength(buoy.add(ray.xz.mul(along))).add(hLift.mul(0.44))
+      const paint = mix(vec3(0.79, 0.044, 0.003), vec3(0.89, 0.46, 0.01), smoothstep(0.045, 0.21, hLift))
+      reflection.assign(
+        mix(skyCol, paint, float(1).sub(smoothstep(0.37, 0.58, dist)).mul(float(1).sub(smoothstep(3, 6, d)))),
+      )
+    })
 
-    // Persistent entrained air. Break the wake into irregular open cells
-    // as the foam thins, leaving white cores and lace along the rim.
-    float shore=1.-smoothstep(.0,.19+wave.x*.25,edge);
-    float density=wake.a+.51*shore+ripple*(.08+.35*(1.-smoothstep(.48,.62,radius)));
-    vec2 drift=p*.37+.06*wave+.019*chop+wind*.24;
-    float holes=texture2D(detail,drift).b;
-    float bubbles=texture2D(detail,drift*2.64+wind*.47).b;
-    float crest=max(point.y,0.)*3.8;
-    density+=crest+.24*max(0.,ring)*ripple;
-    float froth=smoothstep(.12,.42,density-.65*holes-.44*bubbles+.39*fine.x+.24*chop.y);
-    col=mix(col,vec3(.79,.92,.99)*(.91+.29*fine.y-.24*bubbles),froth);
-    col=mix(col,vec3(.46,.65,.81),1.-exp(-.000025*distanceToEye*distanceToEye));
-    // Leave submerged toy parts visible after a tumble.
-    float clear=ski.w*(1.-smoothstep(.93,1.94,length(p-ski.xy)));
-    gl_FragColor=vec4(col,mix(.83-.54*clear,1.,max(fresnel*.65,froth)));
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`
+    const fresnel = float(0.092).add(float(0.86).mul(pow(float(1).sub(facing), 3.8)))
+    const col = mix(water, reflection, fresnel).toVar()
+    const sunPath = normalize(uniforms.sun.mul(vec3(1, 0.62, 1)))
+    const glint = clamp(dot(sunPath, ray), 0, 1)
+    col.addAssign(vec3(1, 0.89, 0.68).mul(pow(glint, 2380).mul(5.8).add(pow(glint, 74).mul(0.138))))
+    col.addAssign(vec3(0.015, 0.098, 0.095).mul(max(0, point.y.mul(4))))
 
-// Match Fjordrush's reflected camera, including any asymmetric view crop.
-// The reflected view-projection is retained between captures on mobile.
+    const shore = float(1).sub(smoothstep(0, float(0.19).add(wave.x.mul(0.25)), edge))
+    const density = wake.a
+      .add(shore.mul(0.51))
+      .add(ripple.mul(float(0.08).add(float(0.35).mul(float(1).sub(smoothstep(0.48, 0.62, radius))))))
+      .toVar()
+    const drift = p.mul(0.37).add(wave.mul(0.06)).add(chop.mul(0.019)).add(wind.mul(0.24))
+    const holes = detailTex.sample(drift).b
+    const bubbles = detailTex.sample(drift.mul(2.64).add(wind.mul(0.47))).b
+    const crest = max(point.y, 0).mul(3.8)
+    density.addAssign(crest.add(max(0, ring).mul(ripple).mul(0.24)))
+    const froth = smoothstep(0.12, 0.42, density.sub(holes.mul(0.65)).sub(bubbles.mul(0.44)).add(fine.x.mul(0.39)).add(chop.y.mul(0.24)))
+    col.assign(mix(col, vec3(0.79, 0.92, 0.99).mul(float(0.91).add(fine.y.mul(0.29)).sub(bubbles.mul(0.24))), froth))
+    col.assign(mix(col, vec3(0.46, 0.65, 0.81), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000025)))))
+    const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
+    const alpha = mix(float(0.83).sub(clear.mul(0.54)), float(1), max(fresnel.mul(0.65), froth))
+    return vec4(col, alpha)
+  })()
+
+  return material
+}
+
 function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
-  const target = new T.WebGLRenderTarget(1, 1)
+  const target = new T.RenderTarget(1, 1)
   const mirror = new T.PerspectiveCamera()
   const flip = new T.Vector3(-1, 1, 1)
   const clip = [new T.Plane(new T.Vector3(0, 1, 0), 0.025)]
@@ -320,19 +348,19 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
     uniforms.reflected.value = target.texture
     const prev = renderer.getRenderTarget(),
       planes = renderer.clippingPlanes,
-      shadows = renderer.shadowMap.autoUpdate
+      shadows = renderer.shadowMap?.autoUpdate
     const visible = spray?.visible
     try {
       surface.visible = false
       if (spray) spray.visible = false
       renderer.clippingPlanes = clip
-      renderer.shadowMap.autoUpdate = false
+      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
       renderer.setRenderTarget(target)
       renderer.render(scene, mirror)
       captured = time
     } finally {
       renderer.setRenderTarget(prev)
-      renderer.shadowMap.autoUpdate = shadows
+      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
       renderer.clippingPlanes = planes
       if (spray) spray.visible = visible
       surface.visible = true
@@ -349,37 +377,48 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
   }
 }
 
-export function createWater(scene, { renderer, camera, sky, sun, tier = 1 }) {
-  const field = waveField([3, 4, 5][tier])
+/**
+ * @param {import('three').Scene} scene
+ * @param {object} options
+ * @param {import('three').WebGLRenderer|import('three/webgpu').WebGPURenderer} options.renderer
+ * @param {import('three').Camera} options.camera
+ * @param {object} options.sky
+ * @param {import('three').DirectionalLight} options.sun
+ * @param {number} [options.tier=1]
+ * @param {'webgpu'|'webgl'} [options.api]
+ * @param {'webgpu'|'webgl'} [options.backend]
+ */
+export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, backend }) {
+  const resolution = [3, 4, 5][tier]
+  const cols = Math.round(width * resolution) + 1
+  const rows = length * resolution + 1
+  const useGpu = Boolean(renderer?.backend?.isWebGPUBackend || backend === 'webgpu')
+  const field =
+    (useGpu &&
+      createWaveFieldGPU(renderer, { cols, rows, resolution, width, entry: ENTRY })) ||
+    waveField(resolution)
   const detail = detailMap()
+  const gateUniforms = GATES.map((g) => uniform(new T.Vector3(g.x, -g.s, g.half)))
+  const peaksSource =
+    sky?.horizon?.children.find((o) => o.material?.uniforms?.mirrored)?.material.uniforms.mirrored ??
+    sky?.horizon?.children.find((o) => o.material?.mirrored)?.material?.mirrored
   const uniforms = {
-    time: { value: 0 },
-    field: { value: field.map },
-    size: { value: new T.Vector2(field.cols, field.rows) },
-    detail: { value: detail },
-    sun: { value: new T.Vector3() },
-    gates: { value: GATES.map((g) => new T.Vector3(g.x, -g.s, g.half)) },
-    ski: { value: new T.Vector4() },
-    peaks: sky?.horizon?.children.find((o) => o.material?.uniforms?.mirrored)?.material.uniforms.mirrored ?? {
-      value: null,
-    },
-    reflected: { value: null },
-    projection: { value: new T.Matrix4() },
-    weight: { value: 0 },
+    time: uniform(0),
+    field: uniform(field.map),
+    size: uniform(new T.Vector2(field.cols, field.rows)),
+    detail: uniform(detail),
+    sun: uniform(new T.Vector3()),
+    gates: gateUniforms,
+    ski: uniform(new T.Vector4()),
+    peaks: uniform(peaksSource?.value ?? new T.Texture()),
+    reflected: uniform(new T.Texture()),
+    projection: uniform(new T.Matrix4()),
+    weight: uniform(0),
   }
   const geometry = new T.PlaneGeometry(width, length, field.cols - 1, field.rows - 1)
   geometry.rotateX(-Math.PI / 2)
   geometry.translate(0, 0, -(ENTRY + EXIT) / 2)
-  const surface = new T.Mesh(
-    geometry,
-    new T.ShaderMaterial({
-      vertexShader,
-      fragmentShader,
-      uniforms,
-      transparent: true,
-      depthWrite: true,
-    }),
-  )
+  const surface = new T.Mesh(geometry, buildWaterMaterial(uniforms))
   surface.name = 'pondWater'
   surface.renderOrder = -5
   scene.add(surface)
@@ -407,7 +446,6 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1 }) {
     const tick = Math.floor(r.tick / stride) * stride
     if (tick > lastTick) {
       if (r.entryAt) {
-        // Sweep the path between draws. Bound catch-up on resumed tabs.
         const start = Math.max(lastTick, tick - HZ * 0.25)
         for (let t = start + stride; t <= tick; t += stride) {
           const fraction = (t - lastTick) / (tick - lastTick)
@@ -434,9 +472,10 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1 }) {
     scene.remove(surface)
     geometry.dispose()
     surface.material.dispose()
-    field.map.dispose()
+    field.dispose?.()
+    if (!field.gpu) field.map.dispose()
     detail.dispose()
     mirror.dispose()
   }
-  return { update, reset, dispose }
+  return { update, reset, dispose, field }
 }

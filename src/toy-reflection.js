@@ -1,43 +1,206 @@
-import * as T from 'three'
-import atmosphere from './atmosphere.glsl?raw'
-import noise from './noise.glsl?raw'
-import disks from './disks.glsl?raw'
-import skyLight from './skylight.glsl?raw'
-import reflection from './toy-reflection.glsl?raw'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  uniform,
+  texture,
+  uv,
+  normalView,
+  positionViewDirection,
+  materialRoughness,
+  specularColorBlended,
+  specularF90,
+  cameraWorldMatrix,
+  mix,
+  max,
+  min,
+  abs,
+  dot,
+  normalize,
+  length,
+  smoothstep,
+  pow,
+  exp,
+  acos,
+  clamp,
+  cos,
+  sin,
+  floor,
+  fract,
+  sqrt,
+  If,
+  EnvironmentBRDF,
+} from 'three/tsl'
+import { makeShaderQuad } from './gpu/shader-quad.js'
+
+// Compact value-noise for toy-sky bake (noise.glsl subset).
+const hash12 = Fn(([p]) => {
+  const q = floor(p)
+  const n = q.x.add(q.y.mul(57)).mul(12.9898)
+  return fract(sin(n).mul(43758.5453))
+})
+
+const valueNoise = Fn(([p]) => {
+  const i = floor(p)
+  const f = fract(p)
+  const u = f.mul(f).mul(float(3).sub(f.mul(2)))
+  const a = hash12(i)
+  const b = hash12(i.add(vec2(1, 0)))
+  const c = hash12(i.add(vec2(0, 1)))
+  const d = hash12(i.add(vec2(1, 1)))
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y)
+})
+
+const fb = Fn(([p]) => {
+  const rot = (v) => vec2(v.x.mul(0.8).add(v.y.mul(0.6)), v.x.mul(-0.6).add(v.y.mul(0.8)))
+  return valueNoise(p)
+    .mul(0.54)
+    .add(valueNoise(rot(p.mul(2.03)).add(17)).mul(0.27))
+    .add(valueNoise(p.mul(4.19).sub(8)).mul(0.13))
+    .add(valueNoise(rot(p.mul(8.37))).mul(0.06))
+})
+
+const fb3 = Fn(([p]) => {
+  const rot = (v) => vec2(v.x.mul(0.8).add(v.y.mul(0.6)), v.x.mul(-0.6).add(v.y.mul(0.8)))
+  return valueNoise(p)
+    .mul(0.58)
+    .add(valueNoise(rot(p.mul(2.05)).add(13)).mul(0.28))
+    .add(valueNoise(p.mul(4.13).sub(7)).mul(0.14))
+})
+
+const phaseHG = Fn(([mu, g]) => {
+  const g2 = g.mul(g)
+  return float(1)
+    .sub(g2)
+    .div(float(12.5663706).mul(pow(max(float(1).add(g2).sub(g.mul(2).mul(mu)), 1e-6), 1.5)))
+})
+
+const sunDisk = Fn(([rd, sunDir, angularRadius, pixelAngle]) => {
+  const ang = acos(clamp(dot(rd, sunDir), -1, 1))
+  const edge = float(1).sub(smoothstep(angularRadius.sub(pixelAngle), angularRadius.add(pixelAngle), ang))
+  const r = clamp(ang.div(angularRadius), 0, 1)
+  const muLimb = sqrt(max(float(1).sub(r.mul(r)), 0))
+  return edge.mul(pow(vec3(muLimb), vec3(0.397, 0.503, 0.652)))
+})
+
+function toySkyFragment(sky, seconds, domeRotation) {
+  const scatterMap = texture(sky.scatterMap)
+  return Fn(() => {
+    // QuadMesh supplies clip verts; reconstruct the old PlaneGeometry [-1,1] domain from uv.
+    const p = uv().mul(2).sub(1)
+    const oct = vec2(p.x.add(p.y), p.x.sub(p.y)).mul(0.5)
+    const local = normalize(vec3(oct.x, float(1).sub(abs(oct.x)).sub(abs(oct.y)), oct.y))
+    const d = normalize(domeRotation.mul(local))
+
+    const daylight = sky.daylight
+    const night = sky.night
+    const weather = sky.weather
+    const solar = sky.solar
+    const lunar = sky.lunar
+    const radii = sky.radii
+
+    const px = float(0.002) // gap: dFdx(d) length; bake is low-res
+    const headingDot = clamp(
+      dot(normalize(vec2(d.x, d.z)), normalize(vec2(daylight.x, daylight.z))),
+      -1,
+      1,
+    )
+    const theta = acos(headingDot)
+    const point = vec2(theta.div(Math.PI), sqrt(max(0, d.y)))
+    const enc = scatterMap.sample(point).rgb
+    const energy = enc.mul(enc).div(max(vec3(0.001), float(1).sub(enc.mul(enc))))
+
+    const uvCloud = d.xz.div(max(d.y.add(0.145), 0.01)).add(vec2(seconds.mul(-0.0031), 0))
+    const f = fb(uvCloud.mul(vec2(1.19, 3.63)).add(fb3(uvCloud.mul(2.11)).mul(0.67)))
+    const wisps = smoothstep(0.5, 0.86, f).mul(smoothstep(-0.04, 0.13, d.y))
+    const mu = clamp(dot(d, daylight), -1, 1)
+
+    const c = vec3(0).toVar()
+    If(night.lessThan(0.5), () => {
+      const exposed = energy.mul(vec3(0.74, 1.01, 1.66)).add(vec3(0.008, 0.036, 0.085))
+      c.assign(exposed.div(float(1).add(exposed)))
+      c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
+      c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
+      const edge = exp(max(d.y, 0).mul(-5))
+      const pink = mix(vec3(0.23, 0.37, 0.74), vec3(1, 0.47, 0.28), edge)
+      const blue = mix(vec3(0.026, 0.053, 0.214), vec3(0.66, 0.3, 0.32), edge.mul(edge))
+      const grey = mix(vec3(0.31, 0.388, 0.492), vec3(0.737, 0.801, 0.86), edge.mul(0.58).add(f.mul(0.54)))
+      const graded = mix(mix(mix(c, pink, float(0.6).mul(max(0, weather.y))), grey, weather.x), blue.mul(float(0.85).add(f.mul(0.35))), max(0, weather.y.negate()))
+      c.assign(graded)
+      c.addAssign(
+        float(1)
+          .sub(weather.x)
+          .mul(vec3(1, 0.758, 0.41))
+          .mul(
+            phaseHG(mu, float(0.8))
+              .mul(0.005)
+              .add(phaseHG(mu, float(0.955)).mul(0.00043))
+              .add(phaseHG(mu, float(0.985)).mul(0.00018)),
+          ),
+      )
+      c.addAssign(
+        pow(float(1).sub(weather.x), 3)
+          .mul(vec3(25, 22, 18))
+          .mul(sunDisk(d, solar, radii.x, px))
+          .mul(float(1).sub(wisps.mul(0.82))),
+      )
+    }).Else(() => {
+      // Night path — moon aureole + stars; aurora curtain omitted (gap).
+      c.assign(vec3(0.0018, 0.004, 0.014).add(vec3(0.024, 0.073, 0.194).mul(float(1).sub(exp(energy.mul(-0.61))))))
+      c.addAssign(vec3(0.008, 0.023, 0.042).mul(exp(max(0, d.y).mul(-8))))
+      const sp = d.xz.div(float(1).add(d.y)).mul(310)
+      const star = hash12(sp)
+      const blur = max(0.1, px.mul(146))
+      const q = fract(sp).sub(0.5)
+      c.addAssign(
+        smoothstep(0.971, 0.999, star)
+          .mul(exp(dot(q, q).negate().div(blur.mul(blur).mul(0.39))))
+          .mul(float(1).sub(wisps))
+          .mul(smoothstep(0.02, 0.19, d.y))
+          .mul(vec3(0.63, 0.78, 1))
+          .mul(min(1, float(0.185).div(blur))),
+      )
+      c.assign(mix(c, vec3(0.057, 0.102, 0.192), wisps.mul(0.47)))
+      const dist = length(d.sub(lunar))
+      const disk = float(1).sub(smoothstep(radii.y.sub(px.mul(0.69)), radii.y.add(px.mul(0.69)), dist))
+      c.addAssign(vec3(0.49, 0.68, 1).mul(exp(dist.mul(-95)).mul(0.37).add(exp(dist.mul(-17)).mul(0.104))))
+      const rock = float(0.79).add(fb3(vec2(dist.mul(3.7), dist.mul(2.1))).mul(0.47))
+      const limb = sqrt(max(0, float(1).sub(min(1, dist.div(max(radii.y, 1e-4))))))
+      c.assign(mix(c, vec3(0.056, 0.072, 0.11).add(vec3(2.96, 2.87, 2.6).mul(limb).mul(rock)), disk.mul(float(1).sub(wisps.mul(0.56)))))
+    })
+
+    return vec4(c, 1)
+  })()
+}
 
 // A single hemisphere map per world, refreshed only when the sky changes.
-// The dome and this pass run the same shader. Freeze clouds at t=0 and leave
-// the strong sun glint to the direct light. RGBA8 keeps filtering portable.
 export function toySky(renderer, sky) {
-  const target = new T.WebGLRenderTarget(128, 128, {
+  const target = new T.RenderTarget(128, 128, {
     depthBuffer: false,
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   })
-  const quad = new T.Mesh(
-    new T.PlaneGeometry(2, 2),
-    new T.ShaderMaterial({
-      defines: { TOY_SKY: 1 },
-      uniforms: { ...sky, seconds: { value: 0 }, domeRotation: { value: new T.Matrix3() } },
-      vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=vec4(position,1.);}',
-      fragmentShader: noise + atmosphere + disks + skyLight,
-    }),
-  )
-  // Fjordrush disposes the render target with the rest of the dome.
-  target.addEventListener('dispose', () => {
-    quad.material.dispose()
-    quad.geometry.dispose()
+  const seconds = uniform(0)
+  const domeRotation = uniform(new T.Matrix3())
+  const quad = makeShaderQuad({
+    fragmentNode: toySkyFragment(sky, seconds, domeRotation),
   })
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2)
+  target.addEventListener('dispose', () => {
+    quad.dispose()
+  })
   return {
     value: null,
-    snowNormal: { value: new T.Vector3(0, 1, 0) },
+    snowNormal: uniform(new T.Vector3(0, 1, 0)),
     capture(rotation = 0) {
-      quad.material.uniforms.domeRotation.value.setFromMatrix4(new T.Matrix4().makeRotationY(-rotation))
+      domeRotation.value.setFromMatrix4(new T.Matrix4().makeRotationY(-rotation))
+      seconds.value = 0
       const old = renderer.getRenderTarget()
       try {
         renderer.setRenderTarget(target)
-        renderer.render(quad, camera)
+        quad.render(renderer)
         this.value = target.texture
       } finally {
         renderer.setRenderTarget(old)
@@ -46,28 +209,76 @@ export function toySky(renderer, sky) {
   }
 }
 
+/**
+ * Patch a MeshStandardNodeMaterial with toy-sky hemisphere reflection.
+ * Replaces onBeforeCompile + toy-reflection.glsl.
+ */
+export function applyToyReflection(material, sky, trees) {
+  const toySkyMap = texture(sky.value || new T.Texture())
+  const snowNormal = sky.snowNormal
+  const treeUniforms = trees
+    ? Array.from({ length: 6 }, (_, i) => uniform(trees.value[i] || new T.Vector3(0, 0, 0.1)))
+    : null
+
+  const prevEmissive = material.emissiveNode
+  material.emissiveNode = Fn(() => {
+    if (sky.value) toySkyMap.value = sky.value
+
+    const toyEye = normalize(positionViewDirection)
+    const nView = normalView
+    const viewReflect = positionViewDirection.negate().reflect(nView)
+    const ray = normalize(viewReflect.transformDirection(cameraWorldMatrix))
+    const spread = materialRoughness
+    const oct = ray.xz.div(abs(ray.x).add(max(0, ray.y)).add(abs(ray.z)).add(0.00001))
+    const skyUV = vec2(oct.x.add(oct.y), oct.x.sub(oct.y)).mul(0.5).add(0.5)
+    // gap: textureLod(..., spread*6) — use default LOD
+    const skyLight = toySkyMap.sample(skyUV).rgb
+
+    const snowLight = vec3(0.55, 0.62, 0.78).mul(0.3183).mul(vec3(0.94, 0.976, 1))
+    const width = float(0.035).add(spread.mul(spread).mul(0.54))
+    let landscape = mix(snowLight, skyLight, smoothstep(width.negate(), width, dot(ray, snowNormal)))
+
+    if (treeUniforms) {
+      const forest = float(0).toVar()
+      const azimuth = ray.xz.div(max(length(ray.xz), 0.0001))
+      for (let i = 0; i < 6; i++) {
+        const tree = treeUniforms[i]
+        const a = length(azimuth.sub(tree.xy))
+        forest.assign(max(forest, float(1).sub(smoothstep(0.012, tree.z.add(width), a))))
+      }
+      landscape = landscape.mul(
+        float(1).sub(
+          forest
+            .mul(0.74)
+            .mul(smoothstep(-0.28, 0.1, ray.y))
+            .mul(float(1).sub(smoothstep(0.55, 0.92, ray.y)))
+            .mul(float(1).sub(spread)),
+        ),
+      )
+    }
+
+    const response = EnvironmentBRDF({
+      dotNV: max(dot(nView, toyEye), 0),
+      specularColor: specularColorBlended,
+      specularF90,
+      roughness: spread,
+    })
+    const add = landscape.mul(response).mul(float(1).sub(spread.mul(0.8)))
+    return prevEmissive ? vec3(prevEmissive).add(add) : add
+  })()
+
+  if (material.map) {
+    const prevRough = material.roughnessNode
+    material.roughnessNode = prevRough ? max(prevRough, 0.12) : float(Math.max(material.roughness || 0.5, 0.12))
+  }
+
+  return material
+}
+
+/** @deprecated Use applyToyReflection on MeshStandardNodeMaterial. */
 export function reflectToy(shader, sky, trees) {
+  if (!shader?.uniforms) return
   shader.uniforms.toySky = sky
   shader.uniforms.snowNormal = sky.snowNormal
-  let header = 'uniform sampler2D toySky; uniform vec3 snowNormal;\n'
-  if (trees) {
-    shader.uniforms.trees = trees
-    header += '#define TOY_TREES\nuniform vec3 trees[6];\n'
-  }
-  shader.fragmentShader =
-    header +
-    shader.fragmentShader
-      .replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
-      #ifdef USE_MAP
-        // Roll off the direct highlight before adding the clearcoat so the
-        // printed deck stays legible when the whole ski catches the sun.
-        reflectedLight.directSpecular /= 1. + 3. * reflectedLight.directSpecular;
-        #ifdef USE_CLEARCOAT
-          clearcoatSpecularDirect /= 1. + 3. * clearcoatSpecularDirect;
-        #endif
-      #endif`,
-      )
-      .replace('#include <opaque_fragment>', reflection)
+  if (trees) shader.uniforms.trees = trees
 }
