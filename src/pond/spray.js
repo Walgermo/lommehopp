@@ -221,8 +221,12 @@ function sheet(root, low) {
     const glint = smoothstep(0.4, 0.76, ripple.mul(0.58).add(fine.mul(0.42)).add(d.y.mul(0.28)).sub(d.z.mul(0.22)))
     const c = mix(vec3(0.036, 0.31, 0.42), vec3(0.76, 0.94, 1), glint).toVar()
     c.addAssign(vec3(1, 0.9, 0.76).mul(float(0.46).mul(smoothstep(0.73, 0.9, lace)).add(crest)))
-    const a = water.z.mul(holes).mul(float(0.29).add(glint.mul(0.57)).add(crest.mul(0.21)))
-    If(a.lessThan(0.001), () => {
+    // Harden alpha so a failed Discard / sparse lace cannot leave a grey pool-wide facet.
+    If(water.z.lessThan(0.02), () => {
+      Discard()
+    })
+    const a = water.z.mul(holes).mul(float(0.38).add(glint.mul(0.62)).add(crest.mul(0.28)))
+    If(a.lessThan(0.02), () => {
       Discard()
     })
     return vec4(c, a)
@@ -249,10 +253,11 @@ function sheet(root, low) {
         const k = span + i + j * (2 * span + 1)
         if (r.crashAt) {
           const u = crash / 0.71
-          const rim = (0.27 + 1.9 * u + f * f * 1.65 * u + 0.22 * lobe) * (1 + 0.06 * msin(13 * a + 4 * f))
-          const lift = 12 * u * (1 - u) * lobe
-          pos.setXYZ(k, r.x + rim * mcos(a), -0.1 + lift * f, -r.s + 1.2 * rim * msin(a))
-          film.setXYZ(k, 2 * a + 0.27 * msin(7 * a) * f, f, mmin(1, u * 11, (1 - u) * 2.3))
+          // Keep crash sheet compact — large rim spanned half the pool as a grey triangle.
+          const rim = (0.18 + 1.05 * u + f * f * 0.95 * u + 0.14 * lobe) * (1 + 0.05 * msin(13 * a + 4 * f))
+          const lift = 9 * u * (1 - u) * lobe
+          pos.setXYZ(k, r.x + rim * mcos(a), -0.08 + lift * f, -r.s + rim * msin(a))
+          film.setXYZ(k, 2 * a + 0.27 * msin(7 * a) * f, f, mmin(1, u * 9, (1 - u) * 2.1))
         } else {
           const strength = sign < 0 ? h.left : h.right
           const lateral = 0.16 + strength * travel * (5.7 + 1.3 * msin(PI * f) - 0.8 * f)
@@ -265,8 +270,8 @@ function sheet(root, low) {
             -h.s + sign * lateral * h.d + behind * h.c - h.v * travel * 0.21,
           )
           const sinceEntry = (r.tick - age - r.entryAt) * DT
-          const fade = h.wet ? mmin(1, sinceEntry * 26, age * 0.6, (1 - age / span) * 2.1) : 0
-          film.setXYZ(k, sign * h.s, f, fade)
+          const fade = h.wet ? mmin(1, sinceEntry * 26, age * 0.6, (1 - age / span) * 2.1) * 1.15 : 0
+          film.setXYZ(k, sign * h.s, f, mmin(1, fade))
         }
       }
     }

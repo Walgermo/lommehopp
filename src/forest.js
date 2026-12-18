@@ -5,6 +5,7 @@ import { flutter } from './cloth.js'
 import { undergrowth } from './undergrowth.js'
 import * as meadow from './physics.js'
 import * as T from 'three/webgpu'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   Fn,
   float,
@@ -21,6 +22,7 @@ import {
   fract,
   normalize,
   smoothstep,
+  max,
 } from 'three/tsl'
 import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
@@ -282,7 +284,7 @@ function fir(far, mobile = false, jump = false) {
   return g
 }
 function rock(mobile) {
-  const g = new T.IcosahedronGeometry(1, mobile ? 4 : 5)
+  let g = new T.IcosahedronGeometry(1, mobile ? 4 : 5)
   const a = g.attributes.position
   g.setAttribute('capDir', a.clone())
   for (let i = 0; i < a.count; i++) {
@@ -294,6 +296,8 @@ function rock(mobile) {
     const rough = (sin(x * 7 + z * 4 + y) * 0.155 + 0.082 * cos(z * 9 + y * 13)) * (1 - 0.9 * cap)
     a.setXYZ(i, x * (1 + rough), Math.min(0.92, y * (0.92 + rough) + 0.055 * x * (1 - cap)), z * (1 + rough))
   }
+  // Weld non-indexed icosahedron verts so Phong gets averaged normals, not flat faces.
+  g = mergeVertices(g, 1e-4)
   g.computeVertexNormals()
   return g
 }
@@ -349,11 +353,12 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     const veins = fb(band)
     const grain = fb3(chart.mul(9.4))
     const snowline = local.y
-      .sub(0.33)
+      .sub(0.28)
       .add(float(0.39).mul(fold.sub(0.5)))
       .add(float(0.19).mul(veins.sub(0.5)))
       .add(float(0.088).mul(grain.sub(0.5)))
-    coatAmt.assign(smoothstep(-0.027, 0.031, snowline))
+    // Wider snowline so mid-slope coats stop reading as bare-stone triangles.
+    coatAmt.assign(smoothstep(-0.11, 0.05, snowline))
     return positionLocal
   })()
   granite.colorNode = Fn(() => {
@@ -371,7 +376,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     let cliff = mix(vec3(0.023, 0.029, 0.038), vec3(0.23, 0.216, 0.2), veins.mul(veins).add(grain.mul(0.22)))
     cliff = cliff.add(vec3(0.16, 0.172, 0.185).mul(quartz))
     const snowline = local.y
-      .sub(0.33)
+      .sub(0.28)
       .add(float(0.39).mul(fold.sub(0.5)))
       .add(float(0.19).mul(veins.sub(0.5)))
       .add(float(0.088).mul(grain.sub(0.5)))
@@ -382,9 +387,9 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     return mix(cliff, snow, coat)
   })()
   granite.normalNode = Fn(() => {
-    // Smooth radial capDir for snow; keep flat mesh normals on bare granite.
+    // Prefer smooth radial capDir on snow; keep a soft floor so bare stone isn't pure faces.
     const smooth = normalize(attribute('capDir', 'vec3'))
-    return normalize(mix(normalLocal, smooth, coatAmt.mul(0.89)))
+    return normalize(mix(normalLocal, smooth, max(coatAmt.mul(0.96), float(0.38))))
   })()
   granite.shininess = 18
   granite.specular = new T.Color(0x141414)

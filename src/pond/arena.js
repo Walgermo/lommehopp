@@ -54,7 +54,9 @@ function ground(x, s) {
 function piste(root) {
   const xs = [
     W - 0.3,
+    W - 0.15,
     W,
+    W + 0.05,
     W + 0.14,
     W + 0.31,
     W + 0.6,
@@ -78,7 +80,7 @@ function piste(root) {
   xs.unshift(...xs.map((x) => -x).reverse(), 0)
   const vertices = [],
     indices = []
-  for (let s = -90; s <= FINISH + 108; s += s < -10 || s >= FINISH + 28 ? 4 : 0.5) {
+  for (let s = -90; s <= FINISH + 108; s += s < -10 || s >= FINISH + 28 ? 4 : s >= ENTRY && s <= EXIT ? 0.35 : 0.5) {
     const water = s >= ENTRY && s <= EXIT
     for (const x of xs) {
       const i = vertices.length / 3,
@@ -89,9 +91,13 @@ function piste(root) {
         const l = smoothstep(min(s - ENTRY, EXIT - s), 0, 1)
         const w = sin(5.6 * x + 2.73 * s) * 0.06 + 0.037 * cos(s * 6.6 - 2 * x)
         dx = w * l
-        if (abs(x) === W - 0.3) y = -0.6 * l
-        if (abs(x) === W) y = l * (0.19 + w)
-        if (abs(x) > W) y += l * (0.11 + w)
+        // Ease apron → waterline (no −0.6 cliff that aliases as jagged triangles).
+        const ax = abs(x)
+        if (ax === W - 0.3) y = l * (-0.08 + w * 0.2)
+        else if (ax === W - 0.15) y = l * (0.06 + w * 0.35)
+        else if (ax === W) y = l * (0.16 + w)
+        else if (ax === W + 0.05) y = l * (0.14 + w)
+        else if (ax > W) y += l * (0.11 + w)
       }
       vertices.push(x + dx, y, -s)
       if (j <= 0 || x === xs[0] || (s > ENTRY && s <= EXIT && x > -W + 0.3 && x <= W - 0.3)) continue

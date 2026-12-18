@@ -160,7 +160,11 @@ export function screenReflectionSample({
  * RT with the pad camera, then blit the cropped centre to the screen.
  */
 export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, getScale = () => 1 }) {
-  const depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
+  // Float depth avoids WebGPU pipeline create with depthStencil.format undefined
+  // when UnsignedInt DepthTexture is sampled before the backend allocates GPU format.
+  const depthTexture = new T.DepthTexture(1, 1, T.FloatType)
+  depthTexture.format = T.DepthFormat
+  depthTexture.name = 'opaqueSceneDepth'
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthTexture,
@@ -173,6 +177,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   let lastH = 0
   let lastGuard = 0
   let hasCapture = false
+  let depthReady = false
   const hidden = []
 
   function syncPad(camera, guard) {
@@ -232,6 +237,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
       target.setSize(w, h)
       lastW = w
       lastH = h
+      depthReady = false
     }
 
     syncPad(camera, guard)
@@ -250,9 +256,15 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     }
     try {
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
+      // Ensure GPU depth format exists before any async pipeline compile samples it.
+      if (!depthReady && typeof renderer.initRenderTarget === 'function') {
+        renderer.initRenderTarget(target)
+        depthReady = true
+      }
       renderer.setRenderTarget(target)
       renderer.render(scene, pad)
       hasCapture = true
+      depthReady = true
       opaqueSceneStats.captures++
       return true
     } finally {

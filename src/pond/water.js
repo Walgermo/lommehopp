@@ -34,6 +34,7 @@ import {
   vertexStage,
   fract,
   perspectiveDepthToViewZ,
+  isBackgroundDepth,
   all,
   lessThan,
   greaterThan,
@@ -100,7 +101,7 @@ function waveField(resolution) {
         const z = h[i]
         const bend = h[i - 1] + h[i + 1] + h[i - cols] + h[i + cols] - 4 * z
         previous[i] = z + (z - previous[i]) * 0.958 + k * bend
-        foam[i] = Math.max(foam[i] * 0.982, Math.min(1, (z - 0.023) * 11))
+        foam[i] = Math.max(foam[i] * 0.991, Math.min(1, (z - 0.023) * 11))
       }
     }
     const old = previous
@@ -313,28 +314,36 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       const land = mix(vec3(0.026, 0.082, 0.17), vec3(0.62, 0.79, 0.96), atlas.b)
       skyCol.assign(mix(skyCol, land, atlas.a.mul(smoothstep(0, 0.12, min(uCoord, float(1).sub(uCoord))))))
     })
-    const along = max(0, dot(buoy.negate(), ray.xz))
-    const hLift = along.mul(max(0.09, ray.y))
-    const dist = tslLength(buoy.add(ray.xz.mul(along))).add(hLift.mul(0.44))
-    const paint = mix(vec3(0.79, 0.044, 0.003), vec3(0.89, 0.46, 0.01), smoothstep(0.045, 0.21, hLift))
-    reflection.assign(
-      mix(skyCol, paint, float(1).sub(smoothstep(0.37, 0.58, dist)).mul(float(1).sub(smoothstep(3, 6, d)))),
-    )
+    // Procedural buoy wedges only for lav/sky — SSR already captures real buoys and
+    // the paint stretches into triangles under wavy normals.
+    If(uniforms.ssrWeight.lessThan(0.28), () => {
+      const along = max(0, dot(buoy.negate(), ray.xz))
+      const hLift = along.mul(max(0.09, ray.y))
+      const dist = tslLength(buoy.add(ray.xz.mul(along))).add(hLift.mul(0.44))
+      const paint = mix(vec3(0.79, 0.044, 0.003), vec3(0.89, 0.46, 0.01), smoothstep(0.045, 0.21, hLift))
+      reflection.assign(
+        mix(skyCol, paint, float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(3, 6, d)))),
+      )
+    })
     // Reflection path is specialized in JS — only one of these graphs is compiled.
     if (mode === 'ssr') {
-      If(uniforms.ssrWeight.greaterThan(0), () => {
+      If(uniforms.ssrWeight.greaterThan(0.45), () => {
         // Soft occlude against the opaque depth so the water pass can draw after a
         // colour blit without a shared depth buffer (avoids RT read/write feedback).
+        // Skip far/clear/broken depth — hard Discard there shears the flat pool.
         const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
         const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
         If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
-          const opaqueDist = perspectiveDepthToViewZ(
-            uniforms.ssrDepth.sample(screenAt).x,
-            uniforms.ssrNearFar.x,
-            uniforms.ssrNearFar.y,
-          ).negate()
-          If(clip.w.greaterThan(opaqueDist.add(0.04)), () => {
-            Discard()
+          const rawDepth = uniforms.ssrDepth.sample(screenAt).x
+          If(isBackgroundDepth(rawDepth).not(), () => {
+            const opaqueDist = perspectiveDepthToViewZ(
+              rawDepth,
+              uniforms.ssrNearFar.x,
+              uniforms.ssrNearFar.y,
+            ).negate()
+            If(clip.w.greaterThan(opaqueDist.add(0.14)), () => {
+              Discard()
+            })
           })
         })
         const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)).add(uniforms.time.mul(0.13)))
@@ -376,18 +385,22 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(1.85)))
     col.addAssign(vec3(0.015, 0.098, 0.095).mul(max(0, point.y.mul(4))))
 
-    const shore = float(1).sub(smoothstep(0, float(0.19).add(wave.x.mul(0.25)), edge))
+    const shore = float(1).sub(smoothstep(0, float(0.32).add(wave.x.mul(0.28)), edge))
     const density = wake.a
-      .add(shore.mul(0.51))
-      .add(ripple.mul(float(0.08).add(float(0.35).mul(float(1).sub(smoothstep(0.48, 0.62, radius))))))
+      .add(shore.mul(0.62))
+      .add(ripple.mul(float(0.1).add(float(0.42).mul(float(1).sub(smoothstep(0.48, 0.62, radius))))))
       .toVar()
     const drift = p.mul(0.37).add(wave.mul(0.06)).add(chop.mul(0.019)).add(wind.mul(0.24))
     const holes = detailTex.sample(drift).b
     const bubbles = detailTex.sample(drift.mul(2.64).add(wind.mul(0.47))).b
-    const crest = max(point.y, 0).mul(3.8)
-    density.addAssign(crest.add(max(0, ring).mul(ripple).mul(0.24)))
-    const froth = smoothstep(0.12, 0.42, density.sub(holes.mul(0.65)).sub(bubbles.mul(0.44)).add(fine.x.mul(0.39)).add(chop.y.mul(0.24)))
-    col.assign(mix(col, vec3(0.79, 0.92, 0.99).mul(float(0.91).add(fine.y.mul(0.29)).sub(bubbles.mul(0.24))), froth))
+    const crest = max(point.y, 0).mul(4.4)
+    density.addAssign(crest.add(max(0, ring).mul(ripple).mul(0.28)))
+    const froth = smoothstep(
+      0.08,
+      0.36,
+      density.sub(holes.mul(0.55)).sub(bubbles.mul(0.38)).add(fine.x.mul(0.42)).add(chop.y.mul(0.28)),
+    )
+    col.assign(mix(col, vec3(0.82, 0.94, 1).mul(float(0.93).add(fine.y.mul(0.32)).sub(bubbles.mul(0.2))), froth))
     col.assign(mix(col, vec3(0.46, 0.65, 0.81), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000025)))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
     const alpha = mix(float(0.83).sub(clear.mul(0.54)), float(1), max(fresnel.mul(0.65), froth))
@@ -470,7 +483,10 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   reflectedPlaceholder.needsUpdate = true
   const ssrPlaceholder = new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1)
   ssrPlaceholder.needsUpdate = true
-  const ssrDepthPlaceholder = new T.DepthTexture(1, 1, T.UnsignedIntType)
+  // Far-plane placeholder (not a DepthTexture) so warmCompile never builds a
+  // depthStencil pipeline against an unallocated GPU depth format.
+  const ssrDepthPlaceholder = new T.DataTexture(new Float32Array([1]), 1, 1, T.RedFormat, T.FloatType)
+  ssrDepthPlaceholder.needsUpdate = true
   const reflection = pondWaterReflectionMode(tier)
   const useSsr = reflection === 'ssr'
   const uniforms = {
@@ -561,7 +577,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
               if (age < 0.22) field.disturb(x, s, 1.3 + age * 2, 0.12 * Math.exp(-age * 16), 0.71)
             } else if (t >= r.entryAt && (!r.exitAt || t <= r.exitAt)) {
               const strength = Math.min(1, r.v / 19) * (0.093 + 0.056 * r.danger)
-              field.disturb(x - 0.28 * Math.sin(r.yaw), s - 0.28, 0.81, strength, 0.23)
+              field.disturb(x - 0.28 * Math.sin(r.yaw), s - 0.28, 0.81, strength, 0.42)
             }
             field.step()
           }

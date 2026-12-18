@@ -13,6 +13,7 @@ import {
   textureLevel,
   positionLocal,
   normalLocal,
+  normalWorld,
   cameraPosition,
   varying,
   dFdx,
@@ -113,29 +114,29 @@ function skyDomeFragment(sky, seconds) {
       c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
       c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
       c.assign(skyGrade(c, d, f, weather))
-      // Clear-day corona + disk: physical solar radius is ~0.27° (few pixels);
-      // boost the soft glow so Vintersol reads as a visible sun on the dome.
+      // Clear-day corona + disk: widen glow so mid-run frames still catch Vintersol
+      // when solar sits near the film edge (gondola views already bloom strongly).
       const clear = float(1).sub(weather.x)
       c.addAssign(
         clear
           .mul(vec3(1, 0.78, 0.48))
           .mul(
-            phaseHG(mu, float(0.72))
-              .mul(0.028)
-              .add(phaseHG(mu, float(0.9)).mul(0.014))
-              .add(phaseHG(mu, float(0.97)).mul(0.0055)),
+            phaseHG(mu, float(0.68))
+              .mul(0.038)
+              .add(phaseHG(mu, float(0.88)).mul(0.02))
+              .add(phaseHG(mu, float(0.96)).mul(0.008)),
           ),
       )
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(8, 6.5, 4.2))
-          .mul(sunDisk(d, solar, float(0.032), px))
+          .mul(vec3(9, 7.2, 4.6))
+          .mul(sunDisk(d, solar, float(0.048), px))
           .mul(float(1).sub(wisps.mul(0.7))),
       )
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(32, 28, 22))
-          .mul(sunDisk(d, solar, radii.x.mul(2.4), px))
+          .mul(vec3(34, 30, 24))
+          .mul(sunDisk(d, solar, radii.x.mul(3.4), px))
           .mul(float(1).sub(wisps.mul(0.82))),
       )
     }).Else(() => {
@@ -217,7 +218,8 @@ function summitFragment(sky, seconds, layer) {
     const nv = normalLocal
     const view = normalize(p)
     const face = normalize(cross(dFdx(p), dFdy(p)))
-    const normal = normalize(mix(face.mul(sign(face.y)), nv.mul(sign(nv.y)), 0.76))
+    // Prefer smooth vertex normals — face blend was reading as distant peak facets.
+    const normal = normalize(mix(face.mul(sign(face.y)), nv.mul(sign(nv.y)), 0.92))
     const uv = p.xz.add(vec2(0.41, 1.1).mul(p.y)).mul(0.064)
     const grit = fb(uv.mul(vec2(0.86, 0.36)))
     const cut = ridge(uv.mul(0.4).add(grit.mul(0.5)))
@@ -643,7 +645,8 @@ export function makePisteMaterial({
     const micro = snowWindGradient(p, glass, fluff, footprint)
     albedo.mulAssign(mix(float(1), micro.z, 0.35))
     // Cool shade only — never lift sunlit albedo (clips to white under Lambert + sun).
-    const faceN = normalize(cross(dFdx(wp), dFdy(wp)))
+    // Soften dFdx face normals with vertex normals so coarse piste tris don't facet.
+    const faceN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.78))
     const sunAmt = smoothstep(-0.05, 0.4, dot(faceN, skyUniforms.daylight))
     albedo.mulAssign(mix(vec3(0.9, 0.94, 1.03), vec3(1), sunAmt))
     return albedo
@@ -663,7 +666,7 @@ export function makePisteMaterial({
       vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(vec2(22, 0.94)).add(wind.mul(2.73)),
     )
     const V = normalize(cameraPosition.sub(wp))
-    const geoN = normalize(cross(dFdx(wp), dFdy(wp)))
+    const geoN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.78))
     const micro = snowWindGradient(p, glass, fluff, footprint)
     const bedOn = smoothstep(0, 0.0001, bedOrigin.z)
     const h = bedSample(p)
