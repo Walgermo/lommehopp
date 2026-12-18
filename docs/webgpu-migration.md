@@ -17,6 +17,7 @@ Full migration of Lommehopp rendering to Three.js `WebGPURenderer` + NodeMateria
 - **Native WebGPU on SwiftShader (this cloud VM):** boots but drops `popErrorScope` / `createBuffer(mappedAtCreation)` under full scenes and paints a black canvas. Not treated as a valid “after” FPS win.
 - **Visual simplifications** vs old GLSL: some forest wind/bark compile hooks, park landing dents, rush ice atlas sheen, and a few spray/detail paths are approximated in TSL (see `// gap:` comments in source).
 - **GPU waves:** used when `renderer.backend.isWebGPUBackend`; otherwise CPU field. Construction failures fall back to CPU.
+- **Horizon fog (fixed after #4):** `NodeMaterial` defaults `fog = true` while the old `ShaderMaterial` path defaulted `false`. Scene `FogExp2` then replaced the 5350 m sky dome (and self-fogged ridgelines) with haze colour — clear-day whiteout / missing horizon on devices that paint correctly (including iPhone Safari). Horizon materials now set `fog = false` and keep their baked air / height fog. Migration visual QA used SwiftShader WebGL + M5 benches and did **not** A/B clear-day sky vs production iOS Safari, so this slipped.
 
 ## Methodology
 
