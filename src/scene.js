@@ -172,30 +172,28 @@ export async function makeScene(canvas, jump = false, mountain) {
       const group = new T.Group()
       group.name = 'solarDisc'
       group.frustumCulled = false
-      const limb = new T.Mesh(
-        new T.SphereGeometry(1, 24, 18),
-        new T.MeshBasicNodeMaterial({
-          color: 0x1a2233,
-          fog: false,
-          toneMapped: false,
-          depthTest: false,
-          depthWrite: false,
-        }),
-      )
+      const limbMat = new T.MeshBasicNodeMaterial({
+        color: 0x1a2233,
+        fog: false,
+        toneMapped: false,
+        depthTest: false,
+        depthWrite: false,
+      })
+      limbMat.name = 'solarDiscLimbMat'
+      const limb = new T.Mesh(new T.SphereGeometry(1, 24, 18), limbMat)
       limb.name = 'solarDiscLimb'
       limb.frustumCulled = false
       limb.scale.setScalar(90)
       limb.renderOrder = -2
-      const core = new T.Mesh(
-        new T.SphereGeometry(1, 24, 18),
-        new T.MeshBasicNodeMaterial({
-          color: 0xffe2a0,
-          fog: false,
-          toneMapped: false,
-          depthTest: false,
-          depthWrite: false,
-        }),
-      )
+      const coreMat = new T.MeshBasicNodeMaterial({
+        color: 0xffe2a0,
+        fog: false,
+        toneMapped: false,
+        depthTest: false,
+        depthWrite: false,
+      })
+      coreMat.name = 'solarDiscCoreMat'
+      const core = new T.Mesh(new T.SphereGeometry(1, 24, 18), coreMat)
       core.name = 'solarDiscCore'
       core.frustumCulled = false
       core.scale.setScalar(48)

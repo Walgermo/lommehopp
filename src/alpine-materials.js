@@ -478,14 +478,15 @@ function fjordFragment(sky, seconds, mirrored) {
  * dome at clear-day density ~0.01 fully washes to fog colour — whiteout with
  * no horizon. Keep fog off so sky and ridgelines stay readable.
  */
-function atmosphereMaterial() {
+function atmosphereMaterial(name) {
   const mat = new T.NodeMaterial()
+  mat.name = name
   mat.fog = false
   return mat
 }
 
 export function makeSkyDomeMaterial(skyUniforms, seconds) {
-  const mat = atmosphereMaterial()
+  const mat = atmosphereMaterial('skyDomeAtmosphere')
   mat.side = T.BackSide
   mat.depthWrite = false
   mat.fragmentNode = skyDomeFragment(skyUniforms, seconds)
@@ -493,20 +494,20 @@ export function makeSkyDomeMaterial(skyUniforms, seconds) {
 }
 
 export function makeSummitMaterial(skyUniforms, seconds, layer) {
-  const mat = atmosphereMaterial()
+  const mat = atmosphereMaterial('summitAtmosphere')
   mat.side = T.DoubleSide
   mat.fragmentNode = summitFragment(skyUniforms, seconds, layer)
   return mat
 }
 
 export function makeCoastMaterial(skyUniforms, seconds, strata) {
-  const mat = atmosphereMaterial()
+  const mat = atmosphereMaterial('coastAtmosphere')
   mat.fragmentNode = coastFragment(skyUniforms, seconds, strata)
   return mat
 }
 
 export function makeFjordMaterial(skyUniforms, seconds, mirrored) {
-  const mat = atmosphereMaterial()
+  const mat = atmosphereMaterial('fjordAtmosphere')
   mat.fragmentNode = fjordFragment(skyUniforms, seconds, mirrored)
   // Exposed for rush water / ice / world lookups (replaces uniforms.mirrored).
   mat.mirrored = mirrored

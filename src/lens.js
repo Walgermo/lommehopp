@@ -364,18 +364,21 @@ function shutterFragment(u) {
 export function makeLens(renderer, mobile, terrain) {
   const spray = makeEdgeSpray()
   const size = new T.Vector2()
-  // Internal depth only — no DepthTexture attachment or sample (Metal NodeMaterial_359 / LOM-29).
+  // Internal depth only — no DepthTexture. samples must stay 0: MSAA depth attachments
+  // left depthStencil.format undefined on Metal for unnamed NodeMaterials (LOM-29 / Mac b495137).
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthBuffer: true,
     stencilBuffer: false,
+    samples: 0,
   })
-  // Linear view-Z packed into colour so film/shafts never touch a DepthTexture.
+  // View-Z pack is colour-only (no depth attachment) so pack material pipelines never
+  // need a depthStencil state on Metal.
   const viewZTarget = new T.RenderTarget(1, 1, {
     type: T.FloatType,
     format: T.RGBAFormat,
     colorSpace: T.NoColorSpace,
-    depthBuffer: true,
+    depthBuffer: false,
     stencilBuffer: false,
   })
   viewZTarget.texture.name = 'lensViewZ'
@@ -384,8 +387,8 @@ export function makeLens(renderer, mobile, terrain) {
   viewZMaterial.fog = false
   viewZMaterial.transparent = false
   viewZMaterial.blending = T.NoBlending
-  viewZMaterial.depthTest = true
-  viewZMaterial.depthWrite = true
+  viewZMaterial.depthTest = false
+  viewZMaterial.depthWrite = false
   viewZMaterial.toneMapped = false
   viewZMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
 
@@ -531,12 +534,8 @@ export function makeLens(renderer, mobile, terrain) {
       quality = tier
       viewZPacked = false
       u.viewZ.value = viewZPlaceholder
-      // Do not dispose() the RT — that left depthStencil.format undefined on Metal
-      // for the next NodeMaterial pipeline (NodeMaterial_359 / Mac 2178089).
-      const maxSamples = renderer.capabilities?.maxSamples ?? 0
-      target.samples = Math.min(maxSamples, tier === 2 ? 4 : tier === 1 && !mobile ? 2 : 0)
-      // Force depth reallocate with the new sample count.
-      if (target.width > 0) target.setSize(target.width, target.height)
+      // Keep samples at 0 (MSAA depth = Metal NodeMaterial_359). Do not dispose() the RT.
+      target.samples = 0
       last = -1
     }
     renderer.getDrawingBufferSize(size)

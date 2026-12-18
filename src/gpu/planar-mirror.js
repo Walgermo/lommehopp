@@ -56,7 +56,14 @@ export function makePlanarMirrorPass({
   getLimit,
   getInterval,
 }) {
-  const target = new T.RenderTarget(1, 1)
+  // Explicit depth + samples=0 — default RT depth without init left depthStencil.format
+  // undefined on Metal when scene NodeMaterials first compiled into the mirror (LOM-29).
+  const target = new T.RenderTarget(1, 1, {
+    depthBuffer: true,
+    stencilBuffer: false,
+    samples: 0,
+  })
+  target.texture.name = 'planarMirrorColour'
   const mirror = new T.PerspectiveCamera()
   const flip = new T.Vector3(-1, 1, 1)
   const clip = [new T.Plane(new T.Vector3(0, 1, 0), clipBias)]
@@ -128,6 +135,10 @@ export function makePlanarMirrorPass({
     try {
       renderer.clippingPlanes = clip
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
+      // Allocate depth format before any scene NodeMaterial pipeline builds (LOM-29).
+      if (typeof renderer.initRenderTarget === 'function') {
+        renderer.initRenderTarget(target)
+      }
       renderer.setRenderTarget(target)
       renderer.render(scene, mirror)
       captured = time

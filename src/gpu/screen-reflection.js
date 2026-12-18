@@ -168,22 +168,23 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   depthPlaceholder.needsUpdate = true
   depthPlaceholder.name = 'opaqueSceneDepthPlaceholder'
 
-  // Internal depth only — attaching DepthTexture (even Float, never sampled) still left
-  // depthStencil.format undefined on Metal for one NodeMaterial pipeline (Mac 897c26e).
+  // Colour capture keeps internal depth for opaque order. samples=0 — MSAA depth left
+  // depthStencil.format undefined on Metal (NodeMaterial_359 / Mac b495137).
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthBuffer: true,
     stencilBuffer: false,
+    samples: 0,
   })
   target.texture.name = 'opaqueSceneColour'
 
-  // RGBA float — RedFormat has no alpha; NormalBlending (SrcAlpha) fails Metal validation
-  // on opaqueViewZPack (Mac 56a4d69). NoBlending + RGBA keeps the pack legal.
+  // View-Z pack is colour-only (no depth attachment) so opaqueViewZPack never needs
+  // a depthStencil state. RGBA + NoBlending stays Metal-legal (Mac 56a4d69).
   const depthColor = new T.RenderTarget(1, 1, {
     type: T.FloatType,
     format: T.RGBAFormat,
     colorSpace: T.NoColorSpace,
-    depthBuffer: true,
+    depthBuffer: false,
     stencilBuffer: false,
   })
   depthColor.texture.name = 'opaqueSceneViewZ'
@@ -193,8 +194,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   depthMaterial.fog = false
   depthMaterial.transparent = false
   depthMaterial.blending = T.NoBlending
-  depthMaterial.depthTest = true
-  depthMaterial.depthWrite = true
+  depthMaterial.depthTest = false
+  depthMaterial.depthWrite = false
   depthMaterial.toneMapped = false
   // Positive camera distance — matches clip.w comparisons in SSR / soft-occlude.
   depthMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
