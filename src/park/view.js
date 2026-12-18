@@ -23,6 +23,7 @@ import { compression, landingLoad, pisteHistory } from './snow.js'
 import { positionReplay } from './replay-camera.js'
 import { powder } from './powder.js'
 import { spectators } from './spectators.js'
+import { MODEL_TREE_FAR, MODEL_TREE_NEAR, modelTreeHeight } from '../diorama-scale.js'
 import { horizon, rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
 import { flutter } from '../cloth.js'
@@ -180,10 +181,10 @@ function park(scene, mobile, evening) {
     const s = random() * (length + 100) - 50
     const x = i < 630 ? -9 - random() ** 1.5 * 85 : 11 + random() ** 1.5 * 32
     if (abs(x) < 21 && cos(0.144 * s - 0.93) > 0.02) continue
-    const h = 3.8 + random() * (x < -24 ? 9 : 5.2)
+    const distant = x < -26 || x > 0
+    const h = modelTreeHeight(random, distant ? MODEL_TREE_FAR : MODEL_TREE_NEAR)
     const y = snowLevel(x, s) - 0.55
     const w = h * (0.63 + random() * 0.28)
-    const distant = x < -26 || x > 0
     add(distant ? far : close, white, x, y, s, w, h, w, 0, random() * 6)
     add(distant ? distantTrunk : trunk, white, x, y, s, h, h, h)
   }
