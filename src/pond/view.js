@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
-import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
+import { createGameRenderer, PCFShadowMap, warmCompile } from '../gpu/renderer.js'
+import { attachGpuTimestamps } from '../gpu/pass-timing.js'
 import { makeSky } from '../sky.js'
 import { horizon } from '../alpine.js'
 import { createJumper } from '../jumper.js'
@@ -101,6 +102,7 @@ export async function makeView(canvas) {
   const tier = index < 0 ? (mobile ? 0 : 1) : index
   const low = mobile || tier === 0
   const { renderer, backend } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  attachGpuTimestamps(renderer)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
   const scene = new T.Scene()
@@ -140,6 +142,8 @@ export async function makeView(canvas) {
   const arena = createArena(scene, options)
   const spray = createSpray(scene, options)
   const water = createWater(scene, options)
+  // r187 parallel pipeline compile — non-blocking; first frames may still hitch slightly.
+  void warmCompile(renderer, scene, camera)
   let dirty = true
   function changed() {
     dirty = true
