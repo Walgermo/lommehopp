@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { kit } from './banks.js'
 import { metalFinish } from './craft.js'
 
 const { sin, cos, PI } = Math
@@ -37,6 +38,7 @@ export function miniatures(course, add, box, materials, sightline, time, sky) {
   const thread = new T.CylinderGeometry(0.03, 0.03, 1, 5)
   const steel = new T.MeshStandardMaterial({ roughness: 0.36, metalness: 0.04 })
   const enamel = new T.MeshStandardMaterial({ roughness: 0.24 })
+  const detail = new Set([steel, cloth, enamel])
   for (const mat of [steel, enamel]) {
     metalFinish(mat, sky)
     if (mat !== steel) sightline(mat)
@@ -148,6 +150,32 @@ export function miniatures(course, add, box, materials, sightline, time, sky) {
   }
   for (const d of course.decks) {
     const { s, x, width, levels, rail, length, ramp } = d
+    if (!rail && kit.Slicer) {
+      // Blender +Y becomes -Z in glTF. Conform the sheet to the same samples
+      // as deckSupport, and bed the handle along the approach grade.
+      const g = kit.Slicer.clone()
+      const p = g.attributes.position
+      const grip = g.boundingBox.max.z
+      const approach = (levels[0] - course.height(x, s - grip)) / grip
+      for (let j = 0; j < p.count; j++) {
+        const t = -p.getZ(j)
+        const i = Math.min(length - 1, Math.max(0, Math.floor(t)))
+        const rise =
+          t < 0 ? t * approach : levels[i] - levels[0] + (levels[i + 1] - levels[i]) * (t - i)
+        p.setY(j, p.getY(j) + rise)
+      }
+      g.computeVertexNormals()
+      g.computeBoundingBox()
+      g.computeBoundingSphere()
+      const slicer = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.49 })
+      const grade = (levels[length] - levels[0]) / length
+      metalFinish(slicer, sky, grade)
+      detail.add(slicer)
+      materials.set(g, slicer)
+      add(g, 0xffffff, x, levels[0], s, 1, 1, 1)
+      continue
+    }
+    // The segmented deck also works offline if the scenery kit is missing.
     if (ramp) {
       const pitch = Math.atan(ramp.levels[1] - ramp.levels[0])
       const span = ramp.length / cos(pitch)
@@ -219,5 +247,5 @@ export function miniatures(course, add, box, materials, sightline, time, sky) {
     }
   }
 
-  return { materials: new Set([steel, enamel, cloth]) }
+  return { materials: detail }
 }

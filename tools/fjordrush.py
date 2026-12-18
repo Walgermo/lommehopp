@@ -1,4 +1,4 @@
-"""Blender -b -P tools/fjordrush.py. Four reusable, vertex-painted hill props."""
+"""Blender -b -P tools/fjordrush.py. Reusable, vertex-painted hill props."""
 from pathlib import Path
 from math import cos, sin, pi, sqrt
 from random import Random
@@ -187,6 +187,87 @@ for side in (-1,1):
 box(.91,.72,3.69,.62,.62,1.6,'413838')
 box(.91,.72,4.51,.78,.78,.16,snow)
 paint('Hytte',False)
+
+# Cheese plane in ski units. +Y follows the run, Z=0 is the bearing face.
+# Stamp the shoulders, rolled rim and raised cutting edge from one sheet.
+def cheese_plane():
+    # Distance from the socket, half width and folded height at the outer rim.
+    profile = [
+        (-.24,.10,-.035), (0,.147,0), (.23,.178,.009), (.36,.223,.017),
+        (.46,.326,.026), (.55,.49,.035), (.75,.94,.045), (.84,1.08,.045),
+        (.92,1.18,.046), (1,1.235,.045), (1.12,1.27,.043), (1.30,1.29,.04),
+        (1.48,1.30,.032), (1.62,1.304,.027), (1.68,1.306,.025),
+        (1.70,1.307,.025), (1.74,1.308,.025), (1.84,1.31,.025),
+        (1.88,1.311,.025), (1.90,1.312,.025), (1.93,1.313,.026),
+        (2,1.315,.027), (2.20,1.32,.031), (2.58,1.325,.035),
+        (3,1.318,.036), (3.48,1.305,.032), (3.67,1.288,.025),
+        (3.77,1.26,.017), (3.85,1.21,.01), (3.91,1.134,.006),
+        (3.95,1.04,.002), (3.98,.85,0), (4,.62,-.012),
+    ]
+    sheet = []
+    for y, w, roll in profile:
+        # A rounded punch leaves two thin side bridges at the slot.
+        throat = {1.70:1.09, 1.74:1.11, 1.84:1.11, 1.88:1.09}.get(y,1.045)
+        inside = min(throat,.86*w)
+        lip = {1.48:-.012, 1.62:-.035, 1.68:-.043, 1.9:.048, 1.93:.044, 2:.027}.get(y,0)
+        # The pressed stiffening ribs fan out from the handle into the blade.
+        rib = .038 * max(0, 1-((y-.81)/.62)**2)
+        side = [(inside*.39,lip+rib*.08), (inside*.47,lip+rib),
+                (inside*.54,lip+rib*.12), (inside*.73,lip),
+                (inside*.9,lip*.91), (inside,lip*.42),
+                (inside+.40*(w-inside),.20*roll), (w*.961,roll),
+                (w*.992,roll-.004), (w,roll-.018)]
+        row = [(-x,z) for x,z in reversed(side)] + [(0,lip)] + side
+        # Extrude each side of the slot separately. Avoid orphan vertices.
+        strip = {}
+        for i,(x,z) in enumerate(row):
+            if 1.68 < y < 1.90 and abs(i-len(side))<3:
+                continue
+            strip[i] = len(verts)
+            edge = y == 1.90 and abs(i-len(side))<=3
+            verts.extend([(x,y,z), (x,y,z-(.012 if edge else .038))])
+            colors.extend(['fafcff' if edge or abs(i-len(side))==len(side)-1 else 'a6b8c8','8799ad'])
+        if sheet:
+            prev = sheet[-1]
+            for i in range(len(row)-1):
+                if all(i in r and i+1 in r for r in (prev,strip)):
+                    faces.append((prev[i],prev[i+1],strip[i+1],strip[i]))
+        sheet.append(strip)
+    # Pair the top and underside and close every boundary including the mouth.
+    borders = set()
+    for face in faces.copy():
+        faces.append(tuple(i+1 for i in reversed(face)))
+        for a,b in zip(face,face[1:]+face[:1]):
+            if (b,a) in borders:
+                borders.remove((b,a))
+            else:
+                borders.add((a,b))
+    for a,b in sorted(borders):
+        faces.append((b,a,a+1,b+1))
+
+    # Turned oiled wood, dark incised rings and a crimped stainless ferrule.
+    # The handle beds into the snow with its crown just above the surface.
+    def turn(shape):
+        def point(j,a):
+            y,r,c = shape[j]
+            return ((r*cos(a),y,-.145+.037*y-r*.83*sin(a)),c)
+        rings(len(shape),24,point)
+
+    wood, dark, end = 'a65c2c', '532610', 'ca8549'
+    turn([(-3.79,.09,dark),(-3.77,.17,wood),(-3.71,.247,wood),(-3.63,.292,end),
+          (-3.49,.318,wood),(-3.41,.318,wood),(-3.39,.309,dark),(-3.35,.309,dark),
+          (-3.33,.318,wood),(-3.26,.317,wood),(-3.24,.308,dark),(-3.21,.308,dark),
+          (-3.19,.317,wood),(-2.8,.31,wood),(-2.2,.286,wood),(-1.62,.243,wood),
+          (-1.15,.211,wood),(-.93,.211,wood),(-.76,.23,wood),(-.70,.23,dark),
+          (-.64,.21,dark)])
+    turn([(-.71,.22,'748697'),(-.692,.238,'d3dce5'),(-.646,.238,'ecf4ff'),
+          (-.626,.226,'8c9aaa'),(-.35,.218,'bfccd7'),(-.315,.214,'f4f7fb'),
+          (-.30,.185,'92a1ac'),(-.29,.145,'8499ac'),(-.18,.14,'cbd5df'),
+          (-.09,.123,'98a9ba'),(.025,.096,'aabfcd')])
+    paint('Slicer')
+
+
+cheese_plane()
 
 (root/'model').mkdir(exist_ok=True)
 bpy.ops.wm.save_as_mainfile(filepath=str(root/'model/Fjordrush.blend'))

@@ -4,7 +4,7 @@ import { rng } from '../alpine.js'
 import noise from '../noise.glsl?raw'
 
 // Optional scenery only. All colliders and race signage work without this download.
-const kit = {}
+export const kit = {}
 export const hikers = {}
 const loader = new GLTFLoader()
 async function loadParts(path, parts) {

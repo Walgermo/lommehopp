@@ -261,6 +261,21 @@ function slopes(root, course, mobile, tier) {
         Math.min(1, side / 92) * (0.68 + 0.32 * Math.sin(x * 0.04 + j * 0.015)),
       )
     }
+  // A shallow socket for each cheese plane. The near snow patch samples
+  // this same grid, so its edge stays seated as the camera approaches.
+  for (const { x, s, rail, levels, length } of course.decks) {
+    if (rail) continue
+    for (let t = -4; t <= length; t++) {
+      const radius = t < 0 ? 1.25 : 2.25
+      for (let u = Math.ceil(x - radius); u <= x + radius; u++) {
+        const k = (s + t - start) * cols + u + (cols - 1) / 2
+        const snow = pos.getY(k)
+        // Trim the uphill shoulder on cross-slopes, leave the low side alone.
+        const inset = t < 0 ? (t === -4 ? 0.035 : 0.096) : Math.max(0, snow - levels[t] + 0.065)
+        pos.setY(k, snow - inset * Math.min(1, (radius - Math.abs(x - u)) * 2))
+      }
+    }
+  }
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', pos)
   geo.setAttribute('color', tint)

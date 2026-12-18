@@ -40,9 +40,12 @@ export function latheFinish(mat) {
 
 // The rider already captures the sky. Reuse it on fixed scenery, with the
 // world's snow normal rather than the one following each player's skis.
-export function metalFinish(mat, sky) {
+export function metalFinish(mat, sky, grade) {
+  const slope = grade == null ? null : new T.Vector3(0, 1, grade).normalize()
+  if (slope) mat.defines.SLICER = 1
   mat.onBeforeCompile = (shader) => {
     reflectToy(shader, sky)
+    if (slope) shader.uniforms.snowNormal = { value: slope }
     const vary = 'varying vec2 brushing; varying float bare;\n'
     shader.vertexShader =
       vary +
@@ -51,9 +54,15 @@ export function metalFinish(mat, sky) {
         `#include <begin_vertex>
          // Only the cool silver parts are bare. Preserve enamel and rail paint
          // in the same batches as the steel, including the cream coffee mug.
-         bare=step(.22,instanceColor.b)*step(instanceColor.r,instanceColor.b);
-         vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
-         brushing=vec2(p.x+p.y*.26,p.z);`,
+         #ifdef SLICER
+           // The Blender mesh carries steel and oiled wood in one draw.
+           bare=step(color.r,color.b);
+           brushing=position.xz;
+         #else
+           bare=step(.22,instanceColor.b)*step(instanceColor.r,instanceColor.b);
+           vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
+           brushing=vec2(p.x+p.y*.26,p.z);
+         #endif`,
       )
     shader.fragmentShader =
       vary +
@@ -64,8 +73,19 @@ export function metalFinish(mat, sky) {
          vec2 grain=brushing*vec2(96.,2.);
          float visibleGrain=1.-smoothstep(.22,.95,fwidth(grain.x));
          float streak=(valueNoise(grain)-.5)*visibleGrain;
-         roughnessFactor=mix(roughnessFactor,.32+.19*streak,bare);
-         metalnessFactor=mix(metalnessFactor,.77,bare);`,
+         #ifdef SLICER
+           // Longer fibres in the turned handle, finer lines in the blade.
+           vec2 fibre=brushing*vec2(43.,1.9);
+           fibre.x+=2.7*valueNoise(fibre*vec2(.12,.57));
+           float grainWood=valueNoise(fibre)-.5;
+           diffuseColor.rgb*=1.+(1.-bare)*.55*grainWood*(1.-smoothstep(.25,1.,fwidth(fibre.x)));
+           diffuseColor.rgb*=1.+bare*.2*streak;
+           roughnessFactor=mix(roughnessFactor,.24+.2*streak,bare);
+           metalnessFactor=.9*bare;
+         #else
+           roughnessFactor=mix(roughnessFactor,.32+.19*streak,bare);
+           metalnessFactor=mix(metalnessFactor,.77,bare);
+         #endif`,
       )
   }
 }
