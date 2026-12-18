@@ -655,6 +655,7 @@ async function requestStart() {
   $('drop').disabled = true
   const timer = setTimeout(() => { $('dropText').textContent = tr('Kobler til …') }, 250)
   let label = tr('Slipp hopperen')
+  let offline = false
   try {
     const auth = await openRun(competition, name, position, model)
     if (id !== attempt || document.hidden || document.querySelector('dialog[open]') ||
@@ -666,13 +667,23 @@ async function requestStart() {
       askName(true)
       $('nick').setCustomValidity(error.message)
       $('nick').reportValidity()
-    } else label = error.status === 429 ? tr('Vent litt og prøv igjen') : tr('Ingen kontakt · prøv igjen')
-    return
+      return
+    }
+    if (error.status === 429) {
+      label = tr('Vent litt og prøv igjen')
+      return
+    }
+    // Preview / no Blob DB returns 503. Match park/pond: still allow a local run.
+    authorization = null
+    runName = name
+    offline = true
+    label = tr('Spiller uten toppliste')
   } finally {
     clearTimeout(timer)
     $('dropText').textContent = label
     $('drop').disabled = false
   }
+  if (offline) $('message').textContent = tr('Kunne ikke synkronisere. Du kan fortsatt spille lokalt.')
   drop(false, !jump)
 }
 let countdown = 0, duration = 0, played = false
@@ -905,7 +916,7 @@ function finish() {
             : tr('Du var ') + seconds + tr(' s bak.')
     }
   }
-  if (won && !replay && runName && mode !== 'coast') sendScore()
+  if (won && !replay && runName && authorization && mode !== 'coast') sendScore()
   if (!replay) cuts = highlights(frames, mountain).map(cut => ({ ...cut, title: tr(cut.title) }))
   orbitTime = 0
   completeAt = 0
@@ -1549,7 +1560,7 @@ function advance() {
 }
 function coast() {
   // Persist before the crash camera or finish animation can be skipped or closed.
-  if (!replay && runName && (endless ? r.points > 0 : r.status === 'finished')) sendScore()
+  if (!replay && runName && authorization && (endless ? r.points > 0 : r.status === 'finished')) sendScore()
   change('coast')
   if (!jump && r.status === 'finished') {
     $('lapLabel').textContent = replay ? tr('Reprise · Mål') : free ? tr('I dalen · +100') : tr('Sluttid')
@@ -1559,7 +1570,7 @@ function coast() {
   if (collision(r, mountain)?.dynamic) {
     $('lapLabel').textContent = replay ? tr('Reprise') : r.swept ? tr('Løssnøskred') : tr('Krasjkamera')
     if (replay) return
-    if (runName) registerFall()
+    if (runName && authorization) registerFall()
     $('exitReplay').hidden = false
     $('exitReplay').textContent = tr('Hopp over')
   }
