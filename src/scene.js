@@ -167,7 +167,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   const dome = horizon(scene, mobile, skyUniforms, alpine),
     // High-contrast mesh disc (cream-on-white washed out in lens bloom — Mac 1e982bf).
     // Limb is dark shell; core is hot. depthTest off so mountains never eat it.
-    // Lens shutter also punches a hard disc after gain as the primary mid-run read.
+    // Lens shutter punches a hard disc after gain as the primary mid-run read.
     sunOrb = (() => {
       const group = new T.Group()
       group.name = 'solarDisc'
@@ -175,7 +175,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       const limb = new T.Mesh(
         new T.SphereGeometry(1, 24, 18),
         new T.MeshBasicNodeMaterial({
-          color: 0x2a3348,
+          color: 0x1a2233,
           fog: false,
           toneMapped: false,
           depthTest: false,
@@ -183,12 +183,13 @@ export async function makeScene(canvas, jump = false, mountain) {
         }),
       )
       limb.name = 'solarDiscLimb'
-      limb.scale.setScalar(55)
+      limb.frustumCulled = false
+      limb.scale.setScalar(90)
       limb.renderOrder = -2
       const core = new T.Mesh(
         new T.SphereGeometry(1, 24, 18),
         new T.MeshBasicNodeMaterial({
-          color: 0xffe6a8,
+          color: 0xffe2a0,
           fog: false,
           toneMapped: false,
           depthTest: false,
@@ -196,7 +197,8 @@ export async function makeScene(canvas, jump = false, mountain) {
         }),
       )
       core.name = 'solarDiscCore'
-      core.scale.setScalar(28)
+      core.frustumCulled = false
+      core.scale.setScalar(48)
       core.renderOrder = -1
       group.add(limb, core)
       dome.add(group)
@@ -692,11 +694,11 @@ export async function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
-    // Aim into upper film; place disc closer (~900m) so angular size reads mid-run.
+    // Aim high into upper film; closer disc (~700m) so angular size reads mid-run haze.
     if (skyName !== 'natt') {
-      aimSolarIntoUpperFilm(camera, skyUniforms.solar.value, 0.78)
+      aimSolarIntoUpperFilm(camera, skyUniforms.solar.value, 0.92)
       sunOrb.visible = true
-      sunOrb.position.copy(skyUniforms.solar.value).multiplyScalar(900)
+      sunOrb.position.copy(skyUniforms.solar.value).multiplyScalar(700)
     } else {
       sunOrb.visible = false
     }

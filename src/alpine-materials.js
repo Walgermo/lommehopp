@@ -134,12 +134,12 @@ function skyDomeFragment(sky, seconds) {
           .mul(vec3(1, 0.86, 0.58))
           .mul(phaseHG(sunMu, float(0.9)).mul(0.04).add(phaseHG(sunMu, float(0.97)).mul(0.018))),
       )
-      const limb = sunDisk(d, solar, float(0.07), px)
-      const core = sunDisk(d, solar, float(0.032), px)
+      const limb = sunDisk(d, solar, float(0.09), px)
+      const core = sunDisk(d, solar, float(0.04), px)
       const limbW = max(limb.x, max(limb.y, limb.z)).mul(clear)
       const coreW = max(core.x, max(core.y, core.z)).mul(clear)
-      c.assign(mix(c, c.mul(vec3(0.22, 0.28, 0.38)), limbW.mul(0.92)))
-      c.assign(mix(c, vec3(1.2, 1.05, 0.78), coreW))
+      c.assign(mix(c, c.mul(vec3(0.16, 0.2, 0.3)), limbW))
+      c.assign(mix(c, vec3(1.28, 1.1, 0.76), coreW))
       c.addAssign(
         pow(clear, 3)
           .mul(vec3(55, 42, 24))

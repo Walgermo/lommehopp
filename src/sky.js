@@ -138,11 +138,11 @@ const _solarUp = new T.Vector3()
 
 /**
  * Place the readable solar disc in the upper third of the live film gate.
- * NDC unproject still landed in washed mid-run haze (Mac 56a4d69). Lift along
- * camera-up by a fraction of vertical half-FOV so the disc sits in open sky.
- * @param {number} [lift=0.72] Fraction of tan(halfFovV) along camera up (0.55–0.85 → upper third).
+ * Camera-up lift alone still sat in washed mid-run haze (Mac 897c26e) — bias
+ * harder toward the top of the gate so the disc clears the snow horizon.
+ * @param {number} [lift=0.88] Fraction of tan(halfFovV) along camera up (~upper fifth).
  */
-export function aimSolarIntoUpperFilm(camera, solar, lift = 0.72) {
+export function aimSolarIntoUpperFilm(camera, solar, lift = 0.88) {
   if (!camera || !solar) return
   camera.getWorldDirection(_solarFwd)
   _solarUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize()
@@ -153,8 +153,9 @@ export function aimSolarIntoUpperFilm(camera, solar, lift = 0.72) {
   } else {
     solar.normalize()
   }
-  if (solar.y < 0.06) {
-    solar.y = 0.06
+  // Keep the disc above the snow horizon even when the look is downhill.
+  if (solar.y < 0.18) {
+    solar.y = 0.18
     solar.normalize()
   }
 }

@@ -168,30 +168,21 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   depthPlaceholder.needsUpdate = true
   depthPlaceholder.name = 'opaqueSceneDepthPlaceholder'
 
-  // Explicit Float depth attachments (initialized before draw) — auto DepthTexture
-  // can leave depthStencil.format undefined on Metal. Never sample these.
-  const colourDepth = new T.DepthTexture(1, 1)
-  colourDepth.type = T.FloatType
-  colourDepth.format = T.DepthFormat
-  colourDepth.name = 'opaqueSceneColourDepth'
+  // Internal depth only — attaching DepthTexture (even Float, never sampled) still left
+  // depthStencil.format undefined on Metal for one NodeMaterial pipeline (Mac 897c26e).
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
-    depthTexture: colourDepth,
+    depthBuffer: true,
+    stencilBuffer: false,
   })
-  target.depthBuffer = true
   target.texture.name = 'opaqueSceneColour'
 
   // RGBA float — RedFormat has no alpha; NormalBlending (SrcAlpha) fails Metal validation
   // on opaqueViewZPack (Mac 56a4d69). NoBlending + RGBA keeps the pack legal.
-  const packDepth = new T.DepthTexture(1, 1)
-  packDepth.type = T.FloatType
-  packDepth.format = T.DepthFormat
-  packDepth.name = 'opaqueSceneViewZDepth'
   const depthColor = new T.RenderTarget(1, 1, {
     type: T.FloatType,
     format: T.RGBAFormat,
     colorSpace: T.NoColorSpace,
-    depthTexture: packDepth,
     depthBuffer: true,
     stencilBuffer: false,
   })
@@ -385,8 +376,6 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     captureOrReuse,
     dispose() {
       target.dispose()
-      colourDepth.dispose()
-      packDepth.dispose()
       depthPlaceholder.dispose()
       depthColor.dispose()
       depthMaterial.dispose()
