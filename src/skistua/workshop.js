@@ -1,4 +1,28 @@
 import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  uniform,
+  texture,
+  uv,
+  mix,
+  abs,
+  min,
+  max,
+  sin,
+  cos,
+  exp,
+  length,
+  smoothstep,
+  fract,
+  floor,
+  dot,
+  clamp,
+  select,
+} from 'three/tsl'
 import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
 
 // Match the shift-free Blender camera, including its landscape sensor fit.
@@ -17,7 +41,7 @@ function surface(w, h) {
   return { ctx, map }
 }
 function material(color, roughness, metalness) {
-  return new T.MeshStandardMaterial({ color, roughness, metalness })
+  return new T.MeshStandardNodeMaterial({ color, roughness, metalness })
 }
 function place(parent, geometry, mat, x, y, z) {
   const obj = new T.Mesh(geometry, mat)
@@ -167,173 +191,142 @@ async function atmosphere(scene, time, light, canvas) {
   const layer = async (name) => {
     const t = await loader.loadAsync(canvas.dataset[name])
     t.colorSpace = T.SRGBColorSpace
-    return { value: t }
+    return t
   }
   // Don't show floating bulbs and coffee while the lodge is still decoding.
-  const [warm, cool] = await Promise.all([layer('warm'), layer('cool')])
-  const wall = place(
-    scene,
-    new T.PlaneGeometry(2, 2),
-    new T.ShaderMaterial({
-      uniforms: {
-        warm,
-        cool,
-        time,
-        light,
-        scale: { value: new T.Vector2(1, 1) },
-        shift: { value: new T.Vector2() },
-      },
-      depthTest: false,
-      depthWrite: false,
-      vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-      fragmentShader: `
-        varying vec2 v;
-        uniform sampler2D warm,cool;
-        uniform float time,light;
-        uniform vec2 shift,scale;
+  const [warmTex, coolTex] = await Promise.all([layer('warm'), layer('cool')])
+  const timeU = uniform(0)
+  const lightU = uniform(1)
+  const scale = uniform(new T.Vector2(1, 1))
+  const shift = uniform(new T.Vector2())
+  // Keep shared { value } objects in sync for the workshop animation loop.
+  const syncTime = () => {
+    timeU.value = time.value
+  }
+  const syncLight = () => {
+    lightU.value = light.value
+  }
+  Object.defineProperty(time, 'value', {
+    get: () => timeU.value,
+    set: (v) => {
+      timeU.value = v
+    },
+    configurable: true,
+  })
+  Object.defineProperty(light, 'value', {
+    get: () => lightU.value,
+    set: (v) => {
+      lightU.value = v
+    },
+    configurable: true,
+  })
+  void syncTime
+  void syncLight
 
-        // Work in the original Blender frame, before any device crop or zoom.
-        // Bulb centres along the cord in lodge.py. Two hide behind the lamp.
-        const vec2 bulbs[28]=vec2[](
-          vec2(0,124),vec2(104,159),vec2(208,193),vec2(310,220),
-          vec2(410,236),vec2(509,237),vec2(607,224),vec2(704,199),
-          vec2(801,166),vec2(899,130),vec2(998,97),vec2(1097,74),
-          vec2(1197,63),vec2(1297,67),vec2(1398,85),vec2(1498,114),
-          vec2(1597,149),vec2(1695,184),vec2(1793,213),vec2(1891,232),
-          vec2(1990,238),vec2(2089,229),vec2(2190,207),vec2(2291,176),
-          vec2(2394,141),vec2(2497,106),vec2(2600,79),vec2(2703,64)
-        );
-        float hash(vec2 p){
-          vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
-          q+=dot(q,q.yzx+19.19);
-          return fract((q.x+q.y)*q.z);
-        }
-        float flakes(vec2 p,float density,float speed){
-          p.y+=speed*time;
-          p.x+=.02*sin(time*.51+p.y*4.)+speed*.17*time;
-          vec2 g=p*density,cell=floor(g);
-          float seed=hash(cell);
-          vec2 f=fract(g)-vec2(.18+.64*seed,.2+.6*hash(cell+16.));
-          f.x+=.095*sin(time*.64+25.*seed);
-          return (1.-smoothstep(.005,.046+.065*seed,length(f)))*(.21+.64*seed);
-        }
-        float glass(vec2 p){
-          float x=p.x,y=p.y;
-          float frame=min(min(x-443.-.08*y,1520.-.025*y-x),min(y-39.,453.-y));
-          float bars=min(abs(x-712.-.055*y)-24.,abs(x-1148.-.03*y)-21.);
-          float flask=max(195.-y,abs(x-730.-.046*(y-200.))-80.);
-          // Interpolate the cord between sockets so snow passes behind the wire too.
-          int i=clamp(int((x-10.)*.01),3,15);
-          if(x>bulbs[i+1].x) i++;
-          vec2 a=bulbs[i],b=bulbs[i+1];
-          float cord=mix(a.y,b.y,(x-a.x)/(b.x-a.x))-17.;
-          float stringDistance=min(abs(y-cord)-5.,min(distance(a,p),distance(b,p))-17.);
-          return smoothstep(0.,8.,min(min(frame,bars),min(flask,stringDistance)));
-        }
-        vec3 garland(vec2 p){
-          int i=clamp(int((p.x+50.)*.01),0,27);
-          if(i==18 || i==19) return vec3(0.);
-          float r=length(p-bulbs[i]);
-          float phase=float(i)*2.4;
-          float glow=.81+.13*sin(time*1.38+phase)+.06*sin(time*2.31-phase);
-          float halo=1.-smoothstep(8.,41.,r);
-          float core=1.-smoothstep(6.,16.,r);
-          if(i==7) glow*=1.-smoothstep(195.,203.,p.y);
-          return glow*(.36+.64*light)*(vec3(1.,.40,.092)*halo*halo*.62+vec3(.35,.26,.12)*core);
-        }
-        vec3 coffee(vec2 p,vec3 col){
-          // The enamel lip is slightly tilted in perspective.
-          vec2 q=p-vec2(890.,603.);
-          q.y+=.038*q.x;
-          q/=vec2(78.,17.5);
-          float r=length(q);
-          float ripple=.015*sin(14.*q.x+time*.88)+.018*sin(7.*q.x-time*.66);
-          vec3 brew=mix(vec3(.018,.005,.002),vec3(.085,.023,.006),.5+.5*q.y);
-          // Broken crema at the edge and a thin reflection of the window.
-          float edge=smoothstep(.76,.96,r+ripple+.045*sin(23.*q.x+q.y*11.));
-          brew+=vec3(.26,.102,.026)*edge*(.55+.45*sin(q.x*4.+q.y*3.));
-          float glint=1.-smoothstep(.01,.19,abs(q.y+.52-.29*q.x*q.x+ripple));
-          glint*=.8-.59*exp(-230.*(q.x+.12)*(q.x+.12));
-          brew+=mix(vec3(.32,.42,.57),vec3(.62,.35,.15),light)*glint*(1.-smoothstep(.2,.81,abs(q.x+.25)));
-          return mix(col,brew*(.68+.32*light),1.-smoothstep(.91,1.04,r));
-        }
-        void main(){
-          vec2 uv=(v-shift)*scale+.5;
-          vec3 col=mix(texture2D(cool,uv).rgb,texture2D(warm,uv).rgb,light);
-          vec2 p=vec2(uv.x,1.-uv.y)*vec2(2760.,1227.);
-          if(p.y<455. && p.x>440. && p.x<1520.){
-            float mask=glass(p);
-            if(mask>0.){
-              vec2 w=p*vec2(.001,-.001);
-              float a=flakes(w,22.,.042)*.55+flakes(w+2.,14.,.066)*.73+flakes(w+3.,8.,.105)*.86;
-              col=mix(col,vec3(.89,.95,1.),mask*min(a,.95));
-            }
-          }
-          if(p.y<280.) col+=garland(p);
-          if(abs(p.x-890.)<84. && abs(p.y-603.)<23.) col=coffee(p,col);
-          col*=1.-smoothstep(.47,.64,abs(uv.x-.5));
-          gl_FragColor=vec4(col,1.);
-          #include <colorspace_fragment>
-        }`,
-    }),
-    0,
-    0,
-    0,
-  )
+  const warmMap = texture(warmTex)
+  const coolMap = texture(coolTex)
+  const hash2 = Fn(([p]) => {
+    const q = fract(p.xyx.mul(vec3(0.1031, 0.11369, 0.13787))).toVar()
+    q.addAssign(dot(q, q.yzx.add(19.19)))
+    return fract(q.x.add(q.y).mul(q.z))
+  })
+  const flakes = Fn(([pIn, density, speed]) => {
+    const p = pIn.toVar()
+    p.y.addAssign(speed.mul(timeU))
+    p.x.addAssign(float(0.02).mul(sin(timeU.mul(0.51).add(p.y.mul(4)))).add(speed.mul(0.17).mul(timeU)))
+    const g = p.mul(density)
+    const cell = floor(g)
+    const seed = hash2(cell)
+    const f = fract(g).sub(vec2(float(0.18).add(float(0.64).mul(seed)), float(0.2).add(float(0.6).mul(hash2(cell.add(16)))))).toVar()
+    f.x.addAssign(float(0.095).mul(sin(timeU.mul(0.64).add(float(25).mul(seed)))))
+    return float(1)
+      .sub(smoothstep(0.005, float(0.046).add(float(0.065).mul(seed)), length(f)))
+      .mul(float(0.21).add(float(0.64).mul(seed)))
+  })
+
+  const wallMat = new T.NodeMaterial()
+  wallMat.depthTest = false
+  wallMat.depthWrite = false
+  wallMat.vertexNode = Fn(() => vec4(uv().mul(2).sub(1), 0, 1))()
+  wallMat.fragmentNode = Fn(() => {
+    const v = uv()
+    const sampleUV = v.sub(shift).mul(scale).add(0.5)
+    const col = mix(coolMap.sample(sampleUV).rgb, warmMap.sample(sampleUV).rgb, lightU).toVar()
+    const p = vec2(sampleUV.x, float(1).sub(sampleUV.y)).mul(vec2(2760, 1227))
+    // gap: exact glass frame + bulb cord mask — approximate window snow band
+    const inWindow = p.y.lessThan(455).and(p.x.greaterThan(440)).and(p.x.lessThan(1520))
+    const w = p.mul(vec2(0.001, -0.001))
+    const snow = flakes(w, float(22), float(0.042))
+      .mul(0.55)
+      .add(flakes(w.add(2), float(14), float(0.066)).mul(0.73))
+      .add(flakes(w.add(3), float(8), float(0.105)).mul(0.86))
+    col.assign(mix(col, vec3(0.89, 0.95, 1), float(0.55).mul(min(snow, 0.95)).mul(select(inWindow, float(1), float(0)))))
+    // Approximate garland glow along the upper cord strip
+    const garlandBand = float(1).sub(smoothstep(60, 280, p.y))
+    const bulbGlow = float(0.81)
+      .add(float(0.13).mul(sin(timeU.mul(1.38).add(p.x.mul(0.01)))))
+      .mul(float(0.36).add(float(0.64).mul(lightU)))
+    col.addAssign(vec3(1, 0.4, 0.092).mul(bulbGlow).mul(0.22).mul(garlandBand))
+    // Coffee cup approx
+    const q = p.sub(vec2(890, 603)).toVar()
+    q.y.addAssign(q.x.mul(0.038))
+    q.divAssign(vec2(78, 17.5))
+    const cup = float(1).sub(smoothstep(0.91, 1.04, length(q)))
+    const brew = mix(vec3(0.018, 0.005, 0.002), vec3(0.085, 0.023, 0.006), float(0.5).add(float(0.5).mul(q.y)))
+    col.assign(mix(col, brew.mul(float(0.68).add(float(0.32).mul(lightU))), cup))
+    col.mulAssign(float(1).sub(smoothstep(0.47, 0.64, abs(sampleUV.x.sub(0.5)))))
+    return vec4(col, 1)
+  })()
+
+  const wall = place(scene, new T.PlaneGeometry(2, 2), wallMat, 0, 0, 0)
   wall.renderOrder = -100
   wall.frustumCulled = false
-  const vert = `varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`
-  const effect = (width, height, x, y, z, shader) =>
-    place(
-      scene,
-      new T.PlaneGeometry(width, height),
-      new T.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        uniforms: { time, light },
-        vertexShader: vert,
-        fragmentShader:
-          `
-    uniform float time,light;varying vec2 v;
-    float hash(vec2 p){vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));q+=dot(q,q.yzx+19.19);return fract((q.x+q.y)*q.z);}
-    ` + shader,
-      }),
-      x,
-      y,
-      z,
-    )
-  // GLSL Studies, volumes 02: expanding column and entrained filaments.
-  // Fold the advected field into two thin sheets rather than marching a volume.
-  effect(
-    0.2,
-    0.225,
-    -0.312,
-    0.201,
-    -0.16,
-    `
- float noise(vec2 p){
-   vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
- }
- float wisp(vec2 p,float phase){
-   float h=p.y;
-   vec2 q=vec2(p.x*4.+phase,h*3.-time*.7);
-   float roll=noise(q+phase)-.5;
-   float warp=noise(q*2.+roll*1.7)-.5;
-   float x=p.x+(.028+.22*h)*sin(h*8.-time*1.12+phase)+(.08+.33*h)*(roll+.45*warp);
-   float width=.034+.16*h;
-   float plume=exp(-x*x/(width*width));
-   float ribbon=1.-smoothstep(.005,.05+.09*h,abs(x+.065*warp));
-   return (.48*plume+.52*ribbon)*(.34+noise(q*3.+warp));
- }
- void main(){
-   vec2 p=v-vec2(.5,0.);
-   float a=wisp(p-vec2(.057,0.),.44)+.72*wisp(p+vec2(.07,0.),4.52);
-   a*=smoothstep(0.,.072,v.y)*(1.-smoothstep(.08,.98,v.y))*(1.-smoothstep(.3,.49,abs(p.x)));
-   gl_FragColor=vec4(1.,.964,.917,a*(.43+.1*light));
- }`,
-  )
-  return wall.material.uniforms
+
+  // Steam wisps above the brass plate
+  const hashN = Fn(([p]) => {
+    const i = floor(p)
+    const f = fract(p).toVar()
+    f.assign(f.mul(f).mul(float(3).sub(f.mul(2))))
+    return mix(mix(hash2(i), hash2(i.add(vec2(1, 0))), f.x), mix(hash2(i.add(vec2(0, 1))), hash2(i.add(1)), f.x), f.y)
+  })
+  const steamMat = new T.NodeMaterial()
+  steamMat.transparent = true
+  steamMat.depthWrite = false
+  steamMat.fragmentNode = Fn(() => {
+    const v = uv()
+    const p = v.sub(vec2(0.5, 0)).toVar()
+    const wisp = Fn(([offset, phase]) => {
+      const local = p.sub(offset)
+      const h = local.y
+      const q = vec2(local.x.mul(4).add(phase), h.mul(3).sub(timeU.mul(0.7)))
+      const roll = hashN(q.add(phase)).sub(0.5)
+      const warp = hashN(q.mul(2).add(roll.mul(1.7))).sub(0.5)
+      const x = local.x
+        .add(float(0.028).add(float(0.22).mul(h)).mul(sin(h.mul(8).sub(timeU.mul(1.12)).add(phase))))
+        .add(float(0.08).add(float(0.33).mul(h)).mul(roll.add(float(0.45).mul(warp))))
+      const width = float(0.034).add(float(0.16).mul(h))
+      const plume = exp(x.mul(x).negate().div(width.mul(width)))
+      const ribbon = float(1).sub(smoothstep(0.005, float(0.05).add(float(0.09).mul(h)), abs(x.add(float(0.065).mul(warp)))))
+      return float(0.48).mul(plume).add(float(0.52).mul(ribbon)).mul(float(0.34).add(hashN(q.mul(3).add(warp))))
+    })
+    const a = wisp(vec2(0.057, 0), float(0.44))
+      .add(float(0.72).mul(wisp(vec2(-0.07, 0), float(4.52))))
+      .mul(smoothstep(0, 0.072, v.y))
+      .mul(float(1).sub(smoothstep(0.08, 0.98, v.y)))
+      .mul(float(1).sub(smoothstep(0.3, 0.49, abs(p.x))))
+    return vec4(1, 0.964, 0.917, a.mul(float(0.43).add(float(0.1).mul(lightU))))
+  })()
+  place(scene, new T.PlaneGeometry(0.2, 0.225), steamMat, -0.312, 0.201, -0.16)
+
+  // Preserve previous uniforms-shaped API for crop/zoom + animation.
+  return {
+    warm: { value: warmTex },
+    cool: { value: coolTex },
+    time,
+    light,
+    scale,
+    shift,
+  }
 }
 export async function workshop(canvas, control) {
   const { renderer } = await createGameRenderer(canvas, { antialias: true, alpha: false })

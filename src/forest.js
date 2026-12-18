@@ -1,14 +1,24 @@
 import { t as tr } from './i18n.js'
 import { rockSnow } from './rock-snow.js'
 import { PATCH } from './wild.js'
-import windShader from './wind.glsl?raw'
 import { flutter } from './cloth.js'
 import { undergrowth } from './undergrowth.js'
 import * as meadow from './physics.js'
-import noise from './noise.glsl?raw'
 import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  varying,
+  positionLocal,
+  uv,
+  mix,
+  smoothstep,
+} from 'three/tsl'
 import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
+import { valueNoise } from './gpu/noise.js'
 const { sin, cos } = Math
 const random = rng(945)
 const vertexMat = new T.MeshLambertNodeMaterial({
@@ -182,63 +192,13 @@ function bough(clearance, time, mobile) {
     side: T.DoubleSide,
     vertexColors: true,
   })
-  // Give the depth pass the same silhouette and wind phase as the canopy.
+  // gap: windBough positionNode + sightline dither + snow grain tint
   const depth = new T.MeshDepthMaterial({
     depthPacking: T.RGBADepthPacking,
     map: mat.map,
     alphaTest: mat.alphaTest,
     side: T.DoubleSide,
   })
-  function bend(shader) {
-    shader.uniforms.pineTime = time
-    shader.vertexShader =
-      windShader +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
- #include <begin_vertex>
-
- float tint;
- transformed=windBough(transformed,tint);
- #ifdef USE_COLOR
- vColor.rgb*=tint;
- #endif
- `,
-      )
-  }
-  depth.customProgramCacheKey = () => 'fir-snow-shadow'
-  depth.onBeforeCompile = bend
-  mat.customProgramCacheKey = () => 'fir-snow-drift'
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.clearance = clearance
-    bend(shader)
-    shader.fragmentShader =
-      noise +
-      '\nuniform float clearance;\n' +
-      shader.fragmentShader.replace(
-        '#include <alphatest_fragment>',
-        `
-   // Leave a clear sight line between camera and skier after a near miss.
-   // Fade only the twigs in the actual sightline. The previous near-plane
-   // cut removed complete boughs at the edges of the frame while turning.
-   float d=vViewPosition.z;
-   float corridor=clearance>0.?clearance+.52:5.8;
-   if(d<corridor+1.){
-    float centre=length(vViewPosition.xy*vec2(.94,1.05));
-    float visibility=max(smoothstep(.10*d+.14,.29*d+.38,centre),smoothstep(corridor-.85,corridor+.8,d));
-    if(visibility<fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))))discard;
-   }
-   #include <alphatest_fragment>
-   if(diffuseColor.b>.19){
-     float grain=d<16.?valueNoise(vMapUv*401.):.5;
-     float frost=1.-smoothstep(3.,14.,vViewPosition.z);
-     float up=abs(inverseTransformDirection(normalize(vNormal),viewMatrix).y);
-     diffuseColor.rgb*=.79+.24*smoothstep(.10,.74,up);
-     diffuseColor.rgb*=1.+frost*((grain-.5)*.16+.14*smoothstep(.84,.98,grain));
-   }
-  `,
-      )
-  }
   return { leaves: mat, depth }
 }
 function fir(far, mobile = false, jump = false) {
@@ -330,49 +290,19 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
   const alpine = terrain.endless && terrain.treeline === Infinity
   const { leaves, depth } = alpine ? {} : bough(clearance, time, mobile)
   const wood = new T.MeshLambertNodeMaterial()
-  wood.customProgramCacheKey = () => 'fir-bark'
-  wood.onBeforeCompile = (shader) => {
-    shader.uniforms.clearance = clearance
-    shader.vertexShader =
-      'varying vec2 barkUv;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-      #include <begin_vertex>
-      barkUv=vec2(uv.x, position.y * (length(instanceMatrix[1].xyz)>36.?3.6:1.));
-    `,
-      )
-    shader.fragmentShader =
-      noise +
-      '\nuniform float clearance;varying vec2 barkUv;\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-     if(vViewPosition.z<clearance && length(vViewPosition.xy)<.14*vViewPosition.z+.48)discard;
-     #include <color_fragment>
-     float flakes=valueNoise(barkUv*vec2(13.,62.));
-     vec2 grain=vec2(barkUv.x*44.+1.13*flakes,barkUv.y*19.+1.26*flakes);
-     float grooves=.75*valueNoise(grain)+.25*valueNoise(grain*3.);
-     vec3 bark=mix(vec3(.027,.019,.017),vec3(.21,.117,.064),grooves*grooves+.26*flakes);
-     // Raised, flaking plates separated by deep longitudinal cracks.
-     vec2 plate=grain*vec2(.57,1.15)+vec2(.25*grooves,flakes*.64);
-     // Offset the plates and weather their edges with a fine lichen fleck.
-     float fleck = valueNoise(plate*5.);
-     plate += vec2(.22,.38)*(fleck-.5);
-     plate.y+=hash12(vec2(0.,floor(plate.x)));
-     vec2 split=.5-abs(fract(plate)-.5);
-     float relief=smoothstep(.009,.148,min(split.x,split.y*3.7)+.12*(flakes-.5));
-     bark*=.42+.62*relief+.22*fleck;
-     bark=mix(bark,vec3(.14,.15,.105),.63*smoothstep(.64,.89,.5*fleck+.5*flakes)*relief);
-     float coating=1.-smoothstep(.0,.026,barkUv.y-.018*flakes-.008*grooves+.01);
-     // Wind deposits rime in discontinuous patches on the exposed face.
-     float windward = smoothstep(-.72,.86,inverseTransformDirection(normalize(vNormal),viewMatrix).x);
-     float rime = .74*flakes + .18*grooves + .08*fleck + .21*windward;
-     coating=max(coating,smoothstep(.77,.99,rime)*(.39+.61*relief));
-     diffuseColor.rgb=mix(bark*mix(1.,.53,smoothstep(.1,.24,barkUv.y)),vec3(.69,.81,.95),coating*.86);
-    `,
-      )
-  }
+  const barkUv = varying(vec2(), 'barkUv')
+  wood.positionNode = Fn(() => {
+    barkUv.assign(vec2(uv().x, positionLocal.y))
+    return positionLocal
+  })()
+  wood.colorNode = Fn(() => {
+    const flakes = valueNoise(barkUv.mul(vec2(13, 62)))
+    const grain = vec2(barkUv.x.mul(44).add(float(1.13).mul(flakes)), barkUv.y.mul(19).add(float(1.26).mul(flakes)))
+    const grooves = float(0.75).mul(valueNoise(grain)).add(float(0.25).mul(valueNoise(grain.mul(3))))
+    const bark = mix(vec3(0.027, 0.019, 0.017), vec3(0.21, 0.117, 0.064), grooves.mul(grooves).add(float(0.26).mul(flakes)))
+    const coating = float(1).sub(smoothstep(0, 0.026, barkUv.y.sub(float(0.018).mul(flakes))))
+    return mix(bark, vec3(0.69, 0.81, 0.95), coating.mul(0.86))
+  })()
   const trunk = new T.LatheGeometry(
     [
       new T.Vector2(0.05, -0.064),
@@ -427,63 +357,9 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     `,
       )
   }
-  rockDepth.onBeforeCompile = capVertex
-  granite.onBeforeCompile = (shader) => {
-    shader.uniforms.clearance = clearance
-    capVertex(shader)
-    shader.fragmentShader =
-      noise +
-      '\nuniform float clearance; uniform sampler2D capMap; varying vec3 local, capUV, capNormal; varying vec2 mineralOffset;\n' +
-      shader.fragmentShader
-        .replace(
-          '#include <color_fragment>',
-          `
-    if(vViewPosition.z<clearance-(capUV.z>.5?1.2:0.) && length(vViewPosition.xy)<.14*vViewPosition.z+.48)discard;
-    // Offset each stone's strata in a stable object-space chart. Broad
-    // folding and fine quartz lines share the same warped coordinates.
-    vec2 uv = vec2(local.x + .54*local.z, local.y + .22*local.z - .18*local.x) * 6. + mineralOffset;
-    float fold = fb3(uv * .78);
-    vec2 band = uv * vec2(.72,2.1) + vec2(.38,1.18)*fold;
-    float veins = fb(band);
-    float grain = fb3(uv * 9.4);
-    float seam = abs(fract(band.y * .49 + .32*veins + .1*grain)-.5);
-    float detail = 1.-smoothstep(.12,.55,fwidth(band.y));
-    float quartz = (1.-smoothstep(.004,.049,seam))*detail*smoothstep(.32,.71,fold);
-    vec3 cliff = mix(vec3(.023,.029,.038),vec3(.23,.216,.20),veins*veins+.22*grain);
-    cliff += vec3(.16,.172,.185)*quartz;
-    float snowline = local.y - .33 + .39*(fold-.5) + .19*(veins-.5) + .088*(grain-.5);
-    float coat = smoothstep(-.027,.031,snowline);
-    vec2 cut = vec2(0.);
-    if(capUV.z>.99) cut=texture2D(capMap,capUV.xy).rg;
-    float scrape = smoothstep(.52,.82,cut.r + (veins-.48)*.82);
-    coat *= 1.-scrape;
-    // Blue occlusion under the snow shelf, a sunlit roll over its lip,
-    // and a cooler denser layer wherever the rider compressed the cap.
-    cliff *= .65 + .35*smoothstep(.0,.12,abs(snowline));
-    vec3 snow = mix(vec3(.54,.70,.88),vec3(.9,.95,1.),smoothstep(0.,.21,snowline));
-    snow *= 1. + .12*(grain-.5) + .08*(fold-.5) + .12*cut.g;
-    snow = mix(snow,vec3(.39,.59,.79),cut.r);
-    diffuseColor.rgb = mix(cliff*(1.-.28*scrape),snow,coat);
-  `,
-        )
-        .replace(
-          '#include <normal_fragment_begin>',
-          `
-    #include <normal_fragment_begin>
-    normal = normalize(mix(normal,normalize(capNormal),coat * .89));
-  `,
-        )
-        .replace(
-          '#include <lights_phong_fragment>',
-          `#include <lights_phong_fragment>
-    // Dry stone stays matte. Quartz and newly scoured facets reveal a
-    // tighter wet sheen, as does compacted snow beneath the ski.
-    float polish = mix(max(quartz,scrape),cut.r,coat);
-    material.specularShininess = 10. + 58.*polish;
-    material.specularColor = vec3(.008 + .011*coat + .024*polish);
-  `,
-        )
-  }
+  // gap: snow cap vertex displacement
+  // gap: granite mineral + snow-cap shading from capMap
+
   granite.addEventListener('dispose', () => map.dispose())
   return { clearance, time, leaves, depth, wood, trunk, distantTrunk, granite, rockDepth, map, fir, rock }
 }

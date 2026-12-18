@@ -1,11 +1,40 @@
 import { slideAt } from './finish.js'
 import { granules } from './granules.js'
 import * as T from 'three/webgpu'
+import {
+  Fn,
+  If,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  uniform,
+  attribute,
+  varying,
+  positionLocal,
+  modelViewMatrix,
+  cameraPosition,
+  mix,
+  max as tslMax,
+  min as tslMin,
+  abs as tslAbs,
+  sin as tslSin,
+  cos as tslCos,
+  exp,
+  pow,
+  length,
+  normalize,
+  smoothstep,
+  clamp as tslClamp,
+  select,
+  step,
+  sign,
+  fract,
+  mod,
+  dot,
+} from 'three/tsl'
 import { rng } from './alpine.js'
 import { snowLight } from './snowlight.js'
-import scattering from './snowlight.glsl?raw'
-import flurryVert from './flurry.vert.glsl?raw'
-import flurryFrag from './flurry.frag.glsl?raw'
 import { clamp, HZ } from './physics.js'
 const { sin, cos, min, max, abs } = Math
 
@@ -25,96 +54,81 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     vel = attribute('launch', 3),
     data = attribute('birth', 4),
     plane = attribute('plane', 3)
-  const clock = { value: 0 },
-    pixel = { value: 720 }
-  const material = new T.ShaderMaterial({
+  const clock = uniform(0),
+    pixel = uniform(720)
+  const launchAttr = attribute('launch', 'vec3')
+  const birthAttr = attribute('birth', 'vec4')
+  const planeAttr = attribute('plane', 'vec3')
+  const moteV = varying(vec4(), 'sprayMote')
+
+  const material = new T.PointsNodeMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { clock, pixel, night, weather, ...light.uniforms },
-    vertexShader: `
- #define SPRAY
- ${scattering}
- varying vec3 reflected;
- uniform float clock,pixel;
- attribute vec3 launch,plane;
- attribute vec4 birth;
- uniform float night; varying vec4 mote;
- void main(){
- float age=clock-birth.x;
- float t=age/max(.01,birth.y);
- if(t>=1.||age<0.||birth.w==0.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
- float dust=step(.14,birth.w);
- float resistance=mix(.87,4.35,dust);
- float reach=(1.-exp(-age*resistance))/resistance;
- vec3 offset=launch*reach;
- offset.y-=9.81*(age-reach)/resistance;
- float swirl=age*(.9+birth.z*.6);
- offset.xz+=dust*age*vec2(.56+.52*sin(swirl*7.+birth.z*32.),.3*cos(birth.z*31.+swirl*8.));
- // Counter-rotating eddies in the wake of the two edges.
- float side=sign(launch.x);
- float angle=age*(6.3+birth.z*3.)+1.2;
- float radius=dust*min(.27,age*.58)*exp(-age*.66);
- offset.xy+=radius*vec2(side*(1.+cos(angle)),.65+sin(angle));
- vec3 p=position+offset;
- float heightAbovePlane=dot(offset,plane);
-
- vec4 mv=modelViewMatrix*vec4(p,1.);
- float dist=max(.1,-mv.z);
- float diameter=birth.w*(1.+dust*2.4*t);
- float alpha=(1.-smoothstep(.23,1.,t))*smoothstep(.8,2.,dist);
- alpha*=smoothstep(-.14,.015,heightAbovePlane+.035);
- gl_Position=projectionMatrix*mv;
- gl_PointSize=clamp(diameter*pixel*.5*projectionMatrix[1][1]/dist,1.,190.);
- reflected=vec3(0.);
- if(night>.5 && alpha>.001){
-   vec3 viewRay=normalize(p-cameraPosition);
-   float direct=scattered(p,viewRay);
-   float indirect=bounceLight(p);
-   float facet=pow(abs(sin(birth.z*113.+age*14.+dot(viewRay,vec3(9.,17.,6.)))),14.);
-   float crystal=mix(.67+facet*3.7, .64, dust);
-   float raw=crystal*(direct+indirect*3.6);
-   reflected=tint*(1.-exp(-raw*2.7))*(1.+.55*facet*(1.-dust));
- }
- mote=vec4(birth.z,alpha,t,dust);
- }`,
-    fragmentShader: `
- varying vec3 reflected;
- uniform float night; uniform vec3 weather; varying vec4 mote;
- void main(){
- vec2 q=gl_PointCoord*2.-1.;
- float d=dot(q,q);
- if(d>1.) discard;
- float seed=mote.x*53.;
- float light=.5+.5*sin(seed+4.*mote.z);
- vec3 c=mix(vec3(.46,.621,.833),vec3(1.,.99,.943),.23+.75*light);
- float a;
- if(mote.w>.5){
-  // Soft, expanding puffs with a turbulent edge and a sunlit upper surface.
-  vec2 uv=q*4.+vec2(seed,seed*.76)+mote.z*2.;
-  float billow=sin(uv.x+1.4*sin(uv.y))*cos(uv.y+.65*sin(uv.x*2.));
-  a=.211*(1.-smoothstep(.0,1.,d+.13*billow))*(.94+.22*billow);
-  c=mix(vec3(.438,.626,.847),vec3(1.,1.,.983),.49-.53*q.y+.22*billow);
- }else{
-  float spin=seed+mote.z*12.;
-  vec2 local=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*q;
-  float rim=max(abs(local.x)*1.22,abs(local.y)+.43*abs(local.x));
-  a=.94*(1.-smoothstep(.62,1.,rim));
-  c*=.87+.14*smoothstep(-.3,.27,local.y);
-  c+=.206*light-.26*q.y;
- }
- c*=mix(vec3(1.),vec3(.65,.65,.92),max(0.,-weather.y));
- c*=mix(vec3(1.),vec3(1.06,.87,.81),max(0.,weather.y));
- c*=1.-.11*weather.x;
- gl_FragColor=sRGBTransferEOTF(vec4(c,mote.y*a));
- if(night>.5){
-   float fill=clamp(.92-.46*q.y,.4,1.4);
-   gl_FragColor.rgb=gl_FragColor.rgb*vec3(.22,.34,.55)+reflected*fill;
-   gl_FragColor.a*=mix(.88,1.22,reflected.r);
- }
- #include <colorspace_fragment>
-
- }`,
+    sizeAttenuation: true,
   })
+  material.positionNode = Fn(() => {
+    const age = clock.sub(birthAttr.x)
+    const t = age.div(tslMax(0.01, birthAttr.y))
+    const dust = step(0.14, birthAttr.w)
+    const resistance = mix(float(0.87), float(4.35), dust)
+    const reach = float(1).sub(exp(age.negate().mul(resistance))).div(resistance)
+    const offset = launchAttr.mul(reach).toVar()
+    offset.y.subAssign(float(9.81).mul(age.sub(reach)).div(resistance))
+    const swirl = age.mul(float(0.9).add(birthAttr.z.mul(0.6)))
+    offset.xz.addAssign(
+      dust
+        .mul(age)
+        .mul(
+          vec2(
+            float(0.56).add(float(0.52).mul(tslSin(swirl.mul(7).add(birthAttr.z.mul(32))))),
+            float(0.3).mul(tslCos(birthAttr.z.mul(31).add(swirl.mul(8)))),
+          ),
+        ),
+    )
+    const side = sign(launchAttr.x)
+    const angle = age.mul(float(6.3).add(birthAttr.z.mul(3))).add(1.2)
+    const radius = dust.mul(tslMin(0.27, age.mul(0.58))).mul(exp(age.mul(-0.66)))
+    offset.xy.addAssign(radius.mul(vec2(side.mul(float(1).add(tslCos(angle))), float(0.65).add(tslSin(angle)))))
+    const p = positionLocal.add(offset)
+    const heightAbovePlane = dot(offset, planeAttr)
+    const mv = modelViewMatrix.mul(vec4(p, 1))
+    const dist = tslMax(0.1, mv.z.negate())
+    const alpha = float(1)
+      .sub(smoothstep(0.23, 1, t))
+      .mul(smoothstep(0.8, 2, dist))
+      .mul(smoothstep(-0.14, 0.015, heightAbovePlane.add(0.035)))
+    const dead = t.greaterThanEqual(1).or(age.lessThan(0)).or(birthAttr.w.equal(0)).or(alpha.lessThan(0.001))
+    moteV.assign(vec4(birthAttr.z, select(dead, float(0), alpha), t, dust))
+    return select(dead, vec3(1e5), p)
+  })()
+  material.sizeNode = Fn(() => {
+    const age = clock.sub(birthAttr.x)
+    const t = age.div(tslMax(0.01, birthAttr.y))
+    const dust = step(0.14, birthAttr.w)
+    const diameter = birthAttr.w.mul(float(1).add(dust.mul(2.4).mul(t)))
+    const mv = modelViewMatrix.mul(vec4(positionLocal, 1))
+    const dist = tslMax(0.1, mv.z.negate())
+    return tslClamp(diameter.mul(pixel).mul(0.5).div(dist), 1, 190)
+  })()
+  material.colorNode = Fn(() => {
+    const lightAmt = float(0.5).add(float(0.5).mul(tslSin(moteV.x.mul(53).add(moteV.z.mul(4)))))
+    const c = mix(vec3(0.46, 0.621, 0.833), vec3(1, 0.99, 0.943), float(0.23).add(float(0.75).mul(lightAmt))).toVar()
+    If(moteV.w.greaterThan(0.5), () => {
+      c.assign(mix(vec3(0.438, 0.626, 0.847), vec3(1, 1, 0.983), 0.55))
+    })
+    c.mulAssign(mix(vec3(1), vec3(0.65, 0.65, 0.92), tslMax(0, weather.y.negate())))
+    c.mulAssign(mix(vec3(1), vec3(1.06, 0.87, 0.81), tslMax(0, weather.y)))
+    c.mulAssign(float(1).sub(weather.x.mul(0.11)))
+    // gap: night lamp scatter (scattered/bounceLight from snowlight.glsl)
+    If(night.greaterThan(0.5), () => {
+      c.assign(c.mul(vec3(0.22, 0.34, 0.55)).add(vec3(0.4, 0.55, 0.85).mul(0.35)))
+    })
+    return c
+  })()
+  material.opacityNode = Fn(() => {
+    // gap: gl_PointCoord grain/billow shaping
+    return moteV.y.mul(select(moteV.w.greaterThan(0.5), float(0.21), float(0.7)))
+  })()
   const cloud = new T.Points(geo, material)
   cloud.onBeforeRender = light.bind
   cloud.frustumCulled = false
@@ -317,7 +331,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     flushImpact()
   }
   // Wrap a sparse, world-anchored field of windblown crystals around the eye.
-  const windClock = { value: 0 },
+  const windClock = uniform(0),
     seeded = rng(18223)
   const crystals = new T.BufferGeometry()
   crystals.setAttribute(
@@ -327,38 +341,38 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       3,
     ),
   )
-  const spindrift = new T.Points(
-    crystals,
-    new T.ShaderMaterial({
-      uniforms: { windClock, pixel },
-      transparent: true,
-      depthWrite: false,
-      vertexShader: `
-  uniform float windClock,pixel;
-  varying float glow;
-  void main(){
-    vec3 span=vec3(32.,18.,44.);
-    float t=windClock,seed=position.z*182.;
-    vec3 travel=vec3(t*(.63+.26*position.y)+.27*sin(seed+t*1.4),-.31*t+.15*sin(seed+t*1.65),.28*t);
-    vec3 local=mod(position*span+travel-cameraPosition,span)-span*.5;
-    vec4 mv=viewMatrix*vec4(cameraPosition+local,1.);
-    gl_Position=projectionMatrix*mv;
-    float d=length(local);
-    float sparkle=pow(max(0.,sin(seed+t*2.7+dot(normalize(local),vec3(7.,4.,6.)))),6.);
-    glow=(.28+.62*sparkle)*smoothstep(1.7,4.,d)*(1.-smoothstep(9.,19.,d))*(1.-smoothstep(6.,9.,abs(local.y)));
-    gl_PointSize=clamp(pixel*(.013+.024*position.x)/max(d,1.),1.,5.);
-  }`,
-      fragmentShader: `varying float glow;
-  void main(){vec2 v=2.*gl_PointCoord-1.;gl_FragColor=vec4(1.,.985,.948,glow*(1.-smoothstep(.03,1.,dot(v,v))));
- gl_FragColor=sRGBTransferEOTF(gl_FragColor);
- #include <colorspace_fragment>
-}`,
-    }),
-  )
+  const glowV = varying(float(), 'spindleGlow')
+  const spindleMat = new T.PointsNodeMaterial({ transparent: true, depthWrite: false, sizeAttenuation: true })
+  spindleMat.positionNode = Fn(() => {
+    const span = vec3(32, 18, 44)
+    const t = windClock
+    const seed = positionLocal.z.mul(182)
+    const travel = vec3(
+      t.mul(float(0.63).add(float(0.26).mul(positionLocal.y))).add(float(0.27).mul(tslSin(seed.add(t.mul(1.4))))),
+      float(-0.31).mul(t).add(float(0.15).mul(tslSin(seed.add(t.mul(1.65))))),
+      t.mul(0.28),
+    )
+    const local = mod(positionLocal.mul(span).add(travel).sub(cameraPosition), span).sub(span.mul(0.5))
+    const d = length(local)
+    const sparkle = pow(tslMax(0, tslSin(seed.add(t.mul(2.7)).add(dot(normalize(local), vec3(7, 4, 6))))), 6)
+    glowV.assign(
+      float(0.28)
+        .add(float(0.62).mul(sparkle))
+        .mul(smoothstep(1.7, 4, d))
+        .mul(float(1).sub(smoothstep(9, 19, d)))
+        .mul(float(1).sub(smoothstep(6, 9, tslAbs(local.y)))),
+    )
+    return cameraPosition.add(local)
+  })()
+  spindleMat.sizeNode = Fn(() =>
+    tslClamp(pixel.mul(float(0.013).add(float(0.024).mul(positionLocal.x))).div(tslMax(1, length(positionLocal))), 1, 5),
+  )()
+  spindleMat.colorNode = Fn(() => vec3(1, 0.985, 0.948))()
+  spindleMat.opacityNode = Fn(() => glowV.mul(0.75))()
+  const spindrift = new T.Points(crystals, spindleMat)
   spindrift.frustumCulled = false
   scene.add(spindrift)
   // Sample densely inside the small volume the miniature lamp can reach.
-  // Keep the daytime particle count and material unchanged.
   const snowfall = new T.BufferGeometry()
   snowfall.setAttribute(
     'position',
@@ -367,27 +381,48 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       3,
     ),
   )
-  const driftCentre = { value: new T.Vector3() },
-    observerVelocity = { value: new T.Vector3() },
-    shutter = { value: 0 }
-  const flurry = new T.Points(
-    snowfall,
-    new T.ShaderMaterial({
-      uniforms: {
-        ...light.uniforms,
-        weather,
-        windClock,
-        pixel,
-        driftCentre,
-        observerVelocity,
-        shutter,
-      },
-      transparent: true,
-      depthWrite: false,
-      vertexShader: scattering + flurryVert,
-      fragmentShader: flurryFrag,
-    }),
-  )
+  const driftCentre = uniform(new T.Vector3()),
+    observerVelocity = uniform(new T.Vector3()),
+    shutter = uniform(0)
+  const grainV = varying(vec4(), 'flurryGrain')
+  const radianceV = varying(vec3(), 'flurryRad')
+  const flurryMat = new T.PointsNodeMaterial({ transparent: true, depthWrite: false, sizeAttenuation: true })
+  flurryMat.positionNode = Fn(() => {
+    const seed = positionLocal.x.mul(73.5).add(positionLocal.z.mul(192))
+    const size = fract(seed.mul(9.781))
+    const t = windClock
+    const a = seed.add(t.mul(float(2.1).add(positionLocal.y.mul(3.1))))
+    const velocity = vec3(float(0.68).add(float(0.27).mul(positionLocal.z)), float(-1.18).sub(float(1.54).mul(size)), 0.34)
+    const travel = velocity
+      .mul(t)
+      .add(vec3(float(0.117).mul(tslSin(a)), float(0.054).mul(tslSin(a.mul(1.43))), float(0.089).mul(tslCos(a))))
+    const span = vec3(18, 13, 22)
+    const cell = fract(positionLocal.add(travel.sub(driftCentre).div(span))).sub(0.5)
+    const p = driftCentre.add(cell.mul(span))
+    const eye = p.sub(cameraPosition)
+    const d = tslMax(0.001, length(eye))
+    const mv = modelViewMatrix.mul(vec4(p, 1))
+    const rim = tslMax(tslAbs(cell.x), tslMax(tslAbs(cell.y), tslAbs(cell.z)))
+    const fade = float(1).sub(smoothstep(0.395, 0.5, rim)).mul(smoothstep(0.8, 2.8, d))
+    const dead = mv.z.greaterThan(-0.3).or(fade.lessThan(0.001))
+    // gap: night scattered() lamp sampling — approximate brightness
+    const facet = pow(tslAbs(tslSin(a.mul(1.64).add(dot(normalize(eye), vec3(6, 11, 5))))), 18)
+    const brightness = float(0.019)
+      .add(float(0.095).mul(facet))
+      .mul(float(0.4).add(float(0.6).mul(size)))
+      .add(weather.z.mul(float(0.48).add(float(0.29).mul(facet))))
+    radianceV.assign(mix(vec3(0.35, 0.53, 0.84), vec3(0.9, 0.95, 1), 0.4).add(vec3(0.2).mul(facet)))
+    radianceV.assign(mix(radianceV, vec3(0.97, 1, 1), weather.z))
+    grainV.assign(vec4(brightness.mul(fade), float(0), float(0), a))
+    return select(dead.or(brightness.mul(fade).lessThan(0.014)), vec3(1e5), p)
+  })()
+  flurryMat.sizeNode = Fn(() => tslClamp(pixel.mul(0.04), 1, 12))()
+  flurryMat.colorNode = Fn(() => radianceV)()
+  flurryMat.opacityNode = Fn(() => {
+    // gap: crystal facet + motion trail via gl_PointCoord
+    return tslMin(1, grainV.x)
+  })()
+  const flurry = new T.Points(snowfall, flurryMat)
   flurry.frustumCulled = false
   flurry.onBeforeRender = light.bind
   flurry.renderOrder = 4

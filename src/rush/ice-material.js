@@ -1,0 +1,107 @@
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  If,
+  float,
+  vec2,
+  vec3,
+  mat2,
+  attribute,
+  varying,
+  positionLocal,
+  mix,
+  max,
+  min,
+  abs,
+  exp,
+  length,
+  smoothstep,
+  clamp,
+  dFdx,
+  dFdy,
+  fract,
+  floor,
+  transpose,
+} from 'three/tsl'
+import { fb3, valueNoise, hash12 } from '../gpu/noise.js'
+
+const R = mat2(0.8, 0.6, -0.6, 0.8)
+
+/** Ice shelf MeshLambertNodeMaterial — ports frost shading from ice.js onBeforeCompile. */
+export function makeIceMaterial() {
+  const mat = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
+  const shelf = varying(vec3(), 'iceShelf')
+  const toRim = varying(float(), 'iceRim')
+  const rimAttr = attribute('rim', 'float')
+
+  mat.positionNode = Fn(() => {
+    shelf.assign(positionLocal)
+    toRim.assign(rimAttr)
+    return positionLocal
+  })()
+
+  mat.colorNode = Fn(() => {
+    const q = shelf.xz
+    const px = max(length(dFdx(q)), length(dFdy(q)))
+    const nearIce = float(1).sub(smoothstep(0.04, 0.17, px))
+    const d = max(0, toRim)
+    const drift = fb3(R.mul(q).mul(vec2(0.23, 0.74)))
+    const glass = valueNoise(q.mul(3.4))
+    const rind = exp(d.mul(-2.2)).mul(float(0.47).add(float(0.53).mul(glass)))
+    const shear = float(0.39).mul(drift.sub(0.5)).add(float(0.053).mul(glass.sub(0.5)))
+    const cut = float(0).toVar()
+    // Two crack directions
+    for (const [j, period] of [
+      [0, 7.21],
+      [1, 3.86],
+    ]) {
+      const a = j === 0 ? R.mul(q) : transpose(R).mul(q)
+      const slope = abs(fract(float(0.22).mul(a.y)).sub(0.5))
+      const line = a.x.add(float(0.27).mul(a.y)).add(float(1.61).mul(slope)).add(shear).add(float(1.13).mul(valueNoise(a.mul(0.18))))
+      const gap = abs(fract(line.div(period)).sub(0.5)).mul(period)
+      const width = float(0.012).add(min(0.06, px.mul(0.49)))
+      const crack = float(0.93).mul(exp(gap.negate().div(width))).add(float(0.26).mul(exp(gap.negate().div(0.091))))
+      const echo = float(0.34).mul(exp(abs(gap.sub(float(0.094).mul(glass)).sub(0.03)).negate().div(width)))
+      cut.addAssign(
+        crack.add(echo).mul(smoothstep(0.16, 0.61, drift.add(float(0.25).mul(glass)).sub(float(0.21).mul(j)))),
+      )
+    }
+    const bubbles = float(0).toVar()
+    If(nearIce.greaterThan(0), () => {
+      const cell = R.mul(q).add(float(0.021).mul(glass)).mul(10)
+      const id = floor(cell)
+      const jitter = vec2(hash12(id), hash12(id.add(7)))
+      const r = length(fract(cell).sub(float(0.24).add(float(0.52).mul(jitter))).mul(vec2(0.95, 1.17)))
+      const radius = float(0.04).add(float(0.19).mul(hash12(id.sub(13))))
+      const aa = max(0.014, px.mul(6))
+      const raft = smoothstep(0.51, 0.69, glass.mul(0.4).add(float(0.6).mul(drift)).add(float(0.18).mul(cut)))
+      bubbles.assign(raft.mul(nearIce).mul(min(1, radius.div(aa))).mul(float(1).sub(smoothstep(radius.sub(aa), radius.add(aa), r))))
+    })
+    const airborne = mix(float(0.5), valueNoise(R.mul(q).mul(vec2(4, 24)).add(shear)), nearIce)
+    const rime = smoothstep(
+      0.54,
+      0.78,
+      float(0.68).mul(drift).add(float(0.18).mul(glass)).add(float(0.14).mul(airborne)).add(float(0.14).mul(rind)),
+    )
+    const layer = mix(vec3(0.023, 0.13, 0.2), vec3(0.15, 0.42, 0.55), drift)
+      .add(vec3(0.14, 0.21, 0.21).mul(airborne).mul(0.22))
+      .toVar()
+    layer.assign(
+      mix(
+        layer,
+        vec3(0.46, 0.81, 0.88),
+        clamp(float(0.81).mul(cut).add(float(0.74).mul(rind)).add(float(0.56).mul(bubbles)), 0, 1),
+      ),
+    )
+    const albedo = mix(layer, vec3(0.71, 0.84, 0.91), rime.mul(0.89)).toVar()
+    If(toRim.lessThan(0), () => {
+      const chips = valueNoise(q.mul(19).add(shelf.y.mul(6)))
+      const wet = smoothstep(-0.06, 0.14, shelf.y.add(float(0.046).mul(chips)))
+      const milk = smoothstep(0.32, 0.89, float(0.69).mul(glass).add(float(0.31).mul(chips))).add(float(0.41).mul(cut))
+      albedo.assign(mix(vec3(0.012, 0.07, 0.11), vec3(0.55, 0.72, 0.8), milk).mul(float(0.55).add(float(0.45).mul(wet))))
+    })
+    return albedo
+  })()
+
+  return mat
+}

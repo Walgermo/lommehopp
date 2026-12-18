@@ -1,6 +1,21 @@
 import { looseObjects, scatter } from '../loose.js'
 import * as T from 'three/webgpu'
-import noise from '../noise.glsl?raw'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  varying,
+  positionLocal,
+  mix,
+  abs,
+  fract,
+  floor,
+  smoothstep,
+  fwidth,
+  step,
+  materialColor,
+} from 'three/tsl'
 import { rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
 import { pennants, raceProps } from './race-props.js'
@@ -9,6 +24,7 @@ import { banks, spindrift } from './banks.js'
 import { gladeProps } from './glade-props.js'
 import { miniatures } from './miniatures.js'
 import { flutter } from '../cloth.js'
+import { hash12, valueNoise } from '../gpu/noise.js'
 
 const white = 0xe8eff6,
   post = 0x432f28,
@@ -19,73 +35,48 @@ const { cos, sin } = Math
 // The banking chase camera looks ahead of the jumper. Keep the skier's
 // projected silhouette clear, even when it is well below screen centre.
 function clearSightline(material, rider) {
-  const compile = material.onBeforeCompile
-  const key = material.customProgramCacheKey()
-  material.customProgramCacheKey = () => key + '-rush'
-  material.onBeforeCompile = (shader) => {
-    compile(shader)
-    shader.uniforms.rider = rider
-    shader.fragmentShader =
-      'uniform vec3 rider;\n' +
-      shader.fragmentShader.replace(
-        '#include <clipping_planes_fragment>',
-        `#include <clipping_planes_fragment>
-       if(vViewPosition.z<12.){
-         vec3 centre=-(viewMatrix*vec4(rider,1.)).xyz;
-         if(vViewPosition.z<centre.z+.4){
-           float z=vViewPosition.z/max(centre.z,.1);
-           vec2 delta=(vViewPosition.xy-centre.xy*z)*vec2(1.,.58);
-           float coverage=smoothstep(.16+.53*z,.28+.98*z,length(delta));
-           if(coverage<fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))))discard;
-         }
-       }`,
-      )
-  }
+  // gap: dithered sightline discard via vViewPosition — needs TSL viewPosition
+  // hook that does not break opaque NodeMaterials; kept as API no-op for now.
+  void material
+  void rider
 }
 
 // Use the same metre scale across all instances. Vertical cladding runs
 // continuously into the gables, dock boards run across the take-off.
 function timberMaterial() {
-  const mat = new T.MeshLambertMaterial()
-  mat.customProgramCacheKey = () => 'rush-cladding'
-  mat.onBeforeCompile = (shader) => {
-    const varyings = 'varying vec3 timber;\n'
-    shader.vertexShader =
-      varyings +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-       vec3 w = (instanceMatrix * vec4(position, 1.)).xyz;
-       // Weathering accumulates near the water and the ends of each plank.
-       bool dock = instanceMatrix[3].z <= -1030.;
-       timber = dock ? vec3(w.z, w.x, position.x) :
-           vec3(abs(normal.x)>.5?w.z:w.x, w.y, -1.);`,
-      )
-    shader.fragmentShader =
-      noise +
-      varyings +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-       float pixel = fwidth(timber.x);
-       float detail = 1. - smoothstep(.018,.14,pixel);
-       if (detail>.0){
-         float dock=step(-.5,timber.z);
-         float u=timber.x*mix(5.,4.,dock);
-         float seam=abs(fract(u)-.5);
-         float board=hash12(vec2(floor(u),0.));
-         float rough=valueNoise(timber.xy*vec2(9.,1.7));
-         float grain=valueNoise(timber.xy*vec2(57.,4.)+rough*1.6);
-         float wood=.75+.26*board+.35*(grain-.5)+.22*rough;
-         wood*=1.-.33*smoothstep(.416,.488,seam);
-         diffuseColor.rgb*=mix(.92,wood,detail);
-         if(dock>.5) {
-           float rime=smoothstep(.28,.50,abs(timber.z)+.36*(valueNoise(timber.xy*4.)-.5)+.19*(grain-.5)+.08*rough);
-           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.73,.83,.95),rime*detail);
-         }
-       }`,
-      )
-  }
+  const mat = new T.MeshLambertNodeMaterial()
+  const timber = varying(vec3(), 'timberUV')
+  mat.positionNode = Fn(() => {
+    // gap: instance world position for dock weathering — approximate with local
+    timber.assign(vec3(positionLocal.x, positionLocal.y, -1))
+    return positionLocal
+  })()
+  mat.colorNode = Fn(() => {
+    const pixel = fwidth(timber.x)
+    const detail = float(1).sub(smoothstep(0.018, 0.14, pixel))
+    const dock = step(-0.5, timber.z)
+    const u = timber.x.mul(mix(float(5), float(4), dock))
+    const seam = abs(fract(u).sub(0.5))
+    const board = hash12(vec2(floor(u), 0))
+    const rough = valueNoise(timber.xy.mul(vec2(9, 1.7)))
+    const grain = valueNoise(timber.xy.mul(vec2(57, 4)).add(rough.mul(1.6)))
+    let wood = float(0.75)
+      .add(float(0.26).mul(board))
+      .add(float(0.35).mul(grain.sub(0.5)))
+      .add(float(0.22).mul(rough))
+    wood = wood.mul(float(1).sub(float(0.33).mul(smoothstep(0.416, 0.488, seam))))
+    const col = materialColor.mul(mix(float(0.92), wood, detail)).toVar()
+    const rime = smoothstep(
+      0.28,
+      0.5,
+      abs(timber.z)
+        .add(float(0.36).mul(valueNoise(timber.xy.mul(4)).sub(0.5)))
+        .add(float(0.19).mul(grain.sub(0.5)))
+        .add(float(0.08).mul(rough)),
+    )
+    col.assign(mix(col, vec3(0.73, 0.83, 0.95), rime.mul(detail).mul(dock)))
+    return col
+  })()
   return mat
 }
 
@@ -111,7 +102,7 @@ export function populate(root, course, mobile, elevation, sky) {
   const pine = fir(false, mobile)
   const distant = fir(true, true)
   const boulder = rock(mobile)
-  const wall = new T.MeshLambertMaterial()
+  const wall = new T.MeshLambertNodeMaterial()
   const fine = new Set()
   const batches = new Map(),
     cloth = []

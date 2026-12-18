@@ -1,4 +1,18 @@
 import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  uniform,
+  attribute,
+  varying,
+  modelViewMatrix,
+  clamp,
+  max,
+  positionLocal,
+} from 'three/tsl'
 import { rng } from '../alpine.js'
 import { grain } from './snow.js'
 
@@ -9,7 +23,7 @@ export function powder(scene, low, evening) {
   const count = low ? 240 : 450
   const cloud = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 0),
-    new T.MeshLambertMaterial({ color: 0xf5fcff, emissive: evening ? 0x23344f : 0x444f61 }),
+    new T.MeshLambertNodeMaterial({ color: 0xf5fcff, emissive: evening ? 0x23344f : 0x444f61 }),
     count,
   )
   cloud.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -19,40 +33,38 @@ export function powder(scene, low, evening) {
   const mist = new T.BufferAttribute(new Float32Array(spots * 2), 2).setUsage(T.DynamicDrawUsage)
   haze.setAttribute('position', position)
   haze.setAttribute('mist', mist)
-  const material = new T.ShaderMaterial({
+
+  const pixels = uniform(1)
+  const tint = uniform(new T.Color(evening ? 0xc9e2ff : 0xf7fbff))
+  const mistAttr = attribute('mist', 'vec2')
+  const opacityV = varying(float(), 'hazeOp')
+
+  const material = new T.PointsNodeMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: {
-      pixels: { value: 1 },
-      tint: { value: new T.Color(evening ? 0xc9e2ff : 0xf7fbff) },
-    },
-    vertexShader: `
-      attribute vec2 mist;
-      uniform float pixels;
-      varying float opacity;
-      void main(){
-        vec4 p=modelViewMatrix*vec4(position,1.);
-        gl_Position=projectionMatrix*p;
-        gl_PointSize=clamp(mist.x*projectionMatrix[1][1]*pixels/max(.1,-p.z),1.,120.);
-        opacity=mist.y;
-      }`,
-    fragmentShader: `
-      varying float opacity;
-      uniform vec3 tint;
-      void main(){
-        vec2 uv=gl_PointCoord*2.-1.;
-        float falloff=max(0.,1.-dot(uv,uv));
-        gl_FragColor=vec4(tint,opacity*falloff*falloff);
-        #include <colorspace_fragment>
-      }`,
+    sizeAttenuation: true,
   })
+  material.positionNode = Fn(() => {
+    opacityV.assign(mistAttr.y)
+    return positionLocal
+  })()
+  material.sizeNode = Fn(() => {
+    const p = modelViewMatrix.mul(vec4(positionLocal, 1))
+    return clamp(mistAttr.x.mul(pixels).mul(40).div(max(0.1, p.z.negate())), 1, 120)
+  })()
+  material.colorNode = Fn(() => tint)()
+  material.opacityNode = Fn(() => {
+    // gap: gl_PointCoord falloff — approximate with mist opacity
+    return opacityV.mul(0.55)
+  })()
+
   const veil = new T.Points(haze, material)
   cloud.frustumCulled = veil.frustumCulled = false
   scene.add(cloud, veil)
   const temp = new T.Object3D()
   const specs = Array.from({ length: count }, () => [random(), random(), random(), random()])
   const p = {}
-  return (r, pixels) => {
+  return (r, pixelCount) => {
     let n = 0,
       m = 0
     for (let i = 0; i < count; i++) {
@@ -70,7 +82,7 @@ export function powder(scene, low, evening) {
     }
     cloud.count = n
     cloud.instanceMatrix.needsUpdate = n > 0
-    material.uniforms.pixels.value = pixels
+    pixels.value = pixelCount
     haze.setDrawRange(0, m)
     position.needsUpdate = mist.needsUpdate = m > 0
   }

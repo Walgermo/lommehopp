@@ -1,6 +1,20 @@
 import { createScarf } from './scarf.js'
 import { t as tr } from '../i18n.js'
 import * as T from 'three/webgpu'
+import {
+  Fn,
+  If,
+  float,
+  vec3,
+  uniform,
+  varying,
+  positionLocal,
+  reference,
+  mod,
+  mix,
+  select,
+  materialColor,
+} from 'three/tsl'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 const options = (label, ...choices) => ({ label, choices })
 export const parts = {
@@ -27,7 +41,7 @@ function group(parent, x = 0, y = 0, z = 0) {
   return node
 }
 function material(color, roughness = 0.42, metalness = 0.06) {
-  return new T.MeshStandardMaterial({ color, roughness, metalness })
+  return new T.MeshStandardNodeMaterial({ color, roughness, metalness })
 }
 function shape(parent, geom, mat, x, y, z) {
   const o = new T.Mesh(geom, mat)
@@ -195,21 +209,30 @@ function gloveKit(s, style, mat) {
 function preparePrint(body, pattern) {
   body.traverse((m) => {
     if (!m.isMesh || m.material.name !== 'Rubber') return
-    m.material.onBeforeCompile = (shader) => {
-      shader.uniforms.pattern = pattern
-      shader.vertexShader =
-        'varying vec3 printing;\n' +
-        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nprinting=position;')
-      shader.fragmentShader =
-        'varying vec3 printing;uniform float pattern;\n' +
-        shader.fragmentShader.replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-   float line=printing.y-printing.x*.34;
-   if(pattern>1.5){if(line<.87)diffuseColor.rgb=vec3(.007,.018,.055);else if(line<.92)diffuseColor.rgb=vec3(.96,.91,.82);}
-   else if(pattern>.5&&line>.28&&mod(line,.245)<.051)diffuseColor.rgb=vec3(.98,.93,.82);`,
-        )
-    }
+    const printing = varying(vec3(), 'printPos')
+    const patternU = reference('value', 'float', pattern)
+    const nodeMat = new T.MeshStandardNodeMaterial()
+    nodeMat.copy(m.material)
+    nodeMat.name = m.material.name
+    nodeMat.positionNode = Fn(() => {
+      printing.assign(positionLocal)
+      return positionLocal
+    })()
+    nodeMat.colorNode = Fn(() => {
+      const line = printing.y.sub(printing.x.mul(0.34))
+      const col = materialColor.toVar()
+      If(patternU.greaterThan(1.5), () => {
+        If(line.lessThan(0.87), () => {
+          col.assign(vec3(0.007, 0.018, 0.055))
+        }).ElseIf(line.lessThan(0.92), () => {
+          col.assign(vec3(0.96, 0.91, 0.82))
+        })
+      }).ElseIf(patternU.greaterThan(0.5).and(line.greaterThan(0.28)).and(mod(line, 0.245).lessThan(0.051)), () => {
+        col.assign(vec3(0.98, 0.93, 0.82))
+      })
+      return col
+    })()
+    m.material = nodeMat
   })
 }
 function map(w, h) {
@@ -319,18 +342,19 @@ export function createGear(models, rig, palette, onLand = () => {}) {
   // below its cuff in the original local coordinates.
   for (const side of ['L', 'R']) {
     const glove = bodies[1].getObjectByName('forearm' + side + '_Rubber')
-    const orig = glove.material.onBeforeCompile
-    glove.material.customProgramCacheKey = () => 'classic-glove'
-    glove.material.onBeforeCompile = (shader) => {
-      orig(shader)
-      shader.uniforms.gloveTint = { value: tint.gloves.color }
-      shader.fragmentShader =
-        'uniform vec3 gloveTint;\n' +
-        shader.fragmentShader.replace(
-          '#include <alphatest_fragment>',
-          'if(printing.y<.684)diffuseColor.rgb=gloveTint;\n#include <alphatest_fragment>',
-        )
-    }
+    const gloveTint = uniform(tint.gloves.color.clone())
+    const prevColor = glove.material.colorNode
+    const printing = varying(vec3(), 'glovePrint')
+    glove.material.positionNode = Fn(() => {
+      printing.assign(positionLocal)
+      return positionLocal
+    })()
+    glove.material.colorNode = Fn(() => {
+      const base = prevColor ? vec3(prevColor) : materialColor
+      return select(printing.y.lessThan(0.684), gloveTint, base)
+    })()
+    // Keep tint synced when palette changes.
+    glove.material.userData.gloveTint = gloveTint
   }
   // Each joint has a natural angular frequency (rad/s), damping ratio,
   // and a signed impulse gain. The local hinge always returns to its bind pose.

@@ -69,7 +69,7 @@ export function pennants(course, add, pole, box, breakable) {
 // Two draw calls for the whole moving set. The arm follows the local slope
 // between its hub and each tip instead of sweeping through the snow.
 export function raceProps(root, course, sightline) {
-  const mat = new T.MeshStandardMaterial({ roughness: 0.41 })
+  const mat = new T.MeshStandardNodeMaterial({ roughness: 0.41 })
   latheFinish(mat)
   sightline(mat)
   const tubes = new T.InstancedMesh(new T.CylinderGeometry(1, 1, 1, 18), mat, 96)

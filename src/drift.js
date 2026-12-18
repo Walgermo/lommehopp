@@ -1,10 +1,29 @@
 import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  uniform,
+  attribute,
+  varying,
+  modelViewMatrix,
+  mix,
+  max,
+  sin,
+  cos,
+  dot,
+  smoothstep,
+  clamp,
+  positionLocal,
+} from 'three/tsl'
 import { snowField } from './sluff-sound.js'
 import { simulateSlide } from './sluff.js'
-import { clamp } from './physics.js'
-const { sin, abs, max } = Math
+import { clamp as clampNum } from './physics.js'
+const { sin: msin, abs, max: mmax } = Math
 function hash(i) {
-  const v = sin(i * 13.178) * 41732.4
+  const v = msin(i * 13.178) * 41732.4
   return v - Math.floor(v)
 }
 export function powderClouds(scene, terrain, sky) {
@@ -14,37 +33,47 @@ export function powderClouds(scene, terrain, sky) {
   const shape = new T.BufferAttribute(new Float32Array(capacity * 3), 3)
   geo.setAttribute('position', pos)
   geo.setAttribute('shape', shape)
-  const mat = new T.ShaderMaterial({
+
+  const night = sky.night
+  const weather = sky.weather
+  const pixels = uniform(1)
+  const shapeAttr = attribute('shape', 'vec3')
+  const v = varying(vec3(), 'driftV')
+
+  const mat = new T.PointsNodeMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { night: sky.night, weather: sky.weather, pixels: { value: 1 } },
-    vertexShader: `attribute vec3 shape;
- uniform float pixels;
- varying vec3 v;
- void main(){
-  vec4 p=modelViewMatrix*vec4(position,1.);
-  gl_Position=projectionMatrix*p;
-  gl_PointSize=clamp(pixels*projectionMatrix[1][1]*shape.x/max(.1,-p.z),1.,320.);
-  v=vec3(shape.y*smoothstep(.24,1.8,-p.z)*(1.-smoothstep(35.,78.,-p.z)),shape.z,-p.z);
- }`,
-    fragmentShader: `uniform float night;
- uniform vec3 weather;
- varying vec3 v;
- void main(){
- vec2 p=gl_PointCoord*2.-1.;
- vec2 q=p+.081*sin(p.yx*7.+v.y)+.042*cos(14.*p+v.y*5.);
- float a=max(0.,1.-dot(q,q));
- vec3 c=mix(vec3(.78,.88,1.),vec3(.09,.16,.34),max(night,-weather.y*.56));
- gl_FragColor=vec4(c,a*a*v.x);
- #include <colorspace_fragment>
- }`,
+    sizeAttenuation: true,
   })
+  mat.positionNode = Fn(() => {
+    const p = modelViewMatrix.mul(vec4(positionLocal, 1))
+    v.assign(
+      vec3(
+        shapeAttr.y.mul(smoothstep(0.24, 1.8, p.z.negate())).mul(float(1).sub(smoothstep(35, 78, p.z.negate()))),
+        shapeAttr.z,
+        p.z.negate(),
+      ),
+    )
+    return positionLocal
+  })()
+  mat.sizeNode = Fn(() => {
+    const p = modelViewMatrix.mul(vec4(positionLocal, 1))
+    return clamp(pixels.mul(shapeAttr.x).mul(40).div(max(0.1, p.z.negate())), 1, 320)
+  })()
+  mat.colorNode = Fn(() =>
+    mix(vec3(0.78, 0.88, 1), vec3(0.09, 0.16, 0.34), max(night, weather.y.negate().mul(0.56))),
+  )()
+  mat.opacityNode = Fn(() => {
+    // gap: gl_PointCoord soft disc — approximate with age/opacity channel only
+    return v.x.mul(0.55)
+  })()
+
   const cloud = new T.Points(geo, mat)
   cloud.frustumCulled = false
   scene.add(cloud)
   const grains = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 0),
-    new T.MeshStandardMaterial({ color: 0xeef7ff, roughness: 0.8 }),
+    new T.MeshStandardNodeMaterial({ color: 0xeef7ff, roughness: 0.8 }),
     160,
   )
   grains.frustumCulled = false
@@ -55,7 +84,7 @@ export function powderClouds(scene, terrain, sky) {
     centres = [],
     key
   return (r, seconds, extra, tier, height, fallFlow, head) => {
-    let mix
+    let mixField
     let n = 0
     grains.count = 0
     function mist(x, y, s, size, opacity, phase) {
@@ -83,14 +112,14 @@ export function powderClouds(scene, terrain, sky) {
       }
       for (const c of centres) {
         if (n > 270 || abs(c.x - r.x) > 41 || abs(c.s - r.s) > 73) continue
-        const gust = 0.52 + 0.48 * sin(seconds * 0.82 + c.x * 0.036 + c.s * 0.013)
-        const strength = clamp(c.curve * 2.8) * (0.35 + 0.65 * gust)
+        const gust = 0.52 + 0.48 * msin(seconds * 0.82 + c.x * 0.036 + c.s * 0.013)
+        const strength = clampNum(c.curve * 2.8) * (0.35 + 0.65 * gust)
         for (let i = 0; i < 3 + tier; i++) {
           const t = (seconds * (0.31 + c.phase * 0.09) + c.phase + i * 0.245) % 1
           const x = c.x - 7 * t,
             s = c.s + 1.8 * t
-          const y = max(terrain.height(x, s), c.y - 1.6 * t) + (0.2 + strength) * sin(t * Math.PI)
-          mist(x, y, s, 0.94 + t * 2.1, strength * 0.18 * sin(t * Math.PI), c.phase * 14 + t * 2)
+          const y = mmax(terrain.height(x, s), c.y - 1.6 * t) + (0.2 + strength) * msin(t * Math.PI)
+          mist(x, y, s, 0.94 + t * 2.1, strength * 0.18 * msin(t * Math.PI), c.phase * 14 + t * 2)
         }
       }
     }
@@ -101,7 +130,7 @@ export function powderClouds(scene, terrain, sky) {
       if (sim?.event !== e || sim.step > step) sim = simulateSlide(e, terrain)
       const current = fallFlow || sim
       if (!fallFlow) current.seek(step, r.snowTrail)
-      const fade = clamp((3.1 - age) * 1.8)
+      const fade = clampNum((3.1 - age) * 1.8)
       const field = head && snowField(head, r.yaw)
       for (const p of current.snow) {
         if (p.delay >= current.step) continue
@@ -114,7 +143,7 @@ export function powderClouds(scene, terrain, sky) {
         grains.setMatrixAt(grains.count++, obj.matrix)
         if (!p.rest) {
           field?.add(p, y + 0.24 * a)
-          const lift = clamp(Math.hypot(p.v, p.vx) / 6)
+          const lift = clampNum(Math.hypot(p.v, p.vx) / 6)
           mist(
             p.x,
             y + 0.28 * lift,
@@ -125,12 +154,12 @@ export function powderClouds(scene, terrain, sky) {
           )
         }
       }
-      mix = field?.mix(fade)
+      mixField = field?.mix(fade)
       grains.instanceMatrix.needsUpdate = true
     } else sim = null
-    mat.uniforms.pixels.value = height
+    pixels.value = height
     geo.setDrawRange(0, n)
     shape.needsUpdate = pos.needsUpdate = true
-    return mix
+    return mixField
   }
 }

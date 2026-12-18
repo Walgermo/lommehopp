@@ -460,6 +460,8 @@ export function makeCoastMaterial(skyUniforms, seconds, strata) {
 export function makeFjordMaterial(skyUniforms, seconds, mirrored) {
   const mat = new T.NodeMaterial()
   mat.fragmentNode = fjordFragment(skyUniforms, seconds, mirrored)
+  // Exposed for rush water / ice / world lookups (replaces uniforms.mirrored).
+  mat.mirrored = mirrored
   return mat
 }
 
