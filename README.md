@@ -1,17 +1,70 @@
-[![Lommehopp — a red toy ski jumper at sunrise in Granskaret. Click to play.](docs/start.jpg)](https://lommehopp.com/)
+# Lommehopp
+
+**One rubber skier. One metal ski. First one in the fjord wins.**
+
+[![Five toy skiers kick up snow as they race down to the fjord](docs/start.jpg)](https://lommehopp.com/)
 
 <p align="center">
-  <strong><a href="https://lommehopp.com/">Play Lommehopp</a></strong> ·
-  <a href="https://lommehopp.com/duell/6343">Beat 6.343 seconds</a> ·
-  <a href="https://lommehopp.com/spillguide.html">Norsk spillguide</a> ·
-  <a href="#run-locally">Run locally</a>
+  <strong><a href="https://lommehopp.com/">Play free in your browser</a></strong> ·
+  <a href="https://lommehopp.com/fjordrush.html">Race friends in Fjordrush</a> ·
+  <a href="#run-locally">Run locally</a> ·
+  <a href="https://lommehopp.com/spillguide.html">Norsk spillguide</a>
 </p>
 
-**Remember the little rubber ski jumper?** You packed a ramp out of snow, lined up the metal ski and let go. Lommehopp brings that Norwegian winter toy to the browser. This time you can lean into a turn, save a landing and watch the whole disaster from a drone.
+Remember packing snow into a ramp, lining up the little Norwegian ski jumper and letting go? In Lommehopp you can steer it, stick a backwards landing or send it cartwheeling into the trees. There's even a leaderboard for the best crashes.
 
-The game uses Norwegian when your browser prefers Norwegian, and English otherwise. Play with a keyboard or touch in a WebGL 2 browser. Pick a public nickname for your first run. All four solo modes work without a profile. [Fjordrush multiplayer](https://lommehopp.com/fjordrush.html) requires a free profile with a verified email address.
+**Play solo** on a keyboard or touchscreen with no account. **Race friends** online with 2–12 players or share one keyboard in split screen. Online racers need a verified email. On a shared screen, the second player can join as a guest.
 
-## Pick a line
+## Fjordrush · multiplayer beta
+
+[Join a race](https://lommehopp.com/fjordrush.html) and chase the pack down 84 metres of miniature Norwegian mountainside. The first skier to touch open water wins, even upside down. A loose ski crossing first doesn't count.
+
+| Grind a steel ruler | Dodge the picnic | Make a splash |
+| :--- | :--- | :--- |
+| ![A red skier throwing sparks from a steel ruler](docs/grind.jpg) | ![Clementines rolling through the snow in front of the skier](docs/clementines.jpg) | ![Four skiers racing off a wooden ramp towards the ice](docs/shore.jpg) |
+| Launch off a cheese slicer. Stay on the rail for 64 cm to earn 160 style points. | Watch for the mitten that knocks over the fruit. A close pass earns 75 points. | Draft behind a rival, cut across the ice and beat them to the water. |
+
+- **Public race** — Join the day's course. The first player can start when two are ready. Practise while you wait.
+- **Private room** — Send the invite link to friends. The countdown starts when two players are ready.
+- **Split screen** — Pick a single race or best of three. Steer with **A / D** and **← / →**. Jump with **Space** and **Enter**.
+
+<details>
+<summary>Course shortcuts, rail lengths and water physics</summary>
+
+Thread the five yellow gates for up to 20% extra speed each. Dodge sliding thread spools and rotating rolling pins, or follow the turquoise lights through the trees for a shortcut. At each of the three jump sections, the cheese slicer is on the left and the red ramp is on the right. The first two rails run 2.96 m down the course and the last one runs 2.64 m. Sparks fly while the metal ski makes contact.
+
+Watch the snow after the first rolling pin. The clementines leave tracks as they roll, skip over the snow and touch down again. A glancing hit nudges the ski. A head-on hit can send you tumbling.
+
+Fjordrush and Freeride share a 120 Hz simulation with six points of ski contact. Fjordrush adds drafting, bumps between racers and a two-second recovery on snow. A shallow entry at speed lets you skim the surface. Raise the tip with ↓ to stay up or dip it with ↑ for an earlier splash. The skier resurfaces and the loose metal ski sinks.
+
+</details>
+
+<details>
+<summary>Full controls, hosting, rematches and replays</summary>
+
+Your active Ski Lodge design is visible to other racers. Drag to move the camera or scout the mountain and the fjord before you race. New public lobbies open as races start or fill up. If the host is idle for 20 seconds while a rival is ready, the next ready player gets the start button.
+
+The lobby shows connected players and active racers on this server. **Today** and **This week** count distinct profiles that started an online race, using Oslo time and a Monday week start. Practice and split screen stay out of the totals.
+
+In split screen, the race runs locally after verification. Esc pauses both players. Starting lanes alternate while the controls and screen sides stay fixed.
+
+| Action | Left player | Right player | Laptop alternative for right player |
+| --- | --- | --- | --- |
+| Steer | A / D | Numpad 4 / 6 | ← / → |
+| Lower / raise the tips | W / S | Numpad 8 / 2 | ↑ / ↓ |
+| Jump | Space | Numpad 0 | Enter |
+
+In online rooms, use ← → to steer, Space to jump, ↑ ↓ to adjust pitch and **M** for the live map. On touchscreens use the on-screen arrows, **Jump**, **Lower** and **Raise**. Public rooms share **Daily fjord**, which changes between heats at midnight in Oslo. Private rooms vote on the next mountain during the 15-second results screen.
+
+Once you finish, drone and action cameras follow the closest battles. Pick a rider on the map to take over. The photo finish uses the server’s splash times. You can replay and export highlights of passes, crashes and close finishes. The latest reel stays in this tab when session storage is available.
+
+Daily bests, head-to-head records and winning streaks are personal to your profile on this device. If all racers accept a rematch, the results screen ends early. Public hosts still control the next start.
+
+A lost connection reserves your seat for 15 seconds. A normal refresh in the same tab can recover it with session storage enabled. Leaving deliberately releases it immediately. Idle lobbies disconnect inactive players after five minutes. A server restart ends its races. See [hosting and network setup](SERVER.md#fjordrush).
+
+</details>
+
+## Four solo modes
 
 | [Fjellside](https://lommehopp.com/duell/6343) | [Hoppbakke](https://lommehopp.com/?hopp) | [Frikjøring](https://lommehopp.com/?fri) | [Triksparken](https://lommehopp.com/triksparken.html) |
 | :--- | :--- | :--- | :--- |
@@ -29,77 +82,43 @@ An exact start 8 cm to the right finishes in 6.240 seconds in the current simula
 
 ## How to play
 
-Tap **Trykk for å starte** or press **Enter**. Choose a preview by tapping it or using the arrow keys and Enter. Direct links to a jump, mountain or challenge skip the picker. You can mute the game in the picker and use **Esc** to go back.
+Open the game in a WebGL 2 browser and tap the start screen or press **Enter**. The game follows your browser language, with Norwegian for Norwegian locales and English otherwise. Choose a preview by tapping it or using the arrow keys and Enter. Direct links to a jump, mountain or challenge skip the picker. You can mute the game in the picker and use **Esc** to go back.
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Choose your start | ← → | Drag on the snow or the slider |
-| Release the toy | Space | **Slipp hopperen** |
+| Release the toy | Space | **Release skier** |
 | Lean into a turn | ← → | Hold either side of the slope |
-| Hop off the snow | Space | **Hopp** beside the right arrow |
-| Take off in Hoppbakke | Tap Space once just before the edge | Tap **Sats** once |
-| Lower / raise the ski tip | ↑ / ↓ | Hold **Hopp** to raise, slide up to lower. In Hoppbakke use **Senk** / **Løft**. |
+| Hop off the snow | Space | **Jump** beside the right arrow |
+| Take off in Hoppbakke | Tap Space once just before the edge | Tap **Take off** once |
+| Lower / raise the ski tip | ↑ / ↓ | Hold **Jump** to raise, slide up to lower. In Hoppbakke use **Lower** / **Raise**. |
 | Flip / spin in Triksparken | Hold ↑ ↓ / ← → and release on green | Hold the corresponding buttons together for a combination |
-| Take a photo in any solo mode | Esc then F, drag and scroll | Pause → **Fotomodus**, drag and pinch |
-| Pause or skip a replay | Esc | Pause or **Hopp over** |
+| Take a photo in any solo mode | Esc then F, drag and scroll | Pause → **Photo mode**, drag and pinch |
+| Pause or skip a replay | Esc | Pause or **Skip** |
 | Return to the start | R | Circular arrow |
 
 <details>
 <summary>Scoring, wind and the crash leaderboard</summary>
 
-- **Hoppbakke** rewards distance, style and wind compensation. Start at gate 10 and aim to push about 10 cm before the edge. The red 3 m line earns 60 distance points. Each centimetre adds or costs 0.3 points. Five judges score your takeoff, flight and landing. The middle three marks count. Only upright landings qualify.
-- **Frikjøring** gets a new mountain at midnight in Oslo. Share its six-digit code to ride the same terrain. Each mountain has separate points and **Lengste hopp** rankings, so a shorter run can still win the longest landed jump. **Dette fjellet** shows the current mountain. Weekly and all-time rankings start on **Alle fjell**, with the best result per name across mountains.
-- **Triksparken** launches the toy automatically. Tap **Sats** or Space in the last 0.35 seconds before a lip for extra airtime. A flip earns 500 points, a full spin 350, combining both adds 250 and varying a previous successful trick adds 150. A half spin earns 175 points. Land a trick backwards and keep riding switch into the next jump. You need straighter skis on touchdown, and a steady or perfect switch landing earns 20% extra. Perfect landings also earn 25% extra. Land consecutive tricks to raise the multiplier to 1.5× and then 2×. A fall or straight jump breaks the streak. Watch the crowd along the runout. More spectators clap as you land cleaner, harder combinations.
-- **Beste fall** is one crash leaderboard across Fjellside, Hoppbakke and Frikjøring. The game measures tumble distance, rotation, impact speed, height and distance in the air after the crash. A qualifying headfirst impact multiplies the score by **1.5**.
+- **Ski Jump** rewards distance, style and wind compensation. Start at gate 10 and aim to push about 10 cm before the edge. The red 3 m line earns 60 distance points. Each centimetre adds or costs 0.3 points. Five judges score your takeoff, flight and landing. The middle three marks count. Only upright landings qualify.
+- **Freeride** gets a new mountain at midnight in Oslo. Share its six-digit code to ride the same terrain. Each mountain has separate points and **Longest jump** rankings, so a shorter run can still win the longest landed jump. **This mountain** shows the current mountain. Weekly and all-time rankings start on **All mountains**, with the best result per name across mountains.
+- **Trick Park** launches the toy automatically. Tap **Take off** or Space in the last 0.35 seconds before a lip for extra airtime. A flip earns 500 points, a full spin 350, combining both adds 250 and varying a previous successful trick adds 150. A half spin earns 175 points. Land a trick backwards and keep riding switch into the next jump. You need straighter skis on touchdown, and a steady or perfect switch landing earns 20% extra. Perfect landings also earn 25% extra. Land consecutive tricks to raise the multiplier to 1.5× and then 2×. A fall or straight jump breaks the streak. Watch the crowd along the runout. More spectators clap as you land cleaner, harder combinations.
+- **Best crash** is one crash leaderboard across Fjellside, Hoppbakke and Frikjøring. The game measures tumble distance, rotation, impact speed, height and distance in the air after the crash. A qualifying headfirst impact multiplies the score by **1.5**.
 
 </details>
 
 <details>
 <summary>Replays, music and night skiing</summary>
 
+**Trick Park** counts half-turns in both directions. Land a left 180° followed by a right 180° in the same jump to bank a full turn. The piste keeps your tracks until you leave or reload. Choose **Replay** for the full run or **Highlights** for the three jumps, with the best one in slow motion. Switch between drone, action and side cameras with **C**.
+
 Press **P** to replay, **F** to revisit a crash or **K** to watch highlights. **C** cycles through automatic cuts, drone, ski-mounted action and follow cameras during replay. Browsers with recording support can save a highlight film locally. After a successful ski jump, the replay runs behind the results unless reduced motion is enabled.
 
-[Ride Ravnhøa at night](https://lommehopp.com/?fri=123456&natt) with headphones. A hard turn in powder can release loose snow. Listen behind you as the music fades. Straighten out when **Løssnø · Rett opp** appears.
+[Ride Ravnhøa at night](https://lommehopp.com/?fri=123456&natt) with headphones. A hard turn in powder can release loose snow. Listen behind you as the music fades. Straighten out when **Loose snow · Straighten up** appears.
 
-**G** opens weather and graphics at the start. In freeride, **Låt i bakken** lets you choose “Fjord Ascent”, “Fjord Breakbeat” or either version of “Half-Down the Slope”. Automatic mode rotates through all four. Fjordrush uses “Fjord Dash”, the official Lommehopp theme. “Fjorden at Dusk” plays in the lobby and after a run. **B** toggles music separately from sound effects.
+**G** opens weather and graphics at the start. In freeride, **Track on the slopes** lets you choose “Fjord Ascent”, “Fjord Breakbeat” or either version of “Half-Down the Slope”. Automatic mode rotates through all four. Fjordrush uses “Fjord Dash”, the official Lommehopp theme. “Fjorden at Dusk” plays in the lobby and after a run. **B** toggles music separately from sound effects.
 
 </details>
-
-**Triksparken** counts half-turns in both directions. Land a left 180° followed by a right 180° in the same jump to bank a full turn. The piste keeps your tracks until you leave or reload. Choose **Reprise** for the full run or **Høydepunkter** for the three jumps, with the best one in slow motion. Switch between drone, action and side cameras with **C**.
-
-## Fjordrush · multiplayer beta
-
-Race 2–12 jumpers down an 84 m miniature course in the same browser-based heat. Draft behind someone, steal a line across a cabin roof and slide across the shore ice or aim for open water. The first body to splash down wins, even mid-tumble. A loose ski cannot win the race.
-
-Each terrain unit represents 8 cm, just like solo. The speedometer uses the same toy-scale conversion as solo. The race clock measures elapsed seconds. Look for the red thermos and enamel mug at the first hand-cut gate.
-
-Thread the five yellow gates for up to 20% extra speed each. Follow the painted chevrons, steer through the sliding thread spools and cut around the rotating rolling pins. A padded hit knocks you sideways and costs 14% of your downhill speed. You can take a wider line around any of them. Look for the two turquoise trails through the trees. Follow the lights from entry to exit to bypass the spools and pick up a burst of speed. Three times down the hill you can jump off a Norwegian cheese slicer on the left or take the red ramp on the right. Clear the gap and grind the steel ruler (2.96 m on the first two, 2.64 m on the last, measured down the course) for 64 continuous cm to earn 160 style points before combo bonuses. Sparks fly only while the ski is grinding. Watch the picnic after the first rolling pin. A mitten knocks a stack of clementines onto the track. A clean near miss earns 75 style points before combos, a glancing hit nudges your ski and a hard head-on impact can cause a fall. The last gate feeds straight into the sprint for the fjord.
-
-Fjordrush and solo Frikjøring share a 120 Hz ski simulation for carving, takeoff, air control, landing, six-point snow contact and articulated falls. Fjordrush adds drafting, bumps between racers and a two-second recovery on snow. A hard landing compresses the snow under the loaded edge. If you tumble, each body part leaves a mark when it touches down. At speed, a shallow entry lets you skim the surface. Raise the tip with ↓ to stay up or dip it with ↑ for an earlier splash. Once you splash into the fjord, the jumper resurfaces and the loose metal ski sinks. The server times every finish at the same water level.
-
-Select **Fjordrush** in the opening menu or [go straight to multiplayer](https://lommehopp.com/fjordrush.html). Your active Ski Lodge design is visible to other racers. Drag to move the camera or scout the mountain and the fjord before you race.
-
-The lobby shows connected players and active racers on this server. **Today** and **This week** count distinct profiles that started an online race, using Oslo time and a Monday week start. Practice and split screen stay out of the totals.
-
-**Online** requires an email-verified profile for each racer. Join a public race to find an open lobby. The first player hosts and starts once at least two are ready. If the host is idle for 20 seconds while a rival is ready, the next ready player gets the start button. New lobbies open as races start or fill up. You can practice while waiting. In a private room, copy the invite link and ready up. The countdown begins automatically when two are ready. Opt into each private rematch on the results screen.
-
-**Two players on one keyboard** choose **Split screen** for a side-by-side race. Only player one needs a verified profile. Player two can join as a guest, pick a local name and choose a skier saved on this device. The race runs locally after verification. Esc pauses both players. Play best of three or choose a single race. Starting lanes alternate while controls and screen sides stay fixed.
-
-| Action | Left player | Right player | Laptop alternative for right player |
-| --- | --- | --- | --- |
-| Steer | A / D | Numpad 4 / 6 | ← / → |
-| Lower / raise the tips | W / S | Numpad 8 / 2 | ↑ / ↓ |
-| Jump | Space | Numpad 0 | Enter |
-
-In online rooms, use ← → to steer, Space to jump, ↑ ↓ to adjust pitch and **M** for the live map. On touchscreens use the on-screen arrows, **Hopp**, **Senk** and **Løft**. After finishing, select a rival on the map to follow them. Public rooms share **Dagens fjord**, which changes between heats at midnight in Oslo. Private rooms vote on the next mountain during the 15-second results screen.
-
-Hold a turn through the countdown to steer from the start. Carve the icy arcs, skirt deep powder and listen for the change in wind when you tuck into a rival’s tracks. A clean pass earns style points. Follow the buoys to open water.
-
-Once you finish, drone and action cameras follow the closest battles. Pick a rider on the map to take over. The photo finish uses the server’s splash times. You can replay and export highlights of passes, crashes and close finishes. The latest reel stays in this tab when session storage is available.
-
-Daily bests, head-to-head records and winning streaks are personal to your profile on this device. If all racers accept a rematch, the results screen ends early. Public hosts still control the next start.
-
-A lost connection reserves your seat for 15 seconds. A normal refresh in the same tab can recover it with session storage enabled. Leaving deliberately releases it immediately. Idle lobbies disconnect inactive players after five minutes. A server restart ends its races. See [hosting and network setup](SERVER.md#fjordrush).
 
 ## Meet the jumpers
 
@@ -113,11 +132,9 @@ A lost connection reserves your seat for 15 seconds. A normal refresh in the sam
   <img src="public/models/modern.png" width="13%" alt="Moderne">
 </p>
 
-Open the jumper selector at the start to try all seven designs, from the woolly hat of **Klassiker** to the striped helmet of **Moderne**. The modern ski measures 21.2 cm. Look for the 30 cm ruler in the snow.
+Open **Builder → Originals** to try all seven designs, from the woolly hat of **Klassiker** to the striped helmet of **Moderne**. The modern ski measures 21.2 cm. Look for the 30 cm ruler in the snow.
 
-## Dress your jumper
-
-Open **Skistua** before a run. Drag to rotate the skier. Pinch, scroll or use the magnifying glass to zoom in. Change the suit, helmet, goggles, headlamp, gloves, boots, bindings and skis. Save up to three outfits locally and select **Bruk hopper**. Guests have access to every solo course, leaderboard and original outfit.
+Choose **Builder** to enter **Skistua** (the Ski Lodge) before a run. Drag to rotate the skier. Pinch, scroll or use the magnifying glass to zoom in. Change the suit, helmet, goggles, headlamp, gloves, boots, bindings and skis. Save up to three outfits locally and select **Use skier**. Guests have access to every solo course, leaderboard and original outfit.
 
 Choose **Sign in** on the mode picker, in the game menu or in Fjordrush. Enter the one-time code sent to your registered email, use your private player code or choose **Create profile**. Older profiles can still sign in with a player code and link an email. Keep your player code secret. New verified bests and the wardrobe sync across devices. The first result, three disciplines and three daily goals each unlock a cosmetic color.
 
@@ -126,11 +143,12 @@ Self-hosters can use SQLite for guest play. [Configure Supabase Auth and email d
 ## Behind the snow
 
 - [Ski contact](src/physics.js) samples the snow under both edges. [Moving snow](src/sluff.js) can carry the toy downhill. During a crash, the [detached body](src/fall.js) leaves its own trail.
+- [Rolling clementines](src/rush/clementines.js) and skis press into the same [snow surface](src/rush/snow-bed.js). The [race simulation](src/rush/race.js) tracks uninterrupted grinds and decides who hits the water first.
 - [Seeded terrain](src/wild.js) generates the mountain in sections. The same six-digit code recreates the ridges, snow and cliffs for everyone on that version of the course.
 - [Three.js](src/scene.js) and [GLSL](src/snow.glsl) render snow, tracks and changing light. [Web Audio](src/sluff-sound.js) positions moving snow relative to the jumper.
 - [The server](server.mjs) replays signed attempts from the start position and timed inputs. It calculates scores independently and can hold unusual results for [review](SERVER.md#resultatkontroll).
 
-Press **T** at the start to see daily, weekly and all-time rankings. Every verified result is saved. Each leaderboard shows the best result per nickname for up to 100 players. Expand **Hele spillet i dag** to see today’s runs by mode, counted in Oslo time. **D** shares a challenge without your nickname. To move your nickname to another browser, open the trophy, edit your nickname and choose **Flytt spiller**. Keep the transfer code private and save it before clearing browser data.
+Press **T** at the start to see daily, weekly and all-time rankings. Every verified result is saved. Each leaderboard shows the best result per nickname for up to 100 players. Expand **All modes today** to see today’s runs by mode, counted in Oslo time. **D** shares a challenge without your nickname. To move your nickname to another browser, open the trophy, edit your nickname and choose **Transfer player to another device**. Keep the transfer code private and save it before clearing browser data.
 
 ## Run locally
 
