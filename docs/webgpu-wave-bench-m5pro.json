@@ -1,5 +1,5 @@
 {
-  "when": "2026-12-18T17:49:44.566Z",
+  "when": "2026-12-18T19:35:25.240Z",
   "host": "Apple M5 Pro",
   "hostInfo": {
     "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
@@ -24,21 +24,21 @@
   "qualities": {
     "low": {
       "cells": 22382,
-      "cpuMedianMs": 0.07777777810891469,
+      "cpuMedianMs": 0.08333333333333333,
       "gpuBatchedMedianMs": 0.005555555638339784,
-      "gpuSynchronizedMedianMs": 0.09166666699780358
+      "gpuSynchronizedMedianMs": 0.09999999983443154
     },
     "medium": {
       "cells": 39442,
-      "cpuMedianMs": 0.16666666666666666,
+      "cpuMedianMs": 0.17222222230500644,
       "gpuBatchedMedianMs": 0.005555555638339784,
-      "gpuSynchronizedMedianMs": 0.08888888897167312
+      "gpuSynchronizedMedianMs": 0.0861111113594638
     },
     "high": {
       "cells": 61903,
-      "cpuMedianMs": 0.2611111112766796,
+      "cpuMedianMs": 0.2583333332505491,
       "gpuBatchedMedianMs": 0.005555555638339784,
-      "gpuSynchronizedMedianMs": 0.09722222222222222
+      "gpuSynchronizedMedianMs": 0.09999999983443154
     }
   }
 }
