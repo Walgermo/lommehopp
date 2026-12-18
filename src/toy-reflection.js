@@ -211,15 +211,51 @@ export function toySky(renderer, sky) {
   }
 }
 
+/** @type {WeakMap<object, Set<(tex: import('three').Texture | null) => void>>} */
+const skyValueListeners = new WeakMap()
+
+function watchSkyTexture(sky, onChange) {
+  if (!sky || typeof sky !== 'object') {
+    onChange(null)
+    return
+  }
+  let listeners = skyValueListeners.get(sky)
+  if (!listeners) {
+    listeners = new Set()
+    skyValueListeners.set(sky, listeners)
+    let current = sky.value
+    Object.defineProperty(sky, 'value', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return current
+      },
+      set(next) {
+        current = next
+        for (const listener of listeners) listener(next)
+      },
+    })
+  }
+  listeners.add(onChange)
+  onChange(sky.value)
+}
+
 /**
  * Patch a MeshStandardNodeMaterial with toy-sky hemisphere reflection.
  * Replaces onBeforeCompile + toy-reflection.glsl.
+ * TextureNode stays live when `sky.value` is assigned later (Fjordrush raceSky).
+ *
+ * @param {object} [options]
+ * @param {import('three/tsl').Node} [options.snowNormal] Private snow-plane normal (e.g. cheese slicer grade).
  */
-export function applyToyReflection(material, sky, trees) {
+export function applyToyReflection(material, sky, trees, options = {}) {
   const placeholder = new T.DataTexture(new Uint8Array([140, 170, 210, 255]), 1, 1)
   placeholder.needsUpdate = true
-  const toySkyMap = texture(sky.value || placeholder)
-  const snowNormal = sky.snowNormal
+  const toySkyMap = texture(placeholder)
+  watchSkyTexture(sky, (tex) => {
+    toySkyMap.value = tex?.isTexture ? tex : placeholder
+  })
+  const snowNormal = options.snowNormal ?? sky.snowNormal
   const treeUniforms = trees
     ? Array.from({ length: 6 }, (_, i) => uniform(trees.value?.[i] || new T.Vector3(0, 0, 0.1)))
     : null

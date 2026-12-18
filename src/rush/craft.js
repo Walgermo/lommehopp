@@ -14,6 +14,7 @@ import {
   materialRoughness,
   materialMetalness,
   materialEmissive,
+  vertexColor,
   mix,
   max,
   min,
@@ -68,17 +69,18 @@ export function latheFinish(mat) {
 // world's snow normal rather than the one following each player's skis.
 export function metalFinish(mat, sky, grade) {
   const slope = grade == null ? null : new T.Vector3(0, 1, grade).normalize()
-  if (slope && sky?.snowNormal) sky.snowNormal.value.copy(slope)
-  applyToyReflection(mat, sky)
+  // Private snow normal for the slicer — never mutate the shared world toy-sky.
+  applyToyReflection(mat, sky, null, slope ? { snowNormal: uniform(slope) } : undefined)
 
   const brushing = varying(vec2(), 'brushUV')
   const bare = varying(float(), 'bareMetal')
+  const vColor = vertexColor()
   const prevPos = mat.positionNode
   mat.positionNode = Fn(() => {
     const p = prevPos ?? positionLocal
     If(float(slope ? 1 : 0).greaterThan(0.5), () => {
-      // Slicer: steel vs wood by vertex colour
-      bare.assign(step(materialColor.r, materialColor.b))
+      // Slicer: steel vs wood by vertex colour (not materialColor).
+      bare.assign(step(vColor.r, vColor.b))
       brushing.assign(positionLocal.xz)
     }).Else(() => {
       bare.assign(step(0.22, instanceColor.b).mul(step(instanceColor.r, instanceColor.b)))

@@ -45,15 +45,15 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   const light = snowLight(lamp, terrain)
   const capacity = mobile ? 1900 : 3900
   const geo = new T.BufferGeometry()
-  function attribute(key, size) {
+  function bufferAttr(key, size) {
     const a = new T.BufferAttribute(new Float32Array(capacity * size), size).setUsage(T.DynamicDrawUsage)
     geo.setAttribute(key, a)
     return a
   }
-  const pos = attribute('position', 3),
-    vel = attribute('launch', 3),
-    data = attribute('birth', 4),
-    plane = attribute('plane', 3)
+  const pos = bufferAttr('position', 3),
+    vel = bufferAttr('launch', 3),
+    data = bufferAttr('birth', 4),
+    plane = bufferAttr('plane', 3)
   const clock = uniform(0),
     pixel = uniform(720)
   const launchAttr = attribute('launch', 'vec3')

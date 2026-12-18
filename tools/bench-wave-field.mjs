@@ -33,6 +33,26 @@ const browser = await chromium.launch({
 const page = await browser.newPage()
 await page.goto(origin + 'index.html')
 
+const hostInfo = await page.evaluate(async () => {
+  const adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null
+  const info = adapter?.info
+    ? {
+        vendor: adapter.info.vendor,
+        architecture: adapter.info.architecture,
+        device: adapter.info.device,
+        description: adapter.info.description,
+      }
+    : null
+  return {
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    hardwareConcurrency: navigator.hardwareConcurrency,
+    webgpu: Boolean(navigator.gpu),
+    adapter: info,
+    isFallbackAdapter: adapter?.isFallbackAdapter ?? null,
+  }
+})
+
 const results = await page.evaluate(
   async ({ qualities, groups, steps }) => {
     const T = await import('/node_modules/three/build/three.webgpu.js')
@@ -178,6 +198,8 @@ await server.close()
 await mkdir('docs', { recursive: true })
 const payload = {
   when: new Date().toISOString(),
+  host: process.env.BENCH_HOST || hostInfo.adapter?.architecture || hostInfo.platform || 'unknown',
+  hostInfo,
   methodology: {
     groups: GROUPS,
     stepsPerGroup: STEPS,
@@ -185,5 +207,7 @@ const payload = {
   },
   ...results,
 }
-await writeFile('docs/webgpu-wave-bench.json', JSON.stringify(payload, null, 2))
+const outPath = process.env.BENCH_OUT || 'docs/webgpu-wave-bench.json'
+await writeFile(outPath, JSON.stringify(payload, null, 2))
+console.log('Wrote', outPath)
 console.log(JSON.stringify(payload, null, 2))

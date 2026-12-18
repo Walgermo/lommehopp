@@ -68,6 +68,18 @@ BENCH_FRAMES=60 BENCH_RUNS=2 RENDERER=webgl,webgpu node tools/bench-webgpu.mjs
 
 Requires Chrome with WebGPU (`--enable-unsafe-webgpu` in headless). Override host label with `BENCH_HOST=…`.
 
+### Apple M5 Pro (hardware GPU)
+
+Issue #1’s CPU baseline was measured on an Apple M5 Pro. Re-run the same harness there to fill the “after” GPU column on real silicon (not SwiftShader):
+
+```bash
+# From a checkout of this branch, with Chrome installed:
+BENCH_HOST='Apple M5 Pro' BENCH_OUT=docs/webgpu-wave-bench-m5pro.json node tools/bench-wave-field.mjs
+BENCH_HOST='Apple M5 Pro' RENDERER=webgpu,webgl BENCH_OUT=docs/webgpu-bench-m5pro.json node tools/bench-webgpu.mjs
+```
+
+Commit the `*-m5pro.json` files into this PR and fold the numbers into the table above.
+
 ## Recommendation
 
 Ship the NodeMaterial / `WebGPURenderer` migration with **auto → hardware WebGPU, else WebGL backend**. Re-measure full-game median/p95 FPS on a real GPU desktop and on iOS/Android before treating native WebGPU as the production default everywhere.

@@ -193,6 +193,9 @@ export function createWaveFieldGPU(renderer, { cols, rows, resolution, width, en
     },
     dispose() {
       map.dispose()
+      heightA.dispose?.()
+      heightB.dispose?.()
+      foamBuf.dispose?.()
     },
   }
 }
