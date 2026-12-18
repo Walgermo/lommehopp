@@ -221,8 +221,12 @@ export async function makeScene(canvas, jump = false, mountain) {
     const ready = mode === 'ready'
     if (ready && gondola) launch = dropFrame(0, 2.65, reduced.matches, true)
     if (line) line.structure.visible = r.s < 45
+    // Pause/photo must freeze spray and powder at the simulated tick. The
+    // pause-orbit clock is only for the camera; aging FX with it clears ski
+    // spray before photo mode can capture the frame.
+    const fxOrbit = paused || photo ? 0 : orbit
     imprint(r, frames, extra)
-    spray.update(frames, r, extra, canvas.height, contact?.hit, ready ? time : null, orbit)
+    spray.update(frames, r, extra, canvas.height, contact?.hit, ready ? time : null, fxOrbit)
     const { x, y, s, yaw, air, lean, pitch, roll, tick, shock } = r
     crossing?.(s, tick / 120 + extra, height, reduced.matches)
     const portrait = camera.aspect < 0.85
@@ -231,7 +235,9 @@ export async function makeScene(canvas, jump = false, mountain) {
     // show the full gate again would lose skiers at the edges on phones.
     const chasing = !jump && !replay && (mode === 'run' || demo || launch)
     const f = chasing ? 1 : ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
-    let skiY = ready ? ground + 0.008 : y + 0.016 - r.sink * 0.64
+    // Keep the deck above the deformed piste under the runners so groove
+    // walls and eject berms cannot cut through the ski tops in photo mode.
+    let skiY = ready ? ground + 0.008 : y + 0.028 - r.sink * 0.48
     const lift = gondola?.update(launch, x, ground, line)
     if (launch) skiY = ground + 0.496 + lift
     else if (chasing && air) skiY += dropTail(tick / 120)
@@ -635,7 +641,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       ? 0
       : ready
         ? time
-        : (r.windTime ?? frames[tick - 1]?.windTime ?? time) + extra * 0.55 + orbit
+        : (r.windTime ?? frames[tick - 1]?.windTime ?? time) + extra * 0.55 + fxOrbit
     dome.userData.seconds.value = weatherTime
     const front =
       0.5 + 0.32 * sin(0.17 * weatherTime + 0.008 * s) + 0.18 * sin(0.51 * weatherTime + 0.032 * x)
@@ -652,7 +658,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       jumper.emitter.getWorldPosition(lamp.position)
       lamp.target.position.set(0, 0, -1)
       jumper.emitter.localToWorld(lamp.target.position)
-      spray.aim(r, ready || tumble || post, settings.blur && !reduced.matches)
+      spray.aim(r, ready || tumble || post || paused || photo, settings.blur && !reduced.matches)
     }
     parts.forEach(
       (p, i) => (p.visible = (i - 1) * 42 - s < (mobile && crash ? 116 : 184) && (i - 1) * 42 - s > -55),
@@ -670,7 +676,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       r.slide && (mode === 'run' || mode === 'coast')
         ? (tumble?.physics.by.head.pos ?? jumper.joints.head.getWorldPosition(new T.Vector3()))
         : null
-    const snowMix = drift(r, weatherTime, extra + orbit, tier, canvas.height, tumble?.physics.flow, head)
+    const snowMix = drift(r, weatherTime, extra + fxOrbit, tier, canvas.height, tumble?.physics.flow, head)
     shoots?.(r, hard ? post / 3 : post)
     flags(weatherTime)
     if (scaleProps) scaleProps.visible = s < 6
