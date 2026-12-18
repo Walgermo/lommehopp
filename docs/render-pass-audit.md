@@ -65,15 +65,25 @@ Source: [`docs/render-pass-bench.json`](./render-pass-bench.json) · Pond ready 
 
 Throttle skips are **0** here because each frame takes ~2.5 s of game time, so the 46 ms reuse window never applies. On a vsync-locked GPU the same interval skips ~½–⅔ of captures.
 
-### Expected on 60 Hz hardware (M5 Pro / phone) — calculated from intervals
+### Apple M5 Pro (hardware GPU) — measured 2026-12-18
+
+Source: [`docs/render-pass-bench-m5pro.json`](./render-pass-bench-m5pro.json) · Pond ready · kvalitet · 24 frames × 2 runs · Chrome headless (`vendor: apple`, `architecture: metal-3`).
+
+| Mode | Median rAF | Mirror renders / s | Notes |
+| --- | ---: | ---: | --- |
+| mirror-on | **16.6 ms** | **25** | Vsync-locked 60 Hz; RT 320×180 |
+| mirror-off | **16.7 ms** | 0 | Same vsync lock — frame Δ ≈ 0 |
+| **Δ** | **~0 ms (vsync)** | — | Mirror cost is hidden under 16.7 ms budget on this silicon at pond ready |
+
+Throttle skips stayed **0** in the short sample window (ready-screen draw gate + weight keep the mirror near its cadence). Use `mirrorRendersPerSec` + GPU tooling under load for Fjordrush savings; vsync clamps idle pond A/B.
+
+### Expected on 60 Hz hardware (phone / loaded Fjordrush) — calculated from intervals
 
 | Path | Before | After (kvalitet / desktop) | Mirror draws saved |
 | --- | --- | --- | --- |
-| Pond mirror | already ~1 / 46 ms | unchanged cadence; shared helper | — |
+| Pond mirror | already ~1 / 46 ms | unchanged cadence; shared helper | — (M5 ready A/B vsync-clamped) |
 | Fjordrush near-bank | **1 / frame** (2× in split) | ~1 / 33 ms (~30 Hz) solo; **still 2× in split** (correctness) | ~45% solo; split unchanged vs pre-PR |
 | Fjordrush RT | 640 edge (desktop) | ≤480 at tier 1; shrinks with weight | fewer pixels shaded |
-
-Re-run `tools/bench-render-passes.mjs` on Apple M5 Pro to replace the calculated row with measured medians (vsync may clamp both sides near 16.7 ms; use mirror renders/s + GPU frame time under load).
 
 ## Leftovers / risks
 

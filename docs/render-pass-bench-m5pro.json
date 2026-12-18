@@ -1,0 +1,118 @@
+{
+  "when": "2026-12-18T19:35:12.070Z",
+  "host": "Apple M5 Pro",
+  "frames": 24,
+  "runs": 2,
+  "scene": "pond-ready-kvalitet",
+  "notes": "Samples planar mirror stats on the Pond ready screen with graphics=kvalitet (tier 1 → 46 ms throttle). mirror-off disables the secondary scene render via ?mirror=off. Absolute ms on SwiftShader are software-bound; use M5 Pro JSON for hardware GPU.",
+  "modes": {
+    "mirror-on": {
+      "runs": [
+        {
+          "frame": {
+            "n": 24,
+            "median": 16.699999999999818,
+            "p95": 16.700000000000273,
+            "mean": 16.666666666666668
+          },
+          "stats": {
+            "attempts": 10,
+            "renders": 10,
+            "skippedWeight": 0,
+            "skippedThrottle": 0,
+            "lastRtWidth": 320,
+            "lastRtHeight": 180
+          },
+          "mirrorRendersPerSec": 25,
+          "disabled": false,
+          "backend": "webgl",
+          "errors": []
+        },
+        {
+          "frame": {
+            "n": 24,
+            "median": 16.600000000000136,
+            "p95": 16.799999999999955,
+            "mean": 16.666666666666668
+          },
+          "stats": {
+            "attempts": 10,
+            "renders": 10,
+            "skippedWeight": 0,
+            "skippedThrottle": 0,
+            "lastRtWidth": 320,
+            "lastRtHeight": 180
+          },
+          "mirrorRendersPerSec": 25,
+          "disabled": false,
+          "backend": "webgl",
+          "errors": []
+        }
+      ],
+      "aggregate": {
+        "medianOfMediansMs": 16.600000000000136,
+        "medianMirrorRendersPerSec": 25,
+        "meanMirrorRenders": 10,
+        "meanSkippedThrottle": 0,
+        "meanAttempts": 10
+      }
+    },
+    "mirror-off": {
+      "runs": [
+        {
+          "frame": {
+            "n": 24,
+            "median": 16.699999999999818,
+            "p95": 16.799999999999727,
+            "mean": 16.666666666666668
+          },
+          "stats": {
+            "attempts": 10,
+            "renders": 0,
+            "skippedWeight": 10,
+            "skippedThrottle": 0,
+            "lastRtWidth": 0,
+            "lastRtHeight": 0
+          },
+          "mirrorRendersPerSec": 0,
+          "disabled": true,
+          "backend": "webgl",
+          "errors": []
+        },
+        {
+          "frame": {
+            "n": 24,
+            "median": 16.699999999999818,
+            "p95": 16.700000000000045,
+            "mean": 16.662500000000005
+          },
+          "stats": {
+            "attempts": 10,
+            "renders": 0,
+            "skippedWeight": 10,
+            "skippedThrottle": 0,
+            "lastRtWidth": 0,
+            "lastRtHeight": 0
+          },
+          "mirrorRendersPerSec": 0,
+          "disabled": true,
+          "backend": "webgl",
+          "errors": []
+        }
+      ],
+      "aggregate": {
+        "medianOfMediansMs": 16.699999999999818,
+        "medianMirrorRendersPerSec": 0,
+        "meanMirrorRenders": 0,
+        "meanSkippedThrottle": 0,
+        "meanAttempts": 10
+      }
+    }
+  },
+  "delta": {
+    "frameMsSavedMedian": -0.1,
+    "mirrorRendersPerSecOn": 25,
+    "throttleSkipsPerSample": 0,
+    "note": "Positive frameMsSavedMedian means disabling mirrors made frames faster. On vsync-locked hardware both sides may read ~16.7 ms."
+  }
+}
