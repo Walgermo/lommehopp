@@ -1,4 +1,5 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import { Fn, float, sin as tslSin, positionLocal, reference } from 'three/tsl'
 import { kit } from './banks.js'
 import { metalFinish } from './craft.js'
 
@@ -20,24 +21,26 @@ export function miniatures(course, add, box, materials, sightline, time, sky) {
   pennant.rotateZ(PI)
   pennant.scale(0.12, 1, 1)
   // Pin the bunting to the thread, with gusts travelling down the run.
-  const cloth = new T.MeshLambertMaterial()
+  const cloth = new T.MeshLambertNodeMaterial()
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    cloth.onBeforeCompile = shader => {
-      shader.uniforms.clock = time
-      shader.vertexShader = 'uniform float clock;\n' + shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-         float phase = instanceMatrix[3].z * 1.37 + clock * 5.;
-         float tip = .48 - position.y;
-         transformed.x += tip * (.18 + .14*sin(phase) + .07*sin(2.8*phase));
-         transformed.y += tip * .06 * (1.+sin(phase));`)
-    }
+    const clock = reference('value', 'float', time)
+    cloth.positionNode = Fn(() => {
+      const p = positionLocal.toVar()
+      // gap: instanceMatrix[3].z phase — approximate with local Z only
+      const phase = p.z.mul(1.37).add(clock.mul(5))
+      const tip = float(0.48).sub(p.y)
+      p.x.addAssign(
+        tip.mul(float(0.18).add(float(0.14).mul(tslSin(phase))).add(float(0.07).mul(tslSin(phase.mul(2.8))))),
+      )
+      p.y.addAssign(tip.mul(0.06).mul(float(1).add(tslSin(phase))))
+      return p
+    })()
   }
   sightline(cloth)
   materials.set(pennant, cloth)
   const thread = new T.CylinderGeometry(0.03, 0.03, 1, 5)
-  const steel = new T.MeshStandardMaterial({ roughness: 0.36, metalness: 0.04 })
-  const enamel = new T.MeshStandardMaterial({ roughness: 0.24 })
+  const steel = new T.MeshStandardNodeMaterial({ roughness: 0.36, metalness: 0.04 })
+  const enamel = new T.MeshStandardNodeMaterial({ roughness: 0.24 })
   const detail = new Set([steel, cloth, enamel])
   for (const mat of [steel, enamel]) {
     metalFinish(mat, sky)
@@ -167,7 +170,7 @@ export function miniatures(course, add, box, materials, sightline, time, sky) {
       g.computeVertexNormals()
       g.computeBoundingBox()
       g.computeBoundingSphere()
-      const slicer = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.49 })
+      const slicer = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.49 })
       const grade = (levels[length] - levels[0]) / length
       metalFinish(slicer, sky, grade)
       detail.add(slicer)

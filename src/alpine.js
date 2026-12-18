@@ -1,19 +1,15 @@
 import { column, extraColumns } from './strip.js'
 import * as meadow from './physics.js'
-import * as T from 'three'
-import disks from './disks.glsl?raw'
-import skyLight from './skylight.glsl?raw'
-import atmosphere from './atmosphere.glsl?raw'
-import fjord from './fjord.glsl?raw'
-import inversion from './inversion.glsl?raw'
-import coast from './coast.glsl?raw'
-import summit from './summit.glsl?raw'
-import surface from './snow.glsl?raw'
-import impactShader from './impact.glsl?raw'
+import * as T from 'three/webgpu'
+import { uniform } from 'three/tsl'
 import { impactBed } from './impact.js'
-import finishSnow from './ice.glsl?raw'
-import oldTracks from './old-tracks.glsl?raw'
-import noise from './noise.glsl?raw'
+import {
+  makeSkyDomeMaterial,
+  makeSummitMaterial,
+  makeCoastMaterial,
+  makeFjordMaterial,
+  makePisteMaterial,
+} from './alpine-materials.js'
 import { height, ice, powder, center, width, clamp, gate, LENGTH } from './physics.js'
 
 export function rng(seed = 77) {
@@ -216,19 +212,11 @@ function granite(values) {
 export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = false) {
   const dome = new T.Group()
   scene.add(dome)
-  const seconds = { value: 0 }
+  const seconds = uniform(0)
   dome.userData.seconds = seconds
-  const vertexShader = `varying vec3 p;varying vec3 nv;
- void main(){p=position;nv=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`
   const sky = new T.Mesh(
     new T.SphereGeometry(5350, 48, 24),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      vertexShader,
-      uniforms: { ...skyUniforms, seconds },
-      fragmentShader: noise + atmosphere + disks + skyLight,
-    }),
+    makeSkyDomeMaterial(skyUniforms, seconds),
   )
   sky.renderOrder = -3
   dome.add(sky)
@@ -253,12 +241,8 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     const sea = -394
     const geo = grid(samples, bands, (i, j) => fjordPoint(i, j, n, sea), sea)
     bakeRelief(geo, samples)
-    const ridge = new T.Mesh(geo, new T.ShaderMaterial({
-      vertexShader: `attribute vec2 shelter; varying vec2 relief; varying vec3 p; varying vec3 nv;
-        void main(){relief=shelter;p=position;nv=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      uniforms: { ...skyUniforms, seconds, strata: { value: granite(values) } },
-      fragmentShader: noise + atmosphere + inversion + coast,
-    }))
+    const strata = granite(values)
+    const ridge = new T.Mesh(geo, makeCoastMaterial(skyUniforms, seconds, strata))
     // Draw the opaque mountains before shading the visible water.
     ridge.renderOrder = 3
     dome.add(ridge)
@@ -269,10 +253,7 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     mirrored.generateMipmaps = true
     mirrored.needsUpdate = true
     const water = grid(1, 1, (i, j) => [(i - 0.5) * 8300, sea, -60 - j * 3900])
-    const inlet = new T.Mesh(water, new T.ShaderMaterial({
-      vertexShader, fragmentShader: noise + atmosphere + inversion + fjord,
-      uniforms: { ...skyUniforms, seconds, mirrored: { value: mirrored } },
-    }))
+    const inlet = new T.Mesh(water, makeFjordMaterial(skyUniforms, seconds, mirrored))
     inlet.renderOrder = 5
     dome.add(inlet)
     return dome
@@ -317,13 +298,8 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
       const radius = dist * (1 - j * 0.55 + 0.035 * sin(13 * u + layer))
       return [sin(a) * radius, y, -cos(a) * radius]
     })
-    const mat = new T.ShaderMaterial({
-      side: T.DoubleSide,
-      vertexShader,
-      uniforms: { ...skyUniforms, layer: { value: layer }, seconds },
-      fragmentShader: noise + atmosphere + summit,
-    })
-    dome.add(new T.Mesh(geo, mat))
+    const layerU = uniform(layer)
+    dome.add(new T.Mesh(geo, makeSummitMaterial(skyUniforms, seconds, layerU)))
   }
   return dome
 }
@@ -339,101 +315,19 @@ export function piste(scene, mobile, terrain = meadow, skyUniforms) {
     bedOrigin.set(bed.x0, bed.z0, bed.active ? 1 / (bed.N * bed.cell) : 0)
     if (bed.flush()) bedMap.needsUpdate = true
   }
-  const mat = new T.MeshLambertMaterial({ vertexColors: true })
-  const contactPoint = { value: new T.Vector4() }
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.contactPoint = contactPoint
-    sh.uniforms.bedOrigin = { value: bedOrigin }
-    sh.uniforms.bedMap = { value: bedMap }
-    // Add a small microfacet return to the same shadowed incident light
-    // as the diffuse snow. The wet, compressed surface has a narrower lobe.
-    sh.fragmentShader = sh.fragmentShader.replace(
-      '#include <lights_lambert_pars_fragment>',
-      T.ShaderChunk.lights_lambert_pars_fragment.replace(
-        'vec3 irradiance = dotNL * directLight.color;',
-        `
-        vec3 irradiance=dotNL*directLight.color;
-        float smoothIce=1.-smoothstep(.54,.94,material.diffuseColor.r);
-        vec3 halfway=normalize(directLight.direction+geometryViewDir);
-        float nh=saturate(dot(geometryNormal,halfway));
-        float power=mix(14.,94.,smoothIce);
-        float fresnel=.018+.982*pow(1.-saturate(dot(geometryViewDir,halfway)),5.);
-        irradiance+=irradiance*fresnel*(power+2.)*.072*pow(nh,power);
-      `,
-      ),
-    )
-    sh.uniforms.quality = skyUniforms.quality
-    sh.uniforms.bounceTint = skyUniforms.bounceTint
-    sh.uniforms.isWild = { value: jump ? 0 : 1 }
-    sh.uniforms.night = skyUniforms.night
-    sh.uniforms.daylight = skyUniforms.daylight
-    sh.vertexShader =
-      impactShader +
-      'varying vec3 wp;\n' +
-      sh.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\n if(bedOrigin.z>0.)transformed.y+=bedRise(position.xz); wp=transformed;',
-      )
-    sh.fragmentShader =
-      noise +
-      oldTracks +
-      impactShader +
-      '\nuniform float night,quality,isWild; uniform vec3 daylight,bounceTint; uniform vec4 contactPoint; varying vec3 wp;\n' +
-      sh.fragmentShader
-        .replace(
-          '#include <color_fragment>',
-          `
-     ${surface}
-     if(${!terrain.free} && abs(p.y+420.)<.52&&abs(p.x-(${gate.toFixed(4)}))<10.15)albedo=mix(vec3(.05,.09,.135),vec3(1.),mod(floor(p.x*2.)+floor(p.y*2.),2.));
-     ${
-       jump
-         ? `
-        float s=-p.y;
-        float x=abs(p.x);
-        if(s<26.4 && x<2.2){
-          float pressed=1.-smoothstep(.5,.91,x+.15*(wind-.5));
-          float cut=1.-smoothstep(.009,.051,abs(x-.163));
-          albedo*=1.-(.052+.16*cut+.04*faces)*pressed;
-          float scrape=abs(fract(.37*s+.12*p.x+.04*wind)-.5);
-          albedo*=1.-.06*smoothstep(.63,.96,x)*(1.-smoothstep(.01,.045,scrape));
-        }
-        if(x<4.3&&s>26.4&&s<79.){
-          float mark=1.-smoothstep(.02,.093,abs(s-63.9+.086*(wind-.5)));
-          albedo=mix(albedo,vec3(.81,.035,.014),mark*.85);
-        }
-        // Offset boot impressions from the person who built the jump.
-        if(p.x>4.8&&p.x<10.&&s<88.){
-          float n=floor((s+1.)/5.7);
-          vec2 boot=vec2(p.x-7.-.71*sin(2.84*n),mod(s+1.,5.7)-2.85);
-          boot.x+=.14*boot.y*cos(n*2.6);
-          float deep=length(boot*vec2(1.57,.58))+.12*(wind-.5);
-          float tread=step(.47,fract(boot.y*3.7+abs(boot.x)*1.7));
-          albedo*=1.-(.12+.12*tread)*(1.-smoothstep(.75,1.,deep));
-        }
-      `
-         : ''
-     }
-     if(${!!terrain.endless}){
-       vec3 outcrop=normalize(cross(dFdx(wp),dFdy(wp)));
-       float faceRock=1.-smoothstep(.50,.69,abs(outcrop.y)+.13*(wind-.5));
-       vec2 folds=vec2(.6*p.x+.23*p.y,wp.y*2.4+.42*p.x+.36*p.y);
-       float joint=fb3(folds+vec2(wind*1.4,drift));
-       vec3 gneiss=mix(vec3(.043,.058,.077),vec3(.31,.293,.275),joint*joint+.17*drift);
-       albedo=mix(albedo,gneiss,faceRock);
-       gradient+=faceRock*lumps.yz*.22;
-     }
-     diffuseColor.rgb=albedo*dust;
-    `,
-        )
-        .replace(
-          '#include <normal_fragment_maps>',
-          `
-          vec3 g=mat3(viewMatrix)*vec3(gradient.x,0.,gradient.y);
-          normal=normalize(normal-g+normal*dot(g,normal));
-        `,
-        )
-        .replace('#include <opaque_fragment>', finishSnow + '\n#include <opaque_fragment>')
-  }
+  const contactPoint = uniform(new T.Vector4())
+  const bedOriginU = uniform(bedOrigin)
+  const mat = makePisteMaterial({
+    skyUniforms,
+    contactPoint,
+    bedOrigin: bedOriginU,
+    bedMap,
+    isWild: !jump,
+    jump: !!jump,
+    free: !!terrain.free,
+    endless: !!terrain.endless,
+    gateX: gate,
+  })
   const parts = [],
     nx = extraColumns + (mobile ? (jump ? 80 : 90) : 138),
     ny = jump ? 140 : mobile ? 75 : 105

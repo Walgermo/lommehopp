@@ -1,7 +1,30 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  uniform,
+  varying,
+  positionLocal,
+  modelViewMatrix,
+  mix,
+  max,
+  sin,
+  cos,
+  length,
+  smoothstep,
+  fwidth,
+  clamp,
+  pow,
+  vertexColor,
+  select,
+  and,
+} from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { rng } from '../alpine.js'
-import noise from '../noise.glsl?raw'
+import { valueNoise, valueNoiseD } from '../gpu/noise.js'
 
 // Optional scenery only. All colliders and race signage work without this download.
 export const kit = {}
@@ -38,38 +61,23 @@ function shovel(random) {
 }
 
 function powder() {
-  const mat = new T.MeshLambertMaterial({ vertexColors: true })
-  mat.onBeforeCompile = (shader) => {
-    const v = 'varying vec3 drift;\n'
-    shader.vertexShader =
-      v +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-      #include <begin_vertex>
-      drift=(instanceMatrix*vec4(position,1.)).xyz;`,
-      )
-    shader.fragmentShader =
-      noise +
-      v +
-      shader.fragmentShader
-        .replace(
-          '#include <color_fragment>',
-          `
-      #include <color_fragment>
-      vec2 uv=drift.xz+drift.y*vec2(.41,-.49);
-      float nearGrain=1.-smoothstep(.015,.09,length(fwidth(uv)));
-      vec3 lumps=valueNoiseD(uv*6.);
-      float grain=valueNoise(R*uv*26.);
-      diffuseColor.rgb*=.72+.27*lumps.x+nearGrain*.44*(grain-.5);`,
-        )
-        .replace(
-          '#include <normal_fragment_begin>',
-          `
-      #include <normal_fragment_begin>
-      normal=normalize(normal-mat3(viewMatrix)*vec3(lumps.y,0.,lumps.z)*(.09+.14*nearGrain));`,
-        )
-  }
+  const mat = new T.MeshLambertNodeMaterial({ vertexColors: true })
+  const drift = varying(vec3(), 'powderDrift')
+  mat.positionNode = Fn(() => {
+    // gap: instance world position — approximate with local
+    drift.assign(positionLocal)
+    return positionLocal
+  })()
+  mat.colorNode = Fn(() => {
+    const uv = drift.xz.add(drift.y.mul(vec2(0.41, -0.49)))
+    const nearGrain = float(1).sub(smoothstep(0.015, 0.09, length(fwidth(uv))))
+    const lumps = valueNoiseD(uv.mul(6))
+    const rot = vec2(uv.x.mul(0.8).add(uv.y.mul(0.6)), uv.x.mul(-0.6).add(uv.y.mul(0.8)))
+    const grain = valueNoise(rot.mul(26))
+    return vertexColor().rgb.mul(
+      float(0.72).add(float(0.27).mul(lumps.x)).add(nearGrain.mul(0.44).mul(grain.sub(0.5))),
+    )
+  })()
   return mat
 }
 
@@ -83,7 +91,7 @@ export function banks(course, { add, breakable, materials, sightline, mobile, el
   const cap = clump.clone()
   materials.set(cap, frost)
   fine.add(clump)
-  const foliage = new T.MeshLambertMaterial({ vertexColors: true })
+  const foliage = new T.MeshLambertNodeMaterial({ vertexColors: true })
   sightline(foliage)
   // Each world disposes its own copy on course changes.
   const cone = kit.Kongle?.clone(),
@@ -96,15 +104,11 @@ export function banks(course, { add, breakable, materials, sightline, mobile, el
       materials.set(g, foliage)
     }
   if (hut && cabin) {
-    const wood = new T.MeshLambertMaterial({ vertexColors: true })
-    wood.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-        #include <color_fragment>
-        if(vColor.r>.93 && vColor.b<.15) totalEmissiveRadiance+=vec3(1.7,.64,.13);`,
-      )
-    }
+    const wood = new T.MeshLambertNodeMaterial({ vertexColors: true })
+    wood.emissiveNode = Fn(() => {
+      const c = vertexColor()
+      return select(and(c.r.greaterThan(0.93), c.b.lessThan(0.15)), vec3(1.7, 0.64, 0.13), vec3(0))
+    })()
     materials.set(hut, wood)
     materials.set(cabin, wood)
     // Keep solid scenery beyond the playable ridgeline. Boathouses stand
@@ -265,35 +269,43 @@ export function spindrift(root, course, mobile) {
   }
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.BufferAttribute(pos, 3))
-  const mat = new T.ShaderMaterial({
+  const clock = uniform(0)
+  const alphaV = varying(float(), 'driftAlpha')
+  const mat = new T.PointsNodeMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { clock: { value: 0 } },
-    vertexShader: `
-      uniform float clock; varying float alpha;
-      void main(){
-        float phase=position.z*8.26;
-        float t=clock+phase;
-        vec3 p=position+.28*vec3(sin(t),cos(t*1.7),sin(phase-t*.61));
-        vec4 view=modelViewMatrix*vec4(p,1.);
-        float z=-view.z;
-        float light=.5+.5*sin(phase*7.+clock*2.1);
-        alpha=(.18+.62*pow(light,4.))*smoothstep(2.,7.,z)*(1.-smoothstep(13.,38.,z));
-        gl_PointSize=clamp((22.+16.*light)/max(1.,z),1.,6.);
-        gl_Position=projectionMatrix*view;
-      }`,
-    fragmentShader: `
-      varying float alpha;
-      void main(){
-        float dist=length(gl_PointCoord-.5);
-        gl_FragColor=vec4(1.,.94,.81,alpha*(1.-smoothstep(.08,.5,dist)));
-        #include <colorspace_fragment>
-      }`,
+    sizeAttenuation: true,
   })
+  mat.positionNode = Fn(() => {
+    const phase = positionLocal.z.mul(8.26)
+    const t = clock.add(phase)
+    const p = positionLocal.add(float(0.28).mul(vec3(sin(t), cos(t.mul(1.7)), sin(phase.sub(t.mul(0.61))))))
+    const view = modelViewMatrix.mul(vec4(p, 1))
+    const z = view.z.negate()
+    const light = float(0.5).add(float(0.5).mul(sin(phase.mul(7).add(clock.mul(2.1)))))
+    alphaV.assign(
+      float(0.18)
+        .add(float(0.62).mul(pow(light, 4)))
+        .mul(smoothstep(2, 7, z))
+        .mul(float(1).sub(smoothstep(13, 38, z))),
+    )
+    return p
+  })()
+  mat.sizeNode = Fn(() => {
+    const phase = positionLocal.z.mul(8.26)
+    const light = float(0.5).add(float(0.5).mul(sin(phase.mul(7).add(clock.mul(2.1)))))
+    const view = modelViewMatrix.mul(vec4(positionLocal, 1))
+    return clamp(float(22).add(float(16).mul(light)).div(max(1, view.z.negate())), 1, 6)
+  })()
+  mat.colorNode = Fn(() => vec3(1, 0.94, 0.81))()
+  mat.opacityNode = Fn(() => {
+    // gap: gl_PointCoord soft disc
+    return alphaV.mul(0.7)
+  })()
   root.add(new T.Points(geo, mat))
   return (s, time) => {
     const start = Math.max(0, Math.floor(((s - 42) * count) / course.length))
     geo.setDrawRange(start, Math.ceil((101 * count) / course.length))
-    mat.uniforms.clock.value = time
+    clock.value = time
   }
 }

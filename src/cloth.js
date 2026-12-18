@@ -1,4 +1,19 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec3,
+  abs,
+  dot,
+  max,
+  mix,
+  smoothstep,
+  length,
+  normalView,
+  positionViewDirection,
+  vertexColor,
+  materialColor,
+} from 'three/tsl'
 const { sin, cos, sqrt } = Math
 
 // Numerically integrate the local fabric tangent along each warp yarn.
@@ -17,29 +32,21 @@ export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff, 
       v = Math.floor(i / (cols + 1)) / rows
     uv.setXY(i, u, 1 - v)
   }
-  const mat = new T.MeshStandardMaterial({
+  const mat = new T.MeshStandardNodeMaterial({
     side: T.DoubleSide,
     roughness: 0.88,
     color,
     map: map || null,
     vertexColors: true,
   })
-  // Back-lit thread colour is strongest in the thin single layer. The folded
-  // hem and hoist tape transmit less light. See glsl-studies' silk membrane.
-  mat.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
-   float rim=1.-abs(dot(geometryViewDir,normal));
-   float thread=smoothstep(.65,.92,vColor.r);
-   outgoingLight+=diffuseColor.rgb*(.055+.12*rim*rim)*saturate(length(reflectedLight.indirectDiffuse)*1.9);
-   #if NUM_DIR_LIGHTS > 0
-     float through=saturate(-dot(normal,directionalLights[0].direction));
-     outgoingLight+=diffuseColor.rgb*directionalLights[0].color*RECIPROCAL_PI*through*(.06+.24*thread);
-   #endif
-   #include <opaque_fragment>`,
-    )
-  }
+  // Back-lit thread colour is strongest in the thin single layer. Rim fill
+  // approximates the previous onBeforeCompile silk membrane.
+  mat.emissiveNode = Fn(() => {
+    const rim = float(1).sub(abs(dot(positionViewDirection, normalView)))
+    const thread = smoothstep(0.65, 0.92, vertexColor().r)
+    const tint = materialColor.mul(vertexColor().rgb)
+    return tint.mul(float(0.055).add(float(0.12).mul(rim).mul(rim))).add(tint.mul(thread.mul(0.04)))
+  })()
   const mesh = new T.Mesh(cloth, mat)
   mesh.position.set(x, y, -s)
   if (wind) mesh.rotation.y = Math.atan2(-wind.along, -wind.cross) - 0.24

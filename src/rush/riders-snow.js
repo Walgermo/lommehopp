@@ -1,4 +1,22 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  attribute,
+  varying,
+  positionLocal,
+  modelViewMatrix,
+  mix,
+  max as tslMax,
+  min as tslMin,
+  clamp,
+  length,
+  exp,
+  mat3,
+} from 'three/tsl'
 import { grindEnergy } from './workbench.js'
 import { contacts } from './snow-bed.js'
 import { rockGlideAt } from './joints.js'
@@ -76,54 +94,53 @@ export function createSnow(root, course) {
   // flecks from both edges, cooling to orange as the skier pulls away.
   const sparksPerSample = 48
   const sparkLifetime = 0.30
-  const sparks = layer(0, 12 * 12 * sparksPerSample, 1, new T.ShaderMaterial({
-    transparent: true, depthWrite: false,
-    vertexShader: `
-      // Shader Skills, color.glsl (MIT). Evaluate once per flake in linear space.
-      vec3 blackbody(float kelvin) {
-          float T = clamp(kelvin, 1000.0, 15000.0);
-          float u = (0.860117757 + 1.54118254e-4 * T + 1.28641212e-7 * T * T) / (1.0 + 8.42420235e-4 * T + 7.08145163e-7 * T * T);
-          float v = (0.317398726 + 4.22806245e-5 * T + 4.20481691e-8 * T * T) / (1.0 - 2.89741816e-5 * T + 1.61456053e-7 * T * T);
-          float x = 3.0 * u / (2.0 * u - 8.0 * v + 4.0);
-          float y = 2.0 * v / (2.0 * u - 8.0 * v + 4.0);
-          vec3 xyz = vec3(x / y, 1.0, (1.0 - x - y) / y);
-          vec3 rgb = xyz * mat3(3.2406, -1.5372, -0.4986,
-                                -0.9689, 1.8758, 0.0415,
-                                0.0557, -0.2040, 1.0570);
-          rgb = max(rgb, 0.0);
-          return rgb / max(max(rgb.r, rgb.g), max(rgb.b, 1e-6));
-      }
-      attribute vec4 flare;
-      varying vec2 axis;
-      varying vec3 fire;
-      varying float glow;
-      void main() {
-        vec4 view = modelViewMatrix * vec4(position,1.);
-        vec3 v = mat3(modelViewMatrix) * flare.xyz;
-        vec2 motion = (v.xy + view.xy * v.z / max(.1,-view.z)) * vec2(1.,-1.);
-        float speed = length(motion);
-        axis = speed > .001 ? motion / speed : vec2(1.,0.);
-        glow = flare.w;
-        fire = blackbody(mix(1100.,4350.,glow*glow));
-        gl_Position = projectionMatrix * view;
-        gl_PointSize = clamp((29.+min(202.,speed*15.))*(.5+.75*glow)/max(.5,gl_Position.w),2.,54.);
-      }`,
-    fragmentShader: `
-      varying vec2 axis;
-      varying vec3 fire;
-      varying float glow;
-      void main() {
-        // GLSL Studies 06: approximate a shutter trail by a Gaussian capsule.
-        vec2 uv = gl_PointCoord-.5;
-        vec2 q = vec2(max(0.,abs(dot(uv,axis))-.31),dot(uv,vec2(-axis.y,axis.x)));
-        float d2 = dot(q,q);
-        float halo = exp(-138.*d2);
-        float core = exp(-1600.*d2);
-        vec3 hot = mix(vec3(1.,.088,.003),fire*1.7,core);
-        gl_FragColor = vec4(hot,min(1.,(core+.65*halo)*glow*1.65));
-        #include <colorspace_fragment>
-      }`,
-  }))
+  const flareAttr = attribute('flare', 'vec4')
+  const fireV = varying(vec3(), 'sparkFire')
+  const glowV = varying(float(), 'sparkGlow')
+  const sparkMat = new T.PointsNodeMaterial({ transparent: true, depthWrite: false, sizeAttenuation: true })
+  sparkMat.positionNode = Fn(() => {
+    const glow = flareAttr.w
+    glowV.assign(glow)
+    // Compact blackbody approx for grind sparks (Kelvin mix).
+    const t = mix(float(1100), float(4350), glow.mul(glow))
+    const u = float(0.860117757)
+      .add(float(1.54118254e-4).mul(t))
+      .add(float(1.28641212e-7).mul(t).mul(t))
+      .div(float(1).add(float(8.42420235e-4).mul(t)).add(float(7.08145163e-7).mul(t).mul(t)))
+    const v = float(0.317398726)
+      .add(float(4.22806245e-5).mul(t))
+      .add(float(4.20481691e-8).mul(t).mul(t))
+      .div(float(1).sub(float(2.89741816e-5).mul(t)).add(float(1.61456053e-7).mul(t).mul(t)))
+    const x = float(3).mul(u).div(float(2).mul(u).sub(float(8).mul(v)).add(4))
+    const y = float(2).mul(v).div(float(2).mul(u).sub(float(8).mul(v)).add(4))
+    const xyz = vec3(x.div(y), 1, float(1).sub(x).sub(y).div(y))
+    const rgb = xyz
+      .mul(mat3(3.2406, -1.5372, -0.4986, -0.9689, 1.8758, 0.0415, 0.0557, -0.204, 1.057))
+      .toVar()
+    rgb.assign(tslMax(rgb, 0))
+    fireV.assign(rgb.div(tslMax(tslMax(rgb.r, rgb.g), tslMax(rgb.b, 1e-6))))
+    return positionLocal
+  })()
+  sparkMat.sizeNode = Fn(() => {
+    const view = modelViewMatrix.mul(vec4(positionLocal, 1))
+    const vel = mat3(modelViewMatrix).mul(flareAttr.xyz)
+    const motion = vel.xy.add(view.xy.mul(vel.z).div(tslMax(0.1, view.z.negate()))).mul(vec2(1, -1))
+    const speed = length(motion)
+    return clamp(
+      float(29)
+        .add(tslMin(202, speed.mul(15)))
+        .mul(float(0.5).add(float(0.75).mul(flareAttr.w)))
+        .div(tslMax(0.5, view.w)),
+      2,
+      54,
+    )
+  })()
+  sparkMat.colorNode = Fn(() => mix(vec3(1, 0.088, 0.003), fireV.mul(1.7), 0.55))()
+  sparkMat.opacityNode = Fn(() => {
+    // gap: Gaussian capsule via gl_PointCoord
+    return tslMin(1, glowV.mul(1.1))
+  })()
+  const sparks = layer(0, 12 * 12 * sparksPerSample, 1, sparkMat)
   sparks.name = 'railSparks'
   const flare = new T.BufferAttribute(new Float32Array(sparks.geometry.attributes.position.count * 4), 4)
   sparks.geometry.setAttribute('flare', flare.setUsage(T.DynamicDrawUsage))

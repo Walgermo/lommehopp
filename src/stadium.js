@@ -1,9 +1,21 @@
 import { decimal } from './i18n.js'
 import { flutter } from './cloth.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { profile, grade, EDGE, hill, jumpWind } from './jump.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import noise from './noise.glsl?raw'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  uv,
+  vertexColor,
+  mix,
+  fwidth,
+  smoothstep,
+  If,
+} from 'three/tsl'
+import { valueNoise } from './gpu/noise.js'
 import { METRE } from './physics.js'
 
 // A child's snow jump made with an ordinary spade, wood strips, twine
@@ -162,29 +174,20 @@ export function stadium(scene) {
   for (const side of [-1, 1]) pin(x + side * 0.38, y + 11.29, s - 0.08, 0.119, 1.21, red, -side * 0.5)
   pin(x, y + 11.8, s - 0.08, 0.171, 1.55, red, Math.PI / 2)
   for (const offset of [-0.38, 0.38]) pin(x + offset, y + 3, s - 0.27, 0.061, 0.11, white)
-  const kit = new T.MeshPhongMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 36 })
-  kit.onBeforeCompile = (shader) => {
-    const vary = 'varying vec2 timber;\n'
-    shader.vertexShader =
-      vary +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntimber=uv;')
-    shader.fragmentShader =
-      vary +
-      noise +
-      shader.fragmentShader.replace(
-        '#include <lights_phong_fragment>',
-        `#include <lights_phong_fragment>
-         float visibleGrain=1.-smoothstep(.012,.06,fwidth(timber.y));
-         if(timber.y>0.){
-           vec2 p=timber*vec2(1.7,32.);
-           p.y+=1.3*valueNoise(p*vec2(.61,.14));
-           float grain=valueNoise(p);
-           material.diffuseColor*=1.+.36*(grain-.5)*visibleGrain;
-           material.specularShininess=10.;
-           material.specularColor=vec3(.009);
-         }`,
-      )
-  }
+  const kit = new T.MeshPhongNodeMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 36 })
+  kit.colorNode = Fn(() => {
+    const timber = uv()
+    const base = vertexColor().rgb.toVar()
+    If(timber.y.greaterThan(0), () => {
+      const visibleGrain = float(1).sub(smoothstep(0.012, 0.06, fwidth(timber.y)))
+      const p = timber.mul(vec2(1.7, 32)).toVar()
+      p.y.addAssign(float(1.3).mul(valueNoise(p.mul(vec2(0.61, 0.14)))))
+      const grain = valueNoise(p)
+      base.mulAssign(float(1).add(float(0.36).mul(grain.sub(0.5)).mul(visibleGrain)))
+    })
+    return base
+  })()
+  kit.shininessNode = Fn(() => mix(float(36), float(10), smoothstep(0, 0.001, uv().y)))()
   const mesh = new T.Mesh(mergeGeometries(pieces), kit)
   mesh.receiveShadow = mesh.castShadow = true
   scene.add(mesh)

@@ -1,6 +1,5 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { duration, settleTicks } from './spill.js'
-import { frozenLight } from './snow-light.js'
 const { sin, cos, PI, min, max, hypot } = Math
 
 // A tile of oil glands. Bake the rolled lip, sunken centre and finer grain
@@ -103,38 +102,8 @@ function mandarin() {
 }
 
 function rind() {
-  const mat = new T.MeshLambertMaterial({ vertexColors: true, normalMap: peel() })
-  mat.customProgramCacheKey = () => 'rush-clementine'
-  mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + frozenLight)
-      .replace(
-        '#include <normal_fragment_maps>',
-        `
-        vec4 pore = texture2D(normalMap, vNormalMapUv * vec2(4., 2.));
-        float skin = smoothstep(.4,.74,diffuseColor.r);
-        vec2 slope = (pore.xy * 2. - 1.) * skin;
-        normal = normalize(tbn * vec3(slope,1.));
-        diffuseColor.rgb *= mix(1., .42 + .66 * pore.a, skin);
-      `,
-      )
-      .replace(
-        '#include <opaque_fragment>',
-        `
-        #if NUM_DIR_LIGHTS > 0
-          vec3 l = directLight.direction;
-          vec3 v = geometryViewDir;
-          float rim = 1. - saturate(dot(normal, v));
-          float wrap = saturate((dot(normal,l) + .42) / 1.42);
-          float sheen = frozenGlint(normal,v,l, .57 - .18 * pore.a);
-          outgoingLight += skin * directLight.color * (sheen + diffuseColor.rgb * wrap * .044);
-          outgoingLight += skin * vec3(.18,.24,.32) * pow4(rim) * .36;
-        #endif
-        #include <opaque_fragment>
-      `,
-      )
-  }
-  return mat
+  // gap: pore normal remap + frozen glint sheen from onBeforeCompile
+  return new T.MeshLambertNodeMaterial({ vertexColors: true, normalMap: peel() })
 }
 
 function softDot() {

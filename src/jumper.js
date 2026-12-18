@@ -1,13 +1,39 @@
 import { toyFinish } from './toy-finish.js'
-import { reflectToy } from './toy-reflection.js'
+import { applyToyReflection } from './toy-reflection.js'
 import { createScarf } from './skistua/scarf.js'
 import { createGear } from './skistua/equipment.js'
 import { palette } from './wardrobe.js'
 import { makeRig } from './rig.js'
-import finishShader from './finish.glsl?raw'
-import noise from './noise.glsl?raw'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  If,
+  float,
+  vec2,
+  vec3,
+  attribute,
+  uniform,
+  varying,
+  positionLocal,
+  vertexColor,
+  mix,
+  max,
+  clamp,
+  smoothstep,
+  abs,
+  floor,
+  fract,
+  mod,
+  exp,
+  sin,
+  step,
+  and,
+  normalView,
+  transformDirection,
+  cameraViewMatrix,
+} from 'three/tsl'
+import { hash12, valueNoise, fb3 } from './gpu/noise.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 // Geometry, PBR materials, UV artwork and articulation groups come from
@@ -94,7 +120,7 @@ function batch(template, outfit) {
       return geo
     })
     part.remove(...meshes)
-    const mesh = new T.Mesh(mergeGeometries(batches), new T.MeshStandardMaterial({ vertexColors: true }))
+    const mesh = new T.Mesh(mergeGeometries(batches), new T.MeshStandardNodeMaterial({ vertexColors: true }))
     mesh.name = part.name + 'Surface'
     mesh.material.name = 'Finish'
     part.add(mesh)
@@ -104,42 +130,95 @@ function batch(template, outfit) {
 for (const template of templates) batch(template)
 
 function finish(color, deck, optics) {
-  const material = new T.MeshStandardMaterial({ vertexColors: true })
-  material.customProgramCacheKey = () => (optics.trees ? 'molded-rubber-trees' : 'molded-rubber')
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, optics)
-    shader.uniforms.rubber = { value: color }
-    shader.uniforms.deck = { value: deck }
-    shader.vertexShader =
-      'attribute vec4 pbr; uniform vec4 packedSnow; varying float crust; varying vec3 vPbr,mould;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\n vPbr = pbr.xyz; mould=position; crust=packedSnow[int(pbr.w)];',
-      )
-    shader.fragmentShader =
-      noise +
-      'uniform vec3 rubber,deck; uniform float wear,frostLoad,pattern; varying float crust; varying vec3 vPbr,mould;\n' +
-      shader.fragmentShader
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-        diffuseColor.rgb *= vPbr.z<0.?deck:mix(vec3(1.), rubber, vPbr.z);
-        if(vPbr.z>0.5){
-          float line=mould.y-mould.x*.34;
-          if(pattern>1.5){
-            if(line<.87)diffuseColor.rgb=vec3(.007,.018,.055);
-            else if(line<.92)diffuseColor.rgb=vec3(.96,.91,.82);
-          } else if(pattern>.5&&line>.28&&mod(line,.245)<.051)diffuseColor.rgb=vec3(.98,.93,.82);
-        }
-        ${finishShader}`,
-        )
-        .replace(
-          '#include <roughnessmap_fragment>',
-          'float roughnessFactor=clamp(mix(vPbr.x+.14*nick+.2*scuff-.13*load,.84,frozen),.085,1.);',
-        )
-        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vPbr.y*(1.-frozen);')
-    reflectToy(shader, optics.toySky, optics.trees)
+  const material = new T.MeshStandardNodeMaterial({ vertexColors: true })
+  const rubber = uniform(color)
+  const deckU = uniform(deck)
+  const pattern = optics.pattern
+  const wear = optics.wear
+  const frostLoad = optics.frostLoad
+  const packedSnow = optics.packedSnow
+  const pbrAttr = attribute('pbr', 'vec4')
+  const mouldV = varying(vec3(), 'mould')
+  const crustV = varying(float(), 'crust')
+  const vPbrV = varying(vec3(), 'vPbr')
+
+  material.positionNode = Fn(() => {
+    const pbr = pbrAttr
+    vPbrV.assign(pbr.xyz)
+    mouldV.assign(positionLocal)
+    const idx = pbr.w
+    crustV.assign(
+      mix(mix(packedSnow.x, packedSnow.y, step(0.5, idx)), mix(packedSnow.z, packedSnow.w, step(2.5, idx)), step(1.5, idx)),
+    )
+    return positionLocal
+  })()
+
+  // Plain helper — returning a JS object of nodes from Fn() is not valid TSL.
+  function wearTerms() {
+    const mould = mouldV
+    const vPbr = vPbrV
+    const crust = crustV
+    const planeUV = vec2(mould.x.add(mould.z.mul(0.16)), mould.z.mul(0.72).add(mould.y))
+    const grit = valueNoise(planeUV.mul(154))
+    const relief = fb3(planeUV.mul(38))
+    const seam = float(1).sub(smoothstep(0.001, 0.0055, abs(mould.x)))
+    const channel = planeUV.x.add(float(0.005).mul(sin(planeUV.y.mul(7))))
+    const row = floor(channel.mul(84))
+    const dx = fract(channel.mul(84)).sub(hash12(vec2(row, 33)))
+    const score = exp(dx.mul(dx).mul(-89)).sub(
+      float(0.44).mul(exp(abs(abs(dx).sub(0.169)).mul(abs(abs(dx).sub(0.169))).mul(-121))),
+    )
+    const groove = score.mul(smoothstep(0.38, 0.67, valueNoise(vec2(row, planeUV.y.mul(3)))))
+    const scuff = smoothstep(0.6, 0.84, relief.mul(0.73).add(grit.mul(0.27))).mul(wear)
+    const metal = max(step(0.5, vPbr.y), max(vPbr.z.negate(), 0))
+    const nick = groove.mul(metal)
+    const skin = max(vPbr.z, 0)
+    const upness = clamp(transformDirection(normalView, cameraViewMatrix).y, 0, 1)
+    const load = smoothstep(0.25, 0.91, relief.mul(0.76).add(grit.mul(0.24)))
+      .mul(max(crust, frostLoad))
+      .mul(float(0.31).add(upness.mul(0.87)).add(metal.mul(0.32)))
+    const frozen = smoothstep(0.23, 0.57, load)
+    return { grit, seam, nick, scuff, skin, load, frozen, metal }
   }
+
+  material.colorNode = Fn(() => {
+    const vPbr = vPbrV
+    const mould = mouldV
+    const base = vertexColor().rgb.toVar()
+    base.assign(base.mul(mix(deckU, mix(vec3(1), rubber, vPbr.z), step(0, vPbr.z))))
+    If(vPbr.z.greaterThan(0.5), () => {
+      const line = mould.y.sub(mould.x.mul(0.34))
+      If(pattern.greaterThan(1.5), () => {
+        If(line.lessThan(0.87), () => {
+          base.assign(vec3(0.007, 0.018, 0.055))
+        })
+        If(and(line.greaterThanEqual(0.87), line.lessThan(0.92)), () => {
+          base.assign(vec3(0.96, 0.91, 0.82))
+        })
+      }).ElseIf(and(pattern.greaterThan(0.5), and(line.greaterThan(0.28), mod(line, 0.245).lessThan(0.051))), () => {
+        base.assign(vec3(0.98, 0.93, 0.82))
+      })
+    })
+    const w = wearTerms()
+    base.mulAssign(float(1).sub(w.nick.mul(0.46)).add(w.skin.mul(w.seam.mul(0.13).add(float(0.09).mul(w.grit.sub(0.5))))))
+    base.assign(mix(base, vec3(0.65, 0.56, 0.41), w.scuff.mul(0.21).mul(w.skin)))
+    base.assign(mix(base, vec3(0.79, 0.89, 0.98).mul(float(0.8).add(w.grit.mul(0.26))), w.frozen))
+    return base
+  })()
+
+  material.roughnessNode = Fn(() => {
+    const vPbr = vPbrV
+    const w = wearTerms()
+    return clamp(mix(vPbr.x.add(w.nick.mul(0.14)).add(w.scuff.mul(0.2)).sub(w.load.mul(0.13)), float(0.84), w.frozen), 0.085, 1)
+  })()
+
+  material.metalnessNode = Fn(() => {
+    const vPbr = vPbrV
+    const w = wearTerms()
+    return vPbr.y.mul(float(1).sub(w.frozen))
+  })()
+
+  applyToyReflection(material, optics.toySky, optics.trees)
   return material
 }
 
@@ -166,10 +245,10 @@ export function createJumper(sky, terrain) {
   const deck = new T.Color()
   const initialTrees = terrain.obstacles.filter((o) => o[2] === 'pine')
   const optics = {
-    pattern: { value: 0 },
-    wear: { value: 0 },
-    frostLoad: { value: 0 },
-    packedSnow: { value: new T.Vector4(0, 0, 0, 0) },
+    pattern: uniform(0),
+    wear: uniform(0),
+    frostLoad: uniform(0),
+    packedSnow: uniform(new T.Vector4(0, 0, 0, 0)),
     toySky: sky.toySky,
   }
   if (terrain.endless || initialTrees.length)
@@ -178,11 +257,11 @@ export function createJumper(sky, terrain) {
   const coatings = new WeakMap()
   function coating(source) {
     if (!coatings.has(source)) {
-      const material = source.clone()
+      const material = new T.MeshStandardNodeMaterial()
+      material.copy(source)
       const [roughness, metalness] = toyFinish('', source)
       Object.assign(material, { roughness, metalness })
-      material.customProgramCacheKey = () => (optics.trees ? 'toy-coating-trees' : 'toy-coating')
-      material.onBeforeCompile = (shader) => reflectToy(shader, sky.toySky, optics.trees)
+      applyToyReflection(material, sky.toySky, optics.trees)
       coatings.set(source, material)
     }
     const material = coatings.get(source)

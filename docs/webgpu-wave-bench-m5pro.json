@@ -1,0 +1,44 @@
+{
+  "when": "2026-12-18T17:49:44.566Z",
+  "host": "Apple M5 Pro",
+  "hostInfo": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+    "platform": "MacIntel",
+    "hardwareConcurrency": 18,
+    "webgpu": true,
+    "adapter": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "device": "",
+      "description": ""
+    },
+    "isFallbackAdapter": null
+  },
+  "methodology": {
+    "groups": 12,
+    "stepsPerGroup": 36,
+    "note": "Medians across groups. CPU includes packing. GPU batched is compute+pack without explicit queue sync between groups; synchronized drains the queue after each group."
+  },
+  "hasGpu": true,
+  "backend": "webgpu",
+  "qualities": {
+    "low": {
+      "cells": 22382,
+      "cpuMedianMs": 0.07777777810891469,
+      "gpuBatchedMedianMs": 0.005555555638339784,
+      "gpuSynchronizedMedianMs": 0.09166666699780358
+    },
+    "medium": {
+      "cells": 39442,
+      "cpuMedianMs": 0.16666666666666666,
+      "gpuBatchedMedianMs": 0.005555555638339784,
+      "gpuSynchronizedMedianMs": 0.08888888897167312
+    },
+    "high": {
+      "cells": 61903,
+      "cpuMedianMs": 0.2611111112766796,
+      "gpuBatchedMedianMs": 0.005555555638339784,
+      "gpuSynchronizedMedianMs": 0.09722222222222222
+    }
+  }
+}

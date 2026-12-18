@@ -1,4 +1,27 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  If,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  uniform,
+  attribute,
+  varying,
+  positionLocal,
+  modelViewMatrix,
+  mix,
+  abs,
+  sin,
+  max,
+  min,
+  clamp,
+  smoothstep,
+  pow,
+  length,
+  select,
+} from 'three/tsl'
 import { roofLine } from './bridge.js'
 import { rng } from '../alpine.js'
 
@@ -67,7 +90,6 @@ export function gladeProps(root, course, box, mobile, breakable, timber) {
         const x = g.x + dir * g.halfWidth,
           y = dir < 0 ? a : b
         if (row === 0 || row === 3) {
-          // Ribbon markers low on the trunk, visible under the low boughs.
           const offset = y - course.height(x, s + 1.2)
           const part = breakable(x, s + 1.2, .825, 2.72 + offset, 0, 1.04 + offset)
           part(box(0x6d4534, x, y + 1.88, s - 0.6, 0.32, 0.39, 1.2))
@@ -85,71 +107,71 @@ export function gladeProps(root, course, box, mobile, breakable, timber) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
     geo.setAttribute('seed', new T.Float32BufferAttribute(seeds, 4))
-    const ages = new Float32Array(4)
-    const material = new T.ShaderMaterial({
+    const ages = [uniform(2), uniform(2), uniform(2), uniform(2)]
+    const clock = uniform(0)
+    const seedAttr = attribute('seed', 'vec4')
+    const tintV = varying(vec4(), 'gladeTint')
+    const lampV = varying(float(), 'gladeLamp')
+    const sizeV = varying(float(), 'gladeSize')
+
+    const material = new T.PointsNodeMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { ages: { value: ages }, clock: { value: 0 } },
-      vertexShader: `
-        attribute vec4 seed;
-        uniform float ages[4], clock;
-        varying vec4 tint;
-        varying float lamp;
-        void main() {
-          float age = ages[int(seed.x)];
-          vec3 p = position;
-          float size;
-          lamp = float(abs(seed.y) < 1.5);
-          if (lamp > .5) {
-            float wave = 1.-smoothstep(.02,.29,abs(age+.14));
-            float glow = .87+.13*sin(clock*3.+seed.z*6.) + .8*wave;
-            vec3 base = mix(vec3(1.,.52,.12),vec3(.08,.98,.88),seed.y);
-            tint = vec4(mix(base,vec3(1.,.84,.37),wave)*glow,1.);
-            size = 1.17*glow;
-          } else {
-            float t = age + .22 - seed.w*.17;
-            float opacity = smoothstep(0.,.07,t)*(1.-smoothstep(.34,.76,t));
-            p.x -= seed.y * t * (.5+seed.z);
-            p.y += t*(1.8*seed.z-6.*t);
-            p.z -= t*(1.+4.*seed.w);
-            tint = vec4(vec3(.89,.96,1.), opacity*.82);
-            size = (.044 + seed.z*seed.z*.19)*opacity;
-          }
-          gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.);
-          gl_PointSize = clamp(500.*size/max(.5,gl_Position.w),1.,lamp>.5 ? 116. : 18.);
-        }`,
-      fragmentShader: `
-        varying vec4 tint;
-        varying float lamp;
-        void main(){
-          float d = length(gl_PointCoord-.5)*2.;
-          if(d>1.) discard;
-          float core = 1.-smoothstep(.12,.26,d);
-          float halo = pow(1.-d,2.);
-          float alpha = mix(1.-smoothstep(.25,1.,d),.64*halo+.8*core,lamp);
-          gl_FragColor = vec4(tint.rgb + lamp*core*vec3(.78,.56,.28),min(1.,tint.a*alpha));
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
+      sizeAttenuation: true,
     })
+    material.positionNode = Fn(() => {
+      const row = seedAttr.x
+      const age = float(2).toVar()
+      If(row.lessThan(0.5), () => age.assign(ages[0]))
+      If(row.greaterThanEqual(0.5).and(row.lessThan(1.5)), () => age.assign(ages[1]))
+      If(row.greaterThanEqual(1.5).and(row.lessThan(2.5)), () => age.assign(ages[2]))
+      If(row.greaterThanEqual(2.5), () => age.assign(ages[3]))
+      const p = positionLocal.toVar()
+      lampV.assign(select(abs(seedAttr.y).lessThan(1.5), float(1), float(0)))
+      If(lampV.greaterThan(0.5), () => {
+        const wave = float(1).sub(smoothstep(0.02, 0.29, abs(age.add(0.14))))
+        const glow = float(0.87).add(float(0.13).mul(sin(clock.mul(3).add(seedAttr.z.mul(6))))).add(float(0.8).mul(wave))
+        const base = mix(vec3(1, 0.52, 0.12), vec3(0.08, 0.98, 0.88), seedAttr.y)
+        tintV.assign(vec4(mix(base, vec3(1, 0.84, 0.37), wave).mul(glow), 1))
+        sizeV.assign(float(1.17).mul(glow))
+      }).Else(() => {
+        const t = age.add(0.22).sub(seedAttr.w.mul(0.17))
+        const opacity = smoothstep(0, 0.07, t).mul(float(1).sub(smoothstep(0.34, 0.76, t)))
+        p.x.subAssign(seedAttr.y.mul(t).mul(float(0.5).add(seedAttr.z)))
+        p.y.addAssign(t.mul(float(1.8).mul(seedAttr.z).sub(float(6).mul(t))))
+        p.z.subAssign(t.mul(float(1).add(float(4).mul(seedAttr.w))))
+        tintV.assign(vec4(vec3(0.89, 0.96, 1), opacity.mul(0.82)))
+        sizeV.assign(float(0.044).add(seedAttr.z.mul(seedAttr.z).mul(0.19)).mul(opacity))
+      })
+      return p
+    })()
+    material.sizeNode = Fn(() => {
+      const mv = modelViewMatrix.mul(vec4(positionLocal, 1))
+      const maxSize = select(lampV.greaterThan(0.5), float(116), float(18))
+      return clamp(float(500).mul(sizeV).div(max(0.5, mv.w)), 1, maxSize)
+    })()
+    material.colorNode = Fn(() => tintV.rgb)()
+    material.opacityNode = Fn(() => {
+      // gap: gl_PointCoord core/halo shaping
+      return min(1, tintV.a.mul(select(lampV.greaterThan(0.5), float(0.85), float(0.7))))
+    })()
+
     const lights = new T.Points(geo, material)
     root.add(lights)
-    return { g, lights, ages }
+    return { g, lights, ages, clock }
   })
   return (s, seconds, riders) => {
-    for (const { g, lights, ages } of groves) {
+    for (const { g, lights, ages, clock } of groves) {
       lights.visible = s > g.start - 45 && s < g.exit + 42
       if (!lights.visible) continue
-      lights.material.uniforms.clock.value = still ? 0 : seconds
-      ages.fill(2)
+      clock.value = still ? 0 : seconds
+      for (const a of ages) a.value = 2
       if (still) continue
-      // Evaluate directly from race positions so spectator views, replays
-      // and both halves of split screen can draw in any order.
       for (const r of riders) {
         if (r.dnf || r.fall || r.v < 8 || Math.abs(r.x - g.x) > 5) continue
         for (let i = 0; i < 4; i++) {
           const elapsed = (r.s - g.entry - 8 * i) / r.v
-          if (Math.abs(elapsed) < Math.abs(ages[i])) ages[i] = elapsed
+          if (Math.abs(elapsed) < Math.abs(ages[i].value)) ages[i].value = elapsed
         }
       }
     }

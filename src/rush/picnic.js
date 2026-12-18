@@ -1,6 +1,7 @@
 import { hikers } from './banks.js'
 import { glovePose } from './spill.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import { Fn, vec3, max, dot, transformDirection, normalView, cameraViewMatrix, vertexColor } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
@@ -21,21 +22,13 @@ export function createPicnic(root, picnic) {
   scene.scale.x = side
   root.add(scene)
 
-  const wool = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 })
+  const wool = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.78 })
   // Snow bounce from the open piste keeps faces legible on the backlit bank.
-  // Reuse the existing material without adding a light to the whole mountain.
-  wool.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <lights_fragment_end>',
-      `
-      #include <lights_fragment_end>
-      vec3 nSnow = transformDirectionByInverseViewMatrix(normal, viewMatrix);
-      float bounce = max(0., dot(nSnow, vec3(${-side * 0.71}, -0.23, 0.665)));
-      reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.39,.44,.53) * bounce;
-    `,
-    )
-  }
-  wool.customProgramCacheKey = () => 'picnic-snow-' + side
+  wool.emissiveNode = Fn(() => {
+    const nSnow = transformDirection(normalView, cameraViewMatrix)
+    const bounce = max(0, dot(nSnow, vec3(-side * 0.71, -0.23, 0.665)))
+    return vertexColor().rgb.mul(vec3(0.39, 0.44, 0.53)).mul(bounce).mul(0.55)
+  })()
   const sphere = new T.SphereGeometry(1, 12, 8)
   const cylinder = new T.CylinderGeometry(1, 1, 1, 16)
   const cube = new T.BoxGeometry()

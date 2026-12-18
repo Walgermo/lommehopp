@@ -1,5 +1,5 @@
 import { cabinX } from './crossing.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 const { smoothstep, clamp } = T.MathUtils

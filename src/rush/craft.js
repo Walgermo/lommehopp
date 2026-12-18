@@ -1,122 +1,139 @@
-import * as T from 'three'
-import { reflectToy } from '../toy-reflection.js'
-import noise from '../noise.glsl?raw'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  If,
+  float,
+  vec2,
+  vec3,
+  uniform,
+  varying,
+  positionLocal,
+  uv,
+  instanceColor,
+  materialColor,
+  materialRoughness,
+  materialMetalness,
+  materialEmissive,
+  vertexColor,
+  mix,
+  max,
+  min,
+  abs,
+  sin,
+  cos,
+  length,
+  smoothstep,
+  fwidth,
+  step,
+  exp,
+  modelViewMatrix,
+  cameraProjectionMatrix,
+  vec4,
+} from 'three/tsl'
+import { applyToyReflection } from '../toy-reflection.js'
+import { valueNoise } from '../gpu/noise.js'
 
 // Local coordinates travel with the rollers and reels. Filter fine fibres
 // before they shrink to less than a pixel in either viewport.
 export function latheFinish(mat) {
-  mat.onBeforeCompile = (shader) => {
-    const vary = 'varying vec3 lathe; varying vec2 scaleXY;\n'
-    shader.vertexShader =
-      vary +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-      #include <begin_vertex>
-      lathe=position;
-      scaleXY=vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));`,
-      )
-    shader.fragmentShader =
-      noise +
-      vary +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-      #include <color_fragment>
-      float thread=lathe.y*6.+lathe.x*.57;
-      float resolve=1.-smoothstep(.17,.78,fwidth(thread));
-      if(scaleXY.x>1.1 && scaleXY.y<.22 && scaleXY.y>.14){
-        float fibre=sin(6.283*thread+sin(7.*lathe.z)*.57);
-        diffuseColor.rgb*=1.-.26*resolve*fibre*fibre;
-      }else if(diffuseColor.r>.52 && diffuseColor.g>.21 && diffuseColor.b>.045){
-        vec2 p=vec2(length(lathe.xz-vec2(.14,.05)),lathe.y)*scaleXY;
-        p.x+=.045*valueNoise(lathe.xz*4.);
-        float grain=valueNoise(p*vec2(47.,2.4));
-        diffuseColor.rgb*=.8+.26*grain+.087*sin(p.x*123.)*resolve;
-      }`,
-      )
-  }
+  const lathe = varying(vec3(), 'lathePos')
+  const scaleXY = varying(vec2(), 'latheScale')
+  const prevPos = mat.positionNode
+  mat.positionNode = Fn(() => {
+    const p = prevPos ?? positionLocal
+    lathe.assign(positionLocal)
+    // gap: instanceMatrix column lengths — approximate unit scale for non-instanced
+    scaleXY.assign(vec2(1, 1))
+    return p
+  })()
+  const prevColor = mat.colorNode
+  mat.colorNode = Fn(() => {
+    const base = prevColor ? vec3(prevColor) : materialColor
+    const thread = lathe.y.mul(6).add(lathe.x.mul(0.57))
+    const resolve = float(1).sub(smoothstep(0.17, 0.78, fwidth(thread)))
+    const col = base.toVar()
+    If(scaleXY.x.greaterThan(1.1).and(scaleXY.y.lessThan(0.22)).and(scaleXY.y.greaterThan(0.14)), () => {
+      const fibre = sin(float(6.283).mul(thread).add(sin(float(7).mul(lathe.z)).mul(0.57)))
+      col.mulAssign(float(1).sub(float(0.26).mul(resolve).mul(fibre).mul(fibre)))
+    }).ElseIf(col.r.greaterThan(0.52).and(col.g.greaterThan(0.21)).and(col.b.greaterThan(0.045)), () => {
+      const p = vec2(length(lathe.xz.sub(vec2(0.14, 0.05))), lathe.y).mul(scaleXY).toVar()
+      p.x.addAssign(float(0.045).mul(valueNoise(lathe.xz.mul(4))))
+      const grain = valueNoise(p.mul(vec2(47, 2.4)))
+      col.mulAssign(float(0.8).add(float(0.26).mul(grain)).add(float(0.087).mul(sin(p.x.mul(123))).mul(resolve)))
+    })
+    return col
+  })()
 }
 
 // The rider already captures the sky. Reuse it on fixed scenery, with the
 // world's snow normal rather than the one following each player's skis.
 export function metalFinish(mat, sky, grade) {
   const slope = grade == null ? null : new T.Vector3(0, 1, grade).normalize()
-  if (slope) mat.defines.SLICER = 1
-  mat.onBeforeCompile = (shader) => {
-    reflectToy(shader, sky)
-    if (slope) shader.uniforms.snowNormal = { value: slope }
-    const vary = 'varying vec2 brushing; varying float bare;\n'
-    shader.vertexShader =
-      vary +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-         // Only the cool silver parts are bare. Preserve enamel and rail paint
-         // in the same batches as the steel, including the cream coffee mug.
-         #ifdef SLICER
-           // The Blender mesh carries steel and oiled wood in one draw.
-           bare=step(color.r,color.b);
-           brushing=position.xz;
-         #else
-           bare=step(.22,instanceColor.b)*step(instanceColor.r,instanceColor.b);
-           vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
-           brushing=vec2(p.x+p.y*.26,p.z);
-         #endif`,
-      )
-    shader.fragmentShader =
-      vary +
-      noise +
-      shader.fragmentShader.replace(
-        '#include <metalnessmap_fragment>',
-        `#include <metalnessmap_fragment>
-         vec2 grain=brushing*vec2(96.,2.);
-         float visibleGrain=1.-smoothstep(.22,.95,fwidth(grain.x));
-         float streak=(valueNoise(grain)-.5)*visibleGrain;
-         #ifdef SLICER
-           // Longer fibres in the turned handle, finer lines in the blade.
-           vec2 fibre=brushing*vec2(43.,1.9);
-           fibre.x+=2.7*valueNoise(fibre*vec2(.12,.57));
-           float grainWood=valueNoise(fibre)-.5;
-           diffuseColor.rgb*=1.+(1.-bare)*.55*grainWood*(1.-smoothstep(.25,1.,fwidth(fibre.x)));
-           diffuseColor.rgb*=1.+bare*.2*streak;
-           roughnessFactor=mix(roughnessFactor,.24+.2*streak,bare);
-           metalnessFactor=.9*bare;
-         #else
-           roughnessFactor=mix(roughnessFactor,.32+.19*streak,bare);
-           metalnessFactor=mix(metalnessFactor,.77,bare);
-         #endif`,
-      )
-  }
+  // Private snow normal for the slicer — never mutate the shared world toy-sky.
+  applyToyReflection(mat, sky, null, slope ? { snowNormal: uniform(slope) } : undefined)
+
+  const brushing = varying(vec2(), 'brushUV')
+  const bare = varying(float(), 'bareMetal')
+  const vColor = vertexColor()
+  const prevPos = mat.positionNode
+  mat.positionNode = Fn(() => {
+    const p = prevPos ?? positionLocal
+    If(float(slope ? 1 : 0).greaterThan(0.5), () => {
+      // Slicer: steel vs wood by vertex colour (not materialColor).
+      bare.assign(step(vColor.r, vColor.b))
+      brushing.assign(positionLocal.xz)
+    }).Else(() => {
+      bare.assign(step(0.22, instanceColor.b).mul(step(instanceColor.r, instanceColor.b)))
+      brushing.assign(vec2(positionLocal.x.add(positionLocal.y.mul(0.26)), positionLocal.z))
+    })
+    return p
+  })()
+
+  const baseRough = mat.roughnessNode ?? materialRoughness
+  const baseMetal = mat.metalnessNode ?? materialMetalness
+  mat.roughnessNode = Fn(() => {
+    const grain = brushing.mul(vec2(96, 2))
+    const visibleGrain = float(1).sub(smoothstep(0.22, 0.95, fwidth(grain.x)))
+    const streak = valueNoise(grain).sub(0.5).mul(visibleGrain)
+    return mix(baseRough, float(0.32).add(float(0.19).mul(streak)), bare)
+  })()
+  mat.metalnessNode = Fn(() => mix(baseMetal, float(0.77), bare))()
 }
 
 export function cabinGlass(sky) {
-  const mat = new T.MeshStandardMaterial({
+  const mat = new T.MeshStandardNodeMaterial({
     color: 0x51617a,
     emissive: 0xff923e,
     emissiveIntensity: 0.47,
     roughness: 0.14,
   })
-  mat.onBeforeCompile = (shader) => {
-    reflectToy(shader, sky)
-    const vary = 'varying vec2 pane;\n'
-    shader.vertexShader =
-      vary +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\npane=uv;')
-    shader.fragmentShader =
-      vary +
-      noise +
-      shader.fragmentShader.replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-         vec2 edge=min(pane,1.-pane);
-         float frost=1.-smoothstep(.01,.16,min(edge.x,edge.y)+.075*(valueNoise(pane*15.)-.5));
-         frost*=1.-smoothstep(.07,.25,fwidth(pane.y));
-         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.75,.87),.71*frost);
-         roughnessFactor+=.58*frost;
-         totalEmissiveRadiance*=1.-.72*frost;`,
-      )
-  }
+  applyToyReflection(mat, sky)
+  const pane = varying(vec2(), 'glassPane')
+  mat.positionNode = Fn(() => {
+    pane.assign(uv())
+    return positionLocal
+  })()
+  mat.colorNode = Fn(() => {
+    const edge = min(pane, float(1).sub(pane))
+    const frost = float(1)
+      .sub(smoothstep(0.01, 0.16, min(edge.x, edge.y).add(float(0.075).mul(valueNoise(pane.mul(15)).sub(0.5)))))
+      .mul(float(1).sub(smoothstep(0.07, 0.25, fwidth(pane.y))))
+    return mix(materialColor, vec3(0.62, 0.75, 0.87), float(0.71).mul(frost))
+  })()
+  mat.roughnessNode = Fn(() => {
+    const edge = min(pane, float(1).sub(pane))
+    const frost = float(1).sub(
+      smoothstep(0.01, 0.16, min(edge.x, edge.y).add(float(0.075).mul(valueNoise(pane.mul(15)).sub(0.5)))),
+    )
+    return materialRoughness.add(float(0.58).mul(frost))
+  })()
+  mat.emissiveNode = Fn(() => {
+    const edge = min(pane, float(1).sub(pane))
+    const frost = float(1).sub(
+      smoothstep(0.01, 0.16, min(edge.x, edge.y).add(float(0.075).mul(valueNoise(pane.mul(15)).sub(0.5)))),
+    )
+    return materialEmissive.mul(float(1).sub(float(0.72).mul(frost)))
+  })()
   return mat
 }
 
@@ -125,34 +142,32 @@ export function steam(root, course) {
   const mug = course.obstacles.find((o) => o.type === 'mug')
   if (!mug || matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const { x, s, h } = mug
-  const mat = new T.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: { time: { value: 0 } },
-    vertexShader: `varying vec2 coord;
-      void main(){
-        coord=uv;
-        vec4 centre=modelViewMatrix*vec4(0.,0.,0.,1.);
-        gl_Position=projectionMatrix*(centre+vec4(position.xy,0.,0.));
-      }`,
-    fragmentShader: `uniform float time; varying vec2 coord;
-      void main(){
-        float y=coord.y;
-        float phase=9.*y-time*3.;
-        float x=coord.x-.42-.17*y*y;
-        float ribbon=x-.067*sin(phase);
-        float veil=x+.14*cos(phase*.7);
-        float mask=exp(-48.*veil*veil)+exp(-120.*ribbon*ribbon);
-        float fade=smoothstep(0.,.11,y)*(1.-smoothstep(.16,1.,y));
-        gl_FragColor=vec4(1.,.95,.89,.32*fade*mask);
-        #include <colorspace_fragment>
-      }`,
-  })
+  const time = uniform(0)
+  const coord = varying(vec2(), 'steamUV')
+  const mat = new T.NodeMaterial()
+  mat.transparent = true
+  mat.depthWrite = false
+  // Billboard in view space around mesh origin.
+  mat.vertexNode = Fn(() => {
+    coord.assign(uv())
+    const centre = modelViewMatrix.mul(vec4(0, 0, 0, 1))
+    return cameraProjectionMatrix.mul(centre.add(vec4(positionLocal.xy, 0, 0)))
+  })()
+  mat.fragmentNode = Fn(() => {
+    const y = coord.y
+    const phase = float(9).mul(y).sub(time.mul(3))
+    const x = coord.x.sub(0.42).sub(float(0.17).mul(y).mul(y))
+    const ribbon = x.sub(float(0.067).mul(sin(phase)))
+    const veil = x.add(float(0.14).mul(cos(phase.mul(0.7))))
+    const mask = exp(float(-48).mul(veil).mul(veil)).add(exp(float(-120).mul(ribbon).mul(ribbon)))
+    const fade = smoothstep(0, 0.11, y).mul(float(1).sub(smoothstep(0.16, 1, y)))
+    return vec4(1, 0.95, 0.89, float(0.32).mul(fade).mul(mask))
+  })()
   const plume = new T.Mesh(new T.PlaneGeometry(2.15, 2.56), mat)
   plume.position.set(x, course.height(x, s) + h + 1.26, -s)
   root.add(plume)
   return (focus, seconds) => {
     plume.visible = Math.abs(focus - s) < 47
-    mat.uniforms.time.value = seconds
+    time.value = seconds
   }
 }

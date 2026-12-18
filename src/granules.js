@@ -1,5 +1,5 @@
 import { surface } from './contact.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
 // Larger crumbs share the emitter with the spray, but have a separate
 // ballistic phase, an inelastic bounce and a damped roll on the actual bed.
 export function granules(scene, terrain, quality) {

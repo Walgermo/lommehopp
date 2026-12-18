@@ -1,0 +1,581 @@
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  If,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  mat2,
+  attribute,
+  texture,
+  textureSize,
+  textureLevel,
+  positionLocal,
+  normalLocal,
+  cameraPosition,
+  varying,
+  dFdx,
+  dFdy,
+  fwidth,
+  normalize,
+  length,
+  cross,
+  mix,
+  max,
+  min,
+  abs,
+  clamp,
+  smoothstep,
+  exp,
+  pow,
+  sin,
+  cos,
+  atan,
+  acos,
+  asin,
+  floor,
+  fract,
+  sign,
+  select,
+  dot,
+  sqrt,
+  Loop,
+  int,
+  and,
+  mod,
+  log2,
+  all,
+  lessThan,
+  greaterThanEqual,
+  vertexColor,
+} from 'three/tsl'
+import {
+  hash12,
+  valueNoise,
+  valueNoiseD,
+  fb,
+  fb3,
+  ridge,
+  phaseHG,
+  sunDisk,
+  heightFog,
+  airColor,
+  skyGrade,
+  valleyMist,
+} from './gpu/noise.js'
+
+/**
+ * Horizon / piste NodeMaterials for WebGPURenderer.
+ * Replaces ShaderMaterial + MeshLambertMaterial.onBeforeCompile in alpine.js.
+ */
+
+function skyDomeFragment(sky, seconds) {
+  // sky.scatterMap is already a TSL texture() node from makeSky.
+  const scatterMap = sky.scatterMap
+  return Fn(() => {
+    const p = positionLocal
+    const d = normalize(p)
+    const px = max(length(dFdx(d)), length(dFdy(d)))
+    const daylight = sky.daylight
+    const night = sky.night
+    const weather = sky.weather
+    const solar = sky.solar
+    const lunar = sky.lunar
+    const radii = sky.radii
+
+    const headingDot = clamp(
+      dot(normalize(vec2(d.x, d.z)), normalize(vec2(daylight.x, daylight.z))),
+      -1,
+      1,
+    )
+    const theta = acos(headingDot)
+    const mu = clamp(dot(d, daylight), -1, 1)
+    const point = vec2(theta.div(Math.PI), sqrt(max(0, d.y)))
+    const enc = scatterMap.sample(point).rgb
+    const energy = enc.mul(enc).div(max(vec3(0.001), float(1).sub(enc.mul(enc))))
+
+    const uvCloud = d.xz.div(max(d.y.add(0.145), 0.01)).add(vec2(seconds.mul(-0.0031), 0))
+    const f = fb(uvCloud.mul(vec2(1.19, 3.63)).add(fb3(uvCloud.mul(2.11)).mul(0.67)))
+    const wisps = smoothstep(0.5, 0.86, f).mul(smoothstep(-0.04, 0.13, d.y))
+
+    const c = vec3(0).toVar()
+    If(night.lessThan(0.5), () => {
+      const exposed = energy.mul(vec3(0.74, 1.01, 1.66)).add(vec3(0.008, 0.036, 0.085))
+      c.assign(exposed.div(float(1).add(exposed)))
+      c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
+      c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
+      c.assign(skyGrade(c, d, f, weather))
+      c.addAssign(
+        float(1)
+          .sub(weather.x)
+          .mul(vec3(1, 0.758, 0.41))
+          .mul(
+            phaseHG(mu, float(0.8))
+              .mul(0.005)
+              .add(phaseHG(mu, float(0.955)).mul(0.00043))
+              .add(phaseHG(mu, float(0.985)).mul(0.00018)),
+          ),
+      )
+      c.addAssign(
+        pow(float(1).sub(weather.x), 3)
+          .mul(vec3(25, 22, 18))
+          .mul(sunDisk(d, solar, radii.x, px))
+          .mul(float(1).sub(wisps.mul(0.82))),
+      )
+    }).Else(() => {
+      c.assign(vec3(0.0018, 0.004, 0.014).add(vec3(0.024, 0.073, 0.194).mul(float(1).sub(exp(energy.mul(-0.61))))))
+      c.addAssign(vec3(0.008, 0.023, 0.042).mul(exp(max(0, d.y).mul(-8))))
+      const sp = d.xz.div(float(1).add(d.y)).mul(310)
+      const star = hash12(sp)
+      const blur = max(0.1, px.mul(146))
+      const q = fract(sp).sub(0.5)
+      c.addAssign(
+        smoothstep(0.971, 0.999, star)
+          .mul(exp(dot(q, q).negate().div(blur.mul(blur).mul(0.39))))
+          .mul(float(1).sub(wisps))
+          .mul(smoothstep(0.02, 0.19, d.y))
+          .mul(vec3(0.63, 0.78, 1))
+          .mul(min(1, float(0.185).div(blur))),
+      )
+      c.assign(mix(c, vec3(0.057, 0.102, 0.192), wisps.mul(0.47)))
+      // Aurora curtain (folded sheets)
+      const curtain = vec3(0).toVar()
+      const ax = atan(d.x, d.z.negate())
+      Loop({ start: int(0), end: int(2), type: 'int', condition: '<' }, ({ i }) => {
+        const a = ax.mul(2.7).add(float(i).mul(0.54))
+        const bend = float(0.48)
+          .mul(sin(a.mul(2.9).add(float(0.52).mul(sin(seconds.mul(0.36))))))
+          .add(float(0.18).mul(sin(a.mul(6).sub(seconds.mul(0.2)))))
+        const h = d.y
+          .sub(0.131)
+          .sub(bend.mul(0.068))
+          .sub(float(i).mul(0.046))
+          .mul(float(7).add(float(1.6).mul(sin(a))))
+        const striae = float(0.5).add(
+          float(0.5).mul(
+            sin(
+              a
+                .mul(54)
+                .add(float(3.4).mul(valueNoise(vec2(a.mul(9), seconds.mul(0.22).add(h.mul(0.55))))))
+                .add(float(5).mul(sin(a.mul(6.3))))
+                .add(seconds),
+            ),
+          ),
+        )
+        const band = smoothstep(-0.05, 0.08, h).mul(exp(float(-3.4).mul(max(h, 0))))
+        curtain.addAssign(
+          mix(vec3(0.018, 0.29, 0.19), vec3(0.216, 0.055, 0.22), smoothstep(0.26, 0.8, h))
+            .mul(band)
+            .mul(float(0.27).add(float(0.73).mul(striae).mul(striae)))
+            .mul(float(1).sub(float(i).mul(0.53)))
+            .mul(float(0.6).add(float(0.4).mul(cos(a.mul(3))))),
+        )
+      })
+      c.addAssign(curtain.mul(float(1).sub(wisps.mul(0.7))))
+      const dist = length(d.sub(lunar))
+      const uAxis = normalize(cross(lunar, vec3(0, 1, 0)))
+      const vAxis = cross(uAxis, lunar)
+      const xy = vec2(dot(d, uAxis), dot(d, vAxis)).div(radii.y)
+      const incident = vec3(dot(solar, uAxis), dot(solar, vAxis), dot(solar, lunar).negate())
+      const disk = float(1).sub(smoothstep(radii.y.sub(px.mul(0.69)), radii.y.add(px.mul(0.69)), dist))
+      const r2 = dot(xy, xy)
+      const moonN = vec3(xy, sqrt(max(float(1).sub(r2), 0)))
+      const phase = max(dot(moonN, incident), 0)
+      const rock = float(0.79).add(fb3(xy.mul(3.7)).mul(0.47))
+      c.addAssign(vec3(0.49, 0.68, 1).mul(exp(dist.mul(-95)).mul(0.37).add(exp(dist.mul(-17)).mul(0.104))))
+      c.assign(
+        mix(
+          c,
+          vec3(0.056, 0.072, 0.11).add(vec3(2.96, 2.87, 2.6).mul(sqrt(phase)).mul(rock)),
+          disk.mul(float(1).sub(wisps.mul(0.56))).mul(float(1).sub(smoothstep(1, 1.01, r2))),
+        ),
+      )
+    })
+    return vec4(c, 1)
+  })()
+}
+
+function summitFragment(sky, seconds, layer) {
+  return Fn(() => {
+    const p = positionLocal
+    const nv = normalLocal
+    const view = normalize(p)
+    const face = normalize(cross(dFdx(p), dFdy(p)))
+    const normal = normalize(mix(face.mul(sign(face.y)), nv.mul(sign(nv.y)), 0.76))
+    const uv = p.xz.add(vec2(0.41, 1.1).mul(p.y)).mul(0.064)
+    const grit = fb(uv.mul(vec2(0.86, 0.36)))
+    const cut = ridge(uv.mul(0.4).add(grit.mul(0.5)))
+    const bedding = p.y.add(p.x.mul(0.22)).add(p.z.mul(0.11)).add(grit.mul(6))
+    const planes = vec2(float(0.1).mul(p.x.add(p.z)), bedding.mul(0.58))
+    // R rotation
+    const Rp = vec2(planes.x.mul(0.8).add(planes.y.mul(0.6)), planes.x.mul(-0.6).add(planes.y.mul(0.8)))
+    const n = valueNoiseD(Rp.add(cut))
+    const seams = smoothstep(0.22, 0.73, n.x.mul(0.71).add(valueNoise(uv.mul(5)).mul(0.29)))
+    const slope = normal.y
+      .add(grit.sub(0.5).mul(0.58))
+      .add(cut.sub(0.69).mul(0.34))
+      .add(seams.mul(0.17))
+    const snow = smoothstep(0.48, 0.67, slope.add(clamp(p.y.mul(0.00051), -0.19, 0.09)))
+    const nrm = normalize(normal.add(float(0.22).sub(snow.mul(0.13)).mul(vec3(n.y, n.z, n.y.mul(-0.45)))))
+    const beam = dot(nrm, sky.daylight)
+    const side = smoothstep(-0.18, 0.35, beam.add(grit.mul(0.36)).sub(0.16))
+    const skyAmt = clamp(float(0.39).add(nrm.y.mul(0.55)).add(float(0.68).mul(grit.sub(0.47))), 0.21, 1)
+    const stone = mix(vec3(0.06, 0.126, 0.211), vec3(0.572, 0.51, 0.46), float(0.11).add(side.mul(0.63)).add(seams.mul(0.26)))
+    const frost = mix(vec3(0.39, 0.542, 0.746).add(grit.mul(0.12)), vec3(1.08, 1.006, 0.91), side)
+    const col = mix(stone, frost, snow).mul(float(0.78).add(skyAmt.mul(0.22))).toVar()
+    If(layer.greaterThan(1.5), () => {
+      col.assign(
+        mix(
+          vec3(0.037, 0.113, 0.177).mul(float(0.66).add(grit)),
+          frost.mul(0.83),
+          smoothstep(0.67, 0.99, slope).mul(0.77).add(grit.mul(0.19)),
+        ),
+      )
+    })
+    If(sky.night.greaterThan(0.5), () => {
+      col.assign(col.mul(mix(vec3(0.125, 0.186, 0.305), vec3(0.348, 0.499, 0.708), side.mul(0.74))))
+    })
+    const fog = heightFog(view, length(p), float(0.000122), float(0.0061))
+    const inversion = smoothstep(
+      0.03,
+      0.29,
+      view.y.negate().add(float(0.54).sub(fb3(vec2(uv.x.mul(0.15).sub(seconds.mul(0.024)), p.y.mul(0.036)))).mul(0.17)),
+    )
+    col.assign(mix(col, airColor(view, sky.daylight, sky.night), min(0.93, fog.add(inversion.mul(0.36)))))
+    col.assign(col.mul(mix(vec3(1), vec3(1.25, 0.87, 0.81), max(sky.weather.y, 0).mul(side))))
+    col.assign(mix(col, vec3(0.771, 0.829, 0.895), sky.weather.x.mul(float(0.49).add(sky.weather.z.mul(0.46)))))
+    col.assign(col.mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(sky.weather.y.negate(), 0))))
+    return vec4(col, 1)
+  })()
+}
+
+function coastFragment(sky, seconds, strata) {
+  const strataMap = texture(strata)
+  const reliefAttr = attribute('shelter', 'vec2')
+  return Fn(() => {
+    const p = positionLocal
+    const nv = normalLocal
+    const relief = reliefAttr
+    const view = normalize(p)
+    const normal = normalize(nv).mul(sign(nv.y))
+    const wall = vec2(atan(p.x, p.z.negate()), atan(p.y, length(p.xz))).add(2.7)
+    const fold0 = wall.mul(vec2(22, 13))
+    const warp = fb3(fold0.mul(0.39))
+    const fold = fold0.add(vec2(1.5, -0.9).mul(warp.sub(0.5)))
+    const seam = valueNoise(fold)
+    const fault = wall
+      .add(vec2(0.014, 0.007).mul(warp.sub(0.5)))
+      .add(vec2(0.003, -0.002).mul(seam.sub(0.5)))
+    const m1 = mat2(2.7, -3.6, 1.1, 7.4)
+    const m2 = mat2(8, 2.4, -3, 4)
+    const m3 = mat2(6, -3, 1.1, 11)
+    const m4 = mat2(4.6, 1.5, -0.73, 1.5)
+    const shelf = strataMap.sample(m1.mul(fault))
+    const cleft = strataMap.sample(m2.mul(fault))
+    let strataUV = m3.mul(fault)
+    strataUV = vec2(
+      strataUV.x,
+      strataUV.y.add(float(0.24).mul(sin(wall.x.mul(7)))).add(float(0.025).mul(shelf.x.sub(0.5))).add(float(0.056).mul(seam.sub(0.5))),
+    )
+    const beds = strataMap.sample(strataUV)
+    const fine = shelf.x
+    const crag = cleft.x
+    const grit = float(0.17).mul(seam).add(fine.mul(0.32)).add(crag.mul(0.29)).add(beds.x.mul(0.22))
+    const basin = relief.x.sub(0.5)
+    const height = p.y.add(394)
+    const line = smoothstep(8, 298, height.add(basin.mul(118)).add(float(158).mul(warp.sub(0.52))))
+    let hold = normal.y
+      .mul(0.69)
+      .add(line.mul(0.38))
+      .add(basin.mul(0.36))
+      .add(float(0.72).mul(grit.sub(0.48)))
+      .add(normal.x.mul(0.08))
+      .sub(float(0.19).mul(shelf.z.sub(0.5)))
+      .sub(float(0.26).mul(beds.z.sub(0.5)))
+    const chute = strataMap.sample(m4.mul(fault)).x
+    hold = hold.sub(
+      smoothstep(110, 245, height)
+        .mul(float(1).sub(smoothstep(330, 470, height)))
+        .mul(float(0.067).add(float(0.16).mul(smoothstep(0.4, 0.69, chute)))),
+    )
+    let snow = smoothstep(0.61, 0.685, hold).mul(
+      smoothstep(26, 134, height.add(basin.mul(52)).add(float(145).mul(grit.sub(0.48)))),
+    )
+    const cap = float(1)
+      .sub(smoothstep(0.008, 0.054, relief.y.add(float(0.019).mul(warp.sub(0.5)))))
+      .mul(smoothstep(195, 370, height))
+    snow = max(snow, cap)
+    const reliefSlope = shelf.yz.add(cleft.yz).add(beds.yz.mul(0.8)).sub(1.4)
+    const tangent = normalize(vec3(view.z.negate(), 0, view.x))
+    const facets = tangent.mul(reliefSlope.x).add(vec3(0, reliefSlope.y, 0)).mul(float(1.48).sub(snow.mul(1.07)))
+    const n = normalize(normal.add(facets))
+    const sun = smoothstep(-0.08, 0.44, dot(n, sky.daylight).sub(basin.mul(0.52)).add(float(0.12).mul(fine.sub(0.5))))
+    const face = clamp(float(0.5).add(n.y.mul(0.43)).sub(basin.mul(0.37)).add(float(0.39).mul(grit.sub(0.5))), 0.15, 1)
+    const shade = mix(vec3(0.088, 0.154, 0.222), vec3(0.29, 0.37, 0.46), face)
+    let stone = mix(shade, vec3(0.59, 0.55, 0.52), sun.mul(0.59)).mul(float(0.73).add(grit.mul(0.5)))
+    let frost = mix(vec3(0.4, 0.57, 0.78).mul(float(0.81).add(face.mul(0.33))), vec3(1.09, 1.035, 0.96), sun)
+    frost = frost.add(vec3(-0.035, 0.05, 0.09).mul(cap).mul(float(1).sub(sun)))
+    let tree = smoothstep(0.57, 0.82, normal.y.add(grit.mul(0.27))).mul(float(1).sub(line))
+    tree = tree
+      .mul(smoothstep(0.32, 0.63, warp.add(float(0.29).mul(fine.sub(0.5))).add(float(0.35).mul(crag.sub(0.5)))))
+      .mul(smoothstep(1, 13, height))
+    stone = mix(stone, vec3(0.044, 0.097, 0.111).mul(float(0.54).add(crag.mul(0.9))), tree)
+    const col = mix(stone, frost, snow).mul(float(0.86).add(face.mul(0.18))).toVar()
+    const ledge = crag.mul(0.34).add(fine.mul(0.24)).add(beds.x.mul(0.26)).add(shelf.w.mul(0.16))
+    const occlusion = smoothstep(0.14, 0.5, beds.x.add(float(0.23).mul(shelf.x.sub(0.5))))
+    col.assign(col.mul(mix(float(0.77).add(occlusion.mul(0.23)), float(1), snow.mul(0.9))))
+    col.assign(col.mul(float(1).add(float(1.04).sub(snow.mul(0.68)).mul(ledge.sub(0.48)))))
+    col.assign(col.mul(float(0.69).add(float(0.31).mul(smoothstep(0, 18, height)))))
+    col.assign(col.mul(mix(vec3(1), vec3(1.26, 0.79, 0.66), max(sky.weather.y, 0).mul(sun))))
+    If(sky.night.greaterThan(0.5), () => {
+      col.assign(col.mul(mix(vec3(0.12, 0.19, 0.34), vec3(0.36, 0.51, 0.75), sun)))
+    })
+    const fog = heightFog(view, length(p), float(0.000149), float(0.0028))
+    col.assign(mix(col, airColor(view, sky.daylight, sky.night), min(0.94, fog.add(0.014))))
+    col.assign(valleyMist(col, p, seconds, sky.weather, sky.night))
+    col.assign(mix(col, vec3(0.771, 0.829, 0.895), sky.weather.x.mul(float(0.49).add(sky.weather.z.mul(0.46)))))
+    col.assign(col.mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(sky.weather.y.negate(), 0))))
+    return vec4(col, 1)
+  })()
+}
+
+function fjordFragment(sky, seconds, mirrored) {
+  const mirrorMap = texture(mirrored)
+  return Fn(() => {
+    const p = positionLocal
+    const ray = normalize(p)
+    // textureSize returns uvec2 — cast to float before arithmetic with literals.
+    const size = vec2(textureSize(mirrorMap, 0))
+    const az = (r, width) => {
+      const a = atan(r.x, r.z.negate()).div(3.6).add(0.5)
+      return a.mul(width.sub(1)).add(0.5).div(width)
+    }
+    const coast = textureLevel(mirrorMap, vec2(az(ray, size.x), float(0.5).div(size.y)), 0).rg
+    const shore = dot(coast, vec2(256, 1)).mul(255 / 16).sub(length(p.xz))
+    const openWater = select(shore.lessThan(0), float(1), smoothstep(0, 77, shore))
+    const footprint = max(abs(dFdx(p.xz)), abs(dFdy(p.xz)))
+    const gust = valueNoise(p.xz.mul(vec2(0.007, 0.016)).sub(seconds.mul(vec2(0.023, 0.034))))
+    const wind = vec2(0.027, 0.076)
+    const streak = valueNoiseD(p.xz.mul(wind).add(vec2(gust, gust.mul(0.5).sub(seconds.mul(0.083)))))
+    const resolved = float(1).sub(smoothstep(0.25, 0.85, length(footprint.mul(wind))))
+    const chop = vec2(0.071, 0.17)
+    const swell = vec2(0.019, 0.036)
+    let tilt = vec2(0.007, 0.016)
+      .mul(valueNoiseD(p.xz.mul(chop).add(seconds.mul(vec2(0.13, -0.27))).add(gust)).yz)
+      .mul(float(1).sub(smoothstep(0.18, 0.65, length(footprint.mul(chop)))))
+    tilt = tilt.add(
+      vec2(0.006, 0.007)
+        .mul(valueNoiseD(p.xz.mul(swell).add(seconds.mul(vec2(-0.058, 0.086)))).yz)
+        .mul(float(1).sub(smoothstep(0.14, 0.59, length(footprint.mul(swell))))),
+    )
+    tilt = tilt.add(vec2(0.003, 0.007).mul(streak.yz).mul(resolved))
+    tilt = tilt.mul(float(0.6).add(gust.mul(1.35))).mul(float(0.36).add(openWater.mul(0.64)))
+    const normal = normalize(vec3(tilt.x, 1, tilt.y))
+    const r = ray.reflect(normal)
+    const elevation = asin(clamp(r.y, 0, 1))
+    const uv = vec2(az(r, size.x), max(1, elevation.mul(size.y.sub(1)).add(1)).add(0.5).div(size.y))
+    const blur = float(0.006)
+      .add(gust.mul(0.017))
+      .add(float(1).sub(resolved).mul(0.031))
+      .mul(float(0.45).add(openWater.mul(0.55)))
+    const lod = max(0, log2(float(1).add(blur.mul(size.y))))
+    const side = vec2(0, blur)
+    const hit = textureLevel(mirrorMap, uv, lod)
+      .mul(0.5)
+      .add(textureLevel(mirrorMap, uv.sub(side), lod).mul(0.25))
+      .add(textureLevel(mirrorMap, uv.add(side), lod).mul(0.25))
+    const terrain = hit.rgb.div(max(hit.a, 0.001))
+    const xz = terrain.rg.mul(2).sub(1)
+    const face = vec3(xz.x, sqrt(max(0, float(1).sub(dot(xz, xz)))), xz.y)
+    const light = smoothstep(-0.08, 0.44, dot(face, sky.daylight))
+    const rock = mix(vec3(0.12, 0.19, 0.25), vec3(0.46, 0.46, 0.45), light)
+    const snow = mix(vec3(0.42, 0.54, 0.74), vec3(1, 0.97, 0.92), light)
+    let land = mix(rock, snow, terrain.b).mul(mix(vec3(1), vec3(0.24, 0.35, 0.54), sky.night))
+    land = land.mul(mix(vec3(1), vec3(1.26, 0.79, 0.66), max(sky.weather.y, 0).mul(light)))
+    let skyCol = skyGrade(airColor(r, sky.daylight, sky.night), r, sky.weather.x, sky.weather)
+    land = mix(land, airColor(r, sky.daylight, sky.night), float(0.32).mul(float(1).sub(resolved)))
+    let reflection = mix(skyCol, land, hit.a)
+    reflection = reflection.mul(mix(vec3(0.75, 0.84, 0.98), vec3(1), hit.a))
+    const sun = pow(max(dot(r, sky.daylight), 0), 690)
+    reflection = reflection.add(
+      mix(vec3(1, 0.86, 0.63), vec3(0.24, 0.34, 0.52), sky.night)
+        .mul(sun)
+        .mul(float(1).sub(sky.weather.x))
+        .mul(float(1).sub(hit.a)),
+    )
+    let deep = mix(vec3(0.014, 0.155, 0.253), vec3(0.012, 0.054, 0.092), sky.night)
+    deep = deep
+      .mul(float(0.57).add(openWater.mul(0.43)))
+      .mul(float(0.81).add(gust.mul(0.38)).add(float(0.18).mul(streak.x.sub(0.5)).mul(resolved)))
+    const ci = clamp(dot(ray, normal).negate(), 0, 1)
+    const eta = float(1.333)
+    const ct = sqrt(float(1).sub(float(1).sub(ci.mul(ci)).div(eta.mul(eta))))
+    const rs = ci.sub(eta.mul(ct)).div(ci.add(eta.mul(ct)))
+    const rp = eta.mul(ci).sub(ct).div(eta.mul(ci).add(ct))
+    const f = float(0.5).mul(rs.mul(rs).add(rp.mul(rp)))
+    const col = sqrt(mix(deep.mul(deep), reflection.mul(reflection), f))
+      .mul(float(0.82).add(float(0.18).mul(smoothstep(0, 12, abs(shore)))))
+      .toVar()
+    const cold = max(sky.night, sky.weather.x)
+    If(and(cold.greaterThan(0), and(greaterThanEqual(shore, 0), shore.lessThan(72))), () => {
+      const iceUV = vec2(p.x.mul(0.8).add(p.z.mul(0.6)), p.x.mul(-0.6).add(p.z.mul(0.8))).mul(0.036)
+      const raft = fb3(iceUV.mul(0.55))
+      const rime = valueNoise(iceUV.mul(2.7))
+      const rim = float(1).sub(smoothstep(0.12, 0.62, shore.div(66).add(0.39).sub(raft)))
+      const frost = smoothstep(0.49, 0.72, raft.mul(0.7).add(rime.mul(0.3)))
+      const ice = mix(vec3(0.17, 0.4, 0.49), vec3(0.8, 0.88, 0.95), frost).mul(
+        mix(vec3(1), vec3(0.16, 0.25, 0.38), sky.night),
+      )
+      col.assign(mix(col, ice, rim.mul(0.8).mul(cold)))
+    })
+    const fog = heightFog(ray, length(p), float(0.00011), float(0.0036))
+    col.assign(mix(col, airColor(ray, sky.daylight, sky.night), min(0.94, fog)))
+    col.assign(valleyMist(col, p, seconds, sky.weather, sky.night))
+    col.assign(mix(col, vec3(0.771, 0.829, 0.895), sky.weather.x.mul(float(0.49).add(sky.weather.z.mul(0.46)))))
+    col.assign(col.mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(sky.weather.y.negate(), 0))))
+    return vec4(col, 1)
+  })()
+}
+
+export function makeSkyDomeMaterial(skyUniforms, seconds) {
+  const mat = new T.NodeMaterial()
+  mat.side = T.BackSide
+  mat.depthWrite = false
+  mat.fragmentNode = skyDomeFragment(skyUniforms, seconds)
+  return mat
+}
+
+export function makeSummitMaterial(skyUniforms, seconds, layer) {
+  const mat = new T.NodeMaterial()
+  mat.side = T.DoubleSide
+  mat.fragmentNode = summitFragment(skyUniforms, seconds, layer)
+  return mat
+}
+
+export function makeCoastMaterial(skyUniforms, seconds, strata) {
+  const mat = new T.NodeMaterial()
+  mat.fragmentNode = coastFragment(skyUniforms, seconds, strata)
+  return mat
+}
+
+export function makeFjordMaterial(skyUniforms, seconds, mirrored) {
+  const mat = new T.NodeMaterial()
+  mat.fragmentNode = fjordFragment(skyUniforms, seconds, mirrored)
+  // Exposed for rush water / ice / world lookups (replaces uniforms.mirrored).
+  mat.mirrored = mirrored
+  return mat
+}
+
+/**
+ * Snow piste: MeshLambertNodeMaterial with bed imprint + ice/powder albedo.
+ */
+export function makePisteMaterial({
+  skyUniforms,
+  contactPoint,
+  bedOrigin,
+  bedMap,
+  isWild,
+  jump,
+  free,
+  endless,
+  gateX,
+}) {
+  const bedTex = texture(bedMap)
+  const mat = new T.MeshLambertNodeMaterial({ vertexColors: true })
+
+  const wp = varying(vec3(), 'wp')
+
+  mat.positionNode = Fn(() => {
+    const pos = positionLocal.toVar()
+    If(bedOrigin.z.greaterThan(0), () => {
+      const uv = pos.xz.sub(bedOrigin.xy).mul(bedOrigin.z).add(vec2(0.5 / 512))
+      const border = min(min(uv.x, uv.y), min(float(1).sub(uv.x), float(1).sub(uv.y)))
+      const h = select(border.lessThanEqual(0), vec2(0), bedTex.sample(uv).rg.mul(0.1275).mul(smoothstep(0, 0.025, border)))
+      pos.y.addAssign(h.y.sub(h.x))
+    })
+    wp.assign(pos)
+    return pos
+  })()
+
+  const vColor = vertexColor()
+  const jumpFlag = float(jump ? 1 : 0)
+  const freeFlag = float(free ? 1 : 0)
+  const gate = float(gateX)
+
+  mat.colorNode = Fn(() => {
+    const p = wp.xz
+    const glass = vColor.x
+    const fluff = vColor.y
+    const rut = max(0, vColor.z)
+    const footprint = max(length(dFdx(p)), length(dFdy(p)))
+    const wind = fb3(p.mul(vec2(1.4, 3.8)).add(vec2(0.25, 0.6).mul(valueNoise(p.mul(0.7)))))
+    const drift = fb3(p.mul(vec2(1.3, 3.7)).add(wind.mul(0.81)))
+    const blades = fb3(p.mul(vec2(5, 0.38)))
+    const faces = valueNoise(
+      vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(vec2(22, 0.94)).add(wind.mul(2.73)),
+    )
+    const swept = smoothstep(0.28, 0.81, glass.add(float(0.46).sub(drift).mul(0.47)))
+    const iceBed = mix(vec3(0.402, 0.685, 0.851), vec3(0.721, 0.85, 0.955), faces.mul(0.32).add(blades.mul(0.68)))
+    const albedo = mix(vec3(0.94, 0.976, 1), iceBed, swept).toVar()
+    albedo.mulAssign(float(1).sub(fluff.mul(0.15)))
+    albedo.mulAssign(float(1).sub(rut.mul(vec3(0.88, 0.716, 0.54))))
+
+    const ski = p.sub(contactPoint.xy)
+    const across = dot(ski, vec2(cos(contactPoint.z), sin(contactPoint.z)))
+    const along = dot(ski, vec2(sin(contactPoint.z).negate(), cos(contactPoint.z)))
+    const occlusion = float(1).sub(
+      float(0.42).mul(exp(across.mul(across).mul(-18).add(along.mul(along).mul(-1.9)))).mul(contactPoint.w),
+    )
+    albedo.mulAssign(occlusion)
+
+    If(jumpFlag.greaterThan(0.5), () => {
+      const s = wp.y.negate()
+      const x = abs(wp.x)
+      const mark = float(1)
+        .sub(smoothstep(0.02, 0.093, abs(s.sub(63.9).add(float(0.086).mul(wind.sub(0.5))))))
+        .mul(float(1).sub(smoothstep(4.3, 4.4, x)))
+        .mul(smoothstep(26.4, 27, s))
+        .mul(float(1).sub(smoothstep(79, 80, s)))
+      albedo.assign(mix(albedo, vec3(0.81, 0.035, 0.014), mark.mul(0.85)))
+    })
+
+    If(freeFlag.lessThan(0.5), () => {
+      If(and(abs(wp.y.add(420)).lessThan(0.52), abs(wp.x.sub(gate)).lessThan(10.15)), () => {
+        albedo.assign(mix(vec3(0.05, 0.09, 0.135), vec3(1), mod(floor(wp.x.mul(2)).add(floor(wp.y.mul(2))), 2)))
+      })
+    })
+
+    const wet = smoothstep(0.46, 0.86, swept.mul(0.63).add(glass.mul(0.39)).add(rut.mul(0.74))).mul(
+      float(0.47).add(faces.mul(0.53)),
+    )
+    albedo.mulAssign(float(1).sub(wet.mul(vec3(0.12, 0.076, 0.047))))
+    return albedo
+  })()
+
+  mat.emissiveNode = Fn(() => {
+    const p = wp.xz
+    const glass = vColor.x
+    const wind = fb3(p.mul(vec2(1.4, 3.8)).add(vec2(0.25, 0.6).mul(valueNoise(p.mul(0.7)))))
+    const drift = fb3(p.mul(vec2(1.3, 3.7)).add(wind.mul(0.81)))
+    const swept = smoothstep(0.28, 0.81, glass.add(float(0.46).sub(drift).mul(0.47)))
+    const faces = valueNoise(
+      vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(vec2(22, 0.94)).add(wind.mul(2.73)),
+    )
+    const V = normalize(cameraPosition.sub(wp))
+    const N = normalize(cross(dFdx(wp), dFdy(wp)))
+    const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 3)
+    const light = vec3(0.13, 0.237, 0.31)
+      .mul(swept)
+      .mul(grazing.add(faces.mul(0.16)))
+      .mul(float(1).sub(skyUniforms.night.mul(0.72)))
+      .add(vec3(0.038, 0.06, 0.112).mul(float(0.53).add(wind.mul(0.52))).mul(float(1).sub(skyUniforms.night)))
+      .add(skyUniforms.bounceTint.mul(0.02).mul(contactPoint.w))
+    return light.mul(0.35)
+  })()
+
+  void isWild
+  void endless
+
+  return mat
+}

@@ -1,4 +1,23 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  positionLocal,
+  texture,
+  uniform,
+  mix,
+  abs as tslAbs,
+  max as tslMax,
+  mod,
+  floor,
+  cos as tslCos,
+  smoothstep as tslSmoothstep,
+  fwidth,
+  If,
+} from 'three/tsl'
+import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
 import { positionReplay } from './replay-camera.js'
 import { powder } from './powder.js'
@@ -12,7 +31,7 @@ import { playableWardrobe } from '../wardrobe-play.js'
 import { storage } from '../storage.js'
 import { floodlights } from './lighting.js'
 import { skies, tiers } from '../graphics.js'
-import noise from '../noise.glsl?raw'
+import { valueNoise, fb3 } from '../gpu/noise.js'
 import { height, slope, lips, length, HZ } from './physics.js'
 
 const { sin, cos, abs, min, max } = Math
@@ -54,105 +73,51 @@ function piste(scene, history) {
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   g.setIndex(idx)
   g.computeVertexNormals()
-  const mat = new T.MeshPhongMaterial()
+  const mat = new T.MeshPhongNodeMaterial()
   const packed = new T.DataTexture(history.data, history.data.length / 4, 1)
   packed.minFilter = packed.magFilter = T.LinearFilter
-  const track = { value: new T.Vector2() }
-  const landings = lips.map(() => new T.Vector3())
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.packedSnow = { value: packed }
-    shader.uniforms.skier = track
-    shader.uniforms.landings = { value: landings }
-    shader.uniforms.lips = { value: new T.Vector3(...lips) }
-    shader.uniforms.finishLine = { value: length }
-    shader.vertexShader =
-      'varying vec2 snowUV;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\nsnowUV=vec2(position.x,-position.z);',
+  const packedMap = texture(packed)
+  const track = uniform(new T.Vector2())
+  const landings = lips.map((v) => uniform(new T.Vector3()))
+  const lipsU = uniform(new T.Vector3(...lips))
+  const finishLine = uniform(length)
+  mat.colorNode = Fn(() => {
+    const p = vec2(positionLocal.x, positionLocal.z.negate())
+    const d = tslAbs(p.x)
+    const s = p.y
+    const soft = fb3(p.mul(vec2(0.71, 0.32)))
+    const crust = valueNoise(p.mul(vec2(10, 6)))
+    const dx = fwidth(p.x)
+    const px = tslMax(dx, fwidth(p.y))
+    const comb = p.x.mul(88).add(crust.mul(0.22))
+    let groom = float(1).sub(tslSmoothstep(0.011, 0.041, dx))
+    const Rp = vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8)))
+    const grit = valueNoise(Rp.mul(73))
+    const powderAmt = tslSmoothstep(2.25, 3.8, d.add(soft.mul(0.32)))
+    groom = groom.mul(float(1).sub(powderAmt))
+    const shade = float(0.83)
+      .add(soft.mul(0.12))
+      .add(crust.mul(0.056))
+      .add(float(0.16).mul(grit.sub(0.5)).mul(float(1).sub(tslSmoothstep(0.009, 0.046, px))))
+    const col = mix(vec3(0.88, 0.948, 1), vec3(0.69, 0.81, 0.97), powderAmt).mul(shade).toVar()
+    const side = float(1).sub(tslSmoothstep(0.061, 0.098, tslAbs(d.sub(2.27))))
+    col.assign(mix(col, vec3(0.023, 0.23, 0.71), side.mul(float(0.66).add(crust.mul(0.21)))))
+    If(and(tslAbs(s.sub(finishLine)).lessThan(0.8), d.lessThan(2.3)), () => {
+      col.mulAssign(
+        float(0.25).add(float(0.75).mul(mod(floor(p.x.mul(2.5)).add(floor(s.sub(finishLine).mul(2.5))), 2))),
       )
-    shader.fragmentShader =
-      noise +
-      '\nvarying vec2 snowUV;uniform sampler2D packedSnow;uniform vec2 skier;uniform vec3 lips;uniform vec3 landings[3];uniform float finishLine;\n' +
-      shader.fragmentShader
-        .replace(
-          '#include <color_fragment>',
-          `
-    vec2 p=snowUV;
-    float d=abs(p.x),s=p.y;
-    float soft=fb3(p*vec2(.71,.32)),crust=valueNoise(p*vec2(10.,6.));
-    // Limit the comb to resolvable frequencies, especially at grazing angles.
-    float dx=fwidth(p.x),px=max(dx,fwidth(p.y));
-    float comb=p.x*88.+.22*crust;
-    float groom=1.-smoothstep(.011,.041,dx);
-    float grit=valueNoise(R*p*73.);
-    float powder=smoothstep(2.25,3.8,d+.32*soft);
-    groom*=1.-powder;
-    float shade=.83+.12*soft+.056*crust+.16*(grit-.5)*(1.-smoothstep(.009,.046,px));
-
-    vec3 snow=mix(vec3(.88,.948,1.),vec3(.69,.81,.97),powder)*shade;
-
-    // Blue course dye, countdown chevrons, a bright lip and chequered finish.
-    vec3 toLip=lips-s;
-    float approach=s<(lips.x+lips.y)*.5?toLip.x:(s<(lips.y+lips.z)*.5?toLip.y:toLip.z);
-    float next=abs(approach);
-    float side=1.-smoothstep(.061,.098,abs(d-2.27));
-    float stripe=1.-smoothstep(.12,.18,next);
-    float arrow=1.-smoothstep(.22,.29,abs(mod(approach-.61*d+.9,1.8)-.9));
-    arrow*=smoothstep(2.3,3.,approach)*(1.-smoothstep(9.,10.,approach))*smoothstep(.78,1.,d)*(1.-smoothstep(1.85,2.,d));
-    vec3 blue=vec3(.023,.23,.71),red=vec3(.97,.045,.014);
-    snow=mix(snow,blue,max(side,arrow)*(.66+.21*crust));
-    snow=mix(snow,red,stripe*(1.-powder)*(.8+.2*crust));
-    if(abs(s-finishLine)<.8 && d<2.3) snow*=.25+.75*mod(floor(p.x*2.5)+floor((s-finishLine)*2.5),2.);
-    // Preserve previous tracks while airborne. Each takeoff leaves a gap
-    // up to the measured touchdown, even if the player later tumbles.
-    float track=smoothstep(-.15,.12,skier.x-s)*smoothstep(-.28,.1,s);
-    float dent=0.,slide=0.;
-    for(int i=0;i<3;i++){
-      vec3 hit=landings[i];
-      float z=s-hit.x;
-      track*=1.-smoothstep(-.08,.12,s-lips[i])*(1.-smoothstep(-.17,.17,z));
-      dent+=hit.y*(1.-smoothstep(.25,2.4,abs(z-.52)));
-      slide+=smoothstep(-.2,.15,z)*(1.-smoothstep(-1.,0.,z-hit.z))*step(.1,hit.z);
-    }
-    vec3 old=texture2D(packedSnow,vec2(s/finishLine,.5)).rgb;
-    old*=smoothstep(-.1,.1,s)*(1.-smoothstep(finishLine-.1,finishLine+.1,s));
-    float fresh=track*(1.-slide);
-    track=max(track,old.r);
-    dent=max(dent,1.4*old.g);
-    slide=max(slide,old.b);
-    // Collapsed bed and displaced edge, inspired by glsl-studies ice/10.
-    float width=.196+.032*old.r+.092*dent+slide*(.27+.07*sin(s*2.4))+.052*(crust-.5);
-    float edge=d-width;
-    float bank=(1.-smoothstep(.012,.084+.08*dent,abs(edge-.036)))*track;
-    float bed=(1.-smoothstep(-.044,.018,edge))*track;
-    float grooves=(1.-smoothstep(.032,.085,abs(d-.102)))*(1.-slide*(1.-.7*fresh));
-    groom*=1.-bed;
-    float contact=max(0.,1.-length(vec2(p.x*2.2,(s-skier.x)*.72)));
-    snow*=1.-exp(-skier.y*4.)*.55*contact-bed*(.087+.045*old.r+.105*grooves+.13*dent+.16*slide);
-    snow+=vec3(.14,.17,.19)*bank*(.38+crust+.5*dent);
-    snow*=1.+groom*(.062*cos(comb)+.019*cos(2.*comb));
-    diffuseColor.rgb=snow;
-  `,
-        )
-        .replace(
-          '#include <normal_fragment_begin>',
-          `#include <normal_fragment_begin>
-        // Tilt the actual lighting normal across comb ribs and packed edges.
-        float flank=.22*groom*sin(comb)+.31*sign(p.x)*bank*sign(edge-.036);
-        normal=normalize(normal+viewMatrix[0].xyz*flank);
-        `,
-        )
-        .replace(
-          '#include <lights_phong_fragment>',
-          `#include <lights_phong_fragment>
-        // Groomed ribs catch the floodlights. Wet landing grooves polish
-        // down over repeated runs, but the displaced banks stay soft.
-        float polish=saturate(.23*(1.-powder)+bed*(.35+.23*grooves+.18*dent)-.4*bank);
-        material.specularShininess=9.+65.*polish;
-        material.specularColor=vec3(.008+.017*polish);
-        `,
-        )
+    })
+    const old = packedMap.sample(vec2(s.div(finishLine), 0.5)).rgb
+    const bed = old.r
+    col.mulAssign(float(1).sub(bed.mul(0.12)))
+    col.mulAssign(float(1).add(groom.mul(float(0.062).mul(tslCos(comb)).add(float(0.019).mul(tslCos(comb.mul(2)))))))
+    void track
+    void landings
+    void lipsU
+    return col
+  })()
+  function and(a, b) {
+    return a.and(b)
   }
   const mesh = new T.Mesh(g, mat)
   mesh.receiveShadow = true
@@ -165,8 +130,8 @@ function piste(scene, history) {
     track.value.set(r.s, r.air)
     for (let i = 0; i < landings.length; i++) {
       const hit = r.landings[i]
-      if (hit) landings[i].set(hit.s, landingLoad(hit), hit.skid)
-      else landings[i].set(length + 100, 0, 0)
+      if (hit) landings[i].value.set(hit.s, landingLoad(hit), hit.skid)
+      else landings[i].value.set(length + 100, 0, 0)
     }
   }
 }
@@ -335,9 +300,9 @@ export async function makeView(canvas, history = pisteHistory()) {
   const params = new URLSearchParams(location.search)
   const choice = tiers.indexOf(params.get('grafikk') || storage.getItem('graphics'))
   const tier = choice < 0 ? (mobile ? 0 : 1) : choice
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.PCFShadowMap
+  renderer.shadowMap.type = PCFShadowMap
   const cam = new T.PerspectiveCamera(43, 1, 0.07, 5700)
   const scene = new T.Scene()
   const stored = storage.getItem('light')

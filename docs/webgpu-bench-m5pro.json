@@ -1,0 +1,114 @@
+{
+  "when": "2026-12-18T17:49:48.268Z",
+  "host": "Apple M5 Pro",
+  "frames": 120,
+  "runs": 2,
+  "scene": "pond-ready",
+  "notes": "Samples rAF deltas on the Pond ready screen after #drop is enabled. Does not start a run (avoids nickname/phase flakiness in headless).",
+  "modes": {
+    "webgpu": {
+      "runs": [
+        {
+          "meta": {
+            "api": "webgpu",
+            "backend": "webgpu",
+            "preference": "webgpu",
+            "webgpuNavigator": true
+          },
+          "frame": {
+            "n": 120,
+            "median": 16.699999999999818,
+            "p95": 16.700000000000728,
+            "mean": 16.666666666666668,
+            "min": 16.5,
+            "max": 16.800000000000182
+          },
+          "memory": {
+            "usedJSHeapMB": 53.9,
+            "totalJSHeapMB": 116.5
+          },
+          "errors": []
+        },
+        {
+          "meta": {
+            "api": "webgpu",
+            "backend": "webgpu",
+            "preference": "webgpu",
+            "webgpuNavigator": true
+          },
+          "frame": {
+            "n": 120,
+            "median": 16.699999999999818,
+            "p95": 16.700000000000273,
+            "mean": 16.66583333333333,
+            "min": 16.59999999999991,
+            "max": 16.800000000000182
+          },
+          "memory": {
+            "usedJSHeapMB": 62.8,
+            "totalJSHeapMB": 125.2
+          },
+          "errors": []
+        }
+      ],
+      "aggregate": {
+        "medianOfMedians": 16.699999999999818,
+        "medianOfP95": 16.700000000000273,
+        "backend": "webgpu",
+        "api": "webgpu"
+      }
+    },
+    "webgl": {
+      "runs": [
+        {
+          "meta": {
+            "api": "webgpu",
+            "backend": "webgl",
+            "preference": "webgl",
+            "webgpuNavigator": true
+          },
+          "frame": {
+            "n": 120,
+            "median": 16.699999999999818,
+            "p95": 16.700000000000728,
+            "mean": 16.666666666666668,
+            "min": 16.5,
+            "max": 16.800000000000182
+          },
+          "memory": {
+            "usedJSHeapMB": 61.8,
+            "totalJSHeapMB": 113.4
+          },
+          "errors": []
+        },
+        {
+          "meta": {
+            "api": "webgpu",
+            "backend": "webgl",
+            "preference": "webgl",
+            "webgpuNavigator": true
+          },
+          "frame": {
+            "n": 120,
+            "median": 16.699999999999818,
+            "p95": 16.700000000000273,
+            "mean": 16.66583333333333,
+            "min": 16.5,
+            "max": 16.800000000000182
+          },
+          "memory": {
+            "usedJSHeapMB": 55.1,
+            "totalJSHeapMB": 118.6
+          },
+          "errors": []
+        }
+      ],
+      "aggregate": {
+        "medianOfMedians": 16.699999999999818,
+        "medianOfP95": 16.700000000000273,
+        "backend": "webgl",
+        "api": "webgpu"
+      }
+    }
+  }
+}

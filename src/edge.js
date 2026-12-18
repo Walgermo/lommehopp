@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { clamp } from './physics.js'
 // Reconstruct the most recent grains from the same edge loads as the
 // pressure strip. The close camera resolves sub-millimetre facets.

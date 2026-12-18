@@ -149,7 +149,7 @@ if (!jump && (!free || endless)) {
   document.querySelector('#info ol').append(help)
 }
 try {
-  scene = makeScene($('view'), jump, mountain)
+  scene = await makeScene($('view'), jump, mountain)
   graphics(scene)
 } catch (e) {
   $('loading').textContent = tr('Spillet trenger WebGL 2. Prøv å slå på maskinvareakselerasjon i nettleseren.')

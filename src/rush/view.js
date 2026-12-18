@@ -1,4 +1,5 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
 import { readCamera, skiView } from '../ski-camera.js'
 import { makeLens } from '../lens.js'
 import { tiers } from '../graphics.js'
@@ -15,10 +16,10 @@ import { boardingX, cableway, crossingLift, createDrop, dropFrame } from '../dro
 
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-export function makeView(canvas, tags, ownId = () => 'preview') {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+export async function makeView(canvas, tags, ownId = () => 'preview') {
+  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.PCFShadowMap
+  renderer.shadowMap.type = PCFShadowMap
   // Share the scene and renderer, never the spring state between cameras.
   const views = [0, 1].map(() => ({
     // The sky dome is centred a kilometre downhill, beyond the start camera.

@@ -1,5 +1,6 @@
-import * as T from 'three'
-import { height, length } from './physics.js'
+import * as T from 'three/webgpu'
+import { Fn, float, vec4, uv, max, pow, dot } from 'three/tsl'
+import { height, length as courseLength } from './physics.js'
 
 // Fixed towers, two overlapping pools of live light. Interpolate by distance
 // to the towers so changing which pair is active never pops at the skier.
@@ -7,7 +8,7 @@ const pitch = 14
 export function floodlights(scene, snowLevel, add, box, post, low) {
   const x = -6.2
   const towers = []
-  for (let s = -pitch; s <= length + 2 * pitch; s += pitch) {
+  for (let s = -pitch; s <= courseLength + 2 * pitch; s += pitch) {
     const foot = snowLevel(x, s)
     const top = Math.max(foot, height(s)) + 5.25
     towers.push(new T.Vector3(x + 0.16, top, -s))
@@ -17,7 +18,7 @@ export function floodlights(scene, snowLevel, add, box, post, low) {
   }
   const led = new T.InstancedMesh(
     new T.BoxGeometry(0.14, 0.22, 0.29),
-    new T.MeshBasicMaterial({ color: 0xfffef2 }),
+    new T.MeshBasicNodeMaterial({ color: 0xfffef2 }),
     towers.length * 8,
   )
   const matrix = new T.Matrix4()
@@ -33,27 +34,17 @@ export function floodlights(scene, snowLevel, add, box, post, low) {
 
   // The lens catches a faint halo around each bank. Keep depth testing
   // on so the rider, trees and flags occlude it correctly in photo mode.
-  const glow = new T.InstancedMesh(
-    new T.PlaneGeometry(4.8, 3.6),
-    new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-      vertexShader: `
-        varying vec2 xy;
-        void main(){
-          xy = uv * 2. - 1.;
-          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
-        }`,
-      fragmentShader: `
-        varying vec2 xy;
-        void main(){
-          float falloff=max(0.,1.-dot(xy,xy));
-          gl_FragColor=vec4(1.,.97,.84,.48*pow(falloff,5.));
-        }`,
-    }),
-    towers.length,
-  )
+  const glowMat = new T.NodeMaterial()
+  glowMat.transparent = true
+  glowMat.depthWrite = false
+  glowMat.blending = T.AdditiveBlending
+  glowMat.fragmentNode = Fn(() => {
+    const xy = uv().mul(2).sub(1)
+    const falloff = max(0, float(1).sub(dot(xy, xy)))
+    return vec4(1, 0.97, 0.84, float(0.48).mul(pow(falloff, 5)))
+  })()
+
+  const glow = new T.InstancedMesh(new T.PlaneGeometry(4.8, 3.6), glowMat, towers.length)
   towers.forEach((p, i) => {
     matrix.makeRotationY(Math.PI / 2).setPosition(p.x + 0.2, p.y, p.z)
     glow.setMatrixAt(i, matrix)

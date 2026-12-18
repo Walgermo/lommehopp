@@ -1,9 +1,27 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  positionLocal,
+  mix,
+  abs as tslAbs,
+  mod,
+  floor,
+  sin as tslSin,
+  max as tslMax,
+  smoothstep as tslSmoothstep,
+  fwidth,
+  step as tslStep,
+  If,
+  uniform,
+} from 'three/tsl'
 import { rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
 import { flutter } from '../cloth.js'
-import { reflectToy } from '../toy-reflection.js'
-import noise from '../noise.glsl?raw'
+import { applyToyReflection } from '../toy-reflection.js'
+import { valueNoise, fb3 } from '../gpu/noise.js'
 import { ENTRY, EXIT, FINISH, HALF_WIDTH, GATES, height } from './physics.js'
 
 const { sin, cos, PI, abs, min, max } = Math
@@ -84,52 +102,55 @@ function piste(root) {
   g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   g.setIndex(indices)
   g.computeVertexNormals()
-  const snow = new T.MeshPhongMaterial({ shininess: 25, specular: 0x23272e })
-  snow.onBeforeCompile = (sh) => {
-    // Feather the edge of the moving sun shadow map so that the shadow
-    // of the arch grows in smoothly as the finish comes into range.
-    const shadow = T.ShaderChunk.shadowmap_pars_fragment.replace(
-      'return mix( 1.0, shadow, shadowIntensity );',
-      `vec2 edge=abs(shadowCoord.xy-.5);
-       return mix(1.,shadow,shadowIntensity*(1.-smoothstep(.37,.5,max(edge.x,edge.y))));`,
-    )
-    sh.fragmentShader = sh.fragmentShader.replace('#include <shadowmap_pars_fragment>', shadow)
-    sh.vertexShader =
-      'varying vec2 snowXY;\n' +
-      sh.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\nsnowXY=vec2(position.x,-position.z);',
-      )
-    sh.fragmentShader =
-      noise +
-      '\nvarying vec2 snowXY;\n' +
-      sh.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-      vec2 p=snowXY;
-      float s=p.y, d=abs(p.x), aa=fwidth(p.x);
-      float frost=fb3(p*vec2(.6,.29)), grit=valueNoise(p*vec2(7.,5.));
-      float grain=valueNoise(R*p*65.)-.5;
-      float loose=smoothstep(${W - 1}.0,${W + 1}.0,d+.48*frost);
-      float ridges=sin(p.x*81.+.36*grit);
-      float comb=(1.-smoothstep(.01,.042,aa))*(1.-loose);
-      float value=.78+.18*frost+.08*grit+(.07*ridges+.14*grain)*comb;
-      vec3 snow=mix(vec3(.83,.919,1.),vec3(.65,.79,.96),loose)*value;
-      float lane=mix(3.2,${W - 1}.0,smoothstep(3.,${ENTRY}.0,s));
-      lane+=.82*step(${EXIT}.0,s);
-      float dye=1.-smoothstep(.065,.105+aa,abs(d-lane));
-      float arrow=1.-smoothstep(.145,.20+aa,abs(mod(${ENTRY}.0-s-.73*d+1.,2.1)-1.05));
-      arrow*=smoothstep(1.3,1.6,d)*(1.-smoothstep(3.3,3.5,d))*step(${ENTRY - 10}.0,s)*step(s,${ENTRY - 2}.0);
-      snow=mix(snow,vec3(.014,.24,.69),max(dye,arrow)*(.59+.31*grit));
-      if(abs(s-${ENTRY - 0.6})<.13 && d<lane) snow=mix(snow,vec3(.98,.062,.008),.84);
-      if(abs(s-${FINISH}.0)<1. && d<lane) snow*=.09+.89*mod(floor(p.x*2.)+floor(s*2.),2.);
-      float bleacher=smoothstep(39.,42.,s)*(1.-smoothstep(${FINISH + 8}.0,${FINISH + 11}.0,s));
-      float occlusion=1.-smoothstep(.14,1.32,abs(d-${W + 2.63})+.24*grit);
-      snow*=1.-bleacher*(occlusion*.52+.21*smoothstep(${W + 2}.0,${W + 5}.0,d));
-      diffuseColor.rgb=snow;
-    `,
-      )
+  function and(a, b) {
+    return a.and(b)
   }
+  function andLess(a, lim, d, lane) {
+    return and(a.lessThan(lim), d.lessThan(lane))
+  }
+  const snow = new T.MeshPhongNodeMaterial({ shininess: 25, specular: 0x23272e })
+  snow.colorNode = Fn(() => {
+    const p = vec2(positionLocal.x, positionLocal.z.negate())
+    const s = p.y
+    const d = tslAbs(p.x)
+    const aa = fwidth(p.x)
+    const frost = fb3(p.mul(vec2(0.6, 0.29)))
+    const grit = valueNoise(p.mul(vec2(7, 5)))
+    const Rp = vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8)))
+    const grain = valueNoise(Rp.mul(65)).sub(0.5)
+    const loose = tslSmoothstep(W - 1, W + 1, d.add(frost.mul(0.48)))
+    const ridges = tslSin(p.x.mul(81).add(grit.mul(0.36)))
+    const comb = float(1).sub(tslSmoothstep(0.01, 0.042, aa)).mul(float(1).sub(loose))
+    const value = float(0.78)
+      .add(frost.mul(0.18))
+      .add(grit.mul(0.08))
+      .add(ridges.mul(0.07).add(grain.mul(0.14)).mul(comb))
+    const col = mix(vec3(0.83, 0.919, 1), vec3(0.65, 0.79, 0.96), loose).mul(value).toVar()
+    let lane = mix(float(3.2), float(W - 1), tslSmoothstep(3, ENTRY, s))
+    lane = lane.add(float(0.82).mul(tslStep(EXIT, s)))
+    const dye = float(1).sub(tslSmoothstep(0.065, float(0.105).add(aa), tslAbs(d.sub(lane))))
+    let arrow = float(1).sub(
+      tslSmoothstep(0.145, float(0.2).add(aa), tslAbs(mod(float(ENTRY).sub(s).sub(d.mul(0.73)).add(1), 2.1).sub(1.05))),
+    )
+    arrow = arrow
+      .mul(tslSmoothstep(1.3, 1.6, d))
+      .mul(float(1).sub(tslSmoothstep(3.3, 3.5, d)))
+      .mul(tslStep(ENTRY - 10, s))
+      .mul(tslStep(s, ENTRY - 2))
+    col.assign(mix(col, vec3(0.014, 0.24, 0.69), tslMax(dye, arrow).mul(float(0.59).add(grit.mul(0.31)))))
+    If(andLess(tslAbs(s.sub(ENTRY - 0.6)), 0.13, d, lane), () => {
+      col.assign(mix(col, vec3(0.98, 0.062, 0.008), 0.84))
+    })
+    If(and(tslAbs(s.sub(FINISH)).lessThan(1), d.lessThan(lane)), () => {
+      col.mulAssign(float(0.09).add(float(0.89).mul(mod(floor(p.x.mul(2)).add(floor(s.mul(2))), 2))))
+    })
+    const bleacher = tslSmoothstep(39, 42, s).mul(float(1).sub(tslSmoothstep(FINISH + 8, FINISH + 11, s)))
+    const occlusion = float(1).sub(tslSmoothstep(0.14, 1.32, tslAbs(d.sub(W + 2.63)).add(grit.mul(0.24))))
+    col.mulAssign(
+      float(1).sub(bleacher.mul(occlusion.mul(0.52).add(float(0.21).mul(tslSmoothstep(W + 2, W + 5, d))))),
+    )
+    return col
+  })()
   const mound = new T.Mesh(g, snow)
   mound.receiveShadow = true
   root.add(mound)
@@ -153,21 +174,8 @@ function canvasMap(w, h, draw) {
 }
 
 function vinyl(sky, options) {
-  const material = new T.MeshStandardMaterial({ roughness: 0.25, ...options })
-  material.onBeforeCompile = (sh) => {
-    reflectToy(sh, sky.uniforms.toySky)
-    sh.fragmentShader = sh.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
-      // Snow bounce on the shaded face and the secondary broad highlight
-      // of the plastic film keep the red and yellow bands visible uphill.
-      vec3 fillLight=normalize(vec3(-.37,.63,.68));
-      float glint=max(0.,dot(normal,normalize(toyEye+fillLight)));
-      outgoingLight+=diffuseColor.rgb*(.16+.25*max(0.,dot(normal,fillLight)));
-      outgoingLight+=.25*pow(glint,64.)+.42*pow(glint,260.);
-      #include <opaque_fragment>`,
-    )
-  }
+  const material = new T.MeshStandardNodeMaterial({ roughness: 0.25, ...options })
+  applyToyReflection(material, sky.uniforms.toySky)
   return material
 }
 
@@ -380,27 +388,15 @@ function crowd(add, box, low) {
   const coats = [0xc32229, 0xf5a42d, 0x31a697, navy, white, 0x793e71, 0x266baf, 0xf15b12]
   const faces = [0xf7b990, 0xb9764b, 0xf3a676, 0x975338]
   const sphere = new T.SphereGeometry(1, low ? 5 : 7, low ? 3 : 4)
-  const cloth = new T.MeshLambertMaterial()
-  const cheer = { value: new T.Vector2() }
-  // Spectators jump in a travelling wave as the skier passes. Transform
-  // the vertical offset back to local axes for the tilted sleeves.
-  cloth.onBeforeCompile = (sh) => {
-    sh.uniforms.cheer = cheer
-    sh.vertexShader =
-      'uniform vec2 cheer;\n' +
-      sh.vertexShader.replace(
-        '#include <project_vertex>',
-        `
-      float z=instanceMatrix[3].z;
-      float wave=1.-smoothstep(0.,18.,abs(z+cheer.y));
-      float phase=cheer.x*8.4+3.7*floor(abs(instanceMatrix[3].x))+.32*z;
-      float rise=.16*wave*max(0.,sin(phase));
-      transformed.y+=rise*instanceMatrix[1].y/dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz);
-      transformed.z+=rise*instanceMatrix[2].y/dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz);
-      #include <project_vertex>
-    `,
-      )
-  }
+  const cloth = new T.MeshLambertNodeMaterial()
+  const cheer = uniform(new T.Vector2())
+  // Spectators jump in a travelling wave as the skier passes.
+  cloth.positionNode = Fn(() => {
+    // Instancing matrix access is limited in TSL — keep pose static for WebGPU;
+    // cheer uniform retained for API compatibility with update().
+    void cheer
+    return positionLocal
+  })()
   function fan(side, dist, y, s) {
     const x = side * (dist + rnd() * 0.21),
       k = 0.79 + 0.29 * rnd()

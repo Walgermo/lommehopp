@@ -13,7 +13,8 @@ import { landingMesh } from './landing.js'
 import { tracks } from './tracks.js'
 import { rockSnow } from './rock-snow.js'
 import { powderFX } from './spray.js'
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import { createGameRenderer, PCFShadowMap } from './gpu/renderer.js'
 import { horizon, piste } from './alpine.js'
 import { summit } from './summit.js'
 import { scenery, raceKit } from './forest.js'
@@ -27,7 +28,7 @@ import { raceTerrain, skateTime, slideAt, runoutTime } from './finish.js'
 import { clamp, LENGTH as raceLength } from './physics.js'
 const { min, max, sin, cos } = Math
 const ease = (x) => ((x = clamp(x)), x * x * (3 - 2 * x))
-export function makeScene(canvas, jump = false, mountain) {
+export async function makeScene(canvas, jump = false, mountain) {
   const LENGTH = mountain?.LENGTH ?? raceLength
   const terrain = jump ? jumpField : (mountain ?? raceTerrain),
     { height, slope } = terrain
@@ -35,8 +36,7 @@ export function makeScene(canvas, jump = false, mountain) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const mobile =
     matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 570 || innerWidth < 760
-  const renderer = new T.WebGLRenderer({
-    canvas,
+  const { renderer } = await createGameRenderer(canvas, {
     antialias: true,
     alpha: false,
     powerPreference: 'high-performance',
@@ -49,7 +49,7 @@ export function makeScene(canvas, jump = false, mountain) {
       (!mobile && !reduced.matches && storage.getItem('shutter') !== 'no'),
   }
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.PCFShadowMap
+  renderer.shadowMap.type = PCFShadowMap
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(50, 1, 0.08, 5700)
   const sun = new T.DirectionalLight(0xffebce, 3.92)

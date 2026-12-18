@@ -1,6 +1,7 @@
 import { toyFinish } from '../toy-finish.js'
-import { reflectToy } from '../toy-reflection.js'
-import * as T from 'three'
+import { applyToyReflection } from '../toy-reflection.js'
+import * as T from 'three/webgpu'
+import { Fn, attribute, varying, vec2, uniform, positionLocal } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bindFall, fallPose } from '../fall.js'
@@ -57,21 +58,18 @@ function distant(geometry) {
 
 // The model and the fitted outfits survive course changes. Point every
 // material at the current world's snapshot, including crash and far batches.
-const raceSky = { value: null, snowNormal: { value: new T.Vector3(0, 1, 0) } }
+const raceSky = { value: null, snowNormal: uniform(new T.Vector3(0, 1, 0)) }
 function enamel() {
-  const material = new T.MeshStandardMaterial({ vertexColors: true })
-  material.customProgramCacheKey = () => 'rush-toy'
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader =
-      'attribute vec2 finish; varying vec2 vFinish;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish=finish;')
-    shader.fragmentShader =
-      'varying vec2 vFinish;\n' +
-      shader.fragmentShader
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vFinish.x;')
-        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vFinish.y;')
-    reflectToy(shader, raceSky)
-  }
+  const material = new T.MeshStandardNodeMaterial({ vertexColors: true })
+  const finishAttr = attribute('finish', 'vec2')
+  const vFinish = varying(vec2(), 'vFinish')
+  material.positionNode = Fn(() => {
+    vFinish.assign(finishAttr)
+    return positionLocal
+  })()
+  material.roughnessNode = Fn(() => vFinish.x)()
+  material.metalnessNode = Fn(() => vFinish.y)()
+  applyToyReflection(material, raceSky)
   return material
 }
 
@@ -91,7 +89,15 @@ function prepare(scene) {
     if (mat.map) {
       if (mat.name === 'Lacquer') {
         Object.assign(mat, { roughness, metalness })
-        mat.onBeforeCompile = (shader) => reflectToy(shader, raceSky)
+        const nodeMat = new T.MeshStandardNodeMaterial()
+        nodeMat.copy(mat)
+        Object.assign(nodeMat, { roughness, metalness, map: mat.map })
+        applyToyReflection(nodeMat, raceSky)
+        mesh.material = nodeMat
+        // continue with nodeMat below
+        mat.map.anisotropy = 4
+        bucket(mat.name, geo, nodeMat, mesh.parent.name)
+        return
       }
       mat.map.anisotropy = 4
       bucket(mat.name, geo, mat, mesh.parent.name)
