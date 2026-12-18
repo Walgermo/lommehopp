@@ -9,6 +9,7 @@ import {
   attribute,
   varying,
   positionLocal,
+  cameraPosition,
   mix,
   max,
   min,
@@ -22,8 +23,14 @@ import {
   fract,
   floor,
   transpose,
+  normalize,
+  cross,
+  pow,
+  dot,
+  sin,
 } from 'three/tsl'
-import { fb3, valueNoise, hash12 } from '../gpu/noise.js'
+import { fb3, valueNoise, valueNoiseD, hash12 } from '../gpu/noise.js'
+import { specularGGX } from '../gpu/optics.js'
 
 const R = mat2(0.8, 0.6, -0.6, 0.8)
 
@@ -101,6 +108,33 @@ export function makeIceMaterial() {
       albedo.assign(mix(vec3(0.012, 0.07, 0.11), vec3(0.55, 0.72, 0.8), milk).mul(float(0.55).add(float(0.45).mul(wet))))
     })
     return albedo
+  })()
+
+  // Scratch / striation normals + near-zero roughness GGX glaze.
+  mat.normalNode = Fn(() => {
+    const q = shelf.xz
+    const scratch = valueNoiseD(q.mul(vec2(42, 4.1)))
+    const glaze = valueNoiseD(q.mul(vec2(9.5, 18)))
+    return normalize(vec3(scratch.y.mul(-0.035).add(glaze.y.mul(-0.012)), 1, scratch.z.mul(-0.02).add(glaze.z.mul(-0.018))))
+  })()
+
+  mat.emissiveNode = Fn(() => {
+    const q = shelf.xz
+    const V = normalize(cameraPosition.sub(shelf))
+    const N = normalize(cross(dFdx(shelf), dFdy(shelf)))
+    const sunDir = normalize(vec3(-0.84, 0.48, -0.62))
+    const sunlit = smoothstep(0.02, 0.35, max(0, dot(N, sunDir)))
+    const glass = valueNoise(q.mul(3.4))
+    const rough = mix(float(0.06), float(0.035), glass)
+    const glaze = specularGGX(N, V, sunDir, rough, float(0.05)).mul(vec3(0.9, 0.96, 1)).mul(sunlit)
+    const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.8)
+    const rim = vec3(0.45, 0.7, 0.88).mul(grazing).mul(0.16)
+    const cell = floor(q.mul(48))
+    const fleck = hash12(cell)
+    const spark = smoothstep(0.96, 0.999, fleck)
+      .mul(pow(abs(sin(fleck.mul(211).add(dot(V, vec3(17, 29, 11))))), 14))
+      .mul(sunlit)
+    return glaze.add(rim).add(vec3(1, 0.97, 0.9).mul(spark).mul(0.42)).mul(0.55)
   })()
 
   return mat
