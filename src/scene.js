@@ -58,17 +58,18 @@ export async function makeScene(canvas, jump = false, mountain) {
   const sun = new T.DirectionalLight(0xffebce, 3.92)
   sun.castShadow = true
   sun.shadow.mapSize.setScalar(mobile ? 1024 : 2048)
+  // Wide forward-biased ortho so tree/finish shadows ahead do not pop in.
   Object.assign(sun.shadow.camera, {
-    left: -25,
-    right: 25,
-    top: 25,
-    bottom: -25,
-    near: 1,
-    far: 108,
+    left: -38,
+    right: 38,
+    top: 38,
+    bottom: -38,
+    near: 2,
+    far: 148,
   })
-  sun.shadow.bias = -0.00019
-  sun.shadow.normalBias = 0.023
-  applySolarPenumbra(sun, { tier: mobile ? 0 : 1, occluderDistance: 14 })
+  sun.shadow.bias = -0.00028
+  sun.shadow.normalBias = 0.035
+  applySolarPenumbra(sun, { tier: mobile ? 0 : 1, occluderDistance: 22 })
   const sky = makeSky(renderer),
     skyUniforms = sky.uniforms
   const hemi = new T.HemisphereLight(0xa7caff, 0xd7e4ff, 1.91)
@@ -127,7 +128,7 @@ export async function makeScene(canvas, jump = false, mountain) {
           l.shadow.mapSize.setScalar(n)
         }
       }
-      applySolarPenumbra(sun, { tier, occluderDistance: 14 })
+      applySolarPenumbra(sun, { tier, occluderDistance: 22 })
       scale = 1
       measured = samples = 0
       cooldown = 1.2
@@ -150,7 +151,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     hemi.groundColor.setHex(bounce)
     hemi.intensity = fill
     balanceSunSky({ sun, hemi }, { evening: n || name === 'blaatime' })
-    applySolarPenumbra(sun, { tier: Math.max(0, tier), occluderDistance: 14 })
+    applySolarPenumbra(sun, { tier: Math.max(0, tier), occluderDistance: 22 })
     scene.fog.color.setHex(haze)
     scene.fog.density = density * (mountain ? 0.76 : 1)
     // 0.64 cd centre intensity expressed in the 8 cm simulation frame.
@@ -653,8 +654,9 @@ export async function makeScene(canvas, jump = false, mountain) {
       skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
     contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
-    sun.target.position.copy(focus).add(new T.Vector3(0, -2, -7))
-    sun.position.copy(sun.target.position).addScaledVector(skyUniforms.daylight.value, 56)
+    // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.
+    sun.target.position.copy(focus).add(new T.Vector3(0, -1.6, -16))
+    sun.position.copy(sun.target.position).addScaledVector(skyUniforms.daylight.value, 72)
     if (lamp.intensity) {
       // Beam originates in the Blender lens. Both axes follow the actual
       // head transform even when the ragdoll separates from the binding.

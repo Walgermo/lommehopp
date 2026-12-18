@@ -42,7 +42,8 @@ export const RUSH_DISTANT_TREE = Object.freeze({ min: 4.5, max: 9.0 })
  * next to the toy. Target a craft-stick gate a few toy-heights tall.
  */
 export const FINISH_POST_HEIGHT = 4.8
-export const FINISH_ARCH_LIFT = 3.35
+/** Banner centre above snow — keep clear of the piste surface. */
+export const FINISH_ARCH_LIFT = 3.55
 export const FINISH_ARCH_DEPTH = 2.05
 
 /**
