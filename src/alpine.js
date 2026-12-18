@@ -218,10 +218,16 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     new T.SphereGeometry(5350, 48, 24),
     makeSkyDomeMaterial(skyUniforms, seconds),
   )
+  sky.name = 'skyDomeAtmosphereMesh'
   sky.renderOrder = -3
   sky.castShadow = false
   sky.receiveShadow = false
   sky.frustumCulled = false
+  // Stay off the render list unless a depthless sky capture briefly enables it.
+  // Any depth-bearing / canvas bind left Metal depthStencil.format undefined
+  // (skyDomeAtmosphere_359 / Mac 831d4a2).
+  sky.visible = false
+  dome.userData.skyDome = sky
   dome.add(sky)
   // Successive ridgelines with independent glacial folds, talus and snow cover.
   const rnd = rng(141),

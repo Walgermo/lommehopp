@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { createGameRenderer, PCFShadowMap, warmCompile } from '../gpu/renderer.js'
+import { hideSkyDomeAtmosphere } from '../gpu/sky-dome-pass.js'
 import { attachGpuTimestamps, timePass, endPassFrame } from '../gpu/pass-timing.js'
 import {
   applySolarPenumbra,
@@ -176,6 +177,8 @@ export async function makeView(canvas) {
   const arena = createArena(scene, options)
   const spray = createSpray(scene, options)
   const water = createWater(scene, options)
+  // Never warm-compile skyDomeAtmosphere against canvas depth (Metal skyDomeAtmosphere_359).
+  hideSkyDomeAtmosphere(scene)
   // r187 parallel pipeline compile — non-blocking; first frames may still hitch slightly.
   void warmCompile(renderer, scene, camera)
   let dirty = true

@@ -42,9 +42,9 @@ import { makeEdgeSpray } from './edge-spray.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
 import {
-  hideNonSkyDomeAtmosphere,
+  beginDepthlessSkyCapture,
+  endDepthlessSkyCapture,
   hideSkyDomeAtmosphere,
-  restoreSkyDomeAtmosphere,
 } from './gpu/sky-dome-pass.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
@@ -543,6 +543,8 @@ export function makeLens(renderer, mobile, terrain) {
     const dt = now - last
     if (tier === 0 && intensity === 0 && !options.paused) {
       last = -1
+      // Never draw skyDomeAtmosphere into the canvas depth path (Metal LOM-29).
+      hideSkyDomeAtmosphere(scene)
       renderer.render(scene, camera)
       return
     }
@@ -567,25 +569,21 @@ export function makeLens(renderer, mobile, terrain) {
       renderer.initRenderTarget(skyTarget)
       renderer.initRenderTarget(viewZTarget)
     }
-    // Depthless sky pass first — skyDomeAtmosphere never sees a depthStencil state.
-    const nonSky = hideNonSkyDomeAtmosphere(scene)
+    // Depthless sky pass — only moment skyDomeAtmosphere is visible (no depthStencil).
+    const skyCapture = beginDepthlessSkyCapture(scene)
     try {
       renderer.setRenderTarget(skyTarget)
       renderer.render(scene, camera)
       u.skyFrame.value = skyTarget.texture
     } finally {
-      restoreSkyDomeAtmosphere(nonSky)
+      endDepthlessSkyCapture(skyCapture)
     }
-    // Main colour + view-Z without the sky dome (composited in film where viewZ≈0).
-    const skyHidden = hideSkyDomeAtmosphere(scene)
-    try {
-      renderer.setRenderTarget(target)
-      renderer.render(scene, camera)
-      u.frame.value = target.texture
-      packViewZ(scene, camera)
-    } finally {
-      restoreSkyDomeAtmosphere(skyHidden)
-    }
+    // Main colour + view-Z: sky stays hidden; film composites skyFrame where viewZ≈0.
+    hideSkyDomeAtmosphere(scene)
+    renderer.setRenderTarget(target)
+    renderer.render(scene, camera)
+    u.frame.value = target.texture
+    packViewZ(scene, camera)
     view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     focus.copy(subject)
     focus.y += 0.58

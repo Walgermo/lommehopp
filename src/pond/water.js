@@ -620,6 +620,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   function drawPicture(renderer) {
     if (!useSsr || !scheduled || !opaque || !(uniforms.ssrWeight.value > 0)) {
       timePass('picture', () => {
+        // skyDomeAtmosphere stays invisible (horizon default) — canvas depth is Metal-unsafe.
         renderer.render(scene, camera)
       })
       return false

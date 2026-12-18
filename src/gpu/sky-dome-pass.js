@@ -1,41 +1,58 @@
 /**
- * Helpers so skyDomeAtmosphere never compiles against a depth-bearing Metal RT
- * (skyDomeAtmosphere_359 / LOM-29). Depthless RTs omit depthStencil entirely.
+ * skyDomeAtmosphere must only ever draw into a depthless RT (depthStencil omitted).
+ * Metal LOM-29: any depth-bearing / canvas context left depthStencil.format undefined
+ * (skyDomeAtmosphere_359). Keep the mesh invisible except during depthless capture.
  */
 
-/** @param {import('three').Object3D} scene */
-export function hideSkyDomeAtmosphere(scene) {
-  const hidden = []
-  if (!scene?.traverse) return hidden
-  scene.traverse((object) => {
-    if (!object?.isMesh || object.visible === false) return
-    if (object.material?.name === 'skyDomeAtmosphere') {
-      object.visible = false
-      hidden.push(object)
-    }
-  })
-  return hidden
+function isSkyDomeMesh(object) {
+  return object?.isMesh && object.material?.name === 'skyDomeAtmosphere'
 }
 
-/** Restore meshes previously hidden by hideSkyDomeAtmosphere / hideNonSkyDomeAtmosphere. */
-export function restoreSkyDomeAtmosphere(hidden) {
-  for (const object of hidden) object.visible = true
-  hidden.length = 0
+/** @param {import('three').Object3D} scene */
+export function forEachSkyDomeMesh(scene, fn) {
+  if (!scene?.traverse) return
+  scene.traverse((object) => {
+    if (isSkyDomeMesh(object)) fn(object)
+  })
+}
+
+/** Force every skyDomeAtmosphere mesh off the render list. */
+export function hideSkyDomeAtmosphere(scene) {
+  forEachSkyDomeMesh(scene, (object) => {
+    object.visible = false
+  })
 }
 
 /**
- * Hide every mesh except skyDomeAtmosphere (for a depthless sky-only capture).
+ * Depthless sky-only capture: reveal sky, hide everything else.
+ * Always leaves sky hidden after endDepthlessSkyCapture (never restore to scene).
  * @param {import('three').Object3D} scene
  */
-export function hideNonSkyDomeAtmosphere(scene) {
-  const hidden = []
-  if (!scene?.traverse) return hidden
+export function beginDepthlessSkyCapture(scene) {
+  const hiddenOthers = []
+  const skyMeshes = []
+  if (!scene?.traverse) return { hiddenOthers, skyMeshes }
   scene.traverse((object) => {
-    if (!object?.isMesh || object.visible === false) return
-    if (object.material?.name !== 'skyDomeAtmosphere') {
+    if (!object?.isMesh) return
+    if (isSkyDomeMesh(object)) {
+      skyMeshes.push(object)
+      object.visible = true
+      return
+    }
+    if (object.visible) {
       object.visible = false
-      hidden.push(object)
+      hiddenOthers.push(object)
     }
   })
-  return hidden
+  return { hiddenOthers, skyMeshes }
+}
+
+/** @param {{ hiddenOthers: import('three').Object3D[], skyMeshes: import('three').Object3D[] }} token */
+export function endDepthlessSkyCapture(token) {
+  if (!token) return
+  for (const object of token.hiddenOthers) object.visible = true
+  token.hiddenOthers.length = 0
+  // Sky stays off — never compile against canvas / depth RTs again this frame.
+  for (const object of token.skyMeshes) object.visible = false
+  token.skyMeshes.length = 0
 }
