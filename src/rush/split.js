@@ -155,8 +155,8 @@ export function bindSplit({ view, sound, mode, raceCue, launchFrame, recap, play
     $('split').focus()
   }
   function start() {
-    if (!host?.emailVerified) return
-    // Guest names stay on this page. Only the host has a profile.
+    if (!host?.name) return
+    // Local split only needs a host name. Online Fjordrush still verifies email.
     const guest = nickname(right.value.trim() || right.placeholder)
     if (!guest || guest.toLowerCase() === host.name.toLowerCase()) {
       right.setCustomValidity(guest ? t('Velg et annet navn enn spiller 1.') : t('Velg et navn med bokstaver eller tall.'))

@@ -190,11 +190,21 @@
       <h2 id="total"></h2>
       <ol id="jumps"></ol>
       <p id="status" role="status"></p>
+      <p id="duelResult" hidden></p>
+      <p id="habitNext" class="habitNext" hidden>
+        <span id="habitNextReason"></span>
+        <a id="habitNextLink" href="/"></a>
+      </p>
       <div id="films">
         <button id="highlights"><svg><use href="#play" /></svg>Høydepunkter</button>
         <button id="replay"><svg><use href="#redo" /></svg>Reprise</button>
       </div>
       <button id="again" class="primary">Nytt forsøk<kbd>Space</kbd></button>
+      <button id="share" hidden>Del utfordring</button>
+      <div class="habitExtras">
+        <button type="button" id="habitDone" hidden>Ferdig for i dag</button>
+        <button type="button" id="habitRemind" hidden>Påminnelse i morgen</button>
+      </div>
       <button id="ranking">
         <svg><use href="#trophy" /></svg>Toppliste
       </button>

@@ -8,7 +8,13 @@ import { pisteHistory } from './snow.js'
 import { player } from './player.js'
 import { makeAudio } from './audio.js'
 import { leaders, startRun, saveRun } from './board.js'
+import { bindHabitResults } from '../habit-ui.js'
 import { HZ, createRun, step, height, lips, length, popWindow } from './physics.js'
+const habitUi = bindHabitResults({
+  mode: 'park',
+  path: '/triksparken.html',
+  getScore: () => r?.score || 0,
+})
 
 translatePage(document)
 const $ = (id) => document.getElementById(id)
@@ -379,6 +385,7 @@ function finish() {
   }
   $('verdict').textContent =
     r.score > best ? tr('Ny personlig rekord') : r.results.every((j) => j.points) ? tr('Full serie!') : tr('Triksparken')
+  habitUi.show(r.score, r.score > best)
   $('total').textContent = num(r.score) + ' p'
   $('jumps').replaceChildren(
     ...r.results.map((j) =>

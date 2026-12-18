@@ -41,6 +41,18 @@ import {
   KPH,
 } from './physics.js'
 import { modePicker } from './mode-picker.js'
+import {
+  recordFinishedRun,
+  readPinnedNext,
+  markDoneForToday,
+  isDoneForToday,
+  downloadReminder,
+  modeHref,
+  modeLabel,
+  todayChallenge,
+  weekRunCount,
+} from './habit.js'
+import { currentProfile } from './rewards.js'
 import * as sound from './audio.js'
 const menuSnow = winterMenus()
 const touch = matchMedia('(pointer: coarse)')
@@ -279,6 +291,65 @@ function updateMenuMix() {
 picker.addEventListener('toggle', updateMenuMix)
 gameMenu.addEventListener('toggle', updateMenuMix)
 const chooseMode = modePicker(picker, modes, quietMotion, showStart, showWelcome)
+function refreshHabitPin() {
+  const pin = $('habitPin')
+  const link = $('habitPinLink')
+  const label = $('habitPinLabel')
+  if (!pin) return
+  const profile = currentProfile()
+  const challenge = todayChallenge()
+  const pinned = readPinnedNext()
+  const rested = isDoneForToday()
+  const dailyDone = profile?.last === challenge.day
+  const highlight = !rested && profile && !dailyDone ? challenge.mode : ''
+  const previewFor = {
+    race: 'fjellside',
+    jump: 'hoppbakke',
+    tur: 'fri',
+    park: 'triksparken',
+    pond: 'vannsklie',
+  }
+  all('.modes [data-preview]').forEach((btn) => {
+    btn.classList.toggle('habitSuggest', !!highlight && btn.dataset.preview === previewFor[highlight])
+  })
+  modes.forEach((a) => a.classList.toggle('habitSuggest', !!highlight && a.dataset.sport === highlight))
+  for (const id of ['parkLink', 'pondLink']) {
+    const a = $(id)
+    if (a) a.classList.toggle('habitSuggest', (id === 'parkLink' ? 'park' : 'pond') === highlight)
+  }
+  if (highlight) {
+    pin.hidden = false
+    link.hidden = false
+    label.textContent = tr('Dagens utfordring')
+    link.textContent = challenge.label
+    link.href = challenge.href
+    return
+  }
+  if (!rested && pinned) {
+    pin.hidden = false
+    link.hidden = false
+    label.textContent = pinned.reason || tr('Neste runde')
+    link.textContent = pinned.label || modeLabel(pinned.mode)
+    link.href = pinned.href || modeHref(pinned.mode)
+    return
+  }
+  const week = weekRunCount()
+  if (week) {
+    pin.hidden = false
+    label.textContent = tr('Denne uka · ') + week + tr(' runder')
+    link.hidden = true
+    return
+  }
+  pin.hidden = true
+  link.hidden = false
+  label.textContent = ''
+}
+picker.addEventListener('toggle', () => {
+  if (picker.open) refreshHabitPin()
+})
+addEventListener('profilechange', () => {
+  if (picker.open) refreshHabitPin()
+})
 const atPickerHome = home && !jump && !free
 const cycleLighting = storage.getItem('light') === 'sol' && !params.has('dag') && !params.has('vaer')
 let showcase, showcaseStart
@@ -654,6 +725,14 @@ function drop(again = false, staged = false) {
 }
 $('drop').onclick = requestStart
 $('again').onclick = reset
+$('habitDone').onclick = () => {
+  markDoneForToday()
+  $('habitNext').hidden = true
+  $('habitDone').hidden = true
+  $('habitRemind').hidden = true
+  $('resultLabel').textContent = tr('Ferdig for i dag')
+  refreshHabitPin()
+}
 $('retry').onclick = reset
 $('replay').onclick = () => drop(true)
 $('fallReplay').onclick = () => {
@@ -767,6 +846,33 @@ function finish() {
     $('jump').textContent = r.trigger === null ? tr('Ingen') : Math.round(r.quality * 100) + ' %'
   }
   $('share').hidden = !won
+  const habitNext = $('habitNext')
+  const habitDone = $('habitDone')
+  const habitRemind = $('habitRemind')
+  // Keep habit CTAs after a reprise — only refresh them on a real finish.
+  if (!replay && (won || endless)) {
+    const habit = recordFinishedRun(sport, {
+      score,
+      best: personal,
+      won,
+    })
+    if (habitNext && habit.next) {
+      habitNext.hidden = false
+      $('habitNextReason').textContent = habit.next.reason
+      const nextLink = $('habitNextLink')
+      nextLink.textContent = habit.next.label
+      nextLink.href = habit.next.href
+    }
+    if (habitDone) habitDone.hidden = false
+    if (habitRemind) {
+      habitRemind.hidden = false
+      habitRemind.onclick = () => downloadReminder(habit.next?.mode || sport)
+    }
+  } else if (!replay && habitNext) {
+    habitNext.hidden = true
+    if (habitDone) habitDone.hidden = true
+    if (habitRemind) habitRemind.hidden = true
+  }
   if (violent) {
     $('crashScore').hidden = false
     if (!endless) $('resultLabel').textContent = tr(r.reason)

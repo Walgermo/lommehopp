@@ -6,7 +6,13 @@ import { courseBoard } from '../course-board.js'
 import { createAudio } from './audio.js'
 import { HZ, createRun, step, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
 import { photoMode } from '../photo.js'
+import { bindHabitResults } from '../habit-ui.js'
 import { METRE } from '../physics.js'
+const habitUi = bindHabitResults({
+  mode: 'pond',
+  path: '/vannsklie.html',
+  getScore: () => result?.score || 0,
+})
 
 translatePage(document)
 const { startRun, saveRun, leaders } = courseBoard('pond')
@@ -356,6 +362,7 @@ function finish() {
     showBest()
   }
   text('verdict', tr(record ? 'Ny personlig rekord' : r.success ? 'I mål!' : 'Plask!'))
+  habitUi.show(r.score, record)
   text(
     'advice',
     tr(

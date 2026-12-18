@@ -570,7 +570,7 @@ function profileHint() {
   const profile = currentProfile()
   $('profileHint').textContent = profile
     ? ''
-    : t('Fjordrush krever en profil med bekreftet e-post. På delt skjerm kan spiller 2 være gjest.')
+    : t('Nettspill krever bekreftet e-post. Delt skjerm kan starte med bare et navn; spiller 2 kan være gjest.')
   $('nick').readOnly = !!profile
   if (profile) $('nick').value = profile.name
   $('rushLogin').hidden = !!profile
@@ -589,16 +589,23 @@ async function enter(room, register = false) {
     return
   }
   profileHint()
-  if (!register && !currentProfile()) return offerRegistration(room)
   const name = nickname($('nick').value)
   if (!name) {
-    if (register) offerRegistration(room)
+    if (register || room !== 'split') offerRegistration(room)
     $('message').textContent = t('Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.')
     $('nick').focus()
     return
   }
   if (!currentProfile()) storage.setItem('nick', name)
   storage.setItem('rush-color', color)
+  // Local split screen works with a nickname alone — no email gate.
+  if (room === 'split' && !register) {
+    sound.unlock()
+    const host = currentProfile() || { name, emailVerified: false, id: 'local-split' }
+    split.setup({ ...host, name: host.name || name })
+    return
+  }
+  if (!register && !currentProfile()) return offerRegistration(room)
   sound.unlock()
   formDisabled(true)
   $('message').textContent = ''
