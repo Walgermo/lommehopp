@@ -134,7 +134,7 @@ export function makeIceMaterial() {
     const spark = smoothstep(0.96, 0.999, fleck)
       .mul(pow(abs(sin(fleck.mul(211).add(dot(V, vec3(17, 29, 11))))), 14))
       .mul(sunlit)
-    return glaze.add(rim).add(vec3(1, 0.97, 0.9).mul(spark).mul(0.42)).mul(0.55)
+    return glaze.add(rim).add(vec3(1, 0.97, 0.9).mul(spark).mul(0.28)).mul(0.28)
   })()
 
   return mat

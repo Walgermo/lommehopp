@@ -633,11 +633,11 @@ export function makePisteMaterial({
     albedo.mulAssign(float(1).sub(wet.mul(vec3(0.12, 0.076, 0.047))))
     // Soft dust only — heavy albedo noise reads as a hatch grid at distance.
     const micro = snowWindGradient(p, glass, fluff, footprint)
-    albedo.mulAssign(mix(float(1), micro.z, 0.45))
-    // Sky-tinted cool in shade / warm in sun on powder (reference contrast).
+    albedo.mulAssign(mix(float(1), micro.z, 0.35))
+    // Cool shade only — never lift sunlit albedo (clips to white under Lambert + sun).
     const faceN = normalize(cross(dFdx(wp), dFdy(wp)))
     const sunAmt = smoothstep(-0.05, 0.4, dot(faceN, skyUniforms.daylight))
-    albedo.mulAssign(mix(vec3(0.86, 0.92, 1.06), vec3(1.04, 1.01, 0.96), sunAmt))
+    albedo.mulAssign(mix(vec3(0.9, 0.94, 1.03), vec3(1), sunAmt))
     return albedo
   })()
 
@@ -698,7 +698,8 @@ export function makePisteMaterial({
       .sub(vec3(0.56, 0.42, 0.28).mul(compact))
       .sub(wall.mul(sunlit).mul(0.48))
       .add(rimAmt.mul(0.12))
-    return scatter.add(glitter).mul(cavity).mul(0.85)
+    // Sparse extras only — broad scatter double-counts MeshLambert and whites out snow.
+    return scatter.add(glitter).mul(cavity).mul(0.22)
   })()
 
   void isWild

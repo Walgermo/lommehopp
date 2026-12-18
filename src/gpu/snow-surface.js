@@ -107,22 +107,21 @@ export const snowGlitter = Fn(([p, V, sunlit, night, fine, quality]) => {
   glitter = glitter.mul(smoothstep(0.4, 1, sin(facet.mul(1023).add(dot(V, vec3(29, 73, 46))))))
   const base = vec3(1, 0.97, 0.87)
     .mul(glitter)
-    .mul(float(0.45).add(sunlit.mul(1.35)))
+    .mul(float(0.28).add(sunlit.mul(0.85)))
     .mul(float(1).sub(night.mul(0.59)))
     .mul(fine)
-  // Secondary fleck layer on kvalitet/ultra (quality > 1.5).
+  // Secondary fleck layer on kvalitet/ultra (quality > 1.5); ytelse keeps a lighter pass.
   const c = rotXZ(p.mul(19)).add(vec2(0.3, 0.8))
   const fleck = hash12(c)
   const q = fract(c).sub(0.5)
-  let spark = smoothstep(0.94, 0.997, fleck).mul(exp(dot(q, q).mul(-24)))
-  spark = spark.mul(pow(abs(sin(fleck.mul(138).add(dot(V, vec3(12, 23, 17))))), 12))
+  let spark = smoothstep(0.95, 0.998, fleck).mul(exp(dot(q, q).mul(-28)))
+  spark = spark.mul(pow(abs(sin(fleck.mul(138).add(dot(V, vec3(12, 23, 17))))), 14))
   const hi = vec3(0.9, 0.97, 1)
     .mul(spark)
     .mul(fine)
-    .mul(float(0.45).add(sunlit.mul(2.1)))
+    .mul(float(0.28).add(sunlit.mul(1.2)))
     .mul(float(1).sub(night.mul(0.48)))
-  // Keep a lighter fleck pass on ytelse so sparkle is never an opt-in.
-  const lo = vec3(0.9, 0.97, 1).mul(spark).mul(fine).mul(float(0.22).add(sunlit.mul(0.9))).mul(float(1).sub(night.mul(0.48)))
+  const lo = vec3(0.9, 0.97, 1).mul(spark).mul(fine).mul(float(0.14).add(sunlit.mul(0.55))).mul(float(1).sub(night.mul(0.48)))
   return base.add(select(quality.greaterThan(1.5), hi, lo))
 })
 
@@ -173,47 +172,45 @@ export const snowScatterLight = Fn(
         .mul(float(0.08).add(swept.mul(0.48)).add(burnished.mul(0.18)))
         .mul(pow(glint, float(26).add(swept.mul(63)).add(burnished.mul(50)).sub(powder.mul(14)))),
     )
-    // Sky-tinted fill in shade.
+    // Soft sky fill in shade (keep thin — MeshLambert already lights diffuse).
     light = light.add(
       vec3(0.038, 0.06, 0.112)
         .mul(float(1).sub(sunlit))
-        .mul(float(0.53).add(wind.mul(0.52)))
+        .mul(float(0.28).add(wind.mul(0.28)))
         .mul(float(1).sub(night)),
     )
-    // Blue bank / track-wall tint.
+    // Blue bank / track-wall tint (localized).
     light = light.add(
       vec3(0.042, 0.125, 0.22)
-        .mul(bankLight.add(grazing.mul(0.25)).add(rut.mul(0.09)))
+        .mul(bankLight.add(grazing.mul(0.18)).add(rut.mul(0.06)))
         .mul(float(1).sub(night.mul(0.8)))
         .mul(float(1).sub(swept)),
     )
-    // Wet glaze tight lobe.
+    // Wet glaze + ice GGX — narrow lobes only.
     const wet = smoothstep(0.46, 0.86, swept.mul(0.63).add(glass.mul(0.39)).add(rut.mul(0.74)))
     light = light.add(
-      wet.mul(sunlit).mul(vec3(0.73, 0.86, 1)).mul(float(0.31).mul(pow(glint, 113)).add(grazing.mul(0.08))),
+      wet.mul(sunlit).mul(vec3(0.73, 0.86, 1)).mul(float(0.22).mul(pow(glint, 113)).add(grazing.mul(0.05))),
     )
-    // Ice patches: near-zero roughness GGX (shader-skills / optics.js).
-    const iceRough = mix(float(0.2), float(0.04), swept.mul(0.65).add(compact.mul(0.35)))
-    const ggx = specularGGX(N, V, daylight, iceRough, float(0.04))
+    const iceRough = mix(float(0.22), float(0.05), swept.mul(0.65).add(compact.mul(0.35)))
+    const ggx = specularGGX(N, V, daylight, iceRough, float(0.035))
     light = light.add(
       vec3(0.95, 0.97, 1)
         .mul(ggx)
         .mul(sunlit)
-        .mul(float(0.5).add(swept.mul(0.95)))
+        .mul(float(0.28).add(swept.mul(0.45)))
         .mul(float(1).sub(night.mul(0.5))),
     )
-    // Strong Fresnel rim (reference pushes this).
-    const rimF = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.2)
+    // Fresnel rim — view edge, not a flood fill.
+    const rimF = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.6)
     light = light.add(
-      vec3(0.62, 0.78, 0.98)
+      vec3(0.55, 0.72, 0.92)
         .mul(rimF)
-        .mul(float(0.22).add(swept.mul(0.14)))
+        .mul(float(0.12).add(swept.mul(0.08)))
         .mul(float(1).sub(night.mul(0.55))),
     )
-    light = light.add(bounceTint.mul(float(0.04).add(compact.mul(0.06))))
-    // Soft highlight rolloff (ice.glsl) — slightly higher ceiling for sparkle headroom.
-    const high = max(light.sub(0.78), vec3(0))
-    return min(light, vec3(0.78)).add(float(1).sub(exp(high.div(-0.34))).mul(0.32))
+    light = light.add(bounceTint.mul(float(0.015).add(compact.mul(0.03))))
+    const high = max(light.sub(0.55), vec3(0))
+    return min(light, vec3(0.55)).add(float(1).sub(exp(high.div(-0.28))).mul(0.22))
   },
 )
 
@@ -224,22 +221,22 @@ export const horizonSnowAccent = Fn(([col, nrm, view, daylight, night, snowAmt, 
   const fresnel = pow(float(1).sub(NoV), 2.6)
   const sunlit = smoothstep(-0.08, 0.42, dot(nrm, daylight))
   // Cool blue in shade, warm cream in sun — applied as a soft multiply on snow only.
-  const tone = mix(vec3(0.72, 0.84, 1.08), vec3(1.08, 1.02, 0.92), sunlit)
-  let out = mix(col, col.mul(tone), snowAmt.mul(0.72))
+  // Cool shade only — sun side stays at base energy to avoid horizon white-out.
+  const tone = mix(vec3(0.82, 0.9, 1.04), vec3(1), sunlit)
+  let out = mix(col, col.mul(tone), snowAmt.mul(0.4))
   out = out.add(
-    vec3(0.62, 0.78, 0.98)
+    vec3(0.55, 0.72, 0.92)
       .mul(fresnel)
       .mul(snowAmt)
-      .mul(float(0.18).add(sunlit.mul(0.1)))
+      .mul(float(0.08).add(sunlit.mul(0.04)))
       .mul(float(1).sub(night.mul(0.5))),
   )
   const cell = floor(nrm.xy.mul(180).add(grit.mul(40)))
   const fleck = hash12(cell)
-  const spark = smoothstep(0.955, 0.996, fleck).mul(sunlit).mul(snowAmt).mul(float(1).sub(night))
-  out = out.add(vec3(1, 0.97, 0.9).mul(spark).mul(0.55))
-  // Warm directional in-scatter toward sun on snow faces.
+  const spark = smoothstep(0.97, 0.998, fleck).mul(sunlit).mul(snowAmt).mul(float(1).sub(night))
+  out = out.add(vec3(1, 0.97, 0.9).mul(spark).mul(0.28))
   out = out.add(
-    vec3(1, 0.86, 0.68).mul(max(0, dot(normalize(view), daylight))).mul(snowAmt).mul(0.07).mul(float(1).sub(night)),
+    vec3(1, 0.88, 0.72).mul(max(0, dot(normalize(view), daylight))).mul(snowAmt).mul(0.03).mul(float(1).sub(night)),
   )
   return out
 })

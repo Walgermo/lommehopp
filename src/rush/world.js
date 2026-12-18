@@ -112,7 +112,8 @@ function snow(bed, tier, { sections, glades }) {
       .mul(vec3(0.85, 0.93, 1))
       .mul(ice)
       .mul(sunlit)
-    return glitter.add(rim).add(wrap).add(iceSpec).add(vec3(0.042, 0.125, 0.22).mul(bankLight)).mul(0.8)
+    // Keep extras sparse — freeride snow already sits near albedo 1 under the sun.
+    return glitter.add(rim).add(wrap).add(iceSpec).add(vec3(0.042, 0.125, 0.22).mul(bankLight)).mul(0.22)
   })()
   return mat
 }
