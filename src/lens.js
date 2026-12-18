@@ -36,6 +36,7 @@ import {
   all,
   lessThan,
   greaterThan,
+  isBackgroundDepth,
 } from 'three/tsl'
 import { makeEdgeSpray } from './edge-spray.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
@@ -282,7 +283,10 @@ function shutterFragment(u) {
           .and(u.sunUV.z.lessThan(1))
           .and(all(lessThan(abs(u.sunUV.xy.sub(0.5)), vec2(0.5)))),
         () => {
-          const sun = step(0.999998, u.deviceDepth.sample(u.sunUV.xy).x).mul(float(1).sub(u.weather.x))
+          // isBackgroundDepth works for reversed + standard Z (step(0.999998) missed sky).
+          const sun = select(isBackgroundDepth(u.deviceDepth.sample(u.sunUV.xy).x), float(1), float(0)).mul(
+            float(1).sub(u.weather.x),
+          )
           const xy = tex.sub(u.sunUV.xy).mul(ratio)
           const ghost = tex.sub(0.5).add(u.sunUV.xy.sub(0.5).mul(0.64)).mul(ratio)
           col.addAssign(
@@ -295,6 +299,24 @@ function shutterFragment(u) {
         },
       )
       col.mulAssign(u.gain.sample(vec2(0.5)).r.mul(2))
+      // Hard limb+core AFTER gain — scene mesh/additive sky wash out on clear-day bloom
+      // (Mac 1e982bf fri-midrun). Aspect-correct disc in upper film at sunUV.
+      If(
+        u.night
+          .lessThan(0.5)
+          .and(u.sunUV.z.greaterThan(0))
+          .and(u.sunUV.z.lessThan(1))
+          .and(all(greaterThan(u.sunUV.xy, vec2(0.02))))
+          .and(all(lessThan(u.sunUV.xy, vec2(0.98)))),
+        () => {
+          const clear = float(1).sub(u.weather.x)
+          const dSun = length(tex.sub(u.sunUV.xy).mul(vec2(u.aspect, 1)))
+          const core = float(1).sub(smoothstep(float(0.01), float(0.016), dSun))
+          const limb = float(1).sub(smoothstep(float(0.016), float(0.038), dSun)).sub(core)
+          col.assign(mix(col, col.mul(vec3(0.2, 0.26, 0.36)), limb.mul(clear).mul(0.95)))
+          col.assign(mix(col, vec3(1.28, 1.12, 0.82), core.mul(clear)))
+        },
+      )
       // Edge spray + splash (structure ported; grain detail slightly reduced).
       const spray = select(tex.x.lessThan(0.5), u.edgeSpray.x, u.edgeSpray.y)
       If(spray.greaterThan(0.005).and(abs(clip.x).greaterThan(0.6)).and(tex.y.lessThan(0.62)), () => {
@@ -334,10 +356,21 @@ function shutterFragment(u) {
 export function makeLens(renderer, mobile, terrain) {
   const spray = makeEdgeSpray()
   const size = new T.Vector2()
+  // Float depth — UnsignedInt DepthTexture left depthStencil.format undefined on Metal
+  // when NodeMaterials sampled it before GPU allocate (NodeMaterial_359 / LOM-29).
+  function makeDeviceDepth() {
+    const depth = new T.DepthTexture(1, 1)
+    depth.type = T.FloatType
+    depth.format = T.DepthFormat
+    depth.name = 'lensDeviceDepth'
+    return depth
+  }
+  let deviceDepthTex = makeDeviceDepth()
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
-    depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType),
+    depthTexture: deviceDepthTex,
   })
+  target.depthBuffer = true
   const fog = new T.RenderTarget(1, 1, { depthBuffer: false })
   const meters = [0, 1].map(() => new T.RenderTarget(1, 1, { depthBuffer: false }))
   const view = new T.Matrix4(),
@@ -345,13 +378,21 @@ export function makeLens(renderer, mobile, terrain) {
     focus = new T.Vector3()
   const bed = hollowMap(terrain)
 
+  // Far/clear stand-ins so warmCompile never samples an unallocated DepthTexture.
+  const depthPlaceholder = new T.DataTexture(new Float32Array([1]), 1, 1, T.RedFormat, T.FloatType)
+  depthPlaceholder.needsUpdate = true
+  depthPlaceholder.name = 'lensDepthPlaceholder'
+  const shadowPlaceholder = new T.DataTexture(new Float32Array([1]), 1, 1, T.RedFormat, T.FloatType)
+  shadowPlaceholder.needsUpdate = true
+  shadowPlaceholder.name = 'lensShadowPlaceholder'
+
   const u = {
     hollows: texture(bed.tex),
     bedCentre: uniform(bed.origin),
     windTime: uniform(0),
     fjordFilm: uniform(false, 'bool'),
     frame: texture(target.texture),
-    deviceDepth: texture(target.depthTexture),
+    deviceDepth: texture(depthPlaceholder),
     resolution: uniform(size),
     subject: uniform(new T.Vector2()),
     backProject: uniform(new T.Matrix4()),
@@ -360,7 +401,7 @@ export function makeLens(renderer, mobile, terrain) {
     aspect: uniform(1),
     inverseVP: uniform(new T.Matrix4()),
     shadowVP: uniform(new T.Matrix4()),
-    shadowDepth: texture(new T.DepthTexture(1, 1)),
+    shadowDepth: texture(shadowPlaceholder),
     origin: uniform(new T.Vector3()),
     source: uniform(new T.Vector3()),
     axis: uniform(new T.Vector3()),
@@ -384,13 +425,17 @@ export function makeLens(renderer, mobile, terrain) {
   }
 
   const film = makeShaderQuad({ fragmentNode: shutterFragment(u) })
+  film.material.name = 'lensFilm'
   const air = makeShaderQuad({ fragmentNode: shaftsFragment(u) })
+  air.material.name = 'lensShafts'
   const adaptPass = makeShaderQuad({ fragmentNode: meterFragment(u) })
+  adaptPass.material.name = 'lensAdapt'
 
   let last = -1,
     quality = -1,
     light,
     flip = 0
+  let depthReady = false
   if (renderer.info) renderer.info.autoReset = false
 
   return (scene, camera, subject, now, intensity, options) => {
@@ -407,18 +452,30 @@ export function makeLens(renderer, mobile, terrain) {
     }
     if (tier !== quality) {
       quality = tier
+      depthReady = false
+      u.deviceDepth.value = depthPlaceholder
       target.dispose()
+      deviceDepthTex = makeDeviceDepth()
+      target.depthTexture = deviceDepthTex
       const maxSamples = renderer.capabilities?.maxSamples ?? 0
       target.samples = Math.min(maxSamples, tier === 2 ? 4 : tier === 1 && !mobile ? 2 : 0)
       last = -1
     }
     renderer.getDrawingBufferSize(size)
     u.resolution.value.copy(size)
-    target.setSize(size.x, size.y)
+    if (target.width !== size.x || target.height !== size.y) {
+      depthReady = false
+      u.deviceDepth.value = depthPlaceholder
+      target.setSize(size.x, size.y)
+    }
+    if (typeof renderer.initRenderTarget === 'function') {
+      renderer.initRenderTarget(target)
+    }
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
     u.frame.value = target.texture
-    u.deviceDepth.value = target.depthTexture
+    depthReady = true
+    u.deviceDepth.value = deviceDepthTex
     view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     focus.copy(subject)
     focus.y += 0.58
@@ -447,7 +504,6 @@ export function makeLens(renderer, mobile, terrain) {
       u.windTime.value = options.windTime
       const key = lamp.visible ? lamp : sun
       u.shadowVP.value.copy(key.shadow.matrix)
-      u.shadowDepth.value = key.shadow.map.depthTexture
       u.origin.value.copy(camera.position)
       u.source.value.copy(key.position)
       if (lamp.visible) u.axis.value.subVectors(lamp.target.position, lamp.position).normalize()
@@ -459,8 +515,16 @@ export function makeLens(renderer, mobile, terrain) {
       fog.setSize(Math.ceil(size.x / ratio), Math.ceil(size.y / ratio))
       u.mist.value = fog.texture
       u.mistSize.value.set(fog.width, fog.height)
+      // Shafts .compare() needs a live shadow DepthTexture — never bind the colour placeholder.
+      const shadowTex = key.shadow.map?.depthTexture
       renderer.setRenderTarget(fog)
-      air.render(renderer)
+      if (shadowTex) {
+        u.shadowDepth.value = shadowTex
+        air.render(renderer)
+      } else {
+        u.shadowDepth.value = shadowPlaceholder
+        renderer.clear()
+      }
       u.adapt.value = last < 0 || light !== key || dt <= 0 ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 3.4)
       light = key
       u.history.value = meters[flip].texture

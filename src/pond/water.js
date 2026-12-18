@@ -212,6 +212,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
   const swellV = varying(vec2(), 'waterSwell')
 
   const material = new T.NodeMaterial()
+  material.name = 'pondWater'
   material.transparent = true
   material.depthWrite = true
   material.userData.pondReflection = mode

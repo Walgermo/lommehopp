@@ -165,20 +165,42 @@ export async function makeScene(canvas, jump = false, mountain) {
   scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
   const alpine = terrain.endless && terrain.treeline === Infinity
   const dome = horizon(scene, mobile, skyUniforms, alpine),
-    // Hard mesh disc — shader additive disc washes out on clear-day mid-run bloom (Mac 56a4d69).
+    // High-contrast mesh disc (cream-on-white washed out in lens bloom — Mac 1e982bf).
+    // Limb is dark shell; core is hot. depthTest off so mountains never eat it.
+    // Lens shutter also punches a hard disc after gain as the primary mid-run read.
     sunOrb = (() => {
-      const mat = new T.MeshBasicNodeMaterial({
-        color: 0xffe8c2,
-        fog: false,
-        toneMapped: false,
-        depthWrite: false,
-      })
-      const mesh = new T.Mesh(new T.SphereGeometry(110, 24, 18), mat)
-      mesh.name = 'solarDisc'
-      mesh.renderOrder = -2
-      mesh.frustumCulled = false
-      dome.add(mesh)
-      return mesh
+      const group = new T.Group()
+      group.name = 'solarDisc'
+      group.frustumCulled = false
+      const limb = new T.Mesh(
+        new T.SphereGeometry(1, 24, 18),
+        new T.MeshBasicNodeMaterial({
+          color: 0x2a3348,
+          fog: false,
+          toneMapped: false,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      )
+      limb.name = 'solarDiscLimb'
+      limb.scale.setScalar(55)
+      limb.renderOrder = -2
+      const core = new T.Mesh(
+        new T.SphereGeometry(1, 24, 18),
+        new T.MeshBasicNodeMaterial({
+          color: 0xffe6a8,
+          fog: false,
+          toneMapped: false,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      )
+      core.name = 'solarDiscCore'
+      core.scale.setScalar(28)
+      core.renderOrder = -1
+      group.add(limb, core)
+      dome.add(group)
+      return group
     })(),
     { parts, nx, ny, contactPoint, bed, syncBed, stream } = piste(scene, mobile, terrain, skyUniforms),
     caps = rockSnow(terrain),
@@ -670,11 +692,11 @@ export async function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
-    // Aim disc into the upper film third; mesh orb tracks solar so mid-run always shows a circle.
+    // Aim into upper film; place disc closer (~900m) so angular size reads mid-run.
     if (skyName !== 'natt') {
-      aimSolarIntoUpperFilm(camera, skyUniforms.solar.value)
+      aimSolarIntoUpperFilm(camera, skyUniforms.solar.value, 0.78)
       sunOrb.visible = true
-      sunOrb.position.copy(skyUniforms.solar.value).multiplyScalar(4200)
+      sunOrb.position.copy(skyUniforms.solar.value).multiplyScalar(900)
     } else {
       sunOrb.visible = false
     }
