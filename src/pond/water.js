@@ -33,6 +33,8 @@ import {
   reflect,
   vertexStage,
   fract,
+  perspectiveDepthToViewZ,
+  isBackgroundDepth,
   all,
   lessThan,
   greaterThan,
@@ -324,11 +326,26 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
         mix(skyCol, paint, float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(3, 6, d)))),
       )
     })
-    // Reflection path is specialized in JS — only one of these graphs is compiled.
-    // No soft-occlude Discard/fade: cutting against jumper/buoy mesh depth carved
-    // triangular holes in the splash (Mac c404102). Solids are redrawn on top after water.
+    // Soft-occlude with a high floor — never punch grey triangle holes (jumper mesh
+    // depth) while still easing bank overhang. No second solids pass (that regressed
+    // depthStencil on e28f46e / LOM-29).
+    const occlude = float(1).toVar()
     if (mode === 'ssr') {
       If(uniforms.ssrWeight.greaterThan(0.45), () => {
+        const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
+        const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
+        If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
+          const rawDepth = uniforms.ssrDepth.sample(screenAt).x
+          If(isBackgroundDepth(rawDepth).not(), () => {
+            const opaqueDist = perspectiveDepthToViewZ(
+              rawDepth,
+              uniforms.ssrNearFar.x,
+              uniforms.ssrNearFar.y,
+            ).negate()
+            const over = clip.w.sub(opaqueDist.add(0.4))
+            occlude.assign(max(float(0.9), float(1).sub(smoothstep(0.2, 0.85, over))))
+          })
+        })
         const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)).add(uniforms.time.mul(0.13)))
         const hit = screenReflectionSample({
           colour: uniforms.ssrColour,
@@ -343,7 +360,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
           ceiling: 90,
           steps: 22,
         })
-        reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight)))
+        reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight).mul(occlude)))
       })
     } else if (mode === 'planar') {
       If(uniforms.weight.greaterThan(0), () => {
@@ -386,11 +403,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     col.assign(mix(col, vec3(0.82, 0.94, 1).mul(float(0.93).add(fine.y.mul(0.32)).sub(bubbles.mul(0.2))), froth))
     col.assign(mix(col, vec3(0.46, 0.65, 0.81), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000025)))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
-    // Soft shore alpha so the plane overhang blends into banks instead of a hard seam.
-    const shoreFade = smoothstep(float(-0.08), float(0.22), edge)
-    const alpha = mix(float(0.83).sub(clear.mul(0.54)), float(1), max(fresnel.mul(0.65), froth)).mul(
-      mix(float(0.35), float(1), shoreFade),
-    )
+    // Gradual shore blend into banks; keep alpha high so SSR stays coherent (no flat clip).
+    const shoreFade = smoothstep(float(-0.2), float(0.38), edge)
+    const alpha = mix(float(0.78).sub(clear.mul(0.72)), float(1), max(fresnel.mul(0.65), froth))
+      .mul(mix(float(0.62), float(1), shoreFade))
+      .mul(occlude)
     If(alpha.lessThan(0.02), () => {
       Discard()
     })
@@ -639,26 +656,18 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       const depthTest = surface.material.depthTest
       const depthWrite = surface.material.depthWrite
       try {
-        // Screen depth is empty after the blit — water draws full; solids redraw on top.
+        // Single water+spray overlay after blit. A second solids pass regressed
+        // depthStencil.format undefined on Metal (e28f46e / LOM-29).
         surface.material.depthTest = false
         surface.material.depthWrite = false
         if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
         renderer.autoClear = false
         renderer.render(scene, camera)
-        // Rider/buoys/banks over water (avoids soft-occlude triangle holes in splash).
-        for (const obj of solids) obj.visible = true
-        surface.visible = false
-        if (spray) spray.visible = false
-        renderer.render(scene, camera)
-        surface.visible = true
-        if (spray) spray.visible = true
       } finally {
         renderer.autoClear = prevAutoClear
         if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
         surface.material.depthTest = depthTest
         surface.material.depthWrite = depthWrite
-        surface.visible = true
-        if (spray) spray.visible = true
         for (const obj of solids) obj.visible = true
       }
     })

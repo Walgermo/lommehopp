@@ -144,11 +144,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     const n = name === 'natt'
     sky.setNight(n, index)
     skyUniforms.weather.value.set(cloud, dusk, snow)
-    // Lift solar disc for clear-day mid-run freeride (glare-only without a readable disc).
-    if (!n && name === 'sol') {
-      const d = skyUniforms.daylight.value
-      skyUniforms.solar.value.set(d.x, Math.max(0.4, d.y + 0.2), d.z).normalize()
-    }
+    // Keep solar == daylight so the disc sits inside the corona glare (not offset).
+    if (!n) skyUniforms.solar.value.copy(skyUniforms.daylight.value)
     skyUniforms.toySky.capture()
     sun.color.setHex(light)
     sun.intensity = power

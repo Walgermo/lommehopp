@@ -133,15 +133,11 @@ export async function makeView(canvas) {
   setNight(skyName === 'natt', skyIndex)
   uniforms.quality.value = tier
   uniforms.weather.value.set(cloud, dusk, snow)
-  // Keep sky.json daylight for lighting. Lift solar disc slightly so skim/lobby
-  // FOV still catches Vintersol (Mac recheck: disc still missing on pond).
+  // Keep sky.json solar/daylight aligned — disc must sit in the corona glare.
   if (evening) {
     uniforms.daylight.value.set(-0.4, 0.64, -0.67).normalize()
-    uniforms.solar.value.copy(uniforms.daylight.value)
-  } else {
-    const d = uniforms.daylight.value
-    uniforms.solar.value.set(d.x, Math.max(0.32, d.y + 0.14), d.z).normalize()
   }
+  uniforms.solar.value.copy(uniforms.daylight.value)
   uniforms.toySky.capture()
   const direction = uniforms.daylight.value
   const dome = horizon(scene, low, uniforms, true)

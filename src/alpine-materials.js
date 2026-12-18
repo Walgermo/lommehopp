@@ -114,31 +114,38 @@ function skyDomeFragment(sky, seconds) {
       c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
       c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
       c.assign(skyGrade(c, d, f, weather))
-      // Clear-day corona + disk: widen glow so mid-run frames still catch Vintersol
-      // when solar sits near the film edge (gondola views already bloom strongly).
+      // Disc must sit on `daylight` (corona HG uses daylight). Splitting solar away
+      // left mid-run freeride with glare-only and no readable disc (Mac e28f46e).
       const clear = float(1).sub(weather.x)
+      const sunAim = daylight
       c.addAssign(
         clear
           .mul(vec3(1, 0.78, 0.48))
           .mul(
-            phaseHG(mu, float(0.62))
-              .mul(0.048)
-              .add(phaseHG(mu, float(0.86)).mul(0.028))
-              .add(phaseHG(mu, float(0.95)).mul(0.012)),
+            phaseHG(mu, float(0.55))
+              .mul(0.055)
+              .add(phaseHG(mu, float(0.82)).mul(0.032))
+              .add(phaseHG(mu, float(0.94)).mul(0.014)),
           ),
       )
-      // Larger disc so mid-run freeride still reads a distinct Vintersol (not glare-only).
+      // Bright hard core + soft halo co-located with the corona glare.
       c.addAssign(
-        pow(clear, 3)
-          .mul(vec3(10, 8, 5))
-          .mul(sunDisk(d, solar, float(0.072), px))
-          .mul(float(1).sub(wisps.mul(0.55))),
+        pow(clear, 2)
+          .mul(vec3(140, 115, 75))
+          .mul(sunDisk(d, sunAim, float(0.02), px))
+          .mul(float(1).sub(wisps.mul(0.25))),
       )
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(40, 34, 26))
-          .mul(sunDisk(d, solar, radii.x.mul(5.2), px))
-          .mul(float(1).sub(wisps.mul(0.7))),
+          .mul(vec3(14, 11, 7))
+          .mul(sunDisk(d, sunAim, float(0.085), px))
+          .mul(float(1).sub(wisps.mul(0.4))),
+      )
+      c.addAssign(
+        pow(clear, 3)
+          .mul(vec3(48, 40, 28))
+          .mul(sunDisk(d, sunAim, max(radii.x.mul(6), float(0.028)), px))
+          .mul(float(1).sub(wisps.mul(0.55))),
       )
     }).Else(() => {
       c.assign(vec3(0.0018, 0.004, 0.014).add(vec3(0.024, 0.073, 0.194).mul(float(1).sub(exp(energy.mul(-0.61))))))
