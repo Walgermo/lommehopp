@@ -65,24 +65,35 @@ Source: [`docs/render-pass-bench.json`](./render-pass-bench.json) · Pond ready 
 
 Throttle skips are **0** here because each frame takes ~2.5 s of game time, so the 46 ms reuse window never applies. On a vsync-locked GPU the same interval skips ~½–⅔ of captures.
 
-### Apple M5 Pro (hardware GPU) — measured 2026-12-18
+### Apple M5 Pro — planar path (historical, pre-SSR-default)
 
-Source: [`docs/render-pass-bench-m5pro.json`](./render-pass-bench-m5pro.json) · Pond ready · kvalitet · 24 frames × 2 runs · Chrome headless (`vendor: apple`, `architecture: metal-3`).
+Source: [`docs/render-pass-bench-m5pro.json`](./render-pass-bench-m5pro.json) · Pond ready · kvalitet · 24 frames × 2 runs · Chrome headless (`vendor: apple`, `architecture: metal-3`). Captured while planar mirrors were still the pond default.
 
-| Mode | Median rAF | Mirror renders / s | Notes |
+| Mode | Median rAF | Planar mirror / s | Notes |
 | --- | ---: | ---: | --- |
-| mirror-on | **16.6 ms** | **25** | Vsync-locked 60 Hz; RT 320×180 |
-| mirror-off | **16.7 ms** | 0 | Same vsync lock — frame Δ ≈ 0 |
-| **Δ** | **~0 ms (vsync)** | — | Mirror cost is hidden under 16.7 ms budget on this silicon at pond ready |
+| planar (then default) | **16.6 ms** | **25** | Vsync-locked 60 Hz; RT 320×180 |
+| `?mirror=off` | **16.7 ms** | 0 | Same vsync lock — frame Δ ≈ 0 |
+| **Δ** | **~0 ms (vsync)** | — | Planar cost inside 16.7 ms at pond ready on this silicon |
 
-Throttle skips stayed **0** in the short sample window (ready-screen draw gate + weight keep the mirror near its cadence). Use `mirrorRendersPerSec` + GPU tooling under load for Fjordrush savings; vsync clamps idle pond A/B.
+### Apple M5 Pro — SSR default (kvalitet/ultra) · 2026-12-18
+
+Source: [`docs/render-pass-ssr-bench-m5pro.json`](./render-pass-ssr-bench-m5pro.json) · tip after #9 (`8956a7e` / `main`). Planar mirror camera is **not** used on kvalitet/ultra; A/B is SSR-default vs `?mirror=off` (and lav/ytelse has no SSR).
+
+| Mode | Median rAF | Planar renders | Opaque captures | opaqueMs / frame | Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **SSR default (kvalitet)** | **16.7 ms** | **0** | 40 / 40 frames | ~7.3 ms | `__LOMMEHOPP_SSR__` opaque path |
+| SSR default (ultra) | 16.7 ms | 0 | 40 / 40 | ~6.8 ms | Higher opaque scale (~0.85×) |
+| lav / ytelse | 16.7 ms | 0 | 0 | 0 | Sky/peaks only; no secondary draw |
+| `?mirror=off` (kvalitet) | 16.7 ms | 0 | 0 | 0 | Disables reflection capture |
+
+Idle pond ready stays vsync-bound on M5 Pro for all rows — use `opaqueMs` / pass buckets under load, not rAF Δ.
 
 ### Expected on 60 Hz hardware (phone / loaded Fjordrush) — calculated from intervals
 
-| Path | Before | After (kvalitet / desktop) | Mirror draws saved |
+| Path | Before | After | Notes |
 | --- | --- | --- | --- |
-| Pond mirror | already ~1 / 46 ms | unchanged cadence; shared helper | — (M5 ready A/B vsync-clamped) |
-| Fjordrush near-bank | **1 / frame** (2× in split) | ~1 / 33 ms (~30 Hz) solo; **still 2× in split** (correctness) | ~45% solo; split unchanged vs pre-PR |
+| Pond kvalitet/ultra | planar ~1 / 46 ms | **SSR opaque+depth** (no planar camera) | Default since #9 |
+| Fjordrush near-bank | **1 / frame** (2× in split) | ~1 / 33 ms (~30 Hz) solo; **still 2× in split** | Planar throttle from #6; SSR not wired to rush yet |
 | Fjordrush RT | 640 edge (desktop) | ≤480 at tier 1; shrinks with weight | fewer pixels shaded |
 
 ## Leftovers / risks
