@@ -43,7 +43,7 @@ import { createWaveFieldGPU } from '../gpu/wave-field.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
 import {
   makeGuardBlit,
-  makeOpaqueScenePass,
+  createScheduledOpaqueReflection,
   screenReflectionEnabled,
   screenReflectionSample,
 } from '../gpu/screen-reflection.js'
@@ -501,18 +501,19 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   // Planar mirror only when that specialized graph is compiled (not ytelse/sky).
   const mirror = reflection === 'planar' ? mirrorPass(scene, surface, uniforms, renderer, camera, tier) : null
   let spray
-  const opaque = useSsr
-    ? makeOpaqueScenePass({
+  // LOM-22: schedule opaque capture/reuse via LOM-13 helper (policy owns scale).
+  const scheduled = useSsr
+    ? createScheduledOpaqueReflection({
         scene,
+        tier,
         getHide() {
           spray ??= scene.getObjectByName('pondSpray')
           return [surface, spray]
         },
         getGuard: () => (tier === 2 ? 0.1 : 0.08),
-        // Adaptive internal res (Swash P2-ish): kvalitet half-ish, ultra near-full.
-        getScale: () => (tier === 2 ? 0.85 : 0.55),
       })
     : null
+  const opaque = scheduled?.opaque ?? null
   const blit = useSsr ? makeGuardBlit() : null
   if (typeof window !== 'undefined') {
     window.__LOMMEHOPP_WATER__ = { reflection, useSsr, tier }
@@ -521,6 +522,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   let lastTick = 0,
     lastX = 0,
     lastS = 0
+  let lastRun = null
+  let lastSimTime = 0
   const stride = HZ / 60
   function reflectionWeight() {
     const h = camera.position.y
@@ -529,10 +532,13 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   function reset() {
     field.reset()
     mirror?.reset()
+    scheduled?.reset()
     lastTick = lastX = lastS = 0
   }
   function update(r, time) {
     if (r.tick < lastTick) reset()
+    lastRun = r
+    lastSimTime = time
     uniforms.time.value = time
     uniforms.sun.value.subVectors(sun.position, sun.target.position).normalize()
     uniforms.ski.value.set(
@@ -581,7 +587,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
    * One full-ish scene draw instead of planar mirror + main.
    */
   function drawPicture(renderer) {
-    if (!useSsr || !opaque || !(uniforms.ssrWeight.value > 0)) {
+    if (!useSsr || !scheduled || !opaque || !(uniforms.ssrWeight.value > 0)) {
       timePass('picture', () => {
         renderer.render(scene, camera)
       })
@@ -589,13 +595,26 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
     }
 
     timePass('opaque', () => {
-      opaque.capture(renderer, camera, {
-        colour: uniforms.ssrColour,
-        depth: uniforms.ssrDepth,
-        viewProj: uniforms.ssrViewProj.value,
-        nearFar: uniforms.ssrNearFar.value,
-      })
+      scheduled.update(
+        renderer,
+        camera,
+        lastSimTime,
+        {
+          colour: uniforms.ssrColour,
+          depth: uniforms.ssrDepth,
+          viewProj: uniforms.ssrViewProj.value,
+          nearFar: uniforms.ssrNearFar.value,
+        },
+        { weight: uniforms.ssrWeight.value, run: lastRun },
+      )
     })
+
+    if (!opaque.hasCapture) {
+      timePass('picture', () => {
+        renderer.render(scene, camera)
+      })
+      return false
+    }
 
     timePass('picture', () => {
       spray ??= scene.getObjectByName('pondSpray')
@@ -639,7 +658,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
     if (!field.gpu) field.map.dispose()
     detail.dispose()
     mirror?.dispose()
-    opaque?.dispose()
+    scheduled?.dispose()
     blit?.dispose()
     ssrPlaceholder.dispose()
     ssrDepthPlaceholder.dispose()
