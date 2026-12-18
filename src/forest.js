@@ -20,6 +20,9 @@ import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
 import { valueNoise } from './gpu/noise.js'
 import {
+  FINISH_ARCH_DEPTH,
+  FINISH_ARCH_LIFT,
+  FINISH_POST_HEIGHT,
   MODEL_TREE_FAR,
   MODEL_TREE_NEAR,
   modelTreeHeight,
@@ -583,8 +586,16 @@ export function raceKit(scene) {
     banners.push(flutter(scene, x - 0.035, y + 3.59, s, 2.14, 1.56, { map: bib }))
     const bx = gate + 10.35 * sign,
       base = height(gate, LENGTH)
-    put(new T.BoxGeometry(0.75, 13, 0.95), vermilion, bx, base + 2.1, LENGTH)
-    for (let i = 0; i < 3; i++) put(new T.BoxGeometry(0.78, 0.4, 1), white, bx, base + 1.6 + i * 0.78, LENGTH)
+    // Craft-scale finish posts (was 13 u towers beside a 12 cm toy).
+    put(new T.BoxGeometry(0.55, FINISH_POST_HEIGHT, 0.7), vermilion, bx, base + FINISH_POST_HEIGHT * 0.42, LENGTH)
+    for (let i = 0; i < 3; i++)
+      put(
+        new T.BoxGeometry(0.58, 0.28, 0.72),
+        white,
+        bx,
+        base + FINISH_POST_HEIGHT * 0.28 + i * 0.55,
+        LENGTH,
+      )
   }
   const arch = texture(2048, 256, (c, w, h) => {
     c.fillStyle = '#f43424'
@@ -601,7 +612,7 @@ export function raceKit(scene) {
       }
   })
   put(
-    new T.BoxGeometry(21.5, 2.68, 1.05),
+    new T.BoxGeometry(21.5, FINISH_ARCH_DEPTH, 0.85),
     new T.MeshPhongNodeMaterial({
       map: arch,
       emissiveMap: arch,
@@ -610,7 +621,7 @@ export function raceKit(scene) {
       shininess: 12,
     }),
     gate,
-    height(gate, LENGTH) + 7.5,
+    height(gate, LENGTH) + FINISH_ARCH_LIFT,
     LENGTH,
   )
   return (time) => {

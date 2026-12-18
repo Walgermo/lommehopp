@@ -37,6 +37,20 @@ export const RUSH_BACKDROP_TREE = Object.freeze({ min: 5.2, max: 11.0 })
 /** Rush far coastal bands beyond the playable face. */
 export const RUSH_DISTANT_TREE = Object.freeze({ min: 4.5, max: 9.0 })
 
+/**
+ * Solo finish banners / MÅL arch (raceKit). Posts were 13 u (~1 m) — tower-scale
+ * next to the toy. Target a craft-stick gate a few toy-heights tall.
+ */
+export const FINISH_POST_HEIGHT = 4.8
+export const FINISH_ARCH_LIFT = 3.35
+export const FINISH_ARCH_DEPTH = 2.05
+
+/**
+ * Picnic set (hikers + board + fruit + mitten) needs a coordinated visual+spill
+ * retune — deferred so verified clementine trajectories stay intact.
+ */
+export const PICNIC_SCALE_PENDING = true
+
 export function metres(units) {
   return units * METRE
 }
