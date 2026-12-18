@@ -130,7 +130,8 @@ function batch(template, outfit) {
 for (const template of templates) batch(template)
 
 function finish(color, deck, optics) {
-  const material = new T.MeshStandardNodeMaterial({ vertexColors: true })
+  // colorNode already samples vertexColor(); avoid NodeMaterial's extra multiply.
+  const material = new T.MeshStandardNodeMaterial()
   const rubber = uniform(color)
   const deckU = uniform(deck)
   const pattern = optics.pattern

@@ -300,7 +300,8 @@ export async function makeView(canvas, history = pisteHistory()) {
   const params = new URLSearchParams(location.search)
   const choice = tiers.indexOf(params.get('grafikk') || storage.getItem('graphics'))
   const tier = choice < 0 ? (mobile ? 0 : 1) : choice
-  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  const { renderer, backend } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  const softPoints = backend === 'webgl'
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
   const cam = new T.PerspectiveCamera(43, 1, 0.07, 5700)
@@ -344,7 +345,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   const track = piste(scene, history)
   const wave = park(scene, mobile || tier === 0, evening)
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
-  const spray = powder(scene, mobile || tier === 0, evening)
+  const spray = powder(scene, mobile || tier === 0, evening, { softPoints })
   const rider = createJumper(uniforms, { obstacles: [] })
   let outfitChanged = true
   window.addEventListener('wardrobechange', () => {

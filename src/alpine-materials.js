@@ -482,7 +482,9 @@ export function makePisteMaterial({
   gateX,
 }) {
   const bedTex = texture(bedMap)
-  const mat = new T.MeshLambertNodeMaterial({ vertexColors: true })
+  // Color attribute packs ice/powder/rut — not RGB. Keep vertexColors off so
+  // NodeMaterial does not multiply colorNode by those channels again (green snow / blue trails).
+  const mat = new T.MeshLambertNodeMaterial()
 
   const wp = varying(vec3(), 'wp')
 

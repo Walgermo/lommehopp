@@ -36,11 +36,12 @@ import {
 import { rng } from './alpine.js'
 import { snowLight } from './snowlight.js'
 import { clamp, HZ } from './physics.js'
+import { softPointDisc } from './gpu/point-soft.js'
 const { sin, cos, min, max, abs } = Math
 
 // Analytical trajectories in a ring of contact events. Scrubbing to a frame
 // reconstructs only the living part of the spray, seeded by simulation tick.
-export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, caps) {
+export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, caps, { softPoints = false } = {}) {
   const crumbs = granules(scene, terrain, quality)
   const light = snowLight(lamp, terrain)
   const capacity = mobile ? 1900 : 3900
@@ -126,8 +127,9 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     return c
   })()
   material.opacityNode = Fn(() => {
-    // gap: gl_PointCoord grain/billow shaping
-    return moteV.y.mul(select(moteV.w.greaterThan(0.5), float(0.21), float(0.7)))
+    const alpha = moteV.y.mul(select(moteV.w.greaterThan(0.5), float(0.21), float(0.7)))
+    // Soft disc via gl_PointCoord on WebGL; native WebGPU points stay 1px.
+    return softPoints ? alpha.mul(softPointDisc()) : alpha
   })()
   const cloud = new T.Points(geo, material)
   cloud.onBeforeRender = light.bind
@@ -368,7 +370,10 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     tslClamp(pixel.mul(float(0.013).add(float(0.024).mul(positionLocal.x))).div(tslMax(1, length(positionLocal))), 1, 5),
   )()
   spindleMat.colorNode = Fn(() => vec3(1, 0.985, 0.948))()
-  spindleMat.opacityNode = Fn(() => glowV.mul(0.75))()
+  spindleMat.opacityNode = Fn(() => {
+    const alpha = glowV.mul(0.75)
+    return softPoints ? alpha.mul(softPointDisc()) : alpha
+  })()
   const spindrift = new T.Points(crystals, spindleMat)
   spindrift.frustumCulled = false
   scene.add(spindrift)
@@ -419,8 +424,8 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   flurryMat.sizeNode = Fn(() => tslClamp(pixel.mul(0.04), 1, 12))()
   flurryMat.colorNode = Fn(() => radianceV)()
   flurryMat.opacityNode = Fn(() => {
-    // gap: crystal facet + motion trail via gl_PointCoord
-    return tslMin(1, grainV.x)
+    const alpha = tslMin(1, grainV.x)
+    return softPoints ? alpha.mul(softPointDisc()) : alpha
   })()
   const flurry = new T.Points(snowfall, flurryMat)
   flurry.frustumCulled = false

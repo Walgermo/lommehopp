@@ -15,10 +15,11 @@ import {
 } from 'three/tsl'
 import { rng } from '../alpine.js'
 import { grain } from './snow.js'
+import { softPointDisc } from '../gpu/point-soft.js'
 
 // Coarse chips catch the scene lights. A smaller set of translucent soft
 // billboards follows the same trajectories, expanding as the fines disperse.
-export function powder(scene, low, evening) {
+export function powder(scene, low, evening, { softPoints = false } = {}) {
   const random = rng(380)
   const count = low ? 240 : 450
   const cloud = new T.InstancedMesh(
@@ -54,8 +55,8 @@ export function powder(scene, low, evening) {
   })()
   material.colorNode = Fn(() => tint)()
   material.opacityNode = Fn(() => {
-    // gap: gl_PointCoord falloff — approximate with mist opacity
-    return opacityV.mul(0.55)
+    const alpha = opacityV.mul(0.55)
+    return softPoints ? alpha.mul(softPointDisc()) : alpha
   })()
 
   const veil = new T.Points(haze, material)

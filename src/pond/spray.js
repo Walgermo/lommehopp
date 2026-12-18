@@ -22,6 +22,7 @@ import {
   positionLocal,
 } from 'three/tsl'
 import { DT, HZ, FINISH, height, slope } from './physics.js'
+import { softPointDisc } from '../gpu/point-soft.js'
 
 const { sin: msin, cos: mcos, min: mmin, max: mmax, PI } = Math
 const span = 44 // Samples from each edge retained in the unbroken sheet.
@@ -61,7 +62,7 @@ const valueNoiseD = Fn(([p]) => {
   )
 })
 
-function particles(root, count) {
+function particles(root, count, softPoints = false) {
   const capacity = count * HZ
   const geo = new T.BufferGeometry()
   function buffer(name, size) {
@@ -142,7 +143,8 @@ function particles(root, count) {
         a.mulAssign(float(1).sub(lightV.z.mul(0.52)))
       })
     })
-    return a
+    // Soft disc on WebGL; native WebGPU points are 1px (see softPoints).
+    return softPoints ? a.mul(softPointDisc()) : a
   })()
 
   const cloud = new T.Points(geo, mat)
@@ -307,13 +309,13 @@ function confetti(root, low) {
   }
 }
 
-export function createSpray(scene, { mobile, tier, reduced }) {
+export function createSpray(scene, { mobile, tier, reduced, softPoints = false }) {
   const root = new T.Group()
   root.name = 'pondSpray'
   scene.add(root)
   const low = mobile || tier === 0
   const count = low ? 20 : tier === 2 ? 56 : 42
-  const cloud = particles(root, count)
+  const cloud = particles(root, count, softPoints)
   const drawSheet = sheet(root, low)
   const celebrate = confetti(root, low)
   const history = Array.from({ length: span + 1 }, () => ({}))

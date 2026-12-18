@@ -33,7 +33,9 @@ function snow(bed, tier, { sections, glades }) {
   void tier
   void sections
   void glades
-  const mat = new T.MeshLambertNodeMaterial({ vertexColors: true })
+  // Color attribute packs ice / soft snow / bedrock — not RGB albedo.
+  // Leave vertexColors off; colorNode samples the channels manually.
+  const mat = new T.MeshLambertNodeMaterial()
   const point = varying(vec3(), 'snowPoint')
   mat.positionNode = Fn(() => {
     point.assign(positionLocal)

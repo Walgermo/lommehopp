@@ -61,7 +61,8 @@ function shovel(random) {
 }
 
 function powder() {
-  const mat = new T.MeshLambertNodeMaterial({ vertexColors: true })
+  // colorNode already samples vertexColor(); avoid NodeMaterial's extra multiply.
+  const mat = new T.MeshLambertNodeMaterial()
   const drift = varying(vec3(), 'powderDrift')
   mat.positionNode = Fn(() => {
     // gap: instance world position — approximate with local
