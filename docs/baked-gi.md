@@ -1,10 +1,12 @@
 # Baked GI (LOM-14) — stadium irradiance probes
 
-Opt-in multi-bounce **diffuse** irradiance for the hoppbakke stadium wood kit.
+Multi-bounce **diffuse** irradiance for the hoppbakke stadium wood kit.
 
 | Knob | Value |
 |------|--------|
-| Enable | `?gi=1` (default **off** — weather/graphics presets unchanged) |
+| Default | **On** for `kvalitet` / `ultra` (same for everyone — no lasting opt-in) |
+| Lighter tier | Off on `ytelse` / lav |
+| Debug escape | `?gi=0` only (temporary); `?gi=1` forces on even on ytelse |
 | Module | `src/gi/` |
 | Integration | `src/stadium.js` when GI enabled |
 | Specular | untouched (`toy-reflection` / LOM-13) |
@@ -19,7 +21,7 @@ Opt-in multi-bounce **diffuse** irradiance for the hoppbakke stadium wood kit.
 
 ## Capture bookmarks (CPU plan; GPU bench later)
 
-`src/gi/capture-bookmarks.js` → `giCapturePlan()` lists matched `?gi=1` vs control queries. **Do not** run GPU benches without the fleet claim protocol in Project `docs/lighting-upgrade-coordination.md`.
+`src/gi/capture-bookmarks.js` → `giCapturePlan()` lists matched default (GI on) vs `?gi=0` control queries. **Do not** run GPU benches without the fleet claim protocol in Project `docs/lighting-upgrade-coordination.md`.
 
 ## Tests
 

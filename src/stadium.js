@@ -206,7 +206,8 @@ export function stadium(scene) {
     return base
   })()
   kit.shininessNode = Fn(() => mix(float(36), float(10), smoothstep(0, 0.001, uv().y)))()
-  // Opt-in multi-bounce SH irradiance (?gi=1). Default off — presets unchanged.
+  // Multi-bounce SH irradiance: on by default for kvalitet/ultra; ytelse stays lighter.
+  // Temporary debug escape: ?gi=0. Force-on: ?gi=1.
   // Uses shader-skills diffusePatchWeight + hemisphere fill; snow albedo from glsl-studies ice/snow.
   if (giEnabled()) {
     // Match graphics.js `skies.sol` ambient/bounce/fill without importing that module

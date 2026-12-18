@@ -15,11 +15,14 @@ import {
   sampleProbeIrradiance,
 } from '../src/gi/index.js'
 
-test('?gi=1 enables bake; default stays off', () => {
-  assert.equal(giEnabled(''), false)
-  assert.equal(giEnabled('?hopp&vaer=sol'), false)
-  assert.equal(giEnabled('?gi=1'), true)
-  assert.equal(giEnabled('?hopp&gi=1&grafikk=kvalitet'), true)
+test('GI defaults on for kvalitet/ultra; ytelse light; ?gi=0 debug escape', () => {
+  assert.equal(giEnabled('?grafikk=kvalitet'), true)
+  assert.equal(giEnabled('?grafikk=ultra'), true)
+  assert.equal(giEnabled('?grafikk=ytelse'), false)
+  assert.equal(giEnabled('?grafikk=kvalitet&gi=0'), false)
+  assert.equal(giEnabled('?grafikk=ytelse&gi=1'), true)
+  assert.equal(giEnabled('', 'kvalitet'), true)
+  assert.equal(giEnabled('', 'ytelse'), false)
 })
 
 test('hemisphereLight blends sky and ground by normal.y (shader-skills)', () => {
@@ -110,5 +113,5 @@ test('hexToRadiance returns linear channels in 0..2', () => {
 test('capture plan covers bookmarks × weather presets without GPU', () => {
   const plan = giCapturePlan()
   assert.equal(plan.length, 4 * 3)
-  assert.ok(plan.every((p) => p.query.includes('gi=1') && p.controlQuery && !p.controlQuery.includes('gi=')))
+  assert.ok(plan.every((p) => !p.query.includes('gi=') && p.controlQuery.includes('gi=0')))
 })

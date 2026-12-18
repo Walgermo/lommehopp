@@ -1,4 +1,4 @@
-export { giEnabled } from './enabled.js'
+export { giEnabled, resolveGraphicsTier } from './enabled.js'
 export { GI_CAPTURE_BOOKMARKS, GI_CAPTURE_PRESETS, GI_CAPTURE_TIER, giCapturePlan } from './capture-bookmarks.js'
 export { accumulateSh, clampShNonNegativeL0, createSh, evaluateSh, SH_FLOATS } from './sh.js'
 export { diffusePatchWeight, hemisphereLight } from './diffuse-patch.js'

@@ -47,8 +47,9 @@ export function giCapturePlan() {
       bookmark: bookmark.id,
       weather,
       tier: GI_CAPTURE_TIER,
-      query: `?hopp&vaer=${weather}&grafikk=${GI_CAPTURE_TIER}&gi=1`,
-      controlQuery: `?hopp&vaer=${weather}&grafikk=${GI_CAPTURE_TIER}`,
+      // GI is default-on for kvalitet/ultra; ?gi=0 is debug-only escape.
+      query: `?hopp&vaer=${weather}&grafikk=${GI_CAPTURE_TIER}`,
+      controlQuery: `?hopp&vaer=${weather}&grafikk=${GI_CAPTURE_TIER}&gi=0`,
       eye: bookmark.eye,
       target: bookmark.target,
       fov: bookmark.fov,
