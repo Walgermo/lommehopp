@@ -837,3 +837,31 @@ body[data-phase='replay']::before {
     font-size: 14px;
   }
 }
+
+.habitNext {
+  margin: 0 0 .75rem;
+  padding: .55em .75em;
+  border-radius: .5em;
+  background: #12345a14;
+  font: 700 15px/1.35 Barlow, sans-serif;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35em .7em;
+}
+.habitNext a { color: #fa3927; font-weight: 800; }
+.habitExtras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin: .35rem 0 .75rem;
+}
+.habitExtras button, #share {
+  font: 700 14px Barlow, sans-serif;
+  padding: .45em .8em;
+  border-radius: .45em;
+  border: 1px solid #12345a33;
+  background: #fff;
+  color: #102843;
+  cursor: pointer;
+}
+

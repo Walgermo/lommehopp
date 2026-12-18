@@ -90,6 +90,19 @@ function leaderboard(path) {
           .map((r) => [r.day, r.name, r.score, JSON.parse(r.details)]),
     }
   }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS habit_events (
+      day TEXT NOT NULL,
+      event TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT '',
+      count INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(day, event, mode)
+    ) STRICT;
+  `)
+  const habitUpsert = db.prepare(`
+    INSERT INTO habit_events(day, event, mode, count) VALUES(?, ?, ?, 1)
+    ON CONFLICT(day, event, mode) DO UPDATE SET count = count + 1
+  `)
   return {
     vault: sqliteVault(db),
     free,
@@ -97,6 +110,11 @@ function leaderboard(path) {
     jump: competition(true),
     points: points('jump_points'),
     fall: points('falls'),
+    habit: (event, data) => {
+      const day = dates(Date.now()).day
+      const mode = typeof data?.mode === 'string' ? data.mode.slice(0, 16) : ''
+      habitUpsert.run(day, event.slice(0, 40), mode)
+    },
     close: () => db.close(),
   }
 }
@@ -424,6 +442,15 @@ export function createHandler({
           ? Number(url.searchParams.get('seed'))
           : undefined
       if (seed !== undefined && !validSeed(seed)) throw new Rejection(400, 'Ugyldig fjellkode.')
+      if (route === '/api/habit') {
+        if (req.method !== 'POST') throw new Rejection(405, 'Bruk POST')
+        limit(req)
+        const data = await readJSON(req, false)
+        const event = typeof data?.event === 'string' ? data.event.slice(0, 40) : ''
+        if (!event) throw new Rejection(400, 'Mangler hendelse.')
+        if (boards?.habit) boards.habit(event, data)
+        return send(204)
+      }
       if (!boards && route.startsWith('/api/'))
         throw new Rejection(503, 'Topplisten er midlertidig utilgjengelig.')
       if (route === '/api/profile') {

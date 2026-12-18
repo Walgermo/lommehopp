@@ -16,7 +16,7 @@ const status = (text) => {
 }
 const playerKey = 'lh-player-v1'
 const dirty = 'lh-outfit-dirty'
-const recordNames = { ...disciplines, pond: 'Vannsklie' }
+const recordNames = disciplines
 const oslo = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' })
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -41,6 +41,7 @@ function render() {
     jump: 'hoppbakke',
     tur: 'fri',
     park: 'triksparken',
+    pond: 'vannsklie',
   }[mode]
   $('profileHero').style.setProperty('--photo', 'url(/modus/' + preview + '.webp)')
   $('verifyProfile').hidden = !!profile.emailVerified

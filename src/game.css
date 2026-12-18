@@ -3233,6 +3233,58 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   width: 1.15em;
   filter: drop-shadow(0 .055em #112d51);
 }
+.habitPin {
+  margin: 0 0 10px;
+  padding: .55em .85em;
+  border-radius: .55em;
+  background: #0d2b4ecc;
+  color: #f4f8ff;
+  font: 700 14px/1.35 Barlow, sans-serif;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35em .75em;
+  align-items: baseline;
+}
+.habitPin a {
+  color: #ffce48;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+.habitNext {
+  margin: 0 0 .75rem;
+  padding: .55em .75em;
+  border-radius: .5em;
+  background: #12345a14;
+  font: 700 15px/1.35 Barlow, sans-serif;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35em .7em;
+}
+.habitNext a {
+  color: var(--accent);
+  font-weight: 800;
+}
+.habitExtras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin: .35rem 0 .75rem;
+}
+.habitExtras button {
+  font: 700 14px Barlow, sans-serif;
+  padding: .45em .8em;
+  border-radius: .45em;
+  border: 1px solid #12345a33;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+.modes a.habitSuggest,
+.modes [data-sport].habitSuggest {
+  outline: 2px solid #ffce48;
+  outline-offset: 2px;
+}
 .modes {
   --rows: 2;
   display: grid;
