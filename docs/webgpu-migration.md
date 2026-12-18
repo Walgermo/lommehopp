@@ -27,36 +27,41 @@ Mirrors issue #1: stationary impulse, 12 groups × 36 steps, medians of per-step
 **Hosts**
 
 1. **Issue #1 baseline (before):** Chrome on Apple M5 Pro — CPU wave path only in the live game; GPU numbers were an experiment.
-2. **This PR (after):** Chrome headless on cloud agent (WebGPU adapter present; compute path exercised).
+2. **This PR (after, hardware):** Chrome headless on Apple M5 Pro — adapter `vendor: apple`, `architecture: metal-3` (Metal 4 / 20-core GPU). Primary numbers below.
+3. **This PR (after, cloud):** Chrome headless on cloud agent (SwiftShader / software WebGPU). Secondary reference only.
 
 ### B. Frame-time sample (`tools/bench-webgpu.mjs` / one-shot pond ready)
 
-Pond ready screen, `graphics=lav`, rAF deltas after boot. On SwiftShader absolute ms are software-bound; native WebGPU ~16.7 ms here coincides with a **black** frame (vsync) and must not be read as a win.
+Pond ready screen, `graphics=lav`, rAF deltas after boot. On SwiftShader absolute ms are software-bound; native WebGPU ~16.7 ms there coincides with a **black** frame (vsync) and must not be read as a win. On Apple M5 Pro hardware the same ~16.7 ms is a real painted frame (vsync-locked 60 Hz) for both native WebGPU and the WebGL 2 backend.
 
 ## Results
 
-### Wave field (ms / step, median)
+### Wave field (ms / step, median) — Apple M5 Pro hardware
 
-| Quality | Cells | Issue #1 CPU (M5 Pro) | This PR CPU | This PR GPU batched | This PR GPU sync |
+| Quality | Cells | Issue #1 CPU (M5 Pro) | This PR CPU (M5 Pro) | This PR GPU batched (M5 Pro) | This PR GPU sync (M5 Pro) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Low | 22 382 | 0.114 | 0.258 | **0.017** | 2.21 |
-| Medium | 39 442 | 0.214 | 0.556 | **0.017** | 3.94 |
-| High | 61 903 | 0.350 | 0.864 | **0.019** | 6.29 |
+| Low | 22 382 | 0.114 | 0.078 | **0.0056** | 0.092 |
+| Medium | 39 442 | 0.214 | 0.167 | **0.0056** | 0.089 |
+| High | 61 903 | 0.350 | 0.261 | **0.0056** | 0.097 |
 
-Raw JSON: [`docs/webgpu-wave-bench.json`](./webgpu-wave-bench.json).
+Raw JSON: [`docs/webgpu-wave-bench-m5pro.json`](./webgpu-wave-bench-m5pro.json).
 
-**Improved:** GPU batched throughput ≫ CPU at every quality (≈15–45× on this host when batching). Matches the issue #1 direction (batched GPU wins; sync/readback eats the gain — we never read back).
+**Improved:** GPU batched ≫ CPU at every quality (≈14–47× on M5 Pro when batching). CPU path itself is also slightly faster than the issue #1 M5 Pro baseline. Sync drain is no longer slower than CPU on this silicon (unlike the cloud host).
 
-**Regressed / caveats:** Absolute CPU ms are higher than M5 Pro (different machine). Synchronized GPU is slower than CPU here (queue drain dominates). Full-scene native WebGPU draw is **not** validated on this SwiftShader host.
+Cloud SwiftShader reference (same harness): GPU batched ≈0.017–0.019 ms; sync 2.2–6.3 ms — see [`docs/webgpu-wave-bench.json`](./webgpu-wave-bench.json).
 
-### Frame times (Pond ready, lav, SwiftShader)
+### Frame times (Pond ready, lav)
 
-| Backend | Median rAF Δ | Notes |
-| --- | ---: | --- |
-| WebGPURenderer → WebGL 2 | ~2480 ms | Correct image; software GL bound |
-| WebGPURenderer → WebGPU | ~16.7 ms | Black canvas + GPU errors — **invalid FPS** |
+| Host | Backend | Median rAF Δ | Notes |
+| --- | --- | ---: | --- |
+| **Apple M5 Pro** | WebGPURenderer → **WebGPU** | **16.7 ms** | Real paint; vsync 60 Hz; no GPU errors |
+| **Apple M5 Pro** | WebGPURenderer → WebGL 2 | **16.7 ms** | Real paint; same vsync lock |
+| Cloud SwiftShader | WebGPURenderer → WebGL 2 | ~2480 ms | Correct image; software GL bound |
+| Cloud SwiftShader | WebGPURenderer → WebGPU | ~16.7 ms | Black canvas + GPU errors — **invalid FPS** |
 
-Raw JSON: [`docs/webgpu-bench.json`](./webgpu-bench.json).
+Raw JSON: [`docs/webgpu-bench-m5pro.json`](./webgpu-bench-m5pro.json) (hardware), [`docs/webgpu-bench.json`](./webgpu-bench.json) (cloud).
+
+**Smoke (M5 Pro, `?renderer=webgpu`):** pond / main / rush / park all report `dataset.rendererBackend === "webgpu"` with non-black canvases (rush WS 404 in local smoke is unrelated to rendering).
 
 ## How to reproduce
 
@@ -68,9 +73,9 @@ BENCH_FRAMES=60 BENCH_RUNS=2 RENDERER=webgl,webgpu node tools/bench-webgpu.mjs
 
 Requires Chrome with WebGPU (`--enable-unsafe-webgpu` in headless). Override host label with `BENCH_HOST=…`.
 
-### Apple M5 Pro (hardware GPU)
+### Apple M5 Pro (hardware GPU) — done
 
-Issue #1’s CPU baseline was measured on an Apple M5 Pro. Re-run the same harness there to fill the “after” GPU column on real silicon (not SwiftShader):
+Measured on this machine (Chipset Model: Apple M5 Pro, Metal 4, 20 GPU cores). Adapter info from Chrome: `vendor: apple`, `architecture: metal-3`.
 
 ```bash
 # From a checkout of this branch, with Chrome installed:
@@ -78,8 +83,8 @@ BENCH_HOST='Apple M5 Pro' BENCH_OUT=docs/webgpu-wave-bench-m5pro.json node tools
 BENCH_HOST='Apple M5 Pro' RENDERER=webgpu,webgl BENCH_OUT=docs/webgpu-bench-m5pro.json node tools/bench-webgpu.mjs
 ```
 
-Commit the `*-m5pro.json` files into this PR and fold the numbers into the table above.
+Results are folded into the tables above; JSON committed as `docs/webgpu-*-m5pro.json`.
 
 ## Recommendation
 
-Ship the NodeMaterial / `WebGPURenderer` migration with **auto → hardware WebGPU, else WebGL backend**. Re-measure full-game median/p95 FPS on a real GPU desktop and on iOS/Android before treating native WebGPU as the production default everywhere.
+Ship the NodeMaterial / `WebGPURenderer` migration with **auto → hardware WebGPU, else WebGL backend**. Hardware path is validated on Apple M5 Pro (painted frames + wave compute). Still re-measure full-game median/p95 FPS under load and on iOS/Android before treating native WebGPU as the production default everywhere.
