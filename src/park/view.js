@@ -18,6 +18,7 @@ import {
   If,
 } from 'three/tsl'
 import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
+import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
 import { positionReplay } from './replay-camera.js'
 import { powder } from './powder.js'
@@ -339,8 +340,10 @@ export async function makeView(canvas, history = pisteHistory()) {
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias = -0.00014
   sun.shadow.normalBias = 0.021
-  sun.shadow.radius = 2
-  scene.add(sun, sun.target, new T.HemisphereLight(ambient, bounce, evening ? fill + 0.44 : fill))
+  applySolarPenumbra(sun, { tier, occluderDistance: 11 })
+  const hemi = new T.HemisphereLight(ambient, bounce, evening ? fill + 0.44 : fill)
+  balanceSunSky({ sun, hemi }, { evening })
+  scene.add(sun, sun.target, hemi)
   const direction = uniforms.daylight.value.clone().applyAxisAngle(new T.Vector3(0, 1, 0), sky.rotation.y)
   const track = piste(scene, history)
   const wave = park(scene, mobile || tier === 0, evening)

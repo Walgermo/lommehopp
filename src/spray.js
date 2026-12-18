@@ -34,7 +34,7 @@ import {
   dot,
 } from 'three/tsl'
 import { rng } from './alpine.js'
-import { snowLight } from './snowlight.js'
+import { makeDynamicGi } from './gpu/dynamic-gi.js'
 import { clamp, HZ } from './physics.js'
 import { softPointDisc } from './gpu/point-soft.js'
 const { sin, cos, min, max, abs } = Math
@@ -43,7 +43,8 @@ const { sin, cos, min, max, abs } = Math
 // reconstructs only the living part of the spray, seeded by simulation tick.
 export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, caps, { softPoints = false } = {}) {
   const crumbs = granules(scene, terrain, quality)
-  const light = snowLight(lamp, terrain)
+  // LOM-16: temporal analytic bounce (shader-skills dual-HG + snowlight patches).
+  const light = makeDynamicGi(lamp, terrain)
   const capacity = mobile ? 1900 : 3900
   const geo = new T.BufferGeometry()
   function bufferAttr(key, size) {
@@ -61,6 +62,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   const birthAttr = attribute('birth', 'vec4')
   const planeAttr = attribute('plane', 'vec3')
   const moteV = varying(vec4(), 'sprayMote')
+  const worldV = varying(vec3(), 'sprayWorld')
 
   const material = new T.PointsNodeMaterial({
     transparent: true,
@@ -100,6 +102,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       .mul(smoothstep(-0.14, 0.015, heightAbovePlane.add(0.035)))
     const dead = t.greaterThanEqual(1).or(age.lessThan(0)).or(birthAttr.w.equal(0)).or(alpha.lessThan(0.001))
     moteV.assign(vec4(birthAttr.z, select(dead, float(0), alpha), t, dust))
+    worldV.assign(p)
     return select(dead, vec3(1e5), p)
   })()
   material.sizeNode = Fn(() => {
@@ -120,9 +123,10 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     c.mulAssign(mix(vec3(1), vec3(0.65, 0.65, 0.92), tslMax(0, weather.y.negate())))
     c.mulAssign(mix(vec3(1), vec3(1.06, 0.87, 0.81), tslMax(0, weather.y)))
     c.mulAssign(float(1).sub(weather.x.mul(0.11)))
-    // gap: night lamp scatter (scattered/bounceLight from snowlight.glsl)
+    // Night: dual-HG scatter + 5-patch snow bounce (shader-skills volume.glsl lineage).
     If(night.greaterThan(0.5), () => {
-      c.assign(c.mul(vec3(0.22, 0.34, 0.55)).add(vec3(0.4, 0.55, 0.85).mul(0.35)))
+      const eyeRay = normalize(worldV.sub(cameraPosition))
+      c.assign(c.mul(light.particleRadiance(worldV, eyeRay)))
     })
     return c
   })()
@@ -410,14 +414,18 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     const rim = tslMax(tslAbs(cell.x), tslMax(tslAbs(cell.y), tslAbs(cell.z)))
     const fade = float(1).sub(smoothstep(0.395, 0.5, rim)).mul(smoothstep(0.8, 2.8, d))
     const dead = mv.z.greaterThan(-0.3).or(fade.lessThan(0.001))
-    // gap: night scattered() lamp sampling — approximate brightness
     const facet = pow(tslAbs(tslSin(a.mul(1.64).add(dot(normalize(eye), vec3(6, 11, 5))))), 18)
     const brightness = float(0.019)
       .add(float(0.095).mul(facet))
       .mul(float(0.4).add(float(0.6).mul(size)))
       .add(weather.z.mul(float(0.48).add(float(0.29).mul(facet))))
-    radianceV.assign(mix(vec3(0.35, 0.53, 0.84), vec3(0.9, 0.95, 1), 0.4).add(vec3(0.2).mul(facet)))
-    radianceV.assign(mix(radianceV, vec3(0.97, 1, 1), weather.z))
+    const base = mix(vec3(0.35, 0.53, 0.84), vec3(0.9, 0.95, 1), 0.4).add(vec3(0.2).mul(facet)).toVar()
+    base.assign(mix(base, vec3(0.97, 1, 1), weather.z))
+    // Night lamp: dual-HG scatter + temporal snow-patch bounce (LOM-16).
+    If(night.greaterThan(0.5).and(weather.z.lessThan(0.5)), () => {
+      base.assign(base.mul(light.particleRadiance(p, normalize(eye))))
+    })
+    radianceV.assign(base)
     grainV.assign(vec4(brightness.mul(fade), float(0), float(0), a))
     return select(dead.or(brightness.mul(fade).lessThan(0.014)), vec3(1e5), p)
   })()

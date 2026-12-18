@@ -19,6 +19,13 @@ import {
 import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
 import { valueNoise } from './gpu/noise.js'
+import {
+  MODEL_TREE_FAR,
+  MODEL_TREE_NEAR,
+  modelTreeHeight,
+  pineCanopyHeight,
+  pineTrunkWidth,
+} from './diorama-scale.js'
 const { sin, cos } = Math
 const random = rng(945)
 const vertexMat = new T.MeshLambertNodeMaterial({
@@ -374,10 +381,11 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
   if (!terrain.endless)
     for (const [x, s, k, r, h] of obstacles)
       if (k === 'pine') {
-        // Trunk at the snow line matches the collision cylinder. These
-        // young spruces are mixed in with much older, taller edge trees.
+        // Trunk width matches the collision radius. Canopy stays ≥ `h` so the
+        // crown collider remains inside foliage, but reads as a model tree
+        // beside the ~12 cm toy (see diorama-scale.js) instead of a 2–3 m spruce.
         const full = s % 3 !== 0
-        add(list, x, s, full ? r / 0.042 : h, full ? h * 3.4 : h)
+        add(list, x, s, full ? pineTrunkWidth(r) : h, full ? pineCanopyHeight(h) : h)
       } else add(rocks, x, s, r, h, 0, height(x, s) - 0.16)
   if (!terrain.endless)
     for (const sign of [-1, 1]) {
@@ -385,39 +393,43 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
         const s = terrain.free
             ? terrain.treeline + random() * (terrain.LENGTH + 46 - terrain.treeline)
             : random() * 478 - 8,
-          x = center(s) + sign * (width(s) + 2 + random() * 11),
-          h = 3 + random() * 9
-        if (i % 7 === 0) add(rocks, x, s, h * 0.36, h * 0.28)
-        else if (i % 3 === 1) add(list, x, s, h * 3.6, h * 9)
-        else add(list, x, s, h * 1.22, h * 2.06)
+          x = center(s) + sign * (width(s) + 2 + random() * 11)
+        if (i % 7 === 0) {
+          const boulder = 0.55 + random() * 0.85
+          add(rocks, x, s, boulder, boulder * 0.78)
+        } else {
+          const stature = modelTreeHeight(random, MODEL_TREE_NEAR)
+          const stout = i % 3 === 1
+          add(list, x, s, stature * (stout ? 0.34 : 0.26), stature)
+        }
       }
       for (let i = 0; i < 272; i++) {
         const s = terrain.free
             ? terrain.treeline + random() * (terrain.LENGTH + 46 - terrain.treeline)
-            : random() * 480 - 5,
-          h = 4 + random() * 12
-        add(far, center(s) + sign * (width(s) + 12 + random() * 61), s, h * 2.65, h * 6)
+            : random() * 480 - 5
+        const stature = modelTreeHeight(random, MODEL_TREE_FAR)
+        add(far, center(s) + sign * (width(s) + 12 + random() * 61), s, stature * 0.3, stature)
       }
     }
-  // Mature trunks frame the clearing; leave the skyline open.
+  // Framing trunks at model-tree height; leave the skyline open.
   for (const [x, s, h] of terrain.free
     ? []
     : terrain.jump
       ? [
-          [-11, 6, 86],
-          [14, 11, 94],
-          [-18, 34, 76],
-          [18, 62, 76],
-          [-12, 94, 91],
+          [-11, 6, 7.4],
+          [14, 11, 8.1],
+          [-18, 34, 6.8],
+          [18, 62, 7.2],
+          [-12, 94, 7.9],
         ]
       : [
-          [-13, 8, 89],
-          [15, 16, 106],
-          [-19, 63, 85],
-          [18, 165, 98],
-          [-18, 197, 86],
+          [-13, 8, 7.6],
+          [15, 16, 8.4],
+          [-19, 63, 7.1],
+          [18, 165, 8.0],
+          [-18, 197, 7.3],
         ]) {
-    if (terrain.jump || Math.abs(x - center(s)) > width(s) + 1) add(list, x, s, h * 0.38, h)
+    if (terrain.jump || Math.abs(x - center(s)) > width(s) + 1) add(list, x, s, h * 0.32, h)
   }
   const data = [],
     tmp = new T.Object3D()
@@ -494,7 +506,7 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
             tmp.position.set(u, height(u, v) - (type === 'rock' ? 0.16 : 0), -v)
             tmp.rotation.y = u * 0.73 + v * 0.31
             if (type === 'rock') tmp.scale.set(r, h, r)
-            else tmp.scale.set(r / 0.042, h * 3.4, r / 0.042)
+            else tmp.scale.set(pineTrunkWidth(r), pineCanopyHeight(h), pineTrunkWidth(r))
             tmp.updateMatrix()
             const pair = type === 'rock' ? crags : d < 70 ? firs : distant
             for (const mesh of pair)
