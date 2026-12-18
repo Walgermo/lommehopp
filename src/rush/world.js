@@ -7,13 +7,19 @@ import {
   varying,
   positionLocal,
   vertexColor,
+  cameraPosition,
   mix,
   max,
   abs,
+  clamp,
   smoothstep,
   dFdx,
   dFdy,
   length,
+  normalize,
+  cross,
+  pow,
+  dot,
 } from 'three/tsl'
 import { horizon } from '../alpine.js'
 import { makeSky } from '../sky.js'
@@ -24,6 +30,8 @@ import { populate } from './world-props.js'
 import { snowBed, closeSnow, fruitTracks } from './snow-bed.js'
 import { fb, fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
+import { snowWindGradient, snowGlitter, snowBankLight } from '../gpu/snow-surface.js'
+import { specularGGX } from '../gpu/optics.js'
 
 const light = new T.Vector3(-0.84, 0.48, -0.62).normalize()
 
@@ -42,7 +50,17 @@ function snow(bed, tier, { sections, glades }) {
     point.assign(positionLocal)
     return positionLocal
   })()
-  // gap: race marks, glade dye, track grooves, oldTracks, piste sparkle
+  // Wind-ridge normals + sparkle/SSS accents; vertex colour = ice / soft / bedrock.
+  mat.normalNode = Fn(() => {
+    const p = point.xz
+    const vColor = vertexColor()
+    const footprint = max(length(dFdx(p)), length(dFdy(p)))
+    const micro = snowWindGradient(p, vColor.r, vColor.g, footprint)
+    const rock = smoothstep(0.25, 0.74, vColor.b)
+    // Soften microrelief on bare rock; keep ice striations.
+    const weight = float(1).sub(rock.mul(0.85))
+    return normalize(vec3(micro.x.negate().mul(weight), 1, micro.y.negate().mul(weight)))
+  })()
   mat.colorNode = Fn(() => {
     const p = point.xz
     const vColor = vertexColor()
@@ -64,8 +82,38 @@ function snow(bed, tier, { sections, glades }) {
     const glass = mix(vec3(0.38, 0.63, 0.83), vec3(0.7, 0.88, 0.99), float(0.43).mul(broad).add(float(0.37).mul(crust)))
     const cliff = mix(vec3(0.05, 0.08, 0.13), vec3(0.38, 0.48, 0.57), broad)
     const rock = smoothstep(0.25, 0.74, vColor.b.add(float(0.42).mul(broad.sub(0.5))))
-    const albedo = mix(mix(snowCol, glass, ice), cliff, rock)
-    return albedo.mul(shade)
+    // Crevice AO on rock/snow transition.
+    const crevice = smoothstep(0.15, 0.55, rock.mul(float(1).sub(ice))).mul(float(0.22).add(float(0.2).mul(grit)))
+    const albedo = mix(mix(snowCol, glass, ice), cliff, rock).mul(float(1).sub(crevice))
+    const micro = snowWindGradient(p, vColor.r, vColor.g, footprint)
+    return albedo.mul(shade).mul(mix(float(1), micro.z, float(1).sub(rock)))
+  })()
+  mat.emissiveNode = Fn(() => {
+    const p = point.xz
+    const vColor = vertexColor()
+    const footprint = max(length(dFdx(p)), length(dFdy(p)))
+    const fine = float(1).sub(smoothstep(0.006, 0.024, footprint))
+    const rock = smoothstep(0.25, 0.74, vColor.b)
+    const ice = smoothstep(0.14, 0.81, vColor.r)
+    const V = normalize(cameraPosition.sub(point))
+    const N = normalize(cross(dFdx(point), dFdy(point)))
+    const sunDir = normalize(vec3(-0.84, 0.48, -0.62))
+    const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, sunDir)))
+    const glitter = snowGlitter(p, V, sunlit, float(0), fine, float(2)).mul(float(1).sub(rock))
+    const bankLight = snowBankLight(p, vColor.r, vColor.g, footprint)
+    const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.4)
+    const rim = vec3(0.55, 0.72, 0.92).mul(grazing).mul(0.12).mul(float(1).sub(rock))
+    const wrap = vec3(0.09, 0.11, 0.14)
+      .mul(vColor.g)
+      .mul(clamp(float(0.5).sub(dot(V, sunDir).mul(0.5)), 0, 1))
+      .mul(sunlit)
+      .mul(float(1).sub(rock))
+    const iceSpec = specularGGX(N, V, sunDir, mix(float(0.18), float(0.04), ice), float(0.045))
+      .mul(vec3(0.85, 0.93, 1))
+      .mul(ice)
+      .mul(sunlit)
+    // Keep extras sparse — freeride snow already sits near albedo 1 under the sun.
+    return glitter.add(rim).add(wrap).add(iceSpec).add(vec3(0.042, 0.125, 0.22).mul(bankLight)).mul(0.22)
   })()
   return mat
 }

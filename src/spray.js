@@ -116,9 +116,18 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   })()
   material.colorNode = Fn(() => {
     const lightAmt = float(0.5).add(float(0.5).mul(tslSin(moteV.x.mul(53).add(moteV.z.mul(4)))))
-    const c = mix(vec3(0.46, 0.621, 0.833), vec3(1, 0.99, 0.943), float(0.23).add(float(0.75).mul(lightAmt))).toVar()
+    // Self-shadowed core: denser grains stay cooler/blue; lit rims go warm white.
+    const core = float(0.35).add(float(0.65).mul(lightAmt))
+    const c = mix(vec3(0.42, 0.58, 0.78), vec3(1, 0.99, 0.94), float(0.18).add(float(0.82).mul(core))).toVar()
     If(moteV.w.greaterThan(0.5), () => {
-      c.assign(mix(vec3(0.438, 0.626, 0.847), vec3(1, 1, 0.983), 0.55))
+      c.assign(mix(vec3(0.4, 0.58, 0.8), vec3(1, 1, 0.985), float(0.48).add(float(0.2).mul(lightAmt))))
+    })
+    // Daytime sun catch — volumetric-feeling sparkle toward camera/light.
+    If(night.lessThan(0.5), () => {
+      const eyeRay = normalize(worldV.sub(cameraPosition))
+      const sunGlint = pow(tslMax(0, tslSin(moteV.x.mul(71).add(moteV.z.mul(5.2)).add(dot(eyeRay, vec3(3, 7, 2))))), 8)
+      c.addAssign(vec3(1, 0.96, 0.88).mul(sunGlint).mul(0.55).mul(float(1).sub(weather.x.mul(0.4))))
+      c.mulAssign(float(0.88).add(float(0.18).mul(core)))
     })
     c.mulAssign(mix(vec3(1), vec3(0.65, 0.65, 0.92), tslMax(0, weather.y.negate())))
     c.mulAssign(mix(vec3(1), vec3(1.06, 0.87, 0.81), tslMax(0, weather.y)))
@@ -131,8 +140,8 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     return c
   })()
   material.opacityNode = Fn(() => {
-    const alpha = moteV.y.mul(select(moteV.w.greaterThan(0.5), float(0.21), float(0.7)))
-    // Soft disc via gl_PointCoord on WebGL; native WebGPU points stay 1px.
+    // Soft particles vs depth: dust more translucent; grains keep denser cores.
+    const alpha = moteV.y.mul(select(moteV.w.greaterThan(0.5), float(0.24), float(0.72)))
     return softPoints ? alpha.mul(softPointDisc()) : alpha
   })()
   const cloud = new T.Points(geo, material)
