@@ -3,6 +3,7 @@ import { flutter } from './cloth.js'
 import * as T from 'three'
 import { profile, grade, EDGE, hill, jumpWind } from './jump.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import noise from './noise.glsl?raw'
 import { METRE } from './physics.js'
 
 // A child's snow jump made with an ordinary spade, wood strips, twine
@@ -15,20 +16,42 @@ export function stadium(scene) {
     dark = 0x442a1b,
     red = 0xc52117,
     white = 0xfff6e5
+  // Orient the grain along the long axis before pitching each strip.
+  // A zero chart keeps painted parts in the same merged draw.
+  function stock(g, color) {
+    const { position, uv } = g.attributes
+    const { width = 0, height, depth = 0 } = g.parameters
+    // Skip the short ink ticks printed on the measuring tape.
+    if (color !== wood && color !== handle && !(color === dark && height > 0.1)) {
+      uv.array.fill(0)
+      return g
+    }
+    const offset = pieces.length * 0.73
+    for (let i = 0; i < uv.count; i++) {
+      const x = position.getX(i),
+        y = position.getY(i),
+        z = position.getZ(i)
+      if (depth > height && depth > width) uv.setXY(i, offset + z, 2 + x + y)
+      else if (width > height) uv.setXY(i, offset + x, 2 + y + z)
+      else uv.setXY(i, offset + y, 2 + x + z)
+    }
+    return g
+  }
   function add(g, color) {
     const v = g.index ? g.toNonIndexed() : g
     const c = new T.Color(color),
       attr = new T.Float32BufferAttribute(new Float32Array(v.attributes.position.count * 3), 3)
     for (let i = 0; i < attr.count; i++) attr.setXYZ(i, c.r, c.g, c.b)
     v.setAttribute('color', attr)
-    v.deleteAttribute('uv')
     pieces.push(v)
   }
   function beam(x, y, s, w, h, d, a, c, tilt = 0) {
-    add(new T.BoxGeometry(w, h, d).rotateX(a).rotateZ(tilt).translate(x, y, -s), c)
+    const g = stock(new T.BoxGeometry(w, h, d), c)
+    add(g.rotateX(a).rotateZ(tilt).translate(x, y, -s), c)
   }
   function pin(x, y, s, r, h, c, a = 0) {
-    add(new T.CylinderGeometry(r, r * 1.04, h, 12).rotateZ(a).translate(x, y, -s), c)
+    const g = stock(new T.CylinderGeometry(r, r * 1.04, h, 12), c)
+    add(g.rotateZ(a).translate(x, y, -s), c)
   }
   // Retaining strips follow the pressed channel, irregularly pegged.
   for (const side of [-1, 1]) {
@@ -139,10 +162,30 @@ export function stadium(scene) {
   for (const side of [-1, 1]) pin(x + side * 0.38, y + 11.29, s - 0.08, 0.119, 1.21, red, -side * 0.5)
   pin(x, y + 11.8, s - 0.08, 0.171, 1.55, red, Math.PI / 2)
   for (const offset of [-0.38, 0.38]) pin(x + offset, y + 3, s - 0.27, 0.061, 0.11, white)
-  const mesh = new T.Mesh(
-    mergeGeometries(pieces),
-    new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
-  )
+  const kit = new T.MeshPhongMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 36 })
+  kit.onBeforeCompile = (shader) => {
+    const vary = 'varying vec2 timber;\n'
+    shader.vertexShader =
+      vary +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntimber=uv;')
+    shader.fragmentShader =
+      vary +
+      noise +
+      shader.fragmentShader.replace(
+        '#include <lights_phong_fragment>',
+        `#include <lights_phong_fragment>
+         float visibleGrain=1.-smoothstep(.012,.06,fwidth(timber.y));
+         if(timber.y>0.){
+           vec2 p=timber*vec2(1.7,32.);
+           p.y+=1.3*valueNoise(p*vec2(.61,.14));
+           float grain=valueNoise(p);
+           material.diffuseColor*=1.+.36*(grain-.5)*visibleGrain;
+           material.specularShininess=10.;
+           material.specularColor=vec3(.009);
+         }`,
+      )
+  }
+  const mesh = new T.Mesh(mergeGeometries(pieces), kit)
   mesh.receiveShadow = mesh.castShadow = true
   scene.add(mesh)
   return (time) => {

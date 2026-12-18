@@ -30,8 +30,13 @@ export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff, 
     sh.fragmentShader = sh.fragmentShader.replace(
       '#include <opaque_fragment>',
       `
-   float rim=1.-abs(dot(normalize(vViewPosition),normal));
-   outgoingLight+=diffuseColor.rgb*(.09+.14*rim*rim)*clamp(length(reflectedLight.indirectDiffuse)*1.9,0.,1.);
+   float rim=1.-abs(dot(geometryViewDir,normal));
+   float thread=smoothstep(.65,.92,vColor.r);
+   outgoingLight+=diffuseColor.rgb*(.055+.12*rim*rim)*saturate(length(reflectedLight.indirectDiffuse)*1.9);
+   #if NUM_DIR_LIGHTS > 0
+     float through=saturate(-dot(normal,directionalLights[0].direction));
+     outgoingLight+=diffuseColor.rgb*directionalLights[0].color*RECIPROCAL_PI*through*(.06+.24*thread);
+   #endif
    #include <opaque_fragment>`,
     )
   }

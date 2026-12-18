@@ -377,7 +377,7 @@ export function createWorld(scene, course, renderer, tier) {
   // Fill only the pixels still visible beyond terrain, riders and water.
   backdrop.children.find((mesh) => mesh.geometry.type === 'SphereGeometry').renderOrder = 6
   const terrain = slopes(root, course, mobile, tier)
-  const props = populate(root, course, mobile, terrain.elevation)
+  const props = populate(root, course, mobile, terrain.elevation, uniforms.toySky)
   const picnic = new T.Group()
   root.add(picnic)
   const react = createPicnic(picnic, course.picnic)

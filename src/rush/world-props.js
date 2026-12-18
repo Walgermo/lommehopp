@@ -4,7 +4,7 @@ import noise from '../noise.glsl?raw'
 import { rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
 import { pennants, raceProps } from './race-props.js'
-import { steam } from './craft.js'
+import { cabinGlass, steam } from './craft.js'
 import { banks, spindrift } from './banks.js'
 import { gladeProps } from './glade-props.js'
 import { miniatures } from './miniatures.js'
@@ -89,13 +89,13 @@ function timberMaterial() {
   return mat
 }
 
-export function populate(root, course, mobile, elevation) {
+export function populate(root, course, mobile, elevation, sky) {
   const random = rng(course.seed)
   const cube = new T.BoxGeometry()
   const boards = new T.BoxGeometry()
   const pane = new T.BoxGeometry()
   const cladding = timberMaterial()
-  const glass = new T.MeshLambertMaterial({ emissive: 0xff9636 })
+  const glass = cabinGlass(sky)
   const pole = new T.CylinderGeometry(0.44, 0.5, 1, 7)
   const gable = new T.BoxGeometry()
   const vertices = gable.attributes.position
@@ -384,7 +384,7 @@ export function populate(root, course, mobile, elevation) {
     [pane, glass],
   ])
   const sightline = (material) => clearSightline(material, rider)
-  const detail = miniatures(course, add, box, materials, sightline, time)
+  const detail = miniatures(course, add, box, materials, sightline, time, sky)
   banks(course, { add, breakable, materials, sightline, mobile, elevation, fine, boulder, boards, pole })
   // Keep long sightlines intact for windows, gates and shoreline supports.
   // Re-evaluate the compact foreground batches for each split-screen view.

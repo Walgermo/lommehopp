@@ -383,7 +383,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     mobile ? 7 : 10,
   )
   const distantTrunk = new T.CylinderGeometry(0.01, 0.029, 0.98, 5, 1, true).translate(0, 0.425, 0)
-  const granite = new T.MeshLambertMaterial({ side: T.DoubleSide })
+  const granite = new T.MeshPhongMaterial({ side: T.DoubleSide })
   const map = new T.DataTexture(caps.pixels, caps.N, caps.N * caps.slots, T.RGFormat)
   map.magFilter = map.minFilter = T.LinearFilter
   map.needsUpdate = true
@@ -471,6 +471,16 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
           `
     #include <normal_fragment_begin>
     normal = normalize(mix(normal,normalize(capNormal),coat * .89));
+  `,
+        )
+        .replace(
+          '#include <lights_phong_fragment>',
+          `#include <lights_phong_fragment>
+    // Dry stone stays matte. Quartz and newly scoured facets reveal a
+    // tighter wet sheen, as does compacted snow beneath the ski.
+    float polish = mix(max(quartz,scrape),cut.r,coat);
+    material.specularShininess = 10. + 58.*polish;
+    material.specularColor = vec3(.008 + .011*coat + .024*polish);
   `,
         )
   }
@@ -641,9 +651,10 @@ function texture(w, h, draw, willReadFrequently = false) {
   return map
 }
 export function raceKit(scene) {
-  const white = new T.MeshLambertMaterial({ color: 0xfefefe }),
-    dark = new T.MeshLambertMaterial({ color: navy })
-  const vermilion = new T.MeshLambertMaterial({ color: red })
+  const paint = (color) => new T.MeshPhongMaterial({ color, specular: 0x252525, shininess: 36 })
+  const white = paint(0xfefefe),
+    dark = paint(navy),
+    vermilion = paint(red)
   function put(geo, mat, x, y, s) {
     const m = new T.Mesh(geo, mat)
     m.position.set(x, y, -s)
@@ -703,7 +714,13 @@ export function raceKit(scene) {
   })
   put(
     new T.BoxGeometry(21.5, 2.68, 1.05),
-    new T.MeshBasicMaterial({ map: arch }),
+    new T.MeshPhongMaterial({
+      map: arch,
+      emissiveMap: arch,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.24,
+      shininess: 12,
+    }),
     gate,
     height(gate, LENGTH) + 7.5,
     LENGTH,

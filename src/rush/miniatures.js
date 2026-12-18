@@ -9,7 +9,7 @@ const cream = 0xffe5bf,
 
 // These are batched with the rest of the hill. Tiny details are submitted
 // only for the nearby strips, separately for each split-screen camera.
-export function miniatures(course, add, box, materials, sightline, time) {
+export function miniatures(course, add, box, materials, sightline, time, sky) {
   const round = new T.SphereGeometry(1, 9, 6)
   const can = new T.CylinderGeometry(1, 1, 1, 36)
   const handle = new T.TorusGeometry(0.53, 0.099, 8, 26)
@@ -35,10 +35,10 @@ export function miniatures(course, add, box, materials, sightline, time) {
   sightline(cloth)
   materials.set(pennant, cloth)
   const thread = new T.CylinderGeometry(0.03, 0.03, 1, 5)
-  const steel = new T.MeshStandardMaterial({ roughness: 0.29, metalness: 0.34 })
-  const enamel = new T.MeshStandardMaterial({ roughness: 0.24, metalness: 0.08 })
+  const steel = new T.MeshStandardMaterial({ roughness: 0.36, metalness: 0.04 })
+  const enamel = new T.MeshStandardMaterial({ roughness: 0.24 })
   for (const mat of [steel, enamel]) {
-    metalFinish(mat)
+    metalFinish(mat, sky)
     if (mat !== steel) sightline(mat)
   }
   for (const g of [can, handle, trim, round]) materials.set(g, enamel)

@@ -54,7 +54,7 @@ function piste(scene, history) {
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   g.setIndex(idx)
   g.computeVertexNormals()
-  const mat = new T.MeshLambertMaterial()
+  const mat = new T.MeshPhongMaterial()
   const packed = new T.DataTexture(history.data, history.data.length / 4, 1)
   packed.minFilter = packed.magFilter = T.LinearFilter
   const track = { value: new T.Vector2() }
@@ -143,6 +143,16 @@ function piste(scene, history) {
         normal=normalize(normal+viewMatrix[0].xyz*flank);
         `,
         )
+        .replace(
+          '#include <lights_phong_fragment>',
+          `#include <lights_phong_fragment>
+        // Groomed ribs catch the floodlights. Wet landing grooves polish
+        // down over repeated runs, but the displaced banks stay soft.
+        float polish=saturate(.23*(1.-powder)+bed*(.35+.23*grooves+.18*dent)-.4*bank);
+        material.specularShininess=9.+65.*polish;
+        material.specularColor=vec3(.008+.017*polish);
+        `,
+        )
   }
   const mesh = new T.Mesh(g, mat)
   mesh.receiveShadow = true
@@ -188,7 +198,7 @@ function park(scene, mobile, evening) {
     far = fir(false, true)
   const box = new T.BoxGeometry(),
     post = new T.CylinderGeometry(0.5, 0.5, 1, 10)
-  const paint = new T.MeshLambertMaterial()
+  const paint = new T.MeshPhongMaterial({ specular: 0x252525, shininess: 36 })
   const temp = new T.Object3D(),
     groups = new Map()
   function add(g, color, x, y, s, w, h, d, rx = 0, ry = 0) {

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { reflectToy } from '../toy-reflection.js'
 import noise from '../noise.glsl?raw'
 
 // Local coordinates travel with the rollers and reels. Filter fine fibres
@@ -37,25 +38,66 @@ export function latheFinish(mat) {
   }
 }
 
-// A narrow reflected spruce line separates the cold sky and bright snow.
-// No extra environment capture or texture fetches on each metal part.
-export function metalFinish(mat) {
+// The rider already captures the sky. Reuse it on fixed scenery, with the
+// world's snow normal rather than the one following each player's skis.
+export function metalFinish(mat, sky) {
   mat.onBeforeCompile = (shader) => {
+    reflectToy(shader, sky)
+    const vary = 'varying vec2 brushing; varying float bare;\n'
+    shader.vertexShader =
+      vary +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         // Only the cool silver parts are bare. Preserve enamel and rail paint
+         // in the same batches as the steel, including the cream coffee mug.
+         bare=step(.22,instanceColor.b)*step(instanceColor.r,instanceColor.b);
+         vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
+         brushing=vec2(p.x+p.y*.26,p.z);`,
+      )
     shader.fragmentShader =
+      vary +
       noise +
       shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `
-      vec3 rayWorld=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
-      float edge=1.-saturate(dot(normal,geometryViewDir));
-      float skyLine=rayWorld.y-.13*valueNoise(rayWorld.xz*17.);
-      vec3 reflection=mix(vec3(.82,.88,1.),vec3(.04,.08,.12),smoothstep(-.32,.02,skyLine));
-      reflection=mix(reflection,vec3(.48,.66,.94),smoothstep(.05,.36,skyLine));
-      float steel=step(.24,diffuseColor.b);
-      outgoingLight=mix(outgoingLight,reflection,.018+.19*steel+.38*pow4(edge));
-      #include <opaque_fragment>`,
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+         vec2 grain=brushing*vec2(96.,2.);
+         float visibleGrain=1.-smoothstep(.22,.95,fwidth(grain.x));
+         float streak=(valueNoise(grain)-.5)*visibleGrain;
+         roughnessFactor=mix(roughnessFactor,.32+.19*streak,bare);
+         metalnessFactor=mix(metalnessFactor,.77,bare);`,
       )
   }
+}
+
+export function cabinGlass(sky) {
+  const mat = new T.MeshStandardMaterial({
+    color: 0x51617a,
+    emissive: 0xff923e,
+    emissiveIntensity: 0.47,
+    roughness: 0.14,
+  })
+  mat.onBeforeCompile = (shader) => {
+    reflectToy(shader, sky)
+    const vary = 'varying vec2 pane;\n'
+    shader.vertexShader =
+      vary +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\npane=uv;')
+    shader.fragmentShader =
+      vary +
+      noise +
+      shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+         vec2 edge=min(pane,1.-pane);
+         float frost=1.-smoothstep(.01,.16,min(edge.x,edge.y)+.075*(valueNoise(pane*15.)-.5));
+         frost*=1.-smoothstep(.07,.25,fwidth(pane.y));
+         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.75,.87),.71*frost);
+         roughnessFactor+=.58*frost;
+         totalEmissiveRadiance*=1.-.72*frost;`,
+      )
+  }
+  return mat
 }
 
 // Two translucent wisps share a billboard and a single simulation clock.
