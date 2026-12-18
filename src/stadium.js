@@ -174,7 +174,8 @@ export function stadium(scene) {
   for (const side of [-1, 1]) pin(x + side * 0.38, y + 11.29, s - 0.08, 0.119, 1.21, red, -side * 0.5)
   pin(x, y + 11.8, s - 0.08, 0.171, 1.55, red, Math.PI / 2)
   for (const offset of [-0.38, 0.38]) pin(x + offset, y + 3, s - 0.27, 0.061, 0.11, white)
-  const kit = new T.MeshPhongNodeMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 36 })
+  // colorNode already samples vertexColor(); avoid NodeMaterial's extra multiply.
+  const kit = new T.MeshPhongNodeMaterial({ side: T.DoubleSide, shininess: 36 })
   kit.colorNode = Fn(() => {
     const timber = uv()
     const base = vertexColor().rgb.toVar()
