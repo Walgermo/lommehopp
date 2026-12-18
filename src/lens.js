@@ -42,10 +42,10 @@ import { makeEdgeSpray } from './edge-spray.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
 import {
-  beginDepthlessSkyCapture,
-  endDepthlessSkyCapture,
-  hideSkyDomeAtmosphere,
-} from './gpu/sky-dome-pass.js'
+  beginDepthlessAtmosphereCapture,
+  endDepthlessAtmosphereCapture,
+  hideAtmosphere,
+} from './gpu/atmosphere-pass.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -198,7 +198,7 @@ function shutterFragment(u) {
     const tex = uv()
     const clip = tex.mul(2).sub(1)
     const ratio = vec2(u.aspect, 1)
-    // Scene colour (sky omitted from the depth RT) + depthless sky capture.
+    // Scene colour (*Atmosphere omitted from the depth RT) + depthless atmosphere.
     const sceneCol = u.frame.sample(tex).rgb
     // Packed linear view-Z colour (0 = sky/background). Never sample DepthTexture.
     const viewZ = u.viewZ.sample(tex).x
@@ -373,20 +373,20 @@ export function makeLens(renderer, mobile, terrain) {
   const size = new T.Vector2()
   // Internal depth (auto DepthTexture). samples=0 — MSAA depth broke Metal.
   // Do NOT attach an explicit Float DepthTexture here: that washed vannsklie to
-  // fog-void (Mac e9fe582). skyDomeAtmosphere never draws into this RT.
+  // fog-void (Mac e9fe582). *Atmosphere mats never draw into this RT.
   const target = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthBuffer: true,
     stencilBuffer: false,
     samples: 0,
   })
-  // Depthless sky-only capture — skyDomeAtmosphere pipelines omit depthStencil (LOM-29).
+  // Depthless atmosphere capture — *Atmosphere pipelines omit depthStencil (LOM-29).
   const skyTarget = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
     depthBuffer: false,
     stencilBuffer: false,
   })
-  skyTarget.texture.name = 'lensSky'
+  skyTarget.texture.name = 'lensAtmosphere'
   // View-Z pack is colour-only (no depth attachment) so pack material pipelines never
   // need a depthStencil state on Metal.
   const viewZTarget = new T.RenderTarget(1, 1, {
@@ -543,8 +543,8 @@ export function makeLens(renderer, mobile, terrain) {
     const dt = now - last
     if (tier === 0 && intensity === 0 && !options.paused) {
       last = -1
-      // Never draw skyDomeAtmosphere into the canvas depth path (Metal LOM-29).
-      hideSkyDomeAtmosphere(scene)
+      // Never draw *Atmosphere into the canvas depth path (Metal LOM-29).
+      hideAtmosphere(scene)
       renderer.render(scene, camera)
       return
     }
@@ -569,17 +569,17 @@ export function makeLens(renderer, mobile, terrain) {
       renderer.initRenderTarget(skyTarget)
       renderer.initRenderTarget(viewZTarget)
     }
-    // Depthless sky pass — only moment skyDomeAtmosphere is visible (no depthStencil).
-    const skyCapture = beginDepthlessSkyCapture(scene)
+    // Depthless atmosphere pass — only moment *Atmosphere meshes are visible.
+    const atmosphereCapture = beginDepthlessAtmosphereCapture(scene)
     try {
       renderer.setRenderTarget(skyTarget)
       renderer.render(scene, camera)
       u.skyFrame.value = skyTarget.texture
     } finally {
-      endDepthlessSkyCapture(skyCapture)
+      endDepthlessAtmosphereCapture(atmosphereCapture)
     }
-    // Main colour + view-Z: sky stays hidden; film composites skyFrame where viewZ≈0.
-    hideSkyDomeAtmosphere(scene)
+    // Main colour + view-Z: atmosphere stays hidden; film composites where viewZ≈0.
+    hideAtmosphere(scene)
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
     u.frame.value = target.texture

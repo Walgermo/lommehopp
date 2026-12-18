@@ -482,18 +482,15 @@ function atmosphereMaterial(name) {
   const mat = new T.NodeMaterial()
   mat.name = name
   mat.fog = false
+  // All *Atmosphere mats are depthless-capture only (Metal *Atmosphere_N / LOM-29).
+  mat.depthTest = false
+  mat.depthWrite = false
   return mat
 }
 
 export function makeSkyDomeMaterial(skyUniforms, seconds) {
   const mat = atmosphereMaterial('skyDomeAtmosphere')
   mat.side = T.BackSide
-  // depthTest must be false: with depthWrite already off, a depth-testing sky dome
-  // still required a depthStencil.format on Metal. Auto UnsignedInt DepthTextures on
-  // lens/mirror RTs left that format undefined during async compile (Mac 5d24aec
-  // skyDomeAtmosphere_359). Sky draws behind everything anyway.
-  mat.depthTest = false
-  mat.depthWrite = false
   mat.fragmentNode = skyDomeFragment(skyUniforms, seconds)
   return mat
 }

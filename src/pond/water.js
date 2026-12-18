@@ -1,5 +1,10 @@
 import * as T from 'three/webgpu'
 import {
+  hideAtmosphere,
+  makeAtmosphereCompositeBlit,
+  makeAtmospherePass,
+} from '../gpu/atmosphere-pass.js'
+import {
   Fn,
   If,
   Discard,
@@ -41,7 +46,6 @@ import { ENTRY, EXIT, HALF_WIDTH, GATES, HZ } from './physics.js'
 import { createWaveFieldGPU } from '../gpu/wave-field.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
 import {
-  makeGuardBlit,
   createScheduledOpaqueReflection,
   screenReflectionEnabled,
   screenReflectionSample,
@@ -545,7 +549,9 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       })
     : null
   const opaque = scheduled?.opaque ?? null
-  const blit = useSsr ? makeGuardBlit() : null
+  // Depthless *Atmosphere capture + canvas blit (Metal LOM-29; fixes black mid-run sky).
+  const atmosphere = makeAtmospherePass()
+  const atmosphereComposite = useSsr ? makeAtmosphereCompositeBlit() : null
   if (typeof window !== 'undefined') {
     window.__LOMMEHOPP_WATER__ = { reflection, useSsr, tier }
   }
@@ -618,10 +624,23 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
    * One full-ish scene draw instead of planar mirror + main.
    */
   function drawPicture(renderer) {
+    // Always refresh depthless atmosphere before any canvas/opaque path.
+    timePass('atmosphere', () => {
+      atmosphere.capture(renderer, scene, camera)
+    })
+
     if (!useSsr || !scheduled || !opaque || !(uniforms.ssrWeight.value > 0)) {
       timePass('picture', () => {
-        // skyDomeAtmosphere stays invisible (horizon default) — canvas depth is Metal-unsafe.
-        renderer.render(scene, camera)
+        hideAtmosphere(scene)
+        renderer.setRenderTarget(null)
+        atmosphere.blit(renderer, { clear: true })
+        const prevAutoClear = renderer.autoClear
+        try {
+          renderer.autoClear = false
+          renderer.render(scene, camera)
+        } finally {
+          renderer.autoClear = prevAutoClear
+        }
       })
       return false
     }
@@ -643,15 +662,31 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
 
     if (!opaque.hasCapture) {
       timePass('picture', () => {
-        renderer.render(scene, camera)
+        hideAtmosphere(scene)
+        renderer.setRenderTarget(null)
+        atmosphere.blit(renderer, { clear: true })
+        const prevAutoClear = renderer.autoClear
+        try {
+          renderer.autoClear = false
+          renderer.render(scene, camera)
+        } finally {
+          renderer.autoClear = prevAutoClear
+        }
       })
       return false
     }
 
     timePass('picture', () => {
       spray ??= scene.getObjectByName('pondSpray')
+      hideAtmosphere(scene)
       renderer.setRenderTarget(null)
-      blit.render(renderer, opaque.target.texture, opaque.guard)
+      // Depth-aware composite: opaque clears sky to black — keep atmosphere where viewZ≈0.
+      atmosphereComposite.render(renderer, {
+        colour: opaque.target.texture,
+        atmosphere: atmosphere.texture,
+        depth: uniforms.ssrDepth.value,
+        guard: opaque.guard,
+      })
 
       const solids = []
       scene.traverse((obj) => {
@@ -691,7 +726,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
     detail.dispose()
     mirror?.dispose()
     scheduled?.dispose()
-    blit?.dispose()
+    atmosphere.dispose()
+    atmosphereComposite?.dispose()
     ssrPlaceholder.dispose()
     ssrDepthPlaceholder.dispose()
   }
