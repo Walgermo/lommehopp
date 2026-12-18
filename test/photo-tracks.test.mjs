@@ -1,0 +1,63 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import { column, extraColumns } from '../src/strip.js'
+import { tracks } from '../src/tracks.js'
+import { span, dx, eject, row, width } from '../src/flow.js'
+import { raceTerrain } from '../src/finish.js'
+import { createRun, step } from '../src/physics.js'
+
+test('Eject berms sit outside the ski planform', () => {
+  const a = row(0, 0, 0, new Float32Array(width), 0, -0.3)
+  eject(a, 1, 0.02, 20, 0.4)
+  eject(a, -1, 0.02, 20, 0.4)
+  for (let i = 0; i < width; i++) {
+    if (a.m[i] <= 0) continue
+    assert.ok(Math.abs(i - span) * dx >= 0.24, `berm cell ${i} too close to centre`)
+  }
+})
+
+test('Track mesh under the skis stays at or below the compressed bed', () => {
+  const nx = extraColumns + 138,
+    ny = 105
+  const parts = []
+  for (let i = 10; i <= 12; i++) {
+    const g = new T.PlaneGeometry(1, 1, nx, ny)
+    const p = g.attributes.position
+    g.setAttribute('color', new T.BufferAttribute(new Float32Array(p.count * 3), 3))
+    for (let k = 0; k < p.count; k++) {
+      const s = 42 * (i - 1 + Math.floor(k / (nx + 1)) / ny)
+      const x = column(k % (nx + 1), nx, false)
+      p.setXYZ(k, x, raceTerrain.height(x, s), -s)
+    }
+    parts[i] = { geometry: g }
+  }
+  const draw = tracks(parts, nx, ny, raceTerrain)
+  const frames = []
+  const r = createRun(0)
+  while (r.status === 'running') {
+    step(r, 0)
+    frames.push({ ...r })
+  }
+  draw(r, frames, 3.2)
+  const skiHalf = 0.2
+  let checked = 0
+  for (let i = 10; i <= 12; i++) {
+    const g = parts[i].geometry
+    const marked = g.userData.trackRows
+    if (!marked?.size) continue
+    const p = g.attributes.position
+    for (const [j, mid] of marked) {
+      const offset = j * (nx + 1) + mid - span
+      for (let k = 0; k < width; k++) {
+        const across = Math.abs(k - span) * dx
+        if (across >= skiHalf) continue
+        const y = p.getY(offset + k)
+        const base = raceTerrain.height(p.getX(offset + k), -p.getZ(offset + k))
+        assert.ok(y <= base + 0.002, `raised snow under ski at row ${j} cell ${k}`)
+        checked++
+      }
+    }
+  }
+  assert.ok(checked > 40)
+})

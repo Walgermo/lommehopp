@@ -30,7 +30,9 @@ export function tracks(parts, nx, ny, terrain) {
     for (let i = 0; i < width; i++) {
       const u = (i - span) * dx,
         xx = x + u / cos
-      const cut = clamp((0.213 - Math.abs(u)) / 0.057)
+      // Wider soft taper so the groove walls do not form a hard triangular
+      // lip where the imprint starts under the aft ski in photo mode.
+      const cut = clamp((0.22 - Math.abs(u)) / 0.09)
       a.bed[i] = -cut * Math.max(0, depth + (slip * u) / 0.38)
       a.base[i] = height(xx, s)
       const [sx, sy] = slope(xx, s)
@@ -114,7 +116,15 @@ export function tracks(parts, nx, ny, terrain) {
     return a
   }
   function draw(a) {
-    const levels = a.bed.map((v, i) => v + a.solid[i] + a.m[i])
+    // Keep eject berms outside the ski planform. Raised snow under the runners
+    // reads as a white wedge cutting through the deck in close photo angles.
+    const skiHalf = 0.2 * a.scale
+    const levels = a.bed.map((v, i) => {
+      const piled = v + a.solid[i] + a.m[i]
+      const across = Math.abs(i - span) * dx * a.scale
+      if (across >= skiHalf) return piled
+      return Math.min(piled, Math.min(0, v) + 0.001)
+    })
     for (const { p, n, c, offset } of a.bindings) {
       for (let i = 0; i < width; i++) {
         const slopeX = i === 0 || i === width - 1 ? 0 : (levels[i + 1] - levels[i - 1]) / (2 * dx * a.scale)
@@ -140,9 +150,11 @@ export function tracks(parts, nx, ny, terrain) {
     while (live[0]?.age >= 36) draw(live.shift())
   }
   function move(f) {
-    // Cut at the leading edge, leaving the shovel above the compressed bed.
+    // Cut just behind the shovel so the tips float on undisturbed snow and the
+    // groove is fully formed under the boots and tails (avoids a hard triangle
+    // starting mid-ski when the photo camera looks from behind).
     if (f.air === 0 && f.sink > 0) {
-      const lead = 0.95 * Math.cos(f.pitch) * (1 - (f.spread || 0))
+      const lead = 1.18 * Math.cos(f.pitch) * (1 - (f.spread || 0))
       f = { ...f, x: f.x + Math.sin(f.yaw) * lead, s: f.s + Math.cos(f.yaw) * lead }
     }
     if (last && f.s >= last.s) {
