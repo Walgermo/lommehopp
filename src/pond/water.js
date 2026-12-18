@@ -326,24 +326,28 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
         mix(skyCol, paint, float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(3, 6, d)))),
       )
     })
-    // Soft-occlude with a high floor — never punch grey triangle holes (jumper mesh
-    // depth) while still easing bank overhang. No second solids pass (that regressed
-    // depthStencil on e28f46e / LOM-29).
+    // Soft-occlude only near banks. A global fade punched jumper-mesh holes in the
+    // splash; a 0.9 floor left the jagged bank seam. Shore-gated fade keeps both
+    // wins without a second solids pass (depthStencil / LOM-29).
     const occlude = float(1).toVar()
     if (mode === 'ssr') {
       If(uniforms.ssrWeight.greaterThan(0.45), () => {
-        const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
-        const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
-        If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
-          const rawDepth = uniforms.ssrDepth.sample(screenAt).x
-          If(isBackgroundDepth(rawDepth).not(), () => {
-            const opaqueDist = perspectiveDepthToViewZ(
-              rawDepth,
-              uniforms.ssrNearFar.x,
-              uniforms.ssrNearFar.y,
-            ).negate()
-            const over = clip.w.sub(opaqueDist.add(0.4))
-            occlude.assign(max(float(0.9), float(1).sub(smoothstep(0.2, 0.85, over))))
+        const shoreMask = float(1).sub(smoothstep(float(0.06), float(0.52), edge))
+        If(shoreMask.greaterThan(0.02), () => {
+          const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
+          const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
+          If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
+            const rawDepth = uniforms.ssrDepth.sample(screenAt).x
+            If(isBackgroundDepth(rawDepth).not(), () => {
+              const opaqueDist = perspectiveDepthToViewZ(
+                rawDepth,
+                uniforms.ssrNearFar.x,
+                uniforms.ssrNearFar.y,
+              ).negate()
+              const over = clip.w.sub(opaqueDist.add(0.18))
+              const soft = float(1).sub(smoothstep(0, 0.62, over))
+              occlude.assign(mix(float(1), soft, shoreMask))
+            })
           })
         })
         const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)).add(uniforms.time.mul(0.13)))
@@ -403,10 +407,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     col.assign(mix(col, vec3(0.82, 0.94, 1).mul(float(0.93).add(fine.y.mul(0.32)).sub(bubbles.mul(0.2))), froth))
     col.assign(mix(col, vec3(0.46, 0.65, 0.81), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000025)))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
-    // Gradual shore blend into banks; keep alpha high so SSR stays coherent (no flat clip).
-    const shoreFade = smoothstep(float(-0.2), float(0.38), edge)
-    const alpha = mix(float(0.78).sub(clear.mul(0.72)), float(1), max(fresnel.mul(0.65), froth))
-      .mul(mix(float(0.62), float(1), shoreFade))
+    // Soft shore alpha into banks — stronger than f27a8c9 so the white lip seam eases,
+    // but not so low mid-pool that finish water clips flat again.
+    const shoreFade = smoothstep(float(-0.32), float(0.48), edge)
+    const alpha = mix(float(0.8).sub(clear.mul(0.6)), float(1), max(fresnel.mul(0.65), froth))
+      .mul(mix(float(0.34), float(1), shoreFade))
       .mul(occlude)
     If(alpha.lessThan(0.02), () => {
       Discard()

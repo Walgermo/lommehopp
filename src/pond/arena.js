@@ -83,31 +83,35 @@ function piste(root) {
   xs.unshift(...xs.map((x) => -x).reverse(), 0)
   const vertices = [],
     indices = []
-  for (let s = -90; s <= FINISH + 108; s += s < -10 || s >= FINISH + 28 ? 4 : s >= ENTRY && s <= EXIT ? 0.28 : 0.5) {
-    const water = s >= ENTRY && s <= EXIT
+  // Ease lip a short way before ENTRY / after EXIT so the leading snow→water cut
+  // isn't a hard vertical step (Mac f27a8c9: jagged white mid-pool seam).
+  const lipStart = ENTRY - 0.85
+  const lipEnd = EXIT + 0.45
+  for (let s = -90; s <= FINISH + 108; s += s < -10 || s >= FINISH + 28 ? 4 : s >= lipStart && s <= lipEnd ? 0.28 : 0.5) {
+    const water = s >= lipStart && s <= lipEnd
     for (const x of xs) {
       const i = vertices.length / 3,
         j = i - xs.length
       let y = ground(x, s),
         dx = 0
       if (water && abs(x) >= W - 0.35 && abs(x) <= W + 0.9) {
-        const l = smoothstep(min(s - ENTRY, EXIT - s), 0, 1)
+        const l = smoothstep(min(s - lipStart, lipEnd - s), 0, 0.95)
         const w = sin(5.6 * x + 2.73 * s) * 0.045 + 0.028 * cos(s * 6.6 - 2 * x)
         dx = w * l
         // Dense lip rings ease apron → waterline (Mac recheck: jagged banks remain).
         const ax = abs(x)
-        if (ax <= W - 0.22) y = l * (-0.02 + w * 0.15)
-        else if (ax <= W - 0.12) y = l * (0.04 + w * 0.25)
-        else if (ax <= W - 0.04) y = l * (0.1 + w * 0.35)
-        else if (ax <= W + 0.04) y = l * (0.15 + w)
-        else if (ax <= W + 0.12) y = l * (0.17 + w)
+        if (ax <= W - 0.22) y = ground(x, s) * (1 - l) + l * (-0.02 + w * 0.15)
+        else if (ax <= W - 0.12) y = ground(x, s) * (1 - l) + l * (0.04 + w * 0.25)
+        else if (ax <= W - 0.04) y = ground(x, s) * (1 - l) + l * (0.1 + w * 0.35)
+        else if (ax <= W + 0.04) y = ground(x, s) * (1 - l) + l * (0.15 + w)
+        else if (ax <= W + 0.12) y = ground(x, s) * (1 - l) + l * (0.17 + w)
         else if (ax <= W + 0.22) y = ground(x, s) * (1 - l) + l * (0.2 + w)
         else if (ax <= W + 0.55) y += l * (0.12 + w * 0.5)
         else if (ax <= W + 0.9) y += l * (0.08 + w * 0.3)
       }
       vertices.push(x + dx, y, -s)
       // Keep a slightly wider water cutout so the lip meshes don't alias against the plane.
-      if (j <= 0 || x === xs[0] || (s > ENTRY && s <= EXIT && x > -W + 0.35 && x <= W - 0.35)) continue
+      if (j <= 0 || x === xs[0] || (s > ENTRY - 0.35 && s <= EXIT && x > -W + 0.35 && x <= W - 0.35)) continue
       indices.push(j - 1, j, i, j - 1, i, i - 1)
     }
   }

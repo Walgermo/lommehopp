@@ -144,8 +144,14 @@ export async function makeScene(canvas, jump = false, mountain) {
     const n = name === 'natt'
     sky.setNight(n, index)
     skyUniforms.weather.value.set(cloud, dusk, snow)
-    // Keep solar == daylight so the disc sits inside the corona glare (not offset).
-    if (!n) skyUniforms.solar.value.copy(skyUniforms.daylight.value)
+    if (!n && name === 'sol') {
+      // Mid-run looks downhill (−Z) with a downward tilt; sky.json Vintersol sits
+      // ~37° off azimuth so the disc clips beside/above the film. Aim solar into
+      // the open forward sky while daylight keeps the light/shadow direction.
+      skyUniforms.solar.value.set(-0.16, 0.34, -0.93).normalize()
+    } else if (!n) {
+      skyUniforms.solar.value.copy(skyUniforms.daylight.value)
+    }
     skyUniforms.toySky.capture()
     sun.color.setHex(light)
     sun.intensity = power

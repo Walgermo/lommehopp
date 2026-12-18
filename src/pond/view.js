@@ -133,11 +133,14 @@ export async function makeView(canvas) {
   setNight(skyName === 'natt', skyIndex)
   uniforms.quality.value = tier
   uniforms.weather.value.set(cloud, dusk, snow)
-  // Keep sky.json solar/daylight aligned — disc must sit in the corona glare.
+  // Evening: custom low disc. Clear-day: keep sky.json daylight for lighting and aim
+  // solar into the valley skim FOV so lobby/approach still catch a readable disc.
   if (evening) {
     uniforms.daylight.value.set(-0.4, 0.64, -0.67).normalize()
+    uniforms.solar.value.copy(uniforms.daylight.value)
+  } else {
+    uniforms.solar.value.set(-0.2, 0.3, -0.93).normalize()
   }
-  uniforms.solar.value.copy(uniforms.daylight.value)
   uniforms.toySky.capture()
   const direction = uniforms.daylight.value
   const dome = horizon(scene, low, uniforms, true)
