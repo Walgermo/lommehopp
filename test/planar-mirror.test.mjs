@@ -201,6 +201,7 @@ test('planar mirror keeps the reflected camera below the water plane', () => {
     getHide: () => [],
     getInterval: () => 0,
     getLimit: () => 64,
+    trueMirror: true,
   })
   pass.update(renderer, camera, 0, {
     weight: 1,
@@ -209,7 +210,13 @@ test('planar mirror keeps the reflected camera below the water plane', () => {
   })
   assert.ok(mirrorCamera)
   assert.ok(mirrorCamera.matrixWorld.elements[13] < 0)
+  assert.ok(mirrorCamera.matrixWorld.determinant() < 0)
   assert.equal(mirrorCamera.matrixWorldAutoUpdate, false)
   assert.equal(mirrorCamera.matrixAutoUpdate, false)
+  const onPlane = new T.Vector3(0.4, 0, -6)
+  const mainNdc = onPlane.clone().project(camera)
+  const mirrorNdc = onPlane.clone().project(mirrorCamera)
+  assert.ok(Math.abs(mainNdc.x - mirrorNdc.x) < 1e-5)
+  assert.ok(Math.abs(mainNdc.y - mirrorNdc.y) < 1e-5)
   pass.dispose()
 })

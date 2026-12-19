@@ -175,6 +175,7 @@ function piste(root) {
     return col
   })()
   const mound = new T.Mesh(g, snow)
+  mound.name = 'pondSnow'
   mound.receiveShadow = true
   root.add(mound)
   const basin = new T.Mesh(

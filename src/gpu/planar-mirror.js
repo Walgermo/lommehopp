@@ -48,6 +48,9 @@ export function mirrorsDisabled() {
  * @param {import('three').Scene} options.scene
  * @param {() => import('three').Object3D[]} [options.getHide] Extra objects to hide for this capture
  * @param {number} [options.clipBias=0.025]
+ * @param {boolean} [options.openSnow=false] Pond snow is a heightfield. From the
+ *   mirror camera its FrontSide faces hide the banks, so the pond capture draws
+ *   the underside and leaves the reflected course visible.
  * @param {() => number} options.getLimit Max RT edge length in pixels
  * @param {() => number} options.getInterval Min seconds between captures (0 = every call)
  */
@@ -55,9 +58,12 @@ export function makePlanarMirrorPass({
   scene,
   getHide = () => [],
   clipBias = 0.025,
+  openSnow = false,
+  trueMirror = false,
   getLimit,
   getInterval,
 }) {
+  const flip = new T.Vector3(-1, 1, 1)
   // Internal depth + samples=0. No explicit Float DepthTexture (Mac e9fe582 fog-void).
   // Sky is hidden on first capture so depth allocates before skyDomeAtmosphere compiles.
   const target = new T.RenderTarget(1, 1, {
@@ -67,7 +73,6 @@ export function makePlanarMirrorPass({
   })
   target.texture.name = 'planarMirrorColour'
   const mirror = new T.PerspectiveCamera()
-  const flip = new T.Vector3(-1, 1, 1)
   const clip = [new T.Plane(new T.Vector3(0, 1, 0), clipBias)]
   // WebGPURenderer ignores renderer.clippingPlanes. ClippingGroup is the r187 path
   // that keeps the submerged bed and underside out of the planar capture.
@@ -99,8 +104,10 @@ export function makePlanarMirrorPass({
     reparented.length = 0
   }
 
-  // Mirror camera sits under the water. FrontSide snow/banks cull away and leave
+  // Mirror camera sits under the water. FrontSide banks cull away and leave
   // black holes; DoubleSide keeps those faces in the planar capture.
+  // A true y=0 reflection reverses winding, and the pond snow heightfield
+  // otherwise hides the reflected houses and mountains.
   const mirroredSides = []
   function revealMirrorFaces() {
     mirroredSides.length = 0
@@ -110,30 +117,41 @@ export function makePlanarMirrorPass({
       const list = Array.isArray(material) ? material : [material]
       for (const mat of list) {
         if (!mat || mat.side !== T.FrontSide) continue
-        mirroredSides.push(mat)
-        mat.side = T.DoubleSide
+        mirroredSides.push(mat, mat.side)
+        mat.side = openSnow && object.name === 'pondSnow' ? T.BackSide : T.DoubleSide
         mat.needsUpdate = true
       }
     })
   }
 
   function restoreMirrorFaces() {
-    for (const mat of mirroredSides) {
-      mat.side = T.FrontSide
+    for (let i = 0; i < mirroredSides.length; i += 2) {
+      const mat = mirroredSides[i]
+      mat.side = mirroredSides[i + 1]
       mat.needsUpdate = true
     }
     mirroredSides.length = 0
   }
 
   const skyDepthTest = []
+  const skySides = []
   function showSkyDome() {
     skyDepthTest.length = 0
+    skySides.length = 0
     forEachSkyDomeMesh(scene, (object) => {
       const material = object.material
       if (material && material.depthTest === false) {
         skyDepthTest.push(material)
         // Main film keeps the dome depthless; the mirror RT needs geometry to win.
         material.depthTest = true
+      }
+      // A true y=0 reflection reverses winding. The dome is BackSide for the
+      // main camera, so the pond capture draws the opposite face or the sky
+      // stays the clear colour and still water reads as a dark sheet.
+      if (trueMirror && material && material.side === T.BackSide) {
+        skySides.push(material, material.side)
+        material.side = T.FrontSide
+        material.needsUpdate = true
       }
       object.visible = true
     })
@@ -143,6 +161,12 @@ export function makePlanarMirrorPass({
     hideSkyDomeAtmosphere(scene)
     for (const material of skyDepthTest) material.depthTest = false
     skyDepthTest.length = 0
+    for (let i = 0; i < skySides.length; i += 2) {
+      const material = skySides[i]
+      material.side = skySides[i + 1]
+      material.needsUpdate = true
+    }
+    skySides.length = 0
   }
 
   /**
@@ -192,7 +216,10 @@ export function makePlanarMirrorPass({
     // Keep the reflected view matrix explicit. updateMatrixWorld rebuilds the
     // inverse from decomposed TRS, which is the wrong path for a mirror scale.
     mirror.matrixWorldAutoUpdate = false
-    mirror.matrix.copy(camera.matrixWorld).scale(flip)
+    // Pond water needs the true y=0 reflection so plane UVs match the view.
+    // Fjordrush keeps the previous X flip; its bank sample was tuned to that.
+    if (trueMirror) mirror.matrix.copy(camera.matrixWorld)
+    else mirror.matrix.copy(camera.matrixWorld).scale(flip)
     for (const i of [1, 5, 9, 13]) mirror.matrix.elements[i] *= -1
     mirror.matrixWorld.copy(mirror.matrix)
     mirror.matrixWorldInverse.copy(mirror.matrixWorld).invert()

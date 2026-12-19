@@ -366,8 +366,10 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr', flipScreenY =
     // SSR alone misses on the flat start sheet and leaves a pale wash.
     const mirrorClip = uniforms.projection.mul(vec4(p.x, 0, p.y, 1))
     const mirrorNdc = mirrorClip.xy.div(max(0.05, mirrorClip.w))
-    // WebGPU planar targets store v=0 at the top. The old bottom-origin UV
-    // sampled the near snow band, so still water read as a flat pale sheet.
+    // WebGPU stores the planar target with v=0 at the top. The true-mirror
+    // capture keeps sky, mountains, and the course in the lower half, so the
+    // pond sample flips V. Unflipped UVs land on the clipped black half and
+    // the near sheet goes dark.
     const mirrorV = flipScreenY
       ? float(0.5).sub(mirrorNdc.y.mul(0.5))
       : float(0.5).add(mirrorNdc.y.mul(0.5))
@@ -394,12 +396,12 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr', flipScreenY =
     const fresnel = fresnelDielectric(facing, ETA_AIR, ETA_WATER)
     // Still water is a mirror: sky, mountains, and course. Body colour stays
     // in the steep near view; grazing lobby/approach keep the reflection.
-    const mirrorMix = mix(fresnel, max(fresnel, float(0.78)), calm)
+    const mirrorMix = mix(fresnel, max(fresnel, float(1)), calm)
     const col = mix(water, reflection, mirrorMix).toVar()
     const sunPath = normalize(uniforms.sun.mul(vec3(1, 0.62, 1)))
     const slopeRough = mix(float(0.035), float(0.16), disturbed)
     const sunSpec = specularGGX(normal, view, sunPath, slopeRough, float(0.02))
-    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(mix(float(0.42), float(1.35), disturbed))))
+    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(mix(float(0.42), float(1.35), disturbed)).mul(disturbed)))
     col.addAssign(vec3(0.03, 0.14, 0.13).mul(max(0, point.y.mul(7.2))))
     col.assign(mix(col, col.mul(vec3(0.78, 0.9, 0.96)), max(0, point.y.negate().mul(5.4))))
 
@@ -407,7 +409,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr', flipScreenY =
     const density = wake.a
       .mul(1.18)
       .mul(disturbed)
-      .add(shore.mul(0.22))
+      .add(shore.mul(0.22).mul(disturbed))
       .add(ripple.mul(float(0.1).add(float(0.42).mul(float(1).sub(smoothstep(0.48, 0.62, radius))))))
       .toVar()
     const crest = max(point.y, 0).mul(4.4)
@@ -415,11 +417,15 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr', flipScreenY =
     const froth = smoothstep(0.08, 0.36, density)
     col.assign(mix(col, vec3(0.82, 0.94, 1), froth))
     const haze = float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000011)))
-    col.assign(mix(col, vec3(0.34, 0.56, 0.7), haze.mul(disturbed.mul(0.45).add(0.2))))
+    col.assign(mix(col, vec3(0.34, 0.56, 0.7), haze.mul(disturbed.mul(0.65).add(0.04))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
     // Fade shore alpha to true zero over the snow bed so no gray plane lip remains
     // (Mac 2be634b: 0.12 floor + overhang still read as a hard clip / gray border).
-    const shoreFade = smoothstep(float(-0.2), float(0.65), edge)
+    const shoreFade = mix(
+      smoothstep(float(-0.2), float(0.65), edge),
+      smoothstep(float(-0.08), float(0.22), edge),
+      calm,
+    )
     // Rider and gates redraw after water, so the sheet can stay translucent
     // enough to read as water without ghosting the skier. Crash still opens a skim hole.
     const wetBody = mix(float(0.88).sub(clear.mul(0.34)), float(1), max(fresnel.mul(0.72), froth))
@@ -453,6 +459,8 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
       spray ??= scene.getObjectByName('pondSpray')
       return [surface, spray]
     },
+    openSnow: true,
+    trueMirror: true,
     // Match prior cadence: ultra ~every frame at 60 Hz; kvalitet/lav reuse colour.
     getInterval: () => (tier === 2 ? 0.012 : 0.046),
     getLimit: () => (tier === 2 ? 1024 : 768),
