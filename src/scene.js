@@ -7,6 +7,7 @@ import { powderClouds } from './drift.js'
 import { skyPreset, tiers } from './graphics.js'
 import { makeSky } from './sky.js'
 import { makeLens } from './lens.js'
+import { crashLensFocus } from './crash-focus.js'
 import { landingMesh } from './landing.js'
 import { tracks } from './tracks.js'
 import { rockSnow } from './rock-snow.js'
@@ -319,6 +320,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       }
     }
     let focus = jumper.root.position.clone()
+    let chestCancelled = false
     if (tumble) {
       const p = tumble.physics
       tumble.last = post
@@ -548,6 +550,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       camera.updateProjectionMatrix()
       focus.copy(mark)
       focus.y -= 0.58
+      chestCancelled = true
     } else if (shot === 'flight' || shot === 'close' || shot === 'sluff') {
       const powder = shot === 'sluff'
       const sign = powder ? r.slide?.side || 1 : 1
@@ -566,6 +569,7 @@ export async function makeScene(canvas, jump = false, mountain) {
         camera.lookAt(centre)
         focus.copy(centre)
         focus.y -= 0.58
+        chestCancelled = true
       } else camera.lookAt(x, y + 0.81, -s)
       camera.fov = powder ? 51 : 46
       camera.updateProjectionMatrix()
@@ -633,6 +637,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       )
       focus = centre.clone()
       focus.y -= 0.58
+      chestCancelled = true
     }
     if (intro > 0 && ready && !launch) {
       // A slow shoulder-level opening shot that pulls back to the real gate.
@@ -724,10 +729,11 @@ export async function makeScene(canvas, jump = false, mountain) {
     flags(weatherTime)
     if (scaleProps) scaleProps.visible = s < 6
     if (first) camera.getWorldDirection(focus).multiplyScalar(9).add(camera.position)
+    const lensSubject = crashLensFocus(focus, { tumbled: !!tumble, chestCancelled })
     lens(
       scene,
       camera,
-      focus,
+      lensSubject,
       time,
       settings.blur && !ready && !result && !shot && !reduced.matches
         ? (tumble?.physics ? 0.12 : jump ? 0.47 : first ? 0.46 : 1) * fast * (1 - cut)

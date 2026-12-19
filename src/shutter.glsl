@@ -54,7 +54,7 @@ void main(){
   float pixels=length(path);
   // CoC radius = projected lens radius * disparity, simulation units.
   float coc=min(.009*resolution.y,aperture*focal*resolution.y*abs(1./d-1./focusDepth));
-  coc*=1.-mask*.72;
+  coc*=1.-mask;
   if(pixels>.46||coc>.47){
     int count=quality>1.5?14:(aperture>0.?8:4);
     vec2 motion=path*min(1.,(min(15.,resolution.y*.016)+stretch)/max(.01,pixels));

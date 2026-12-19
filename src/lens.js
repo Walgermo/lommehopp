@@ -229,7 +229,7 @@ function shutterFragment(u) {
     path.subAssign(clip.mul(ratio).mul(stretch.div(max(0.5, length(clip.mul(ratio))))))
     const pixels = length(path)
     const coc = min(float(0.009).mul(u.resolution.y), u.aperture.mul(u.focal).mul(u.resolution.y).mul(abs(float(1).div(d).sub(float(1).div(u.focusDepth)))))
-      .mul(float(1).sub(mask.mul(0.72)))
+      .mul(float(1).sub(mask))
       .toVar()
 
     If(pixels.greaterThan(0.46).or(coc.greaterThan(0.47)), () => {
@@ -396,23 +396,28 @@ export function makeLens(renderer, mobile, terrain) {
     stencilBuffer: false,
   })
   skyTarget.texture.name = 'lensAtmosphere'
-  // View-Z pack is colour-only (no depth attachment) so pack material pipelines never
-  // need a depthStencil state on Metal.
+  // Colour pack of linear view-Z. The pass still needs a depth buffer so the
+  // nearest surface wins; without it later draws overwrite the jumper and the
+  // crash-camera focal plane misses the body. Sample the colour target only —
+  // never a DepthTexture (Metal LOM-29).
   const viewZTarget = new T.RenderTarget(1, 1, {
     type: T.FloatType,
     format: T.RGBAFormat,
     colorSpace: T.NoColorSpace,
-    depthBuffer: false,
+    depthBuffer: true,
     stencilBuffer: false,
+    samples: 0,
   })
   viewZTarget.texture.name = 'lensViewZ'
+  viewZTarget.texture.minFilter = T.NearestFilter
+  viewZTarget.texture.magFilter = T.NearestFilter
   const viewZMaterial = new T.NodeMaterial()
   viewZMaterial.name = 'lensViewZPack'
   viewZMaterial.fog = false
   viewZMaterial.transparent = false
   viewZMaterial.blending = T.NoBlending
-  viewZMaterial.depthTest = false
-  viewZMaterial.depthWrite = false
+  viewZMaterial.depthTest = true
+  viewZMaterial.depthWrite = true
   viewZMaterial.toneMapped = false
   viewZMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
 
@@ -486,11 +491,14 @@ export function makeLens(renderer, mobile, terrain) {
   function packViewZ(scene, camera) {
     if (viewZTarget.width !== size.x || viewZTarget.height !== size.y) {
       viewZTarget.setSize(size.x, size.y)
+      viewZTarget.texture.minFilter = T.NearestFilter
+      viewZTarget.texture.magFilter = T.NearestFilter
     }
     // Allocate depth format before lensViewZPack compiles (Metal NodeMaterial_359).
     if (typeof renderer.initRenderTarget === 'function') {
       renderer.initRenderTarget(viewZTarget)
     }
+    primeDepthAttachment(renderer, viewZTarget)
     const prevOverride = scene.overrideMaterial
     const prevAutoClear = renderer.autoClear
     const hadClearColor = typeof renderer.getClearColor === 'function'
@@ -587,14 +595,16 @@ export function makeLens(renderer, mobile, terrain) {
     renderer.render(scene, camera)
     u.frame.value = target.texture
     packViewZ(scene, camera)
+    camera.updateMatrixWorld()
     view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     focus.copy(subject)
     focus.y += 0.58
     focus.applyMatrix4(camera.matrixWorldInverse)
-    u.focusDepth.value = Math.max(1, -focus.z)
+    u.focusDepth.value = Math.max(camera.near, -focus.z)
     focus.applyMatrix4(camera.projectionMatrix)
     u.movement.value.copy(u.subject.value)
-    u.subject.value.set(focus.x * 0.5 + 0.5, focus.y * 0.5 + 0.5)
+    // QuadMesh flipY=false: NDC y=+1 (top) maps to uv.y≈0, same as sunUV.
+    u.subject.value.set(focus.x * 0.5 + 0.5, 0.5 - focus.y * 0.5)
     u.movement.value.sub(u.subject.value)
     u.aspect.value = camera.aspect
     u.focal.value = camera.projectionMatrix.elements[5] * 0.5
