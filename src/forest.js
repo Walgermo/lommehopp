@@ -8,9 +8,13 @@ import * as T from 'three/webgpu'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   Fn,
+  If,
+  Loop,
   float,
+  int,
   vec2,
   vec3,
+  vec4,
   varying,
   positionLocal,
   positionWorld,
@@ -24,6 +28,12 @@ import {
   normalize,
   smoothstep,
   max,
+  min,
+  dot,
+  length,
+  texture as sampleMap,
+  buffer,
+  referenceAttribute,
 } from 'three/tsl'
 import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
@@ -320,7 +330,6 @@ function rock(mobile) {
 // Shared by the solo terrain streamer and the fixed multiplayer course.
 // One set of materials per world, including the matching shadow passes.
 export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
-  const rockDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })
   const clearance = { value: 0 }
   const time = { value: 0 }
   const alpine = terrain.endless && terrain.treeline === Infinity
@@ -353,14 +362,47 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
   const map = new T.DataTexture(caps.pixels, caps.N, caps.N * caps.slots, T.RGFormat)
   map.magFilter = map.minFilter = T.LinearFilter
   map.needsUpdate = true
+  // Hit scrape lives in this atlas: R = cut into the cap, G = loose rim.
+  // WebGPU NodeMaterials dropped the old capMap sample, so rocks kept a
+  // full snow crown after a crash even though rockSnow.strike still wrote pixels.
+  const capMap = sampleMap(map)
+  const capCentres = buffer(caps.centres, 'vec4', caps.slots)
+  const capDir = attribute('capDir', 'vec3')
+  const instanceMatrix = referenceAttribute('instanceMatrix', 'mat4')
+  const capCut = varying(vec2(), 'graniteCapCut')
   // Mineral albedo + photoreal snow crowns. Coat follows world-up (normalWorld.y) so
   // randomly rotated boulders keep snow on tops — local.y left side faces bare
   // (Mac user regression: snødekke missing on all rocks).
   const localPos = varying(vec3(), 'graniteLocal')
-  granite.positionNode = Fn(() => {
-    localPos.assign(positionLocal)
-    return positionLocal
+  const displaceCap = Fn(() => {
+    const pos = positionLocal.toVar()
+    localPos.assign(pos)
+    const cut = vec2(0, 0).toVar()
+    If(capDir.y.greaterThan(0.05), () => {
+      const origin = instanceMatrix.mul(vec4(0, 0, 0, 1)).xz
+      const axisX = length(instanceMatrix.mul(vec4(1, 0, 0, 0)).xyz)
+      const axisY = instanceMatrix.mul(vec4(0, 1, 0, 0)).y
+      Loop({ start: int(0), end: int(caps.slots), type: 'int', condition: '<' }, ({ i }) => {
+        const slot = capCentres.element(i)
+        const delta = origin.sub(slot.xy)
+        If(slot.w.greaterThan(0.5).and(dot(delta, delta).lessThan(0.000001)), () => {
+          const xz = instanceMatrix.mul(vec4(capDir, 0)).xz.div(axisX)
+          const uvCap = vec2(0.5, 0.5).add(xz.mul(0.5).div(capDir.y.add(1)))
+          const atlas = vec2(uvCap.x, uvCap.y.add(slot.z).div(caps.slots))
+          const snow = capMap.sample(atlas).rg
+          cut.assign(snow)
+          const depth = min(float(0.16), float(0.16).div(max(axisY, 0.001))).mul(
+            smoothstep(0.22, 0.57, capDir.y),
+          )
+          // Instancing already scaled local Y, so restore the world-space scrape.
+          pos.y.addAssign(snow.g.mul(0.22).sub(snow.r).mul(depth).mul(axisY))
+        })
+      })
+    })
+    capCut.assign(cut)
+    return pos
   })()
+  granite.positionNode = displaceCap
   granite.colorNode = Fn(() => {
     const local = localPos
     const mineralOffset = positionWorld.xz.mul(0.79)
@@ -378,10 +420,14 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     // Generous upward coat — default quality, no opt-in.
     const up = smoothstep(float(-0.02), float(0.42), normalWorld.y)
     const fleck = float(0.35).mul(fold.sub(0.5)).add(float(0.18).mul(veins.sub(0.5))).add(float(0.1).mul(grain.sub(0.5)))
-    const coat = smoothstep(float(0.08), float(0.72), up.add(fleck.mul(0.22)))
+    let coat = smoothstep(float(0.08), float(0.72), up.add(fleck.mul(0.22)))
+    const scrape = smoothstep(0.52, 0.82, capCut.x.add(veins.sub(0.48).mul(0.82)))
+    coat = coat.mul(float(1).sub(scrape))
     cliff = cliff.mul(float(0.72).add(float(0.28).mul(float(1).sub(coat))))
+    cliff = cliff.mul(float(1).sub(scrape.mul(0.28)))
     let snow = mix(vec3(0.62, 0.76, 0.9), vec3(0.94, 0.97, 1), smoothstep(0.15, 0.85, coat))
-    snow = snow.mul(float(1).add(float(0.1).mul(grain.sub(0.5))).add(float(0.07).mul(fold.sub(0.5))))
+    snow = snow.mul(float(1).add(float(0.1).mul(grain.sub(0.5))).add(float(0.07).mul(fold.sub(0.5))).add(capCut.y.mul(0.12)))
+    snow = mix(snow, vec3(0.39, 0.59, 0.79), capCut.x)
     return mix(cliff, snow, coat)
   })()
   granite.normalNode = Fn(() => {
@@ -392,6 +438,9 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
   })()
   granite.shininess = 18
   granite.specular = new T.Color(0x141414)
+
+  const rockDepth = new T.MeshLambertNodeMaterial()
+  rockDepth.positionNode = displaceCap
 
   granite.addEventListener('dispose', () => map.dispose())
   return { clearance, time, leaves, depth, wood, trunk, distantTrunk, granite, rockDepth, map, fir, rock }
