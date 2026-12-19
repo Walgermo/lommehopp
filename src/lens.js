@@ -354,7 +354,7 @@ function shutterFragment(u) {
       col.addAssign(vec3(0.002, 0.004, 0.007).mul(float(1).sub(smoothstep(0, 0.3, light))))
       col.mulAssign(mix(vec3(0.964, 1, 1.025), vec3(1.009, 0.998, 0.978), smoothstep(0.15, 0.84, light)))
     })
-    // Warm aureole LAST — after gain/tonemap/vignette so clear-day wash cannot erase it.
+    // Readable core LAST — after gain/tonemap/vignette so clear-day wash cannot erase it.
     // Only on sky: an ungated sticker painted the gondola roof and ignored occlusion.
     // No dark iris: the surround stays brighter and warmer than the nearby sky.
     If(
@@ -368,8 +368,10 @@ function shutterFragment(u) {
       () => {
         const discClear = float(1).sub(smoothstep(float(0.42), float(0.72), u.weather.x))
         const dSun = length(tex.sub(u.sunUV.xy).mul(vec2(u.aspect, 1)))
-        const glow = exp(dSun.mul(-56)).mul(discClear)
-        col.addAssign(vec3(0.34, 0.22, 0.08).mul(glow))
+        const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
+        const halo = exp(dSun.mul(-48)).mul(float(1).sub(core))
+        col.assign(mix(col, vec3(1.52, 1.34, 0.92), core.mul(discClear)))
+        col.addAssign(vec3(0.26, 0.16, 0.05).mul(halo).mul(discClear))
       },
     )
     return vec4(col, 1)

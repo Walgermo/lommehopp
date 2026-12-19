@@ -115,8 +115,8 @@ function skyDomeFragment(sky, seconds) {
       c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
       c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
       c.assign(skyGrade(c, d, f, weather))
-      // Corona and disc share `solar` (kept equal to daylight). Disc radius is
-      // the physical sun from sky.json; a 1 px floor only covers tiny buffers.
+      // Corona and disc share `solar` (kept equal to daylight). Physical
+      // radii.x vanished on the washed lobby sky, so the readable floor stays.
       const clear = float(1).sub(weather.x)
       const discClear = float(1).sub(smoothstep(float(0.42), float(0.72), weather.x))
       const sunMu = clamp(dot(d, solar), -1, 1)
@@ -138,15 +138,15 @@ function skyDomeFragment(sky, seconds) {
           .mul(phaseHG(sunMu, float(0.9)).mul(0.04).add(phaseHG(sunMu, float(0.97)).mul(0.018))),
       )
       // Warm solar disc. Overcast / snow hide the core so cloud does not keep a
-      // pale blob. Limb darkening stays inside sunDisk.
-      const discR = max(radii.x, px)
+      // pale blob. Limb darkening stays inside sunDisk. No dark surround.
+      const discR = max(radii.x.mul(3.1), float(0.0135))
       const disc = sunDisk(d, solar, discR, px)
       const discW = max(disc.x, max(disc.y, disc.z)).mul(discClear)
       c.assign(mix(c, vec3(1.55, 1.36, 0.92), discW))
       c.addAssign(
         pow(discClear, 3)
-          .mul(vec3(1.15, 0.82, 0.38))
-          .mul(exp(acos(sunMu).div(max(discR.mul(3.2), px)).negate()))
+          .mul(vec3(1.35, 0.98, 0.46))
+          .mul(sunDisk(d, solar, discR.mul(1.55), px))
           .mul(float(1).sub(discW))
           .mul(float(1).sub(wisps.mul(0.35))),
       )

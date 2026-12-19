@@ -132,9 +132,11 @@ export function makeAtmospherePass() {
         .add(float(0.16).mul(float(1).sub(exp(max(vec3(0), sky.sub(0.84)).mul(-6.25)))))
         .toVar()
       const dSun = length(uv().sub(sunUV.xy).mul(vec2(aspect, 1)))
-      // Warm aureole only. The old dark limb (0.017–0.032) read as a gray iris.
-      const glow = exp(dSun.mul(-56)).mul(sunUV.z)
-      lit.addAssign(vec3(0.28, 0.18, 0.07).mul(glow))
+      // Readable cream core. The old dark limb (0.017–0.032) read as a gray iris.
+      const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
+      const halo = exp(dSun.mul(-48)).mul(float(1).sub(core))
+      lit.assign(mix(lit, vec3(1.0, 0.94, 0.78), core.mul(sunUV.z)))
+      lit.addAssign(vec3(0.22, 0.14, 0.05).mul(halo).mul(sunUV.z))
       return vec4(lit, float(1))
     })(),
   })
@@ -182,7 +184,7 @@ export function makeAtmospherePass() {
       renderer.autoClear = prev
     },
     /**
-     * Pond has no lens punch. After the sky shoulder, the blit draws a small
+     * Pond has no lens punch. After the sky shoulder, the blit draws a cream
      * core on the lighting sun. Scene geometry drawn afterward still occludes it.
      * @param {import('three').Camera} camera
      * @param {import('three').Vector3} solar
@@ -240,8 +242,10 @@ export function makeAtmosphereCompositeBlit() {
         .toVar()
       const dSun = length(uv().sub(sunUV.xy).mul(vec2(aspect, 1)))
       const skyPx = viewZ.lessThan(0.001)
-      const glow = exp(dSun.mul(-56)).mul(sunUV.z).mul(skyPx)
-      atmos.addAssign(vec3(0.28, 0.18, 0.07).mul(glow))
+      const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
+      const halo = exp(dSun.mul(-48)).mul(float(1).sub(core))
+      atmos.assign(mix(atmos, vec3(1.0, 0.94, 0.78), core.mul(sunUV.z).mul(skyPx)))
+      atmos.addAssign(vec3(0.22, 0.14, 0.05).mul(halo).mul(sunUV.z).mul(skyPx))
       return vec4(select(viewZ.lessThan(0.001), atmos, scene), 1)
     })(),
   })
