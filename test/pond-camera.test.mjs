@@ -1,15 +1,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PerspectiveCamera, Vector3 } from 'three'
-import { height } from '../src/pond/physics.js'
+import { Euler, PerspectiveCamera, Quaternion, Vector3 } from 'three'
+import { HZ, createRun, height, step } from '../src/pond/physics.js'
 import {
+  POND_CHASE_FOV_BOOST,
   POND_CHASE_PITCH_DEG,
+  POND_CHASE_RANGE,
   POND_COMPACT_CHASE_PITCH_DEG,
   POND_LOBBY_PITCH_DEG,
   framePondCamera,
   pondChaseFilmY,
   pondChasePitchDeg,
 } from '../src/pond/camera.js'
+
+// hopper.glb: helmet top and the ski tail that sits nearest the chase lens.
+const HELMET = new Vector3(0, 1.493, -0.856)
+const SKI_TAIL = new Vector3(0, 0.004, 1.06)
+const poseEuler = new Euler()
+const poseQuat = new Quaternion()
 
 // Clear-day pond sun in view.js. Evening uses a different disc and is unchanged.
 const WINTER_SUN = new Vector3(0.05, 0.18, -0.982).normalize()
@@ -57,6 +65,37 @@ function assertSkierOnFilm(shot, heightPx, label) {
   assert.ok(shot.feet > 24 && shot.feet < heightPx - 8, `${label} feet ${shot.feet}`)
 }
 
+function runTo(goal) {
+  const run = createRun()
+  while (!run.done && run.s < goal && run.tick < 40 * HZ) step(run, run.phase === 'snow' ? 1 : 0)
+  return run
+}
+
+function posedFilmY(camera, run, local, heightPx) {
+  poseEuler.set(run.pitch, -run.yaw, -run.roll, 'YXZ')
+  poseQuat.setFromEuler(poseEuler)
+  const world = local.clone().applyQuaternion(poseQuat).add(new Vector3(run.x, run.y, -run.s))
+  return pondChaseFilmY(camera, world.x, world.y, world.z, heightPx)
+}
+
+function posedShot(run, mode = 'play', width = 1440, heightPx = 900) {
+  const camera = new PerspectiveCamera(47, width / heightPx, 0.07, 5700)
+  const target = new Vector3()
+  framePondCamera(camera, target, run, mode, false, width, heightPx, null)
+  const sun = camera.position.clone().addScaledVector(WINTER_SUN, 3000)
+  return {
+    camera,
+    helmet: posedFilmY(camera, run, HELMET, heightPx),
+    ski: posedFilmY(camera, run, SKI_TAIL, heightPx),
+    sun: pondChaseFilmY(camera, sun.x, sun.y, sun.z, heightPx),
+  }
+}
+
+function assertWholeSkier(shot, heightPx, label) {
+  assert.ok(shot.helmet > 36 && shot.helmet < heightPx - 36, `${label} helmet ${shot.helmet}`)
+  assert.ok(shot.ski > 36 && shot.ski < heightPx - 36, `${label} ski ${shot.ski}`)
+}
+
 function assertSunDiscOnFilm(shot, heightPx, label, minY = 20) {
   // Disc radius is about 15 px. Keep the centre inside the film with that margin.
   assert.ok(shot.sun > minY && shot.sun < heightPx - 20, `${label} sun ${shot.sun}`)
@@ -73,18 +112,18 @@ test('pond lobby keeps the start pitch and a full third-person skier', () => {
 
 test('wide vannsklie chase keeps the skier and the directional winter sun on the ramp', () => {
   assert.equal(pondChasePitchDeg(24), POND_CHASE_PITCH_DEG)
-  // 10° dropped the directional sun above the wide film from about s=11 to s=41.
-  // Sample that stretch, plus the approach where the disc first came back.
-  for (const s of [11, 18, 24, 30, 36, 42]) {
-    const shot = chaseShot({ s, v: 16.4 })
-    assertSkierOnFilm(shot, 900, `wide s=${s}`)
-    // 14° put the s=24 centre near y=41, still behind the practice banner.
-    // The readable disc sits below that band, around y=180 on the verified chase.
-    assertSunDiscOnFilm(shot, 900, `wide s=${s}`, 150)
+  assert.equal(POND_CHASE_FOV_BOOST, 20)
+  assert.equal(POND_CHASE_RANGE, 16)
+  // The 16° / 12° chase left the ski tail below a 1440×900 water and shore
+  // film. Wide play sits farther back and opens the field so helmet and ski
+  // stay on film with margin, and the winter sun stays with them.
+  for (const s of [11, 18, 24, 30, 36, 42, 64, 140, 168]) {
+    const run = runTo(s)
+    const shot = posedShot(run)
+    assertWholeSkier(shot, 900, `wide s=${run.s.toFixed(1)}`)
+    if (run.s < 48) assertSunDiscOnFilm(shot, 900, `wide s=${run.s.toFixed(1)}`, 150)
+    else assertSunDiscOnFilm(shot, 900, `wide s=${run.s.toFixed(1)}`)
   }
-  const water = chaseShot({ s: 64, v: 16.4 })
-  assertSkierOnFilm(water, 900, 'wide water')
-  assertSunDiscOnFilm(water, 900, 'wide water')
 })
 
 test('compact vannsklie chase still frames the skier and the winter sun', () => {
@@ -109,13 +148,15 @@ test('wide vannsklie replay and result keep the skier and the directional winter
   // Cinematic replay skipped the field boost and put the s=24 sun at Y -206.7.
   // Result also skipped the boost; the reverse finish shot looked away from the sun.
   for (const mode of ['replay', 'result']) {
-    for (const s of [11, 18, 24, 30, 36, 42]) {
-      const shot = chaseShot({ s, v: 16.4, mode, success: mode === 'result' })
-      assertSkierOnFilm(shot, 900, `${mode} s=${s}`)
-      assertSunDiscOnFilm(shot, 900, `${mode} s=${s}`)
+    for (const s of [11, 18, 24, 30, 36, 42, 64]) {
+      const run = runTo(s)
+      if (mode === 'result') run.success = true
+      const shot = posedShot(run, mode)
+      assertWholeSkier(shot, 900, `${mode} s=${run.s.toFixed(1)}`)
+      assertSunDiscOnFilm(shot, 900, `${mode} s=${run.s.toFixed(1)}`)
       const forward = new Vector3()
       shot.camera.getWorldDirection(forward)
-      assert.ok(forward.dot(WINTER_SUN) > 0.5, `${mode} s=${s} sun behind camera`)
+      assert.ok(forward.dot(WINTER_SUN) > 0.5, `${mode} s=${run.s.toFixed(1)} sun behind camera`)
     }
   }
 })

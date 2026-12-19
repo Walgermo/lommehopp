@@ -5,18 +5,16 @@ const { sin, cos, max } = Math
 const { smoothstep: ease, lerp, clamp } = MathUtils
 
 // Lobby / start keep the 17° lift that parks the winter sun in the ridge notch.
-// The old 22° in-run lift looked so far up that a wide chase cropped the skier
-// to a helmet at the bottom edge. 16° keeps the third-person body on a wide
-// film. Pitch alone cannot also drop the winter sun below the practice banner
-// on the ramp, so the wide chase opens the vertical field after the start blend.
-// Compact already has a taller portrait field; 10° keeps that skier and sun.
-// Replay and result use the same chase shot. The old replay crane sat high
-// enough that 16° plus a 12° field still left the ramp sun above the film,
-// and the reverse finish shot looked away from the winter sun.
+// Wide play sits farther back and opens the field so the helmet, body, and
+// ski stay on a 1440×900 film with margin. The 16° chase plus this field
+// still keeps the winter sun on that film. Compact already has a taller
+// portrait field; 10° keeps that skier and sun. Replay and result use the
+// same chase.
 export const POND_LOBBY_PITCH_DEG = 17
 export const POND_CHASE_PITCH_DEG = 16
 export const POND_COMPACT_CHASE_PITCH_DEG = 10
-export const POND_CHASE_FOV_BOOST = 12
+export const POND_CHASE_FOV_BOOST = 20
+export const POND_CHASE_RANGE = 16
 
 export function pondChasePitchDeg(s, portrait = 0) {
   const start = 1 - ease(s, 0, 14)
@@ -37,7 +35,9 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   const panel = mode === 'replay' ? 0 : mode === 'result' || mode === 'ready' ? 1 : start
   const speed = ease(r.v, 9, 21)
   const water = ease(s, ENTRY - 18, ENTRY + 2)
-  let range = lerp(6.65, 7.2, portrait) - lerp(3.15, 2.45, portrait) * start - 1.65 * fall - 0.7 * finish
+  const restRange = lerp(6.65, 7.2, portrait)
+  const chaseRange = lerp(POND_CHASE_RANGE, restRange, portrait)
+  let range = lerp(chaseRange, restRange, start) - lerp(3.15, 2.45, portrait) * start - 1.65 * fall - 0.7 * finish
   let azimuth = lerp(0.14, -0.09, portrait) * start + 0.025 * x - 0.4 * r.yaw
   let lift = lerp(2.11 + 0.78 * portrait + 0.6 * water, 1.1, start) - 1.18 * finish - fall
   let bank = reduced ? 0 : 0.09 * r.roll
