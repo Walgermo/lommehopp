@@ -52,9 +52,7 @@ import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
 import { valueNoise, fb, fb3 } from './gpu/noise.js'
 import {
-  FINISH_ARCH_DEPTH,
-  FINISH_ARCH_LIFT,
-  FINISH_POST_HEIGHT,
+  finishGateLayout,
   MODEL_TREE_FAR,
   MODEL_TREE_NEAR,
   modelTreeHeight,
@@ -779,17 +777,16 @@ export function raceKit(scene) {
     for (const offset of [-0.69, 0.69])
       put(new T.CylinderGeometry(0.064, 0.064, 0.067, 10), white, x, y + 3.59 + offset, s)
     banners.push(flutter(scene, x - 0.035, y + 3.59, s, 2.14, 1.56, { map: bib }))
-    const bx = gate + 10.35 * sign,
-      base = height(gate, LENGTH)
-    // Craft-scale finish posts — sit on the snow (BoxGeometry is centered).
-    // Was 0.42×H which buried ~40 cm of post; keep a thin snow bite only.
-    put(new T.BoxGeometry(0.55, FINISH_POST_HEIGHT, 0.7), vermilion, bx, base + FINISH_POST_HEIGHT * 0.48, LENGTH)
+  }
+  const { beam, posts } = finishGateLayout()
+  for (const post of posts) {
+    put(new T.BoxGeometry(0.55, post.height, 0.7), vermilion, post.x, post.y, LENGTH)
     for (let i = 0; i < 3; i++)
       put(
         new T.BoxGeometry(0.58, 0.28, 0.72),
         white,
-        bx,
-        base + FINISH_POST_HEIGHT * 0.18 + i * 0.55,
+        post.x,
+        post.ground + 0.86 + i * 0.55,
         LENGTH,
       )
   }
@@ -808,7 +805,7 @@ export function raceKit(scene) {
       }
   })
   put(
-    new T.BoxGeometry(21.5, FINISH_ARCH_DEPTH, 0.85),
+    new T.BoxGeometry(beam.width, beam.height, beam.depth),
     new T.MeshPhongNodeMaterial({
       map: arch,
       emissiveMap: arch,
@@ -817,7 +814,7 @@ export function raceKit(scene) {
       shininess: 12,
     }),
     gate,
-    height(gate, LENGTH) + FINISH_ARCH_LIFT,
+    beam.y,
     LENGTH,
   )
   return (time) => {

@@ -9,7 +9,7 @@
 // gameplay and verified rankings. This module only drives *visual* scenery
 // multipliers and shared size references for remaster work.
 
-import { METRE } from './physics.js'
+import { gate, height, LENGTH, METRE } from './physics.js'
 
 /** Measured hopper.glb axis-aligned size (modern toy). */
 export const TOY_HEIGHT = 1.514
@@ -37,14 +37,30 @@ export const RUSH_BACKDROP_TREE = Object.freeze({ min: 5.2, max: 11.0 })
 /** Rush far coastal bands beyond the playable face. */
 export const RUSH_DISTANT_TREE = Object.freeze({ min: 4.5, max: 9.0 })
 
-/**
- * Solo finish banners / MÅL arch (raceKit). Posts were 13 u (~1 m) — tower-scale
- * next to the toy. Target a craft-stick gate a few toy-heights tall.
- */
-export const FINISH_POST_HEIGHT = 4.8
-/** Banner centre above snow — keep clear of the piste surface. */
-export const FINISH_ARCH_LIFT = 3.55
-export const FINISH_ARCH_DEPTH = 2.05
+// The left side of the Fjellside finish rises above both post locations.
+// Keep the beam level and clear two toy heights over the entire snow crown.
+export function finishGateLayout() {
+  const width = 21.5,
+    depth = 0.85,
+    bannerHeight = 2.05
+  let crown = -Infinity
+  for (let x = -width / 2; x <= width / 2; x += 0.25) {
+    for (const ds of [-depth / 2, 0, depth / 2]) {
+      crown = Math.max(crown, height(gate + x, LENGTH + ds))
+    }
+  }
+  const underside = crown + 2 * TOY_HEIGHT + 0.05
+  const beam = { width, depth, height: bannerHeight, y: underside + bannerHeight / 2 }
+  const posts = [-1, 1].map((side) => {
+    const x = gate + side * 10.35
+    const ground = height(x, LENGTH)
+    // Extend into the snow below the sloped foot and into the banner joint.
+    const bottom = ground - 0.22
+    const top = underside + 0.3
+    return { x, ground, y: (bottom + top) / 2, height: top - bottom }
+  })
+  return { beam, posts }
+}
 
 /**
  * Påskepiknik set (hikers + board + fruit + mitten). Design-space units in
