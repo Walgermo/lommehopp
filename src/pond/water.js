@@ -204,6 +204,35 @@ export function pondWaterReflectionMode(tier = 1) {
 }
 
 /**
+ * Compact views keep the still planar mirror and skip the SSR opaque stack
+ * until the ski hits. Desktop kvalitet/ultra still run both, matching Mac QA.
+ *
+ * @param {{ compact?: boolean, calm?: number }} [opts]
+ */
+export function pondCompactStillWater({ compact = false, calm = 1 } = {}) {
+  return Boolean(compact) && calm > 0.5
+}
+
+/**
+ * Live pond reflection weights. Planar stays on for still and wake; SSR drops
+ * on compact still water because the calm planar mix already replaces it.
+ *
+ * @param {{ tier?: number, cameraY?: number, compact?: boolean, calm?: number }} [opts]
+ */
+export function pondReflectionWeights({
+  tier = 1,
+  cameraY = 0,
+  compact = false,
+  calm = 1,
+} = {}) {
+  const live = tier > 0 && cameraY > 0 ? 1 : 0
+  return {
+    planar: live,
+    ssr: live && !pondCompactStillWater({ compact, calm }) ? 1 : 0,
+  }
+}
+
+/**
  * @param {object} uniforms
  * @param {{ reflection?: 'ssr' | 'sky' | 'planar' }} [options]
  */
@@ -495,7 +524,7 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
  * @param {'webgpu'|'webgl'} [options.api]
  * @param {'webgpu'|'webgl'} [options.backend]
  */
-export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, backend }) {
+export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, backend, mobile = false }) {
   const resolution = [3, 4, 5][tier]
   const cols = Math.round(width * resolution) + 1
   const rows = length * resolution + 1
@@ -586,7 +615,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   // Depthless *Atmosphere capture + canvas blit (Metal LOM-29; fixes black mid-run sky).
   const atmosphere = makeAtmospherePass()
   if (typeof window !== 'undefined') {
-    window.__LOMMEHOPP_WATER__ = { reflection, useSsr, tier }
+    window.__LOMMEHOPP_WATER__ = { reflection, useSsr, tier, compact: Boolean(mobile) }
   }
 
   let lastTick = 0,
@@ -595,11 +624,16 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   let lastRun = null
   let lastSimTime = 0
   const stride = HZ / 60
-  function reflectionWeight() {
+  function reflectionWeights() {
     const h = camera.position.y
     // Lobby sits near y≈19. The old 11–21 fade dropped SSR under the 0.45
     // sample gate, so start water never mirrored the course.
-    return tier > 0 && h > 0 ? 1 : 0
+    return pondReflectionWeights({
+      tier,
+      cameraY: h,
+      compact: mobile,
+      calm: uniforms.calm.value,
+    })
   }
   function reset() {
     field.reset()
@@ -646,8 +680,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
         lastS = r.s
       }
     })
-    const w = reflectionWeight()
-    uniforms.ssrWeight.value = useSsr ? w : 0
+    const w = reflectionWeights()
+    uniforms.ssrWeight.value = useSsr ? w.ssr : 0
     if (mirror) timePass('mirror', () => mirror.update(time))
     else uniforms.weight.value = 0
   }

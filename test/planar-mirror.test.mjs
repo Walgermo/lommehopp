@@ -256,7 +256,7 @@ test('pond mirror capture keeps the bank heightfield front face', () => {
   let sideDuringCapture = null
   renderer.render = (_scene, camera) => {
     mirrorCamera = camera
-    sideDuringCapture = snow.side
+    sideDuringCapture = mound.material.side
     renderer.renderCalls++
   }
   const camera = new T.PerspectiveCamera(50, 16 / 9, 0.1, 200)
@@ -286,10 +286,48 @@ test('pond mirror capture keeps the bank heightfield front face', () => {
   assert.equal(sideDuringCapture, T.DoubleSide)
   assert.equal(captureCullsTriangle(sideDuringCapture, mirrorArea), false)
   assert.equal(captureCullsTriangle(T.BackSide, mirrorArea), true)
+  assert.equal(mound.material, snow)
   assert.equal(snow.side, T.FrontSide)
   pass.dispose()
   geometry.dispose()
   snow.dispose()
+})
+
+test('fjordrush mirror capture leaves FrontSide materials on the live scene graph', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const snow = new T.MeshPhongNodeMaterial({ side: T.FrontSide })
+  const mound = new T.Mesh(new T.BufferGeometry(), snow)
+  scene.add(mound)
+  const renderer = mockRenderer()
+  let sideDuringCapture = null
+  let materialDuringCapture = null
+  renderer.render = () => {
+    sideDuringCapture = mound.material.side
+    materialDuringCapture = mound.material
+    renderer.renderCalls++
+  }
+  const camera = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  camera.position.set(0, 4, 8)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0,
+    getLimit: () => 64,
+  })
+  pass.update(renderer, camera, 0, {
+    weight: 1,
+    projectionMatrix: new T.Matrix4(),
+    textureUniform: { value: null },
+  })
+  assert.equal(sideDuringCapture, T.FrontSide)
+  assert.equal(materialDuringCapture, snow)
+  assert.equal(mound.material, snow)
+  pass.dispose()
+  snow.dispose()
+  mound.geometry.dispose()
 })
 
 test('fjordrush mirror capture still uses the X-flipped camera', () => {

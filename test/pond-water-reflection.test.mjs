@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pondWaterReflectionMode, pondWaterCalm, buildWaterMaterial } from '../src/pond/water.js'
+import {
+  pondWaterReflectionMode,
+  pondWaterCalm,
+  pondCompactStillWater,
+  pondReflectionWeights,
+  buildWaterMaterial,
+} from '../src/pond/water.js'
 import { mirrorsDisabled } from '../src/gpu/planar-mirror.js'
 import { uniform, texture } from 'three/tsl'
 import * as T from 'three/webgpu'
@@ -19,6 +25,35 @@ test('pondWaterCalm stays still until the ski hits the water', () => {
   assert.equal(pondWaterCalm(null), 1)
   assert.equal(pondWaterCalm({ entryAt: 0 }), 1)
   assert.equal(pondWaterCalm({ entryAt: 240 }), 0)
+})
+
+test('desktop kvalitet still water keeps SSR and planar together', () => {
+  assert.deepEqual(pondReflectionWeights({ tier: 1, cameraY: 19, compact: false, calm: 1 }), {
+    planar: 1,
+    ssr: 1,
+  })
+  assert.deepEqual(pondReflectionWeights({ tier: 2, cameraY: 4, compact: false, calm: 0 }), {
+    planar: 1,
+    ssr: 1,
+  })
+})
+
+test('compact still water keeps the planar mirror and skips SSR until contact', () => {
+  assert.equal(pondCompactStillWater({ compact: true, calm: 1 }), true)
+  assert.equal(pondCompactStillWater({ compact: true, calm: 0 }), false)
+  assert.equal(pondCompactStillWater({ compact: false, calm: 1 }), false)
+  assert.deepEqual(pondReflectionWeights({ tier: 1, cameraY: 19, compact: true, calm: 1 }), {
+    planar: 1,
+    ssr: 0,
+  })
+  assert.deepEqual(pondReflectionWeights({ tier: 1, cameraY: 4, compact: true, calm: 0 }), {
+    planar: 1,
+    ssr: 1,
+  })
+  assert.deepEqual(pondReflectionWeights({ tier: 0, cameraY: 19, compact: true, calm: 1 }), {
+    planar: 0,
+    ssr: 0,
+  })
 })
 
 function stubUniforms() {
