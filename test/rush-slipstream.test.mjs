@@ -61,8 +61,15 @@ test('Snow wisps follow edge contact, stay local to one split camera and respect
       snow.update(riders, [], i / 30, me)
     }
     assert.ok(layer.visible)
-    assert.ok(layer.geometry.drawRange.count > 0)
-    assert.ok(layer.geometry.attributes.position.array.every(Number.isFinite))
+    const clouds = root.children.filter((child) => child.geometry.isInstancedBufferGeometry)
+    assert.equal(clouds.length, 5)
+    for (const cloud of clouds) {
+      assert.ok(cloud.geometry.attributes.particleCenter.isInstancedBufferAttribute)
+      assert.equal(cloud.geometry.attributes.uv.count, 4)
+      assert.equal(cloud.visible, cloud.geometry.instanceCount > 0)
+    }
+    assert.ok(layer.geometry.instanceCount > 0)
+    assert.ok(layer.geometry.attributes.particleCenter.array.every(Number.isFinite))
     snow.update(riders, [], 7 / 30, rival)
     assert.ok(!layer.visible)
     motion.matches = true

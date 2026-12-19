@@ -5,73 +5,50 @@
 // (SwiftShader, Lavapipe, …) fall back to the WebGPURenderer WebGL 2 backend
 // so NodeMaterials still run. Force native WebGPU with `?renderer=webgpu`.
 
-let cachedAvailable = null
-let cachedUsable = null
+let adapterCheck
+const fallbackKey = 'lommehopp.webglFallback'
 
 const SOFTWARE_ADAPTER = /swiftshader|lavapipe|llvmpipe|softpipe|\bcpu\b/i
 
-export async function webgpuAvailable() {
-  if (cachedAvailable !== null) return cachedAvailable
-  if (typeof navigator === 'undefined' || !navigator.gpu) {
-    cachedAvailable = false
-    return cachedAvailable
-  }
+// Cache only adapter availability. The paint check belongs to each actual
+// renderer device, including a second renderer opened for the ski lodge.
+async function checkAdapter() {
   try {
-    cachedAvailable = Boolean(await navigator.gpu.requestAdapter())
+    const adapter = await globalThis.navigator?.gpu?.requestAdapter({ powerPreference: 'high-performance' })
+    return { available: Boolean(adapter), hardware: !isSoftwareAdapter(adapter) }
   } catch {
-    cachedAvailable = false
+    return { available: false, hardware: false }
   }
-  return cachedAvailable
+}
+
+export async function webgpuAvailable() {
+  return (await (adapterCheck ??= checkAdapter())).available
 }
 
 function isSoftwareAdapter(adapter) {
   if (!adapter) return true
-  if (adapter.isFallbackAdapter) return true
   const info = adapter.info
+  if (adapter.isFallbackAdapter || info?.isFallbackAdapter) return true
   if (!info) return false
   const blob = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ')
   return SOFTWARE_ADAPTER.test(blob)
 }
 
-/**
- * True when WebGPU looks safe for Three.js WebGPURenderer's native backend.
- * Rejects software / fallback adapters that commonly black-screen or drop
- * error scopes under real scene loads (even when tiny mapped buffers succeed).
- */
-export async function webgpuUsable() {
-  if (cachedUsable !== null) return cachedUsable
-  if (!(await webgpuAvailable())) {
-    cachedUsable = false
-    return cachedUsable
-  }
+export function rememberWebGPUFailure() {
   try {
-    const adapter = await navigator.gpu.requestAdapter()
-    if (!adapter || isSoftwareAdapter(adapter)) {
-      cachedUsable = false
-      return cachedUsable
-    }
-    const device = await adapter.requestDevice()
-    try {
-      const buffer = device.createBuffer({
-        size: 256,
-        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.UNIFORM,
-        mappedAtCreation: true,
-      })
-      buffer.destroy()
-      cachedUsable = true
-    } catch {
-      cachedUsable = false
-    } finally {
-      try {
-        device.destroy?.()
-      } catch {
-        /* ignore */
-      }
-    }
+    sessionStorage.setItem(fallbackKey, '1')
   } catch {
-    cachedUsable = false
+    // The current renderer can still fall back with storage disabled.
   }
-  return cachedUsable
+}
+
+export async function webgpuUsable() {
+  try {
+    if (sessionStorage.getItem(fallbackKey) === '1') return false
+  } catch {
+    // Storage may be blocked.
+  }
+  return (await (adapterCheck ??= checkAdapter())).hardware
 }
 
 export function rendererPreference() {
@@ -93,7 +70,7 @@ export function rendererPreference() {
 /**
  * True when the caller should request the native WebGPU backend.
  * Forced `?renderer=webgpu` still opts in when any adapter exists (debug).
- * `auto` requires webgpuUsable() (hardware + mapped-buffer probe).
+ * `auto` requires webgpuUsable() (hardware + session policy).
  */
 export async function preferWebGPU() {
   const preference = rendererPreference()

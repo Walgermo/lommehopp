@@ -46,6 +46,7 @@ import {
   endDepthlessSkyCapture,
   hideSkyDomeAtmosphere,
 } from './gpu/atmosphere-pass.js'
+import { makeViewZPass } from './gpu/view-z.js'
 import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
@@ -427,6 +428,7 @@ export function makeLens(renderer, mobile, terrain) {
   viewZMaterial.toneMapped = false
   viewZMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
 
+  const viewZPass = makeViewZPass(viewZMaterial)
   const fog = new T.RenderTarget(1, 1, { depthBuffer: false })
   const meters = [0, 1].map(() => new T.RenderTarget(1, 1, { depthBuffer: false }))
   const view = new T.Matrix4(),
@@ -505,21 +507,18 @@ export function makeLens(renderer, mobile, terrain) {
       renderer.initRenderTarget(viewZTarget)
     }
     primeDepthAttachment(renderer, viewZTarget)
-    const prevOverride = scene.overrideMaterial
     const prevAutoClear = renderer.autoClear
     const hadClearColor = typeof renderer.getClearColor === 'function'
     const prevAlpha = hadClearColor && typeof renderer.getClearAlpha === 'function' ? renderer.getClearAlpha() : 1
     if (hadClearColor) renderer.getClearColor(clearScratch)
     try {
-      scene.overrideMaterial = viewZMaterial
       if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 1)
       renderer.autoClear = true
       renderer.setRenderTarget(viewZTarget)
-      renderer.render(scene, camera)
+      viewZPass.render(renderer, scene, camera)
       viewZPacked = true
       u.viewZ.value = viewZTarget.texture
     } finally {
-      scene.overrideMaterial = prevOverride
       renderer.autoClear = prevAutoClear
       if (hadClearColor && typeof renderer.setClearColor === 'function') {
         renderer.setClearColor(clearScratch, prevAlpha)
@@ -560,9 +559,17 @@ export function makeLens(renderer, mobile, terrain) {
     const dt = now - last
     if (tier === 0 && intensity === 0 && !options.paused) {
       last = -1
-      hideSkyDomeAtmosphere(scene)
+      // The direct path has no sky composite. Draw the depthless dome first
+      // in the current viewport (including each half of a Rush split), then
+      // let the course cover it. Keep it out of later depth / mirror passes.
       primeDepthAttachment(renderer)
-      renderer.render(scene, camera)
+      const dome = scene.getObjectByName('skyDomeAtmosphereMesh')
+      if (dome) dome.visible = true
+      try {
+        renderer.render(scene, camera)
+      } finally {
+        if (dome) dome.visible = false
+      }
       return
     }
     if (tier !== quality) {

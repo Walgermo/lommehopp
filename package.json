@@ -8,6 +8,8 @@
     "dev": "vite",
     "start": "node server.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:gpu": "node --test --test-concurrency=1 test/*.browser.mjs",
+    "test:rendering": "npm run build && node tools/check-rendering.mjs",
     "test:browser": "node tools/playtest-ready.mjs"
   },
   "dependencies": {

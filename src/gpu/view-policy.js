@@ -87,8 +87,3 @@ export function compactPixelRatio({ dpr, width, height, tier, mobile }) {
     ceiling: COMPACT_PIXEL.ceiling(mobile),
   })
 }
-
-/** Soft point discs need `gl_PointCoord` on the WebGL backend. Native WebGPU points are 1px. */
-export function softPointsFromBackend(backend) {
-  return backend === 'webgl'
-}

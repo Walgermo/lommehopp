@@ -3,13 +3,11 @@ import {
   Fn,
   If,
   float,
-  vec2,
   vec3,
   vec4,
   uniform,
   attribute,
   varying,
-  positionLocal,
   modelViewMatrix,
   mix,
   abs,
@@ -22,6 +20,7 @@ import {
   length,
   select,
 } from 'three/tsl'
+import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
 import { roofLine } from './bridge.js'
 import { rng } from '../alpine.js'
 
@@ -55,7 +54,7 @@ function gallery(g, course, timber, box) {
   return eave
 }
 
-// A loop of Christmas lights tied to each pair of spruces. One point
+// A loop of Christmas lights tied to each pair of spruces. One billboard
 // batch per grove carries both the soft lamp halos and the shed powder.
 export function gladeProps(root, course, box, mobile, breakable, timber) {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -104,36 +103,36 @@ export function gladeProps(root, course, box, mobile, breakable, timber) {
           dot(x - dir * (1.45 + random() * 1.45), y + 2 + random() * 2.1, s + random() * 2 - 1, row, dir * 2)
       }
     }
-    const geo = new T.BufferGeometry()
-    geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
-    geo.setAttribute('seed', new T.Float32BufferAttribute(seeds, 4))
+    const geo = billboardGeometry({
+      particleCenter: new T.InstancedBufferAttribute(new Float32Array(vertices), 3),
+      seed: new T.InstancedBufferAttribute(new Float32Array(seeds), 4),
+    })
     const ages = [uniform(2), uniform(2), uniform(2), uniform(2)]
     const clock = uniform(0)
     const seedAttr = attribute('seed', 'vec4')
     const tintV = varying(vec4(), 'gladeTint')
     const lampV = varying(float(), 'gladeLamp')
-    const sizeV = varying(float(), 'gladeSize')
-
-    const material = new T.PointsNodeMaterial({
-      transparent: true,
-      depthWrite: false,
-      sizeAttenuation: true,
-    })
-    material.positionNode = Fn(() => {
+    const material = new T.NodeMaterial()
+    material.transparent = true
+    material.depthWrite = false
+    material.fog = false
+    material.vertexNode = Fn(() => {
       const row = seedAttr.x
       const age = float(2).toVar()
-      If(row.lessThan(0.5), () => age.assign(ages[0]))
-      If(row.greaterThanEqual(0.5).and(row.lessThan(1.5)), () => age.assign(ages[1]))
-      If(row.greaterThanEqual(1.5).and(row.lessThan(2.5)), () => age.assign(ages[2]))
-      If(row.greaterThanEqual(2.5), () => age.assign(ages[3]))
-      const p = positionLocal.toVar()
+      for (let i = 0; i < ages.length; i++) {
+        If(row.equal(i), () => {
+          age.assign(ages[i])
+        })
+      }
+      const p = particleCenter.toVar()
+      const size = float(0).toVar()
       lampV.assign(select(abs(seedAttr.y).lessThan(1.5), float(1), float(0)))
       If(lampV.greaterThan(0.5), () => {
         const wave = float(1).sub(smoothstep(0.02, 0.29, abs(age.add(0.14))))
         const glow = float(0.87).add(float(0.13).mul(sin(clock.mul(3).add(seedAttr.z.mul(6))))).add(float(0.8).mul(wave))
         const base = mix(vec3(1, 0.52, 0.12), vec3(0.08, 0.98, 0.88), seedAttr.y)
         tintV.assign(vec4(mix(base, vec3(1, 0.84, 0.37), wave).mul(glow), 1))
-        sizeV.assign(float(1.17).mul(glow))
+        size.assign(float(1.17).mul(glow))
       }).Else(() => {
         const t = age.add(0.22).sub(seedAttr.w.mul(0.17))
         const opacity = smoothstep(0, 0.07, t).mul(float(1).sub(smoothstep(0.34, 0.76, t)))
@@ -141,22 +140,23 @@ export function gladeProps(root, course, box, mobile, breakable, timber) {
         p.y.addAssign(t.mul(float(1.8).mul(seedAttr.z).sub(float(6).mul(t))))
         p.z.subAssign(t.mul(float(1).add(float(4).mul(seedAttr.w))))
         tintV.assign(vec4(vec3(0.89, 0.96, 1), opacity.mul(0.82)))
-        sizeV.assign(float(0.044).add(seedAttr.z.mul(seedAttr.z).mul(0.19)).mul(opacity))
+        size.assign(float(0.044).add(seedAttr.z.mul(seedAttr.z).mul(0.19)).mul(opacity))
       })
-      return p
-    })()
-    material.sizeNode = Fn(() => {
-      const mv = modelViewMatrix.mul(vec4(positionLocal, 1))
+      const depth = max(0.5, modelViewMatrix.mul(vec4(p, 1)).z.negate())
       const maxSize = select(lampV.greaterThan(0.5), float(116), float(18))
-      return clamp(float(500).mul(sizeV).div(max(0.5, mv.w)), 1, maxSize)
+      return billboardVertex(p, clamp(size.mul(500).div(depth), 1, maxSize))
     })()
-    material.colorNode = Fn(() => tintV.rgb)()
-    material.opacityNode = Fn(() => {
-      // gap: gl_PointCoord core/halo shaping
-      return min(1, tintV.a.mul(select(lampV.greaterThan(0.5), float(0.85), float(0.7))))
+    material.fragmentNode = Fn(() => {
+      const d = length(particleUV().sub(0.5)).mul(2)
+      const core = float(1).sub(smoothstep(0.12, 0.26, d))
+      const halo = pow(max(0, float(1).sub(d)), 2)
+      const flake = float(1).sub(smoothstep(0.25, 1, d))
+      const alpha = mix(flake, halo.mul(0.64).add(core.mul(0.8)), lampV)
+      const color = tintV.rgb.add(vec3(0.78, 0.56, 0.28).mul(lampV).mul(core))
+      return vec4(color, min(1, tintV.a.mul(alpha)))
     })()
-
-    const lights = new T.Points(geo, material)
+    const lights = new T.Mesh(geo, material)
+    lights.frustumCulled = false
     root.add(lights)
     return { g, lights, ages, clock }
   })

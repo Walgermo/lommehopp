@@ -203,6 +203,10 @@ $('pauseMenu').onclose = () => {
   }
 }
 $('pause').onclick = pause
+$('view').addEventListener('rendererlost', () => {
+  hold = true
+  pause()
+})
 $('resume').onclick = () => $('pauseMenu').close()
 $('reset').onclick = () => {
   $('pauseMenu').close()
@@ -531,7 +535,7 @@ async function load() {
     $('drop').onclick = () => location.reload()
   }
 }
-const parkScenes = ['ready', 'lip', 'air', 'finish']
+const parkScenes = ['ready', 'approach', 'lip', 'air', 'finish']
 function setParkScene(name) {
   if (!parkScenes.includes(name)) throw Error(name)
   if (name === 'ready') {
@@ -543,7 +547,7 @@ function setParkScene(name) {
   elapsed = previousMask = 0
   r = createRun()
   change('run')
-  const goal = { lip: lips[0] - 1, air: lips[0] + 4, finish: length - 8 }[name]
+  const goal = { approach: lips[0] - 7, lip: lips[0] - 1, air: lips[0] + 4, finish: length - 8 }[name]
   while (!r.done && r.s < goal && r.tick < HZ * 40) step(r, 0)
   draw(r, r.tick / HZ, phase)
   hud()
@@ -558,7 +562,7 @@ function installParkDebug() {
       playMode: phase,
       hold,
       weather: resolveWeatherName(location.search, storage.getItem('light')),
-      tier: new URLSearchParams(location.search).get('grafikk') || storage.getItem('graphics'),
+      tier: $('view').dataset.graphicsTier,
     }),
     camera: () => ({ follow: null, shot: phase, available: false }),
     canvas: () => $('view'),

@@ -13,6 +13,14 @@ import { primeDepthAttachment } from './metal-depth-stencil.js'
  *
  * Stats are exposed for tools/bench-render-passes.mjs.
  */
+
+// The planar and SSR colour targets share an attachment format. r187
+// otherwise reuses the same render objects and rebuilds their shaders
+// every time the mirror clipping plane appears or disappears.
+function drawMirror(object, scene, camera, geometry, material, group, lights, clipping) {
+  this.renderObject(object, scene, camera, geometry, material, group, lights, clipping, 'planarMirror')
+}
+
 export const planarMirrorStats = {
   attempts: 0,
   renders: 0,
@@ -247,6 +255,7 @@ export function makePlanarMirrorPass({
     if (textureUniform) textureUniform.value = target.texture
 
     const prev = renderer.getRenderTarget()
+    const previousDraw = renderer.getRenderObjectFunction?.()
     const planes = renderer.clippingPlanes
     const shadows = renderer.shadowMap?.autoUpdate
     hidden.length = 0
@@ -274,12 +283,14 @@ export function makePlanarMirrorPass({
         showSkyDome()
       }
       renderer.setRenderTarget(target)
+      if (!previousDraw) renderer.setRenderObjectFunction?.(drawMirror)
       renderer.render(scene, mirror)
       captured = time
       lastCamera = camera
       planarMirrorStats.renders++
       return true
     } finally {
+      if (!previousDraw) renderer.setRenderObjectFunction?.(previousDraw)
       renderer.setRenderTarget(prev)
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
       if (!usedGroup) renderer.clippingPlanes = planes

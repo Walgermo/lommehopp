@@ -15,9 +15,19 @@ import {
   fwidth,
   step,
   materialColor,
+  positionView,
+  positionGeometry,
+  normalGeometry,
+  cameraViewMatrix,
+  uniform,
+  vec4,
+  max,
+  length,
+  referenceAttribute,
+  select,
 } from 'three/tsl'
 import { rng } from '../alpine.js'
-import { forestKit } from '../forest.js'
+import { forestKit, keepSightline } from '../forest.js'
 import { pennants, raceProps } from './race-props.js'
 import { cabinGlass, steam } from './craft.js'
 import { banks, spindrift } from './banks.js'
@@ -40,11 +50,14 @@ const { cos, sin } = Math
 
 // The banking chase camera looks ahead of the jumper. Keep the skier's
 // projected silhouette clear, even when it is well below screen centre.
-function clearSightline(material, rider) {
-  // gap: dithered sightline discard via vViewPosition — needs TSL viewPosition
-  // hook that does not break opaque NodeMaterials; kept as API no-op for now.
-  void material
-  void rider
+export function clearSightline(material, rider) {
+  const center = cameraViewMatrix.mul(vec4(rider, 1)).xyz
+  const d = positionView.z.negate()
+  const depth = center.z.negate()
+  const z = d.div(max(depth, 0.1))
+  const delta = positionView.xy.sub(center.xy.mul(z)).mul(vec2(1, 0.58))
+  const coverage = smoothstep(z.mul(0.53).add(0.16), z.mul(0.98).add(0.28), length(delta))
+  keepSightline(material, select(d.lessThan(12).and(d.lessThan(depth.add(0.4))), coverage, float(1)))
 }
 
 // Use the same metre scale across all instances. Vertical cladding runs
@@ -53,8 +66,15 @@ function timberMaterial() {
   const mat = new T.MeshLambertNodeMaterial()
   const timber = varying(vec3(), 'timberUV')
   mat.positionNode = Fn(() => {
-    // gap: instance world position for dock weathering — approximate with local
-    timber.assign(vec3(positionLocal.x, positionLocal.y, -1))
+    const origin = referenceAttribute('instanceMatrix', 'mat4').mul(vec4(0, 0, 0, 1))
+    const across = select(abs(normalGeometry.x).greaterThan(0.5), positionLocal.z, positionLocal.x)
+    timber.assign(
+      select(
+        origin.z.lessThanEqual(-1030),
+        vec3(positionLocal.z, positionLocal.x, positionGeometry.x),
+        vec3(across, positionLocal.y, -1),
+      ),
+    )
     return positionLocal
   })()
   mat.colorNode = Fn(() => {
@@ -102,7 +122,7 @@ export function populate(root, course, mobile, elevation, sky) {
     mobile,
     course,
   )
-  const rider = { value: new T.Vector3() }
+  const rider = uniform(new T.Vector3())
   clearSightline(leaves, rider)
   clearSightline(wood, rider)
   const pine = fir(false, mobile)

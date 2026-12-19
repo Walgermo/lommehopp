@@ -35,9 +35,13 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   const panel = mode === 'replay' ? 0 : mode === 'result' || mode === 'ready' ? 1 : start
   const speed = ease(r.v, 9, 21)
   const water = ease(s, ENTRY - 18, ENTRY + 2)
+  // Ease closer on the flat water so the wake and lean read above the
+  // balance bar. Leave the wide ramp shot and compact framing intact.
+  const skim = photo ? 0 : ease(s, ENTRY - 6, ENTRY + 18) * (1 - portrait)
   const restRange = lerp(6.65, 7.2, portrait)
   const chaseRange = lerp(POND_CHASE_RANGE, restRange, portrait)
   let range = lerp(chaseRange, restRange, start) - lerp(3.15, 2.45, portrait) * start - 1.65 * fall - 0.7 * finish
+  range -= 6 * skim
   let azimuth = lerp(0.14, -0.09, portrait) * start + 0.025 * x - 0.4 * r.yaw
   let lift = lerp(2.11 + 0.78 * portrait + 0.6 * water, 1.1, start) - 1.18 * finish - fall
   let bank = reduced ? 0 : 0.09 * r.roll
@@ -68,13 +72,13 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   camera.lookAt(target)
   // Original chase looks down the pitch. Lift enough that the world sun sits
   // in the sky band on lobby / approach and stays on-film through mid-run.
-  if (!photo) camera.rotateX((pondChasePitchDeg(s, portrait) * Math.PI) / 180)
+  if (!photo) camera.rotateX(((pondChasePitchDeg(s, portrait) - 5 * skim) * Math.PI) / 180)
   camera.rotateZ(bank)
   camera.fov = fov
   // Wide chase, including replay and result. Lobby keeps the start field,
   // compact already has a taller portrait field, and photo keeps its own lens.
   if (!photo) {
-    camera.fov += POND_CHASE_FOV_BOOST * (1 - start) * (1 - portrait)
+    camera.fov += POND_CHASE_FOV_BOOST * (1 - start) * (1 - portrait) - 8 * skim
   }
   // Shift the optical centre independently of the pose to make room
   // for the side sheet, touch controls or a stacked mobile scorecard.
@@ -82,7 +86,7 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   const resultOffset = mode !== 'result' ? 0.16 : r.success ? 0.26 : 0.34
   const cy = photo
     ? 0
-    : lerp(lerp(-0.105, -0.03, portrait), stacked ? resultOffset : -0.015, panel)
+    : lerp(lerp(-0.105, -0.03, portrait), stacked ? resultOffset : -0.015, panel) + 0.08 * skim
   camera.setViewOffset(width, heightPx, cx * width, cy * heightPx, width, heightPx)
   camera.updateMatrixWorld()
 }

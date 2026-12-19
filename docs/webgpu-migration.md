@@ -1,6 +1,6 @@
 # WebGPU migration — methodology and results
 
-Full migration of Lommehopp rendering to Three.js `WebGPURenderer` + NodeMaterials / TSL (GitHub issue [#1](https://github.com/Walgermo/lommehopp/issues/1) as the starting point). One PR covers code + benchmarks.
+Full migration of Lommehopp rendering to Three.js `WebGPURenderer` + NodeMaterials / TSL (GitHub issue [#1](https://github.com/Walgermo/lommehopp/issues/1) as the starting point).
 
 ## What migrated
 
@@ -11,15 +11,29 @@ Full migration of Lommehopp rendering to Three.js `WebGPURenderer` + NodeMateria
 | Pond waves | Optional WebGPU compute path (`src/gpu/wave-field.js`) with CPU fallback; no per-frame readback |
 | Preference | `?renderer=webgpu\|webgl\|auto` (+ `localStorage.renderer`). `auto` skips software adapters (SwiftShader, Lavapipe, …) |
 
-## Fallback / known gaps
+## Visual regression checks
 
-- **Default path on software adapters:** WebGPURenderer **WebGL 2 backend** (same NodeMaterial graph). Forced `?renderer=webgpu` still selects the native backend for debugging.
-- **Native WebGPU on SwiftShader (this cloud VM):** boots but drops `popErrorScope` / `createBuffer(mappedAtCreation)` under full scenes and paints a black canvas. Not treated as a valid “after” FPS win.
-- **Visual simplifications** vs old GLSL: some forest wind/bark compile hooks, park landing dents, rush ice atlas sheen, and a few spray/detail paths are approximated in TSL (see `// gap:` comments in source).
-- **GPU waves:** used when `renderer.backend.isWebGPUBackend`; otherwise CPU field. Construction failures fall back to CPU.
-- **Horizon fog (fixed after #4):** `NodeMaterial` defaults `fog = true` while the old `ShaderMaterial` path defaulted `false`. Scene `FogExp2` then replaced the 5350 m sky dome (and self-fogged ridgelines) with haze colour — clear-day whiteout / missing horizon on devices that paint correctly (including iPhone Safari). Horizon materials now set `fog = false` and keep their baked air / height fog. Migration visual QA used SwiftShader WebGL + M5 benches and did **not** A/B clear-day sky vs production iOS Safari, so this slipped.
+Use Chrome with a hardware WebGPU adapter. All scores and local split-screen rooms in these checks are disposable.
 
-## Methodology
+```bash
+npm test
+npm run test:gpu
+npm run test:rendering
+BENCH_OUT=artifacts/waves.json node tools/bench-wave-field.mjs
+BENCH_TIER=kvalitet BENCH_RUNS=2 BENCH_FRAMES=120 BENCH_OUT=artifacts/pond.json node tools/bench-webgpu.mjs
+```
+
+- `test:gpu` exercises individual materials, packed depth, mirrors, particle coverage, tree clearance, recovery and lighting. The wave benchmark compares the production GPU texture with the CPU solver across all three tiers before timing.
+- `test:rendering` builds the game and saves frames plus a JSON report under `artifacts/rendering`. Use `RENDER_OUT` for a separate comparison directory. Check the requested backend and tier, direct sky in both halves of split-screen, takeoff paint and shader diagnostics. Inspect the other scenes visually, including the wet wake and the small portrait viewport. Live multiplayer frames can differ in timing.
+- The active pond benchmark measures browser intervals between draws during a straight skim. It checks the actual backend and tier and reports the tick range and sample count per run. Valid tiers are `ytelse`, `kvalitet` and `ultra`. It cannot isolate GPU execution time.
+- Auto mode checks a real offscreen pixel on the initialized device before claiming the canvas. Failed probes fall back to WebGL 2 for the tab. Device loss offers an explicit restart because a new canvas is needed. The restart discards the current run. The harness injects a failed read and simulated WebGPU loss and requests WebGL context loss.
+- Desktop portrait emulation does not cover hardware limits or Safari and Android drivers. Check those devices before drawing mobile performance conclusions.
+
+## Original migration measurements
+
+The following measurements predate the visual fixes. The old ready-screen benchmark sampled idle callbacks. Its `lav` setting was unrecognized and selected the desktop default. The original wave benchmark used different grid dimensions and a separate kernel. Preserve these tables only as historical evidence.
+
+### Original methodology
 
 ### A. Pond wave micro-benchmark (`tools/bench-wave-field.mjs`)
 
@@ -63,29 +77,3 @@ Cloud SwiftShader reference (same harness): GPU batched ≈0.017–0.019 ms; syn
 Raw JSON: [`docs/webgpu-bench-m5pro.json`](./webgpu-bench-m5pro.json) (hardware), [`docs/webgpu-bench.json`](./webgpu-bench.json) (cloud).
 
 **Smoke (M5 Pro, `?renderer=webgpu`):** pond / main / rush / park all report `dataset.rendererBackend === "webgpu"` with non-black canvases (rush WS 404 in local smoke is unrelated to rendering).
-
-## How to reproduce
-
-```bash
-npm run build
-node tools/bench-wave-field.mjs
-BENCH_FRAMES=60 BENCH_RUNS=2 RENDERER=webgl,webgpu node tools/bench-webgpu.mjs
-```
-
-Requires Chrome with WebGPU (`--enable-unsafe-webgpu` in headless). Override host label with `BENCH_HOST=…`.
-
-### Apple M5 Pro (hardware GPU) — done
-
-Measured on this machine (Chipset Model: Apple M5 Pro, Metal 4, 20 GPU cores). Adapter info from Chrome: `vendor: apple`, `architecture: metal-3`.
-
-```bash
-# From a checkout of this branch, with Chrome installed:
-BENCH_HOST='Apple M5 Pro' BENCH_OUT=docs/webgpu-wave-bench-m5pro.json node tools/bench-wave-field.mjs
-BENCH_HOST='Apple M5 Pro' RENDERER=webgpu,webgl BENCH_OUT=docs/webgpu-bench-m5pro.json node tools/bench-webgpu.mjs
-```
-
-Results are folded into the tables above; JSON committed as `docs/webgpu-*-m5pro.json`.
-
-## Recommendation
-
-Ship the NodeMaterial / `WebGPURenderer` migration with **auto → hardware WebGPU, else WebGL backend**. Hardware path is validated on Apple M5 Pro (painted frames + wave compute). Still re-measure full-game median/p95 FPS under load and on iOS/Android before treating native WebGPU as the production default everywhere.

@@ -61,19 +61,22 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     ice,
     models,
     course,
+    rightWidth,
     split = false,
     film = storage.getItem('rush-film') !== 'off'
   function resize() {
-    renderer.setPixelRatio(
-      alpinePixelRatio({
-        dpr: split ? 1 : devicePixelRatio,
-        width: innerWidth,
-        height: innerHeight,
-        tier,
-        mobile,
-      }),
-    )
+    const pixelRatio = alpinePixelRatio({
+      dpr: split ? 1 : devicePixelRatio,
+      width: innerWidth,
+      height: innerHeight,
+      tier,
+      mobile,
+    })
+    renderer.setPixelRatio(pixelRatio)
     renderer.setSize(innerWidth, innerHeight, false)
+    // Three floors the origin and width separately in physical pixels.
+    // Round the right view up on odd buffers so the last column is painted.
+    rightWidth = innerWidth / 2 + (canvas.width % 2 ? 0.5 / pixelRatio : 0)
   }
   // Lightweight tier renders straight to the canvas, without a lens pass.
   function setFilm(value) {
@@ -104,15 +107,19 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       setFilm(film)
       resize()
     }
+    const half = innerWidth / 2
     renderer.setScissorTest(true)
-    for (let i = 0; i < 2; i++) {
-      const w = innerWidth / 2
-      renderer.setViewport(i * w, 0, w, innerHeight)
-      renderer.setScissor(i * w, 0, w, innerHeight)
-      draw(state, state.riders[i].id, state.phase, null, false, i)
+    try {
+      for (let i = 0; i < 2; i++) {
+        const width = i === 0 ? half : rightWidth
+        renderer.setViewport(i * half, 0, width, innerHeight)
+        renderer.setScissor(i * half, 0, width, innerHeight)
+        draw(state, state.riders[i].id, state.phase, null, false, i)
+      }
+    } finally {
+      renderer.setScissorTest(false)
+      renderer.setViewport(0, 0, innerWidth, innerHeight)
     }
-    renderer.setScissorTest(false)
-    renderer.setViewport(0, 0, innerWidth, innerHeight)
   }
   function draw(state, focusId, mode, clip, shift = false, index = 0) {
     // A shared finish replay uses the full canvas between split draws.

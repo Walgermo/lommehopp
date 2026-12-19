@@ -1,5 +1,7 @@
 import { cabinX } from './crossing.js'
 import * as T from 'three/webgpu'
+import { Fn, max, modelViewMatrix, uniform, vec4, viewportSize, clamp as tslClamp } from 'three/tsl'
+import { billboardGeometry, billboardVertex, particleCenter, softDisc } from './gpu/billboards.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 const { smoothstep, clamp } = T.MathUtils
@@ -94,17 +96,24 @@ async function loadCar() {
 // In Rush the jumper settles before the race begins, so sample the same
 // ballistic fan on both views without writing into the live snow bed.
 function makePuff() {
-  const positions = new T.BufferAttribute(new Float32Array(72 * 3), 3)
-  const geo = new T.BufferGeometry().setAttribute('position', positions)
-  const mat = new T.PointsMaterial({ size: 0.064, transparent: true, depthWrite: false })
-  const puff = new T.Points(geo, mat)
+  const positions = new T.InstancedBufferAttribute(new Float32Array(72 * 3), 3).setUsage(T.DynamicDrawUsage)
+  const geo = billboardGeometry({ particleCenter: positions })
+  const mat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
+  const opacity = uniform(0)
+  mat.vertexNode = Fn(() => {
+    const depth = max(0.1, modelViewMatrix.mul(vec4(particleCenter, 1)).z.negate())
+    const diameter = viewportSize.y.mul(0.064 * 0.5).div(depth)
+    return billboardVertex(particleCenter, tslClamp(diameter, 1, 48))
+  })()
+  mat.opacityNode = softDisc().mul(opacity)
+  const puff = new T.Mesh(geo, mat)
   puff.frustumCulled = false
   return {
     puff,
     update(t, burst) {
       puff.visible = burst > 0
       if (!puff.visible) return
-      mat.opacity = 0.88 * Math.sqrt(burst)
+      opacity.value = 0.88 * Math.sqrt(burst)
       for (let i = 0; i < positions.count; i++) {
         const z = ((i * 31) % 71) / 40 - 0.87
         const dx = (i % 2 ? -1 : 1) * (0.12 + (1.35 + ((i * 0.41) % 2.3)) * t)

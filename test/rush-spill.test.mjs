@@ -119,8 +119,8 @@ test('Clementines compress the ski snow bed on contact, with gaps in flight and 
     bed.update(s, i / 60, [], trail)
     second.update(s - 90, i / 60, [], trail)
   }
-  assert.ok(bytes.some((v, i) => i % 4 === 0 && v > 0), 'depressed centre')
-  assert.ok(bytes.some((v, i) => i % 4 === 1 && v > 0), 'raised edges')
+  assert.ok(bytes.some((v, i) => i % 2 === 0 && v > 0), 'depressed centre')
+  assert.ok(bytes.some((v, i) => i % 2 === 1 && v > 0), 'raised edges')
   assert.ok(!second.map.image.data.some(Boolean))
   for (let i = 1; i <= 3; i++) second.update(s - 90 + 30 * i, 2 + i / 2, [], trail)
   assert.deepEqual(second.map.image.data, bytes)
@@ -138,4 +138,23 @@ test('Clementines compress the ski snow bed on contact, with gaps in flight and 
   line.trace(f, 3, 0, 1)
   assert.equal(line.marks.length, 3)
   assert.ok(line.marks.every(([a, b]) => a === b))
+})
+
+test('Rush uploads only changed two-channel snow beds, including when a used row is recycled', async () => {
+  const { snowBed } = await import('../src/rush/snow-bed.js')
+  const bed = snowBed({ height: () => 0, surface: () => 'snow', length: 1050 })
+  const { width, height, data } = bed.map.image
+  assert.equal(data.byteLength, width * height * 2)
+  const initial = bed.map.version
+  bed.update(12, 0, [])
+  assert.equal(bed.map.version, initial)
+  const skier = { id: 1, x: 0, s: 12, y: 0, lean: 0, yaw: 0 }
+  bed.update(12, 0.1, [skier])
+  assert.equal(bed.map.version, initial + 1)
+  bed.update(52, 0.2, [skier])
+  assert.equal(bed.map.version, initial + 1)
+  bed.update(79, 0.3, [skier])
+  assert.equal(bed.map.version, initial + 2)
+  assert.ok(!data.some(Boolean))
+  bed.map.dispose()
 })

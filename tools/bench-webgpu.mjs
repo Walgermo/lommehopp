@@ -6,23 +6,22 @@
 //   node tools/bench-webgpu.mjs
 //   GAME_DIST=dist BENCH_RUNS=3 BENCH_FRAMES=180 node tools/bench-webgpu.mjs
 //
-// Methodology:
-// 1. Serve the Vite build through the local Node server.
-// 2. For each `?renderer=` preference, open vannsklie.html, wait for the view
-//    to boot (canvas dataset.rendererBackend), then sample requestAnimationFrame
-//    deltas for N frames on the ready screen (idle scene — avoids run-start
-//    hangs from nickname / phase transitions in headless CI).
-// 3. Discard five warm-up frames. Report median and p95 per run, then the
-//    median of those medians across runs.
-// 4. Pair with tools/bench-wave-field.mjs for wave-step micro-benchmarks.
+// Each interval must span a real draw on the water, including wave compute.
+// These are browser frame intervals, not measurements of GPU execution time.
 
 import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { dirname } from 'node:path'
+import { tiers } from '../src/graphics.js'
 import { once } from 'node:events'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { createApp } from '../server.mjs'
 
 const FRAMES = Number(process.env.BENCH_FRAMES || 120)
 const RUNS = Number(process.env.BENCH_RUNS || 2)
+const tier = process.env.BENCH_TIER || 'kvalitet'
+assert.ok(tiers.includes(tier), 'BENCH_TIER must be ytelse, kvalitet or ultra')
+assert.ok([FRAMES, RUNS].every((n) => Number.isSafeInteger(n) && n > 0))
 const modes = (process.env.RENDERER || 'webgpu,webgl').split(',').map((s) => s.trim())
 
 function percentile(sorted, p) {
@@ -36,7 +35,7 @@ function summarize(samples) {
   const sum = sorted.reduce((a, b) => a + b, 0)
   return {
     n: sorted.length,
-    median: percentile(sorted, 50),
+    median: (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2,
     p95: percentile(sorted, 95),
     mean: sum / sorted.length,
     min: sorted[0],
@@ -64,12 +63,13 @@ const browser = await chromium.launch({
 
 const report = {
   when: new Date().toISOString(),
-  host: process.env.BENCH_HOST || 'cloud-agent',
+  host: process.env.BENCH_HOST || process.platform + '-' + process.arch,
   frames: FRAMES,
   runs: RUNS,
-  scene: 'pond-ready',
+  scene: 'pond-skim',
+  tier,
   notes:
-    'Samples rAF deltas on the Pond ready screen after #drop is enabled. Does not start a run (avoids nickname/phase flakiness in headless).',
+    'rAF intervals between game draws during a straight skim, after five warmup draws. Short runs report actual sample size.',
   modes: {},
 }
 
@@ -86,45 +86,57 @@ try {
       await page.addInitScript(() => {
         localStorage.sound = 'off'
         localStorage.music = 'off'
-        localStorage.graphics = 'lav'
         localStorage.nick = 'Bench'
       })
-      await page.goto(`${base}/vannsklie.html?renderer=${mode}`, {
+      await page.goto(`${base}/vannsklie.html?renderer=${mode}&grafikk=${tier}&vaer=sol`, {
         waitUntil: 'domcontentloaded',
         timeout: 60000,
       })
-      await page.waitForFunction(() => document.querySelector('canvas')?.dataset.rendererBackend, {
-        timeout: 90000,
-      })
-      await page.waitForSelector('#drop:enabled', { timeout: 90000 }).catch(() => {})
-      // Give the first few draws time to settle before sampling.
-      await page.waitForTimeout(800)
+      await page.waitForFunction(() => window.__GAME__?.ready, null, { timeout: 90000 })
       const meta = await page.evaluate(() => {
-        const canvas = document.querySelector('canvas')
-        return {
-          api: canvas?.dataset.rendererApi || null,
-          backend: canvas?.dataset.rendererBackend || null,
-          preference: canvas?.dataset.rendererPreference || null,
-          webgpuNavigator: Boolean(navigator.gpu),
-        }
+        const { api, backend, preference, hooks } = window.__GAME__.perf
+        return { api, backend, preference, tier: hooks.water.tier, webgpuNavigator: Boolean(navigator.gpu) }
       })
+      if (mode !== 'auto') assert.equal(meta.backend, mode, 'renderer silently fell back')
+      assert.equal(meta.tier, tiers.indexOf(tier), 'unexpected water tier')
+      await page.click('#drop:enabled')
+      await page.waitForFunction(() => window.__GAME__.state.playMode === 'play')
+      await page.keyboard.down('ArrowUp')
+      await page.waitForFunction(() => window.__GAME__.state.phase === 'water', null, { timeout: 60000 })
       const timing = await page.evaluate(async (frameCount) => {
         const deltas = []
-        let last = performance.now()
-        await new Promise((resolve, reject) => {
-          const hardStop = setTimeout(() => reject(new Error('rAF sample timeout')), 60000)
-          function tick(now) {
-            const dt = now - last
-            last = now
-            deltas.push(dt)
-            if (deltas.length >= frameCount + 5) {
-              clearTimeout(hardStop)
-              resolve()
-            } else requestAnimationFrame(tick)
+        const pass = window.__LOMMEHOPP_PASS__.stats
+        let frame = pass.frames
+        let last = null
+        let firstTick, lastTick, start, end
+        const deadline = performance.now() + 60000
+        while (deltas.length < frameCount + 5) {
+          const now = await new Promise(requestAnimationFrame)
+          if (now > deadline) throw Error('timed out waiting for water frames')
+          if (window.__GAME__.state.phase !== 'water') break
+          if (pass.frames === frame) continue
+          frame = pass.frames
+          if (last !== null) deltas.push(now - last)
+          last = now
+          if (deltas.length === 5) {
+            firstTick = window.__GAME__.state.tick
+            start = { ...pass }
+          } else if (deltas.length > 5) {
+            lastTick = window.__GAME__.state.tick
+            end = { ...pass }
           }
-          requestAnimationFrame(tick)
-        })
+        }
+        // Wall time within render callbacks. GPU submission may be asynchronous.
+        const cpuPerDraw = {}
+        if (end) {
+          for (const key of ['simMs', 'mirrorMs', 'opaqueMs', 'atmosphereMs', 'pictureMs']) {
+            cpuPerDraw[key] = +((end[key] - start[key]) / (end.frames - start.frames)).toFixed(3)
+          }
+        }
         return {
+          firstTick,
+          lastTick,
+          cpuPerDraw,
           deltas: deltas.slice(5),
           memory: performance.memory
             ? {
@@ -134,9 +146,13 @@ try {
             : null,
         }
       }, FRAMES)
+      assert.ok(timing.deltas.length, 'no water draws sampled')
+      assert.deepEqual(errors.slice(0, 8), [], 'invalid benchmark due to browser errors')
       runs.push({
         meta,
+        ticks: [timing.firstTick, timing.lastTick],
         frame: summarize(timing.deltas),
+        cpuPerDraw: timing.cpuPerDraw,
         memory: timing.memory,
         errors: errors.slice(0, 8),
       })
@@ -159,8 +175,8 @@ try {
   app.close()
 }
 
-await mkdir('docs', { recursive: true })
-const outPath = process.env.BENCH_OUT || 'docs/webgpu-bench.json'
+const outPath = process.env.BENCH_OUT || 'artifacts/pond.json'
+await mkdir(dirname(outPath), { recursive: true })
 await writeFile(outPath, JSON.stringify(report, null, 2))
 console.log(JSON.stringify(report, null, 2))
 console.log('Wrote', outPath)

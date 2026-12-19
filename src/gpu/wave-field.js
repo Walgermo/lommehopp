@@ -10,189 +10,265 @@ import {
   vec4,
   uniform,
 } from 'three/tsl'
-import { LinearFilter, StorageTexture } from 'three/webgpu'
+import { DataTexture, LinearFilter, StorageTexture } from 'three/webgpu'
+import { ENTRY, EXIT, HALF_WIDTH } from '../pond/physics.js'
 
-/**
- * GPU pond wave field (WebGPU compute). Same linearized shallow-water update
- * as the CPU path in pond/water.js, packing height / slopes / foam into a
- * StorageTexture the surface samples — no per-step readback.
- *
- * Returns null when the renderer is not on a WebGPU backend (compute needs it).
- */
-export function createWaveFieldGPU(renderer, { cols, rows, resolution, width, entry }) {
-  if (!renderer?.backend?.isWebGPUBackend) return null
-
-  const size = cols * rows
-  const dt = 1 / 60
-  const k = (6 * dt * resolution) ** 2
+// One sample on each edge. The padded pond isn't an integer number of nominal
+// cells, so use the actual sample spacing for both the solver and the normals.
+export function pondWaveGrid(tier) {
+  const resolution = [3, 4, 5][tier]
+  const pad = 0.4
+  const width = 2 * (HALF_WIDTH + pad)
+  const length = EXIT - ENTRY + 2 * pad
+  const cols = Math.round(width * resolution) + 1
+  const rows = Math.round(length * resolution) + 1
   const dx = (cols - 1) / width
+  const ds = (rows - 1) / length
+  // Linearized shallow water, wave speed 6 units/s at a fixed 60 Hz.
+  return {
+    width,
+    length,
+    entry: ENTRY - pad,
+    cols,
+    rows,
+    dx,
+    ds,
+    kx: ((6 * dx) / 60) ** 2,
+    ks: ((6 * ds) / 60) ** 2,
+  }
+}
 
+const damping = 0.958
+const foamDecay = 0.991
+const crestThreshold = 0.023
+const crestGain = 11
+
+// Clamp the impulse footprint to the interior so the fixed banks stay at rest.
+// The CPU and compute dispatch visit the same small rectangle, even at entry.
+function footprint({ width, entry, dx, ds, cols, rows }, x, s, radius) {
+  if (!(radius > 0)) return null
+  const u = Math.fround((x + width / 2) * dx)
+  const v = Math.fround((s - entry) * ds)
+  const rx = radius * dx
+  const rs = radius * ds
+  const x0 = Math.max(1, Math.floor(u - rx))
+  const x1 = Math.min(cols - 2, Math.ceil(u + rx))
+  const y0 = Math.max(1, Math.floor(v - rs))
+  const y1 = Math.min(rows - 2, Math.ceil(v + rs))
+  if (x1 < x0 || y1 < y0) return null
+  return { x0, x1, y0, y1, u, v, sx: Math.fround(1 / rx), sy: Math.fround(1 / rs) }
+}
+
+export function createWaveFieldCPU(grid) {
+  const { cols, rows, dx, ds, kx, ks } = grid
+  const size = cols * rows
+  let h = new Float32Array(size)
+  let previous = new Float32Array(size)
+  const foam = new Float32Array(size)
+  const bytes = new Uint8Array(4 * size)
+  const map = new DataTexture(bytes, cols, rows)
+  map.magFilter = map.minFilter = LinearFilter
+  function disturb(x, s, radius, force, froth) {
+    const area = footprint(grid, x, s, radius)
+    if (!area) return
+    const { x0, x1, y0, y1, u, v, sx, sy } = area
+    for (let y = y0; y <= y1; y++) {
+      for (let i = x0; i <= x1; i++) {
+        const q = ((i - u) * sx) ** 2 + ((y - v) * sy) ** 2
+        if (q >= 1) continue
+        const j = y * cols + i
+        previous[j] += force * (1 - 4 * q) * (1 - q) ** 2
+        foam[j] = Math.min(1.3, foam[j] + froth * (1 - q) ** 2)
+      }
+    }
+  }
+  function step() {
+    for (let y = 1; y < rows - 1; y++) {
+      const end = (y + 1) * cols - 1
+      for (let i = y * cols + 1; i < end; i++) {
+        const z = h[i]
+        const bendX = h[i - 1] + h[i + 1] - 2 * z
+        const bendS = h[i - cols] + h[i + cols] - 2 * z
+        previous[i] = z + (z - previous[i]) * damping + kx * bendX + ks * bendS
+        foam[i] = Math.max(foam[i] * foamDecay, Math.min(1, (z - crestThreshold) * crestGain))
+      }
+    }
+    const old = previous
+    previous = h
+    h = old
+  }
+  function upload() {
+    for (let y = 1; y < rows - 1; y++) {
+      const end = (y + 1) * cols - 1
+      for (let i = y * cols + 1; i < end; i++) {
+        bytes[4 * i] = Math.min(255, Math.max(0, 128.5 + h[i] * 320))
+        bytes[4 * i + 1] = Math.min(255, Math.max(0, 128.5 + (h[i + 1] - h[i - 1]) * 85 * dx))
+        bytes[4 * i + 2] = Math.min(255, Math.max(0, 128.5 + (h[i - cols] - h[i + cols]) * 85 * ds))
+        bytes[4 * i + 3] = Math.min(255, foam[i] * 220)
+      }
+    }
+    map.needsUpdate = true
+  }
+  function reset() {
+    h.fill(0)
+    previous.fill(0)
+    foam.fill(0)
+    bytes.fill(128)
+    for (let i = 3; i < bytes.length; i += 4) bytes[i] = 0
+    map.needsUpdate = true
+  }
+  reset()
+  return { map, cols, rows, disturb, step, upload, reset, gpu: false }
+}
+
+// Native WebGPU compute. No readback on the game path.
+export function createWaveFieldGPU(renderer, grid) {
+  if (!renderer?.backend?.isWebGPUBackend) return null
+  const { cols, rows, dx, ds, kx, ks } = grid
+  const size = cols * rows
   const heightA = instancedArray(size, 'float')
   const heightB = instancedArray(size, 'float')
   const foamBuf = instancedArray(size, 'float')
-
   const map = new StorageTexture(cols, rows)
   map.magFilter = map.minFilter = LinearFilter
 
-  const kConst = uniform(k)
-  const dxConst = uniform(dx)
-  const resConst = uniform(resolution)
-  const colsU = uniform(cols, 'uint')
-  const rowsU = uniform(rows, 'uint')
-  const entryU = uniform(entry)
-  const widthU = uniform(width)
+  const stride = uint(cols)
+  const border = (x, y) =>
+    x
+      .equal(uint(0))
+      .or(y.equal(uint(0)))
+      .or(x.equal(uint(cols - 1)))
+      .or(y.equal(uint(rows - 1)))
 
-  const forceX = uniform(0)
-  const forceS = uniform(0)
-  const forceR = uniform(0)
-  const forceAmp = uniform(0)
-  const frothAmp = uniform(0)
-  const doDisturb = uniform(0)
-
-  // A→B: read h from A, previous from B, write next into B.
-  const stepAtoB = Fn(() => {
-    const i = instanceIndex
-    const x = i.mod(colsU)
-    const y = i.div(colsU)
-    If(
-      x
-        .equal(uint(0))
-        .or(y.equal(uint(0)))
-        .or(x.equal(colsU.sub(uint(1))))
-        .or(y.equal(rowsU.sub(uint(1)))),
-      () => {
-        /* fixed waterline */
-      },
-    ).Else(() => {
-      const z = heightA.element(i)
-      const bend = heightA
-        .element(i.sub(uint(1)))
-        .add(heightA.element(i.add(uint(1))))
-        .add(heightA.element(i.sub(colsU)))
-        .add(heightA.element(i.add(colsU)))
-        .sub(z.mul(4))
-      const next = z.add(z.sub(heightB.element(i)).mul(0.958)).add(kConst.mul(bend))
-      heightB.element(i).assign(next)
-      const foam = foamBuf.element(i)
-      foam.assign(foam.mul(0.982).max(next.sub(0.023).mul(11).clamp(0, 1)))
-    })
-  })().compute(size)
-
-  const stepBtoA = Fn(() => {
-    const i = instanceIndex
-    const x = i.mod(colsU)
-    const y = i.div(colsU)
-    If(
-      x
-        .equal(uint(0))
-        .or(y.equal(uint(0)))
-        .or(x.equal(colsU.sub(uint(1))))
-        .or(y.equal(rowsU.sub(uint(1)))),
-      () => {},
-    ).Else(() => {
-      const z = heightB.element(i)
-      const bend = heightB
-        .element(i.sub(uint(1)))
-        .add(heightB.element(i.add(uint(1))))
-        .add(heightB.element(i.sub(colsU)))
-        .add(heightB.element(i.add(colsU)))
-        .sub(z.mul(4))
-      const next = z.add(z.sub(heightA.element(i)).mul(0.958)).add(kConst.mul(bend))
-      heightA.element(i).assign(next)
-      const foam = foamBuf.element(i)
-      foam.assign(foam.mul(0.982).max(next.sub(0.023).mul(11).clamp(0, 1)))
-    })
-  })().compute(size)
-
-  function makeDisturb(readPrev) {
-    return Fn(() => {
-      If(doDisturb.lessThan(0.5), () => {}).Else(() => {
-        const i = instanceIndex
-        const x = float(i.mod(colsU))
-        const y = float(i.div(colsU))
-        const u = forceX.add(widthU.mul(0.5)).mul(dxConst)
-        const v = forceS.sub(entryU).mul(resConst)
-        const r = forceR.mul(resConst).max(0.001)
-        const q = x.sub(u).mul(x.sub(u)).add(y.sub(v).mul(y.sub(v))).div(r.mul(r))
-        If(q.lessThan(1), () => {
-          const lobe = float(1).sub(q.mul(4)).mul(float(1).sub(q).mul(float(1).sub(q)))
-          readPrev.element(i).addAssign(forceAmp.mul(lobe))
-          foamBuf.element(i).assign(foamBuf.element(i).add(frothAmp.mul(float(1).sub(q).mul(float(1).sub(q)))).min(1.3))
-        })
-      })
-    })().compute(size)
-  }
-
-  const disturbA = makeDisturb(heightB) // when ping=0, B is previous
-  const disturbB = makeDisturb(heightA)
-
-  function makePack(readH) {
+  function makeStep(h, previous) {
     return Fn(() => {
       const i = instanceIndex
-      const x = i.mod(colsU)
-      const y = i.div(colsU)
-      If(y.lessThanEqual(uint(0)).or(y.greaterThanEqual(rowsU.sub(uint(1)))), () => {
-        textureStore(map, uvec2(x, y), vec4(0.5, 0.5, 0.5, 0)).toWriteOnly()
-      }).Else(() => {
-        const z = readH.element(i)
-        const gx = readH.element(i.add(uint(1))).sub(readH.element(i.sub(uint(1)))).mul(dxConst).mul(85)
-        const gz = readH.element(i.sub(colsU)).sub(readH.element(i.add(colsU))).mul(resConst).mul(85)
+      If(border(i.mod(stride), i.div(stride)).not(), () => {
+        const z = h.element(i)
+        const bendX = h
+          .element(i.sub(uint(1)))
+          .add(h.element(i.add(uint(1))))
+          .sub(z.mul(2))
+        const bendS = h
+          .element(i.sub(stride))
+          .add(h.element(i.add(stride)))
+          .sub(z.mul(2))
+        const next = z
+          .add(z.sub(previous.element(i)).mul(damping))
+          .add(bendX.mul(kx))
+          .add(bendS.mul(ks))
+        previous.element(i).assign(next)
         const foam = foamBuf.element(i)
-        textureStore(
-          map,
-          uvec2(x, y),
-          vec4(
-            z.mul(320).add(128.5).div(255).clamp(0, 1),
-            gx.add(128.5).div(255).clamp(0, 1),
-            gz.add(128.5).div(255).clamp(0, 1),
-            foam.mul(220).div(255).clamp(0, 1),
-          ),
-        ).toWriteOnly()
+        foam.assign(foam.mul(foamDecay).max(z.sub(crestThreshold).mul(crestGain).clamp(0, 1)))
       })
     })().compute(size)
   }
 
-  const packA = makePack(heightA)
-  const packB = makePack(heightB)
+  const start = uniform(0, 'uint')
+  const span = uniform(0, 'uint')
+  const centerX = uniform(0)
+  const centerY = uniform(0)
+  const scaleX = uniform(0)
+  const scaleY = uniform(0)
+  const forceAmp = uniform(0)
+  const frothAmp = uniform(0)
 
-  let ping = 0 // 0 → A is h; 1 → B is h
+  function makeDisturb(previous) {
+    return Fn(() => {
+      const i = start.add(instanceIndex.div(span).mul(stride)).add(instanceIndex.mod(span))
+      const x = float(i.mod(stride)).sub(centerX).mul(scaleX)
+      const y = float(i.div(stride)).sub(centerY).mul(scaleY)
+      const q = x.mul(x).add(y.mul(y))
+      If(q.lessThan(1), () => {
+        const weight = float(1).sub(q).mul(float(1).sub(q))
+        previous.element(i).addAssign(forceAmp.mul(float(1).sub(q.mul(4))).mul(weight))
+        const foam = foamBuf.element(i)
+        foam.assign(foam.add(frothAmp.mul(weight)).min(1.3))
+      })
+    })().compute(size)
+  }
 
+  const flat = vec4(128 / 255, 128 / 255, 128 / 255, 0)
+  function makePack(h) {
+    return Fn(() => {
+      const i = instanceIndex
+      const x = i.mod(stride)
+      const y = i.div(stride)
+      If(border(x, y), () => {
+        textureStore(map, uvec2(x, y), flat).toWriteOnly()
+      }).Else(() => {
+        const gx = h
+          .element(i.add(uint(1)))
+          .sub(h.element(i.sub(uint(1))))
+          .mul(85 * dx)
+        const gz = h
+          .element(i.sub(stride))
+          .sub(h.element(i.add(stride)))
+          .mul(85 * ds)
+        // RGBA8 storage rounds normalized values. Truncate first like Uint8Array.
+        const packed = vec4(
+          h.element(i).mul(320).add(128.5),
+          gx.add(128.5),
+          gz.add(128.5),
+          foamBuf.element(i).mul(220),
+        )
+          .floor()
+          .clamp(0, 255)
+          .div(255)
+        textureStore(map, uvec2(x, y), packed).toWriteOnly()
+      })
+    })().compute(size)
+  }
+
+  const steps = [makeStep(heightA, heightB), makeStep(heightB, heightA)]
+  const impulses = [makeDisturb(heightB), makeDisturb(heightA)]
+  const packs = [makePack(heightA), makePack(heightB)]
   const clear = Fn(() => {
     const i = instanceIndex
     heightA.element(i).assign(0)
     heightB.element(i).assign(0)
     foamBuf.element(i).assign(0)
-    textureStore(map, uvec2(i.mod(colsU), i.div(colsU)), vec4(0.5, 0.5, 0.5, 0)).toWriteOnly()
+    textureStore(map, uvec2(i.mod(stride), i.div(stride)), flat).toWriteOnly()
   })().compute(size)
 
+  let ping = 0
+  function reset() {
+    renderer.compute(clear)
+    ping = 0
+  }
+  // Initial lobby draw precedes the first run reset. Zero bytes decode as -0.4 height.
+  reset()
   return {
     map,
     cols,
     rows,
     gpu: true,
     disturb(x, s, radius, force, froth) {
-      forceX.value = x
-      forceS.value = s
-      forceR.value = radius
+      const area = footprint(grid, x, s, radius)
+      if (!area) return
+      start.value = area.y0 * cols + area.x0
+      span.value = area.x1 - area.x0 + 1
+      centerX.value = area.u
+      centerY.value = area.v
+      scaleX.value = area.sx
+      scaleY.value = area.sy
       forceAmp.value = force
       frothAmp.value = froth
-      doDisturb.value = 1
-      renderer.compute(ping === 0 ? disturbA : disturbB)
-      doDisturb.value = 0
+      const impulse = impulses[ping]
+      impulse.count = span.value * (area.y1 - area.y0 + 1)
+      renderer.compute(impulse)
     },
     step() {
-      renderer.compute(ping === 0 ? stepAtoB : stepBtoA)
+      renderer.compute(steps[ping])
       ping ^= 1
     },
     upload() {
-      renderer.compute(ping === 0 ? packA : packB)
+      renderer.compute(packs[ping])
     },
-    reset() {
-      renderer.compute(clear)
-      ping = 0
-    },
+    reset,
     dispose() {
       map.dispose()
+      for (const kernel of [...steps, ...impulses, ...packs, clear]) kernel.dispose()
       heightA.dispose?.()
       heightB.dispose?.()
       foamBuf.dispose?.()

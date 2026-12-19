@@ -9,7 +9,6 @@ import {
   varying,
   positionLocal,
   modelViewMatrix,
-  mix,
   max,
   sin,
   cos,
@@ -22,6 +21,7 @@ import {
   select,
   and,
 } from 'three/tsl'
+import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { rng } from '../alpine.js'
 import { valueNoise, valueNoiseD } from '../gpu/noise.js'
@@ -268,19 +268,20 @@ export function spindrift(root, course, mobile) {
     const x = course.line(s) + (i % 2 ? 1 : -1) * (3 + random() * 11)
     pos.set([x, course.height(x, s) + 0.58 + random() ** 2 * 5, -s], i * 3)
   }
-  const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.BufferAttribute(pos, 3))
+  // Only upload the visible interval. Instanced draws always start at zero.
+  const windowSize = Math.ceil((101 * count) / course.length)
+  const centers = new T.InstancedBufferAttribute(new Float32Array(windowSize * 3), 3).setUsage(T.DynamicDrawUsage)
+  const geo = billboardGeometry({ particleCenter: centers })
   const clock = uniform(0)
   const alphaV = varying(float(), 'driftAlpha')
-  const mat = new T.PointsNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    sizeAttenuation: true,
-  })
-  mat.positionNode = Fn(() => {
-    const phase = positionLocal.z.mul(8.26)
+  const mat = new T.NodeMaterial()
+  mat.transparent = true
+  mat.depthWrite = false
+  mat.fog = false
+  mat.vertexNode = Fn(() => {
+    const phase = particleCenter.z.mul(8.26)
     const t = clock.add(phase)
-    const p = positionLocal.add(float(0.28).mul(vec3(sin(t), cos(t.mul(1.7)), sin(phase.sub(t.mul(0.61))))))
+    const p = particleCenter.add(float(0.28).mul(vec3(sin(t), cos(t.mul(1.7)), sin(phase.sub(t.mul(0.61))))))
     const view = modelViewMatrix.mul(vec4(p, 1))
     const z = view.z.negate()
     const light = float(0.5).add(float(0.5).mul(sin(phase.mul(7).add(clock.mul(2.1)))))
@@ -290,23 +291,27 @@ export function spindrift(root, course, mobile) {
         .mul(smoothstep(2, 7, z))
         .mul(float(1).sub(smoothstep(13, 38, z))),
     )
-    return p
+    const diameter = clamp(float(22).add(float(16).mul(light)).div(max(1, z)), 1, 6)
+    return billboardVertex(p, diameter)
   })()
-  mat.sizeNode = Fn(() => {
-    const phase = positionLocal.z.mul(8.26)
-    const light = float(0.5).add(float(0.5).mul(sin(phase.mul(7).add(clock.mul(2.1)))))
-    const view = modelViewMatrix.mul(vec4(positionLocal, 1))
-    return clamp(float(22).add(float(16).mul(light)).div(max(1, view.z.negate())), 1, 6)
+  mat.fragmentNode = Fn(() => {
+    const fade = float(1).sub(smoothstep(0.08, 0.5, length(particleUV().sub(0.5))))
+    return vec4(1, 0.94, 0.81, alphaV.mul(fade))
   })()
-  mat.colorNode = Fn(() => vec3(1, 0.94, 0.81))()
-  mat.opacityNode = Fn(() => {
-    // gap: gl_PointCoord soft disc
-    return alphaV.mul(0.7)
-  })()
-  root.add(new T.Points(geo, mat))
+  const drift = new T.Mesh(geo, mat)
+  drift.frustumCulled = false
+  root.add(drift)
+  let previous = -1
   return (s, time) => {
-    const start = Math.max(0, Math.floor(((s - 42) * count) / course.length))
-    geo.setDrawRange(start, Math.ceil((101 * count) / course.length))
     clock.value = time
+    const start = Math.max(0, Math.floor(((s - 42) * count) / course.length))
+    if (start === previous) return
+    previous = start
+    geo.instanceCount = Math.max(0, Math.min(windowSize, count - start))
+    drift.visible = geo.instanceCount > 0
+    if (drift.visible) {
+      centers.array.set(pos.subarray(3 * start, 3 * (start + geo.instanceCount)))
+      centers.needsUpdate = true
+    }
   }
 }

@@ -231,6 +231,10 @@ function pause() {
   $('pauseMenu').showModal()
 }
 $('pause').onclick = pause
+$('view').addEventListener('rendererlost', () => {
+  hold = true
+  pause()
+})
 $('resume').onclick = () => $('pauseMenu').close()
 $('pauseMenu').onclose = () => {
   if (phase === 'pause' && !document.hidden) change('play')
@@ -472,7 +476,7 @@ async function load() {
     $('loading').replaceChildren(retry)
   }
 }
-const pondScenes = ['ready', 'approach', 'water', 'shore']
+const pondScenes = ['ready', 'approach', 'water', 'skim', 'shore']
 function setPondScene(name) {
   if (!pondScenes.includes(name)) throw Error(name)
   if (name === 'ready') {
@@ -482,8 +486,14 @@ function setPondScene(name) {
   ticket = { error: 'debug' }
   inputs = []
   reset('play')
-  const goal = { approach: 42, water: ENTRY + 10, shore: EXIT - 6 }[name]
-  while (!r.done && r.s < goal && r.tick < MAX_TICKS) step(r, r.phase === 'snow' ? 1 : 0)
+  const goal = { approach: 42, water: ENTRY + 10, skim: ENTRY + 26.5, shore: EXIT - 6 }[name]
+  while (!r.done && r.s < goal && r.tick < MAX_TICKS) {
+    step(r, r.phase === 'snow' ? 1 : 0)
+    // Rebuild the short particle and wave history for a held screenshot.
+    if (name === 'skim' && r.s > ENTRY - 4 && r.s < goal && r.tick % 12 === 0) {
+      view.draw(r, r.tick / HZ, phase)
+    }
+  }
   time = r.tick / HZ
   view.draw(r, time, phase)
   hud()
@@ -498,7 +508,7 @@ function installPondDebug() {
       playMode: phase,
       hold,
       weather: resolveWeatherName(location.search, storage.getItem('light')),
-      tier: new URLSearchParams(location.search).get('grafikk') || storage.getItem('graphics'),
+      tier: $('view').dataset.graphicsTier,
     }),
     camera: () => ({ follow: null, shot: phase, available: false }),
     canvas: () => $('view'),

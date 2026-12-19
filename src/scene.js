@@ -18,7 +18,6 @@ import {
   alpinePixelRatio,
   defaultQualityName,
   isCompactView,
-  softPointsFromBackend,
 } from './gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from './gpu/architectural-light.js'
 import { horizon, piste } from './alpine.js'
@@ -49,12 +48,11 @@ export async function makeScene(canvas, jump = false, mountain) {
     height: innerHeight,
     minSide: 570,
   })
-  const { renderer, backend } = await createGameRenderer(canvas, {
+  const { renderer } = await createGameRenderer(canvas, {
     antialias: true,
     alpha: false,
     powerPreference: 'high-performance',
   })
-  const softPoints = softPointsFromBackend(backend)
   const lens = makeLens(renderer, mobile, terrain)
   const settings = {
     camera: readCamera(),
@@ -126,6 +124,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     const next = tiers.indexOf(profile)
     if (tier !== next) {
       tier = next
+      canvas.dataset.graphicsTier = tiers[tier]
       skyUniforms.quality.value = tier
       for (const [l, n] of [
         [sun, [1024, mobile ? 1536 : 2048, 3072][tier]],
@@ -193,7 +192,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       terrain,
     })
   const crystals = edgeCamera(scene, terrain)
-  const drift = powderClouds(scene, terrain, skyUniforms, { softPoints })
+  const drift = powderClouds(scene, terrain, skyUniforms)
   const jumper = createJumper(skyUniforms, terrain)
   scene.add(jumper.root)
   const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
@@ -207,7 +206,6 @@ export async function makeScene(canvas, jump = false, mountain) {
       skyUniforms.weather,
       skyUniforms.quality,
       caps,
-      { softPoints },
     ),
     target = new T.Vector3()
   function resize() {

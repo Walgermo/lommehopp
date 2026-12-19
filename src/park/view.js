@@ -13,17 +13,21 @@ import {
   mod,
   floor,
   cos as tslCos,
-  smoothstep as tslSmoothstep,
+  sin as tslSin,
+  smoothstep,
+  step,
+  select,
+  length as tslLength,
+  sign,
+  exp,
+  normalViewGeometry,
+  cameraViewMatrix,
+  normalize,
   fwidth,
   If,
 } from 'three/tsl'
 import { createGameRenderer } from '../gpu/renderer.js'
-import {
-  compactPixelRatio,
-  compactTierIndex,
-  isCompactView,
-  softPointsFromBackend,
-} from '../gpu/view-policy.js'
+import { compactPixelRatio, compactTierIndex, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { hideSkyDomeAtmosphere, makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
@@ -39,7 +43,7 @@ import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { storage } from '../storage.js'
 import { floodlights } from './lighting.js'
-import { resolveWeatherName, skyPreset } from '../graphics.js'
+import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
 import { valueNoise, fb3 } from '../gpu/noise.js'
 import { height, slope, lips, length, HZ } from './physics.js'
 
@@ -59,7 +63,143 @@ function snowLevel(x, s) {
     max(0, d - 6) * (0.22 + 0.09 * cos(0.038 * s + 0.05 * x))
   )
 }
-function piste(scene, history) {
+
+function pisteMaterial(packed, skier, landings) {
+  const mat = new T.MeshPhongNodeMaterial()
+  const p = vec2(positionLocal.x, positionLocal.z.negate())
+  const d = tslAbs(p.x)
+  const s = p.y
+  const soft = fb3(p.mul(vec2(0.71, 0.32)))
+  const crust = valueNoise(p.mul(vec2(10, 6)))
+  const dx = fwidth(p.x)
+  const comb = p.x.mul(88).add(crust.mul(0.22))
+  const powder = smoothstep(2.25, 3.8, d.add(soft.mul(0.32)))
+  const fade = (lo, hi, x) => smoothstep(lo, hi, x).oneMinus()
+
+  // Each flight leaves the fresh track open from the lip until measured
+  // touchdown. A pending landing is placed beyond the end of the course.
+  let track = smoothstep(-0.15, 0.12, skier.x.sub(s)).mul(smoothstep(-0.28, 0.1, s))
+  let dent = float(0)
+  let slide = float(0)
+  for (const [i, hit] of landings.entries()) {
+    const z = s.sub(hit.x)
+    const flight = smoothstep(-0.08, 0.12, s.sub(lips[i])).mul(fade(-0.17, 0.17, z))
+    track = track.mul(flight.oneMinus())
+    dent = dent.add(hit.y.mul(fade(0.25, 2.4, tslAbs(z.sub(0.52)))))
+    slide = slide.add(
+      smoothstep(-0.2, 0.15, z)
+        .mul(fade(-1, 0, z.sub(hit.z)))
+        .mul(step(0.1, hit.z)),
+    )
+  }
+  const old = packed
+    .sample(vec2(s.div(length), 0.5))
+    .rgb.mul(smoothstep(-0.1, 0.1, s))
+    .mul(fade(length - 0.1, length + 0.1, s))
+  const fresh = track.mul(slide.oneMinus())
+  track = tslMax(track, old.r)
+  dent = tslMax(dent, old.g.mul(1.4))
+  slide = tslMax(slide, old.b)
+
+  // The history texture is one-dimensional. Apply its channels only inside
+  // the ski bed and its raised edges, even when a skid widens the groove.
+  const width = float(0.196)
+    .add(old.r.mul(0.032))
+    .add(dent.mul(0.092))
+    .add(slide.mul(tslSin(s.mul(2.4)).mul(0.07).add(0.27)))
+    .add(crust.sub(0.5).mul(0.052))
+  const edge = d.sub(width)
+  const bank = fade(0.012, dent.mul(0.08).add(0.084), tslAbs(edge.sub(0.036))).mul(track)
+  const bed = fade(-0.044, 0.018, edge).mul(track)
+  const grooves = fade(0.032, 0.085, tslAbs(d.sub(0.102))).mul(
+    slide.mul(fresh.mul(0.7).oneMinus()).oneMinus(),
+  )
+  const groom = fade(0.011, 0.041, dx).mul(powder.oneMinus()).mul(bed.oneMinus())
+
+  mat.colorNode = Fn(() => {
+    const px = tslMax(dx, fwidth(p.y))
+    const rotated = vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8)))
+    const grit = valueNoise(rotated.mul(73))
+    const shade = float(0.83)
+      .add(soft.mul(0.12))
+      .add(crust.mul(0.056))
+      .add(
+        grit
+          .sub(0.5)
+          .mul(0.16)
+          .mul(fade(0.009, 0.046, px)),
+      )
+    const col = mix(vec3(0.88, 0.948, 1), vec3(0.69, 0.81, 0.97), powder)
+      .mul(shade)
+      .toVar()
+
+    // Count down to each takeoff in course coordinates, including the lip.
+    let approach = float(lips[0]).sub(s)
+    for (let i = 1; i < lips.length; i++) {
+      const midpoint = (lips[i - 1] + lips[i]) / 2
+      approach = select(s.lessThan(midpoint), approach, float(lips[i]).sub(s))
+    }
+    const side = fade(0.061, 0.098, tslAbs(d.sub(2.27)))
+    const arrow = fade(0.22, 0.29, tslAbs(mod(approach.sub(d.mul(0.61)).add(0.9), 1.8).sub(0.9)))
+      .mul(smoothstep(2.3, 3, approach))
+      .mul(fade(9, 10, approach))
+      .mul(smoothstep(0.78, 1, d))
+      .mul(fade(1.85, 2, d))
+    const stripe = fade(0.12, 0.18, tslAbs(approach)).mul(powder.oneMinus())
+    col.assign(mix(col, vec3(0.023, 0.23, 0.71), tslMax(side, arrow).mul(crust.mul(0.21).add(0.66))))
+    col.assign(mix(col, vec3(0.97, 0.045, 0.014), stripe.mul(crust.mul(0.2).add(0.8))))
+    If(tslAbs(s.sub(length)).lessThan(0.8).and(d.lessThan(2.3)), () => {
+      const checker = mod(floor(p.x.mul(2.5)).add(floor(s.sub(length).mul(2.5))), 2)
+      col.mulAssign(checker.mul(0.75).add(0.25))
+    })
+
+    const contact = tslMax(0, tslLength(vec2(p.x.mul(2.2), s.sub(skier.x).mul(0.72))).oneMinus())
+    const packedShade = float(0.087)
+      .add(old.r.mul(0.045))
+      .add(grooves.mul(0.105))
+      .add(dent.mul(0.13))
+      .add(slide.mul(0.16))
+    col.mulAssign(exp(skier.y.mul(-4)).mul(0.55).mul(contact).oneMinus().sub(bed.mul(packedShade)))
+    col.addAssign(
+      vec3(0.14, 0.17, 0.19)
+        .mul(bank)
+        .mul(crust.add(0.38).add(dent.mul(0.5))),
+    )
+    return col.mul(
+      groom
+        .mul(
+          tslCos(comb)
+            .mul(0.062)
+            .add(tslCos(comb.mul(2)).mul(0.019)),
+        )
+        .add(1),
+    )
+  })()
+
+  // Tilt the geometric slope along world X in view space. Packed grooves
+  // catch the floodlights while loose banks stay soft.
+  const flank = groom
+    .mul(tslSin(comb))
+    .mul(0.22)
+    .add(
+      sign(p.x)
+        .mul(bank)
+        .mul(sign(edge.sub(0.036)))
+        .mul(0.31),
+    )
+  mat.normalNode = normalize(normalViewGeometry.add(cameraViewMatrix.element(0).xyz.mul(flank)))
+  const polish = powder
+    .oneMinus()
+    .mul(0.23)
+    .add(bed.mul(grooves.mul(0.23).add(0.35).add(dent.mul(0.18))))
+    .sub(bank.mul(0.4))
+    .saturate()
+  mat.shininessNode = polish.mul(65).add(9)
+  mat.specularNode = vec3(polish.mul(0.017).add(0.008))
+  return mat
+}
+
+export function piste(scene, history) {
   const xs = [
     -145, -100, -70, -53, -42, -33, -26, -20, -16, -13, -11, -10, -9, -8, -7, -6, -5, -4, -3.5, -3, -2.75, -2,
     0, 2, 2.75, 3, 3.5, 4, 5, 6, 7, 10, 16, 26, 42, 70, 100, 145,
@@ -82,52 +222,11 @@ function piste(scene, history) {
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   g.setIndex(idx)
   g.computeVertexNormals()
-  const mat = new T.MeshPhongNodeMaterial()
   const packed = new T.DataTexture(history.data, history.data.length / 4, 1)
   packed.minFilter = packed.magFilter = T.LinearFilter
-  const packedMap = texture(packed)
   const track = uniform(new T.Vector2())
-  const landings = lips.map((v) => uniform(new T.Vector3()))
-  const lipsU = uniform(new T.Vector3(...lips))
-  const finishLine = uniform(length)
-  mat.colorNode = Fn(() => {
-    const p = vec2(positionLocal.x, positionLocal.z.negate())
-    const d = tslAbs(p.x)
-    const s = p.y
-    const soft = fb3(p.mul(vec2(0.71, 0.32)))
-    const crust = valueNoise(p.mul(vec2(10, 6)))
-    const dx = fwidth(p.x)
-    const px = tslMax(dx, fwidth(p.y))
-    const comb = p.x.mul(88).add(crust.mul(0.22))
-    let groom = float(1).sub(tslSmoothstep(0.011, 0.041, dx))
-    const Rp = vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8)))
-    const grit = valueNoise(Rp.mul(73))
-    const powderAmt = tslSmoothstep(2.25, 3.8, d.add(soft.mul(0.32)))
-    groom = groom.mul(float(1).sub(powderAmt))
-    const shade = float(0.83)
-      .add(soft.mul(0.12))
-      .add(crust.mul(0.056))
-      .add(float(0.16).mul(grit.sub(0.5)).mul(float(1).sub(tslSmoothstep(0.009, 0.046, px))))
-    const col = mix(vec3(0.88, 0.948, 1), vec3(0.69, 0.81, 0.97), powderAmt).mul(shade).toVar()
-    const side = float(1).sub(tslSmoothstep(0.061, 0.098, tslAbs(d.sub(2.27))))
-    col.assign(mix(col, vec3(0.023, 0.23, 0.71), side.mul(float(0.66).add(crust.mul(0.21)))))
-    If(and(tslAbs(s.sub(finishLine)).lessThan(0.8), d.lessThan(2.3)), () => {
-      col.mulAssign(
-        float(0.25).add(float(0.75).mul(mod(floor(p.x.mul(2.5)).add(floor(s.sub(finishLine).mul(2.5))), 2))),
-      )
-    })
-    const old = packedMap.sample(vec2(s.div(finishLine), 0.5)).rgb
-    const bed = old.r
-    col.mulAssign(float(1).sub(bed.mul(0.12)))
-    col.mulAssign(float(1).add(groom.mul(float(0.062).mul(tslCos(comb)).add(float(0.019).mul(tslCos(comb.mul(2)))))))
-    void track
-    void landings
-    void lipsU
-    return col
-  })()
-  function and(a, b) {
-    return a.and(b)
-  }
+  const landings = lips.map(() => uniform(new T.Vector3()))
+  const mat = pisteMaterial(texture(packed), track, landings)
   const mesh = new T.Mesh(g, mat)
   mesh.receiveShadow = true
   scene.add(mesh)
@@ -315,8 +414,8 @@ export async function makeView(canvas, history = pisteHistory()) {
     stored: storage.getItem('graphics'),
     mobile,
   })
-  const { renderer, backend } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
-  const softPoints = softPointsFromBackend(backend)
+  canvas.dataset.graphicsTier = tiers[tier]
+  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
   const cam = new T.PerspectiveCamera(43, 1, 0.07, 5700)
   const scene = new T.Scene()
   const skyName = resolveWeatherName(params, storage.getItem('light'))
@@ -358,7 +457,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   const track = piste(scene, history)
   const wave = park(scene, mobile || tier === 0, evening)
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
-  const spray = powder(scene, mobile || tier === 0, evening, { softPoints })
+  const spray = powder(scene, mobile || tier === 0, evening)
   const rider = createJumper(uniforms, { obstacles: [] })
   let outfitChanged = true
   window.addEventListener('wardrobechange', () => {

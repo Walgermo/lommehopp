@@ -1,6 +1,14 @@
 import * as T from 'three/webgpu'
 import {
   Fn,
+  Discard,
+  If,
+  vec4,
+  uniform,
+  texture,
+  fract,
+  mod,
+  select,
   float,
   vec2,
   vec3,
@@ -19,7 +27,6 @@ import {
   dFdy,
   length,
   normalize,
-  cross,
   pow,
   dot,
   exp,
@@ -34,39 +41,142 @@ import { snowBed, closeSnow, fruitTracks } from './snow-bed.js'
 import { fb, fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { snowWindGradient, snowGlitter, snowBankLight } from '../gpu/snow-surface.js'
+import { terrainNormalView } from '../gpu/terrain-normal.js'
 import { specularGGX } from '../gpu/optics.js'
 
 const light = new T.Vector3(-0.84, 0.48, -0.62).normalize()
 
+// Both strips and the moving subdivision sample paint in the same world coordinates.
+function paintCourse(albedo, p, mark, marked, glades, crust, grit, footprint) {
+  const s = p.y.negate()
+  const fade = float(0.66).add(crust.mul(0.24)).add(grit.mul(0.1))
+  const dye = (colour, mask) => {
+    albedo.assign(mix(albedo, colour, mask))
+  }
+
+  If(abs(s).lessThan(3).and(abs(p.x).lessThan(22)), () => {
+    const lane = abs(fract(p.x.mul(0.5).add(0.5)).sub(0.5)).mul(2)
+    const stripe = float(1).sub(smoothstep(0.065, 0.11, abs(s.sub(1.6))))
+    const dash = float(1).sub(smoothstep(0.035, 0.065, abs(s.sub(1.24))))
+    const slot = smoothstep(0.92, 0.97, lane).mul(smoothstep(-1.4, -1.1, s)).mul(float(1).sub(smoothstep(0.8, 0.9, s)))
+    dye(vec3(0.04, 0.18, 0.48), max(slot, dash).mul(crust.mul(0.25).add(0.43)))
+    dye(vec3(0.94, 0.06, 0.018), stripe.mul(crust.mul(0.25).add(0.62)))
+  })
+
+  // Cyan guides lead from the main line into each sheltered shortcut.
+  const fork = select(s.lessThan(400), glades[0], glades[1])
+  const station = s.sub(fork.w)
+  const wear = crust.sub(0.5).mul(0.12).add(grit.sub(0.5).mul(0.13))
+  If(s.greaterThan(fork.y).and(station.lessThan(24)), () => {
+    const bend = smoothstep(fork.y, fork.w.sub(8), s)
+    const across = abs(p.x.sub(mix(fork.x, fork.z, bend)))
+    const dash = abs(mod(station.add(across.mul(0.7)).add(wear).add(4), 8).sub(4))
+    const arrow = float(1).sub(smoothstep(0.39, 0.62, dash)).mul(float(1).sub(smoothstep(1.5, 1.8, across)))
+    const edge = float(1).sub(smoothstep(0.08, 0.27, abs(across.sub(3.85).add(wear))))
+    const mask = max(arrow, edge.mul(bend).mul(0.72)).mul(smoothstep(0.02, 0.24, bend))
+    dye(vec3(0.001, 0.43, 0.46), mask.mul(crust.mul(0.3).add(0.67)))
+  })
+
+  // Mark the speed gates in yellow and warn of moving obstacles in red.
+  // marked fades to zero outside the padded band, safely beyond the dye.
+  If(marked.greaterThan(0.9999).and(abs(s.sub(mark.y)).lessThan(16)), () => {
+    const x = abs(p.x.sub(mark.x))
+    const y = s.sub(mark.y).add(wear)
+    const w = mark.z
+    If(mark.w.lessThan(1.5), () => {
+      If(x.lessThan(w).and(y.lessThan(0.4)).and(y.greaterThan(-13)), () => {
+        const line = abs(mod(y.add(x.mul(0.65)).add(2), 4).sub(2))
+        const arrow = float(1).sub(smoothstep(0.58, 0.72, line)).mul(float(1).sub(smoothstep(w.sub(0.9), w.sub(0.6), x)))
+        const edge = smoothstep(w.sub(0.24), w.sub(0.15), x)
+        dye(vec3(1, 0.49, 0.004), max(arrow, edge.mul(0.45)).mul(fade))
+      })
+    }).Else(() => {
+      If(x.lessThan(w.add(3.6)), () => {
+        const d = select(mark.w.lessThan(2.5), abs(length(vec2(x, y)).sub(w)), abs(y))
+        dye(vec3(0.88, 0.044, 0.008), float(1).sub(smoothstep(0.1, 0.18, d)).mul(fade))
+      })
+    })
+  })
+
+  // Boards visible beneath the covered shortcut's ice.
+  const across = abs(p.x.sub(glades[1].z))
+  const along = s.sub(glades[1].w)
+  const cover = float(1).sub(smoothstep(4.8, 5.8, across)).mul(float(1).sub(smoothstep(11.9, 13, abs(along.sub(12)))))
+  If(cover.greaterThan(0), () => {
+    const seam = float(1).sub(smoothstep(0.015, footprint.add(0.052), abs(fract(along.mul(0.5).add(0.5)).sub(0.5))))
+    const grain = valueNoise(p.mul(vec2(0.61, 13)))
+    const plank = vec3(0.39, 0.212, 0.109).mul(grain.mul(0.23).add(crust.mul(0.23)).add(0.71).sub(seam.mul(0.64)))
+    dye(plank, cover.mul(smoothstep(3, 4, across).mul(0.29).add(0.5)))
+  })
+}
+
 // Keep the surface stationary in world space as strips change resolution.
 // Vertex colour carries ice, soft snow and bedrock coverage respectively.
 function snow(bed, tier, { sections, glades }) {
-  void bed
-  void tier
-  void sections
-  void glades
-  // Color attribute packs ice / soft snow / bedrock — not RGB albedo.
-  // Leave vertexColors off; colorNode samples the channels manually.
   const mat = new T.MeshLambertNodeMaterial()
   const point = varying(vec3(), 'snowPoint')
+  const raceMark = varying(vec4(), 'raceMark')
+  const marked = varying(float(), 'marked')
+  const sectionData = sections.map(({ x, s, width, kind }) =>
+    uniform(new T.Vector4(x, s, width, kind === 'gate' ? 1 : kind === 'spinner' ? 2 : 3)),
+  )
+  const forks = glades.map(({ startX, start, x, entry }) => uniform(new T.Vector4(startX, start, x, entry)))
+  const tracks = texture(bed.map)
+  const focus = bed.focus
+  const origin = uniform(bed.origin)
+  const { width, height } = bed.map.image
+  const spacing = vec2(1 / width, 1 / height)
+  const snowUV = (p) => p.mul(vec2(bed.sx, -bed.ss)).add(vec2(width / 2 + 0.5, 0.5)).mul(spacing)
+  const heightAt = (uv) => {
+    // Cut and lip blend at a groove wall. Fade the lip over the first 12 mm.
+    const groove = tracks.sample(uv).level(0).rg.mul(0.255)
+    return groove.g.mul(float(1).sub(smoothstep(0, 0.012, groove.r))).sub(groove.r)
+  }
+  const patchEdge = (p) => {
+    const q = vec2(p.x, p.y.negate()).sub(origin)
+    const edge = min(q, vec2(10, 14).sub(q))
+    return min(edge.x, edge.y)
+  }
+  const vColor = vertexColor()
   mat.positionNode = Fn(() => {
-    point.assign(positionLocal)
-    return positionLocal
+    const pos = positionLocal.toVar()
+    // The patch carries a negative rock channel. Leave its border seated on the strip.
+    If(vColor.b.lessThan(-0.5), () => {
+      const fade = smoothstep(0.24, 0.82, patchEdge(pos.xz)).mul(float(1).sub(vColor.r))
+      pos.y.addAssign(heightAt(snowUV(pos.xz)).mul(fade))
+    })
+    point.assign(pos)
+    // Padded bands keep all three vertices on the same section, even at distant LOD.
+    const mark = vec4(0).toVar()
+    for (const section of sectionData) {
+      If(abs(pos.z.add(section.y)).lessThan(24), () => {
+        mark.assign(section)
+      })
+    }
+    raceMark.assign(mark)
+    marked.assign(select(mark.w.greaterThan(0), 1, 0))
+    return pos
   })()
-  // Wind-ridge normals + sparkle/SSS accents; vertex colour = ice / soft / bedrock.
+  const trackWeight = (p) => float(1).sub(smoothstep(43, 62, abs(p.y.add(focus)))).mul(float(1).sub(vColor.r))
   mat.normalNode = Fn(() => {
     const p = point.xz
-    const vColor = vertexColor()
     const footprint = max(length(dFdx(p)), length(dFdy(p)))
     const micro = snowWindGradient(p, vColor.r, vColor.g, footprint)
-    const rock = smoothstep(0.25, 0.74, vColor.b)
-    // Soften microrelief on bare rock; keep ice striations.
-    const weight = float(1).sub(rock.mul(0.85))
-    return normalize(vec3(micro.x.negate().mul(weight), 1, micro.y.negate().mul(weight)))
+    const weight = float(1).sub(smoothstep(0.25, 0.74, vColor.b).mul(0.85))
+    const gradient = micro.xy.mul(weight).toVar()
+    const influence = trackWeight(p)
+    If(influence.greaterThan(0).and(abs(p.x).lessThan(67)), () => {
+      const uv = snowUV(p)
+      const dx = vec2(spacing.x, 0)
+      const ds = vec2(0, spacing.y)
+      const gx = heightAt(uv.add(dx)).sub(heightAt(uv.sub(dx))).mul(bed.sx / 2)
+      const gz = heightAt(uv.sub(ds)).sub(heightAt(uv.add(ds))).mul(bed.ss / 2)
+      gradient.addAssign(vec2(gx, gz).mul(influence))
+    })
+    return terrainNormalView(gradient.x, gradient.y)
   })()
   mat.colorNode = Fn(() => {
     const p = point.xz
-    const vColor = vertexColor()
     const broad = fb3(p.mul(vec2(0.19, 0.34)))
     const crustField = valueNoiseD(p.mul(vec2(1.7, 4.1)).add(broad))
     const crust = crustField.x
@@ -88,13 +198,24 @@ function snow(bed, tier, { sections, glades }) {
     const rock = smoothstep(0.25, 0.74, vColor.b.add(float(0.42).mul(broad.sub(0.5))))
     // Crevice AO on rock/snow transition.
     const crevice = smoothstep(0.15, 0.55, rock.mul(float(1).sub(ice))).mul(float(0.22).add(float(0.2).mul(grit)))
-    const albedo = mix(mix(snowCol, glass, ice), cliff, rock).mul(float(1).sub(crevice))
+    const albedo = mix(mix(snowCol, glass, ice), cliff, rock).mul(float(1).sub(crevice)).toVar()
+    // Remove the underlying strip only where the fine mesh can actually displace.
+    If(vColor.b.greaterThanEqual(0).and(patchEdge(p).greaterThan(0.22)), () => {
+      Discard()
+    })
+    paintCourse(albedo, p, raceMark, marked, forks, crust, grit, footprint)
+    const influence = trackWeight(p)
+    If(influence.greaterThan(0).and(abs(p.x).lessThan(67)), () => {
+      const level = heightAt(snowUV(p))
+      const cut = clamp(level.mul(-19), 0, 0.81).mul(influence)
+      albedo.assign(mix(albedo, vec3(0.19, 0.36, 0.6), cut))
+      albedo.mulAssign(float(1).add(clamp(level.mul(5.6), 0, 0.2).mul(influence)))
+    })
     const micro = snowWindGradient(p, vColor.r, vColor.g, footprint)
     return albedo.mul(shade).mul(mix(float(1), micro.z, float(1).sub(rock)))
   })()
   mat.emissiveNode = Fn(() => {
     const p = point.xz
-    const vColor = vertexColor()
     const footprint = max(length(dFdx(p)), length(dFdy(p)))
     const fine = float(1).sub(smoothstep(0.006, 0.024, footprint))
     const broad = fb3(p.mul(vec2(0.19, 0.34)))
@@ -102,10 +223,10 @@ function snow(bed, tier, { sections, glades }) {
     // Match colorNode ice mask (broad noise) so glaze lands on the same patches.
     const ice = smoothstep(0.14, 0.81, vColor.r.add(float(0.25).mul(broad.sub(0.5))))
     const V = normalize(cameraPosition.sub(point))
-    const N = normalize(mix(normalize(cross(dFdx(point), dFdy(point))), normalWorld, 0.95))
+    const N = normalWorld
     const sunDir = normalize(vec3(-0.84, 0.48, -0.62))
     const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, sunDir)))
-    const glitter = snowGlitter(p, V, sunlit, float(0), fine, float(2)).mul(float(1).sub(rock))
+    const glitter = snowGlitter(p, V, sunlit, float(0), fine, float(tier ? 2 : 0)).mul(float(1).sub(rock))
     const bankLight = snowBankLight(p, vColor.r, vColor.g, footprint)
     const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.4)
     const rim = vec3(0.55, 0.72, 0.92).mul(grazing).mul(0.12).mul(float(1).sub(rock))
@@ -172,7 +293,7 @@ function shoreline(xs, end, positions, docks) {
   return mesh
 }
 
-function slopes(root, course, mobile, tier) {
+export function slopes(root, course, mobile, tier) {
   const strips = []
   // Extend the ridges into broad coastal shoulders beyond the playable area.
   function elevation(x, s) {
@@ -240,7 +361,7 @@ function slopes(root, course, mobile, tier) {
   function addBed() {
     const bed = snowBed(course)
     bed.material = snow(bed, tier, course)
-    bed.patch = closeSnow(root, bed.material, geo, cols, start, mobile)
+    bed.patch = closeSnow(root, bed.material, geo, cols, start, mobile, bed.origin)
     beds.push(bed)
     return bed
   }
@@ -336,8 +457,6 @@ export function createWorld(scene, course, renderer, tier) {
   // Water is rendered separately to meet the ski jump and receive splashes.
   backdrop.position.set(0, 394, -1000)
   backdrop.children.find((mesh) => mesh.material?.mirrored || mesh.material?.uniforms?.mirrored).visible = false
-  // Fill only the pixels still visible beyond terrain, riders and water.
-  backdrop.children.find((mesh) => mesh.geometry.type === 'SphereGeometry').renderOrder = 6
   const terrain = slopes(root, course, mobile, tier)
   const props = populate(root, course, mobile, terrain.elevation, uniforms.toySky)
   const picnic = new T.Group()

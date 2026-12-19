@@ -1,5 +1,5 @@
 /**
- * Sky dome is depthless-capture only (composited where viewZ≈0).
+ * The lens composites the sky where viewZ≈0. Its direct path draws the dome first.
  * Coast/summit/fjord stay in the main depth-bearing scene; Metal depthStencil
  * format is guaranteed by patchMetalDepthStencilFormat (LOM-29).
  */
@@ -34,6 +34,12 @@ function isSkyDomeMesh(object) {
   return object?.isMesh && isSkyDomeAtmosphereMaterial(object.material)
 }
 
+// Groups and lights must stay in the scene. Points, lines and sprites are
+// independent drawables in Three, so an isMesh check alone leaks FX into sky.
+export function isSceneDrawable(object) {
+  return Boolean(object?.isMesh || object?.isPoints || object?.isLine || object?.isSprite)
+}
+
 /** @param {import('three').Object3D} scene */
 export function forEachSkyDomeMesh(scene, fn) {
   if (!scene?.traverse) return
@@ -64,7 +70,7 @@ export function beginDepthlessSkyCapture(scene) {
   const skyMeshes = []
   if (!scene?.traverse) return { hiddenOthers, skyMeshes }
   scene.traverse((object) => {
-    if (!object?.isMesh) return
+    if (!isSceneDrawable(object)) return
     if (isSkyDomeMesh(object)) {
       skyMeshes.push(object)
       object.visible = true
@@ -167,7 +173,6 @@ export function makeAtmospherePass() {
         map.value = target.texture
       } finally {
         endDepthlessSkyCapture(token)
-        hideSkyDomeAtmosphere(scene)
         renderer.setRenderTarget(prev)
       }
     },
@@ -178,10 +183,13 @@ export function makeAtmospherePass() {
     blit(renderer, opts = {}) {
       const clear = opts.clear !== false
       const prev = renderer.autoClear
-      renderer.autoClear = clear
-      map.value = target.texture
-      quad.render(renderer)
-      renderer.autoClear = prev
+      try {
+        renderer.autoClear = clear
+        map.value = target.texture
+        quad.render(renderer)
+      } finally {
+        renderer.autoClear = prev
+      }
     },
     /**
      * Pond has no lens punch. After the sky shoulder, the blit draws a cream

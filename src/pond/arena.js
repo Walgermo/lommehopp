@@ -5,6 +5,8 @@ import {
   vec2,
   vec3,
   positionLocal,
+  vec4,
+  referenceAttribute,
   mix,
   abs as tslAbs,
   mod,
@@ -435,10 +437,12 @@ function crowd(add, box, low) {
   const cheer = uniform(new T.Vector2())
   // Spectators jump in a travelling wave as the skier passes.
   cloth.positionNode = Fn(() => {
-    // Instancing matrix access is limited in TSL — keep pose static for WebGPU;
-    // cheer uniform retained for API compatibility with update().
-    void cheer
-    return positionLocal
+    const origin = referenceAttribute('instanceMatrix', 'mat4').mul(vec4(0, 0, 0, 1))
+    const wave = float(1).sub(tslSmoothstep(0, 18, tslAbs(origin.z.add(cheer.y))))
+    const phase = cheer.x.mul(8.4).add(floor(tslAbs(origin.x)).mul(3.7)).add(origin.z.mul(0.32))
+    const rise = wave.mul(0.16).mul(tslMax(0, tslSin(phase)))
+    // Instancing already rotated the sleeves, so lift every part vertically.
+    return positionLocal.add(vec3(0, rise, 0))
   })()
   function fan(side, dist, y, s) {
     const x = side * (dist + rnd() * 0.21),
@@ -626,7 +630,7 @@ export function createArena(scene, { mobile, tier, reduced, sky }) {
   function update(r, t) {
     if (reduced?.matches) t = 0
     wind.value = t
-    cheer.value.set(t, r.s)
+    cheer.value.set(t, reduced?.matches ? 0 : r.s)
     flags(r.s, t)
     float(r, t)
   }

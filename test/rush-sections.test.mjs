@@ -224,7 +224,10 @@ test('The rail emits a bounded spark trail only under load and never carves snow
     snow.update([skier], [], time, skier)
     assert.equal(sparks.visible, time === 0.15)
   }
-  assert.ok(sparks.geometry.drawRange.count > 24 && sparks.geometry.drawRange.count <= 48)
+  assert.ok(sparks.geometry.instanceCount > 24 && sparks.geometry.instanceCount <= 48)
+  assert.ok(sparks.geometry.attributes.flare.isInstancedBufferAttribute)
+  assert.ok(sparks.geometry.attributes.particleCenter.isInstancedBufferAttribute)
+  assert.equal(sparks.geometry.attributes.uv.count, 4)
   const off = { ...r, grind: null }
   snow.update([off], [], 0.46, off)
   assert.equal(sparks.visible, false)

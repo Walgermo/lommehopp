@@ -2,7 +2,6 @@ import * as T from 'three/webgpu'
 import {
   Fn,
   float,
-  vec2,
   vec3,
   vec4,
   uniform,
@@ -16,60 +15,52 @@ import {
   dot,
   smoothstep,
   clamp,
-  positionLocal,
+  cameraProjectionMatrix,
 } from 'three/tsl'
 import { snowField } from './sluff-sound.js'
 import { simulateSlide } from './sluff.js'
 import { clamp as clampNum } from './physics.js'
-import { softPointDisc } from './gpu/point-soft.js'
+import { billboardGeometry, billboardVertex, particleCenter, particleUV } from './gpu/billboards.js'
 const { sin: msin, abs, max: mmax } = Math
 function hash(i) {
   const v = msin(i * 13.178) * 41732.4
   return v - Math.floor(v)
 }
-export function powderClouds(scene, terrain, sky, { softPoints = false } = {}) {
-  const capacity = 450,
-    geo = new T.BufferGeometry()
-  const pos = new T.BufferAttribute(new Float32Array(capacity * 3), 3)
-  const shape = new T.BufferAttribute(new Float32Array(capacity * 3), 3)
-  geo.setAttribute('position', pos)
-  geo.setAttribute('shape', shape)
-
+export function powderClouds(scene, terrain, sky) {
+  const capacity = 450
+  const pos = new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(T.DynamicDrawUsage)
+  const shape = new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(T.DynamicDrawUsage)
+  const geo = billboardGeometry({ particleCenter: pos, shape })
   const night = sky.night
   const weather = sky.weather
   const pixels = uniform(1)
   const shapeAttr = attribute('shape', 'vec3')
   const v = varying(vec3(), 'driftV')
 
-  const mat = new T.PointsNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    sizeAttenuation: true,
-  })
-  mat.positionNode = Fn(() => {
-    const p = modelViewMatrix.mul(vec4(positionLocal, 1))
+  const mat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
+  mat.vertexNode = Fn(() => {
+    const depth = modelViewMatrix.mul(vec4(particleCenter, 1)).z.negate()
     v.assign(
       vec3(
-        shapeAttr.y.mul(smoothstep(0.24, 1.8, p.z.negate())).mul(float(1).sub(smoothstep(35, 78, p.z.negate()))),
+        shapeAttr.y.mul(smoothstep(0.24, 1.8, depth)).mul(float(1).sub(smoothstep(35, 78, depth))),
         shapeAttr.z,
-        p.z.negate(),
+        depth,
       ),
     )
-    return positionLocal
-  })()
-  mat.sizeNode = Fn(() => {
-    const p = modelViewMatrix.mul(vec4(positionLocal, 1))
-    return clamp(pixels.mul(shapeAttr.x).mul(40).div(max(0.1, p.z.negate())), 1, 320)
+    const diameter = pixels.mul(cameraProjectionMatrix[1].y).mul(shapeAttr.x).div(max(0.1, depth))
+    return billboardVertex(particleCenter, clamp(diameter, 1, 320))
   })()
   mat.colorNode = Fn(() =>
     mix(vec3(0.78, 0.88, 1), vec3(0.09, 0.16, 0.34), max(night, weather.y.negate().mul(0.56))),
   )()
   mat.opacityNode = Fn(() => {
-    const alpha = v.x.mul(0.55)
-    return softPoints ? alpha.mul(softPointDisc()) : alpha
+    const p = particleUV().mul(2).sub(1)
+    const q = p.add(sin(p.yx.mul(7).add(v.y)).mul(0.081)).add(cos(p.mul(14).add(v.y.mul(5))).mul(0.042))
+    const a = max(0, float(1).sub(dot(q, q)))
+    return a.mul(a).mul(v.x)
   })()
 
-  const cloud = new T.Points(geo, mat)
+  const cloud = new T.Mesh(geo, mat)
   cloud.frustumCulled = false
   scene.add(cloud)
   const grains = new T.InstancedMesh(
@@ -159,8 +150,8 @@ export function powderClouds(scene, terrain, sky, { softPoints = false } = {}) {
       grains.instanceMatrix.needsUpdate = true
     } else sim = null
     pixels.value = height
-    geo.setDrawRange(0, n)
-    shape.needsUpdate = pos.needsUpdate = true
+    geo.instanceCount = n
+    shape.needsUpdate = pos.needsUpdate = n > 0
     return mixField
   }
 }

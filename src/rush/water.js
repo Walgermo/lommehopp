@@ -49,6 +49,7 @@ import {
   Discard,
   inversesqrt,
 } from 'three/tsl'
+import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
 import { drift, spectrum, strength } from './waves.js'
 import { fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
@@ -311,6 +312,9 @@ function buildSeaMaterial(u) {
           .add(0.5)
           .add(vec2(slope.x, slope.y.mul(1.7)).mul(0.18))
           .add(vec2(0, wp.y.mul(0.025)))
+          // TSL uses top-left render-target UVs on both backends. Flip the
+          // distorted projection or the bank reflection samples the empty half.
+          .flipY()
           .toVar()
         const edge = min(mUV, float(1).sub(mUV))
         const visible = smoothstep(0, 0.055, min(edge.x, edge.y)).mul(float(1).sub(smoothstep(42, 110, dist)))
@@ -430,7 +434,6 @@ function crownPool(u) {
 }
 
 function sprayPool(u) {
-  const geometry = new T.BufferGeometry()
   const velocities = [],
     slots = [],
     delays = []
@@ -451,22 +454,25 @@ function sprayPool(u) {
     slots.push(Math.floor(i / drops))
     delays.push(random() * 0.25)
   }
-  geometry.setAttribute('position', new T.Float32BufferAttribute(velocities, 3))
-  geometry.setAttribute('slot', new T.Float32BufferAttribute(slots, 1))
-  geometry.setAttribute('delay', new T.Float32BufferAttribute(delays, 1))
+  const geometry = billboardGeometry({
+    particleCenter: new T.InstancedBufferAttribute(new Float32Array(velocities), 3),
+    slot: new T.InstancedBufferAttribute(new Float32Array(slots), 1),
+    delay: new T.InstancedBufferAttribute(new Float32Array(delays), 1),
+  })
 
   const slotAttr = attribute('slot', 'float')
   const delayAttr = attribute('delay', 'float')
   const opacityV = varying(float(), 'sprayOp')
   const bubbleV = varying(float(), 'sprayBubble')
 
-  const mat = new T.PointsNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    sizeAttenuation: true,
-  })
-
-  mat.positionNode = Fn(() => {
+  const streakV = varying(vec2(), 'sprayStreak')
+  const mat = new T.NodeMaterial()
+  mat.transparent = true
+  mat.depthWrite = false
+  mat.fog = false
+  mat.vertexNode = Fn(() => {
+    // Each instance stores its launch velocity in particleCenter.
+    const velocity = particleCenter
     const hit = vec4(0).toVar()
     const surgeAmt = float(0).toVar()
     for (let i = 0; i < maxRiders; i++) {
@@ -478,11 +484,11 @@ function sprayPool(u) {
     const age = hit.z.sub(delayAttr)
     const lift = surgeAmt.mul(smoothstep(0.04, 0.21, delayAttr))
     hit.w.mulAssign(float(1).add(lift))
-    const bubble = step(positionLocal.y, 0)
+    const bubble = step(velocity.y, 0)
     bubbleV.assign(bubble)
-    const vy = positionLocal.y.mul(sqrt(hit.w))
+    const vy = velocity.y.mul(sqrt(hit.w))
     const speed = exp(max(0, age).mul(-0.73))
-    const offset = positionLocal.xz.mul(float(0.17).add(hit.w.mul(float(1).sub(speed)).div(0.73))).toVar()
+    const offset = velocity.xz.mul(float(0.17).add(hit.w.mul(float(1).sub(speed)).div(0.73))).toVar()
     const y = age.mul(vy.sub(float(4.905).mul(age))).toVar()
     If(bubble.greaterThan(0.5), () => {
       offset.mulAssign(float(0.26).add(float(0.43).mul(age)))
@@ -491,24 +497,35 @@ function sprayPool(u) {
     })
     const alive = step(0, age).mul(step(0, y.mul(float(1).sub(float(2).mul(bubble)))))
     opacityV.assign(alive.mul(float(1).sub(smoothstep(1.1, 2.1, age))))
-    return vec3(hit.x.add(offset.x), y, hit.y.add(offset.y))
-  })()
-
-  mat.sizeNode = Fn(() => {
-    const size = float(0.006).add(float(0.033).mul(pow(fract(delayAttr.mul(85)), 2)))
-    const mv = modelViewMatrix.mul(vec4(positionLocal, 1))
+    const center = vec3(hit.x.add(offset.x), y, hit.y.add(offset.y))
+    const mv = modelViewMatrix.mul(vec4(center, 1))
     const depth = max(0.18, mv.z.negate())
-    // gap: streak elongation vs camera shutter — approximate with diameter only
-    return clamp(size.add(0.02).mul(u.pixels).div(depth), 1, 48)
+    // Project the velocity of the moving droplet over half a frame.
+    const drag = hit.w.mul(speed)
+    const v = mat3(modelViewMatrix).mul(vec3(velocity.x.mul(drag), vy.sub(age.mul(9.81)), velocity.z.mul(drag)))
+    const motion = v.xy.add(mv.xy.mul(v.z).div(depth)).mul(vec2(1, -1)).mul(float(1).sub(bubble)).div(120)
+    const size = float(0.006).add(float(0.033).mul(pow(fract(delayAttr.mul(85)), 2)))
+    const span = min(length(motion), 0.094)
+    streakV.assign(motion.div(max(0.00001, length(motion))).mul(span.div(size.add(span))))
+    const diameter = clamp(size.add(span).mul(u.pixels).div(depth), 1, 48)
+    return billboardVertex(center, diameter.mul(alive))
+  })()
+  mat.fragmentNode = Fn(() => {
+    const uv = particleUV().mul(2).sub(1)
+    const extent = length(streakV)
+    const along = clamp(dot(uv, streakV).div(max(0.00001, extent.mul(extent))), -1, 1)
+    const q = uv.sub(streakV.mul(along)).div(max(0.06, float(1).sub(extent)))
+    const d = dot(q, q)
+    const rim = smoothstep(0.15, 0.75, d)
+    const highlight = float(1).sub(smoothstep(0, 0.13, dot(q.add(0.4), q.add(0.4))))
+    const color = mix(vec3(0.31, 0.72, 0.89), vec3(0.92, 0.98, 1), rim.mul(0.4).add(0.6))
+    const alpha = float(0.94).sub(extent.mul(0.34)).mul(opacityV)
+      .mul(float(1).sub(smoothstep(0.46, 1, d)))
+      .mul(mix(float(1), highlight.add(rim).add(0.23), bubbleV))
+    return vec4(color.add(highlight), min(1, alpha))
   })()
 
-  mat.colorNode = Fn(() => mix(vec3(0.31, 0.72, 0.89), vec3(0.92, 0.98, 1), 0.8))()
-  mat.opacityNode = Fn(() => {
-    // gap: gl_PointCoord rim/highlight shaping needs Sprite path on WebGPU
-    return opacityV.mul(float(0.94).sub(bubbleV.mul(0.4)))
-  })()
-
-  const spray = new T.Points(geometry, mat)
+  const spray = new T.Mesh(geometry, mat)
   spray.frustumCulled = false
   const size = new T.Vector2()
   spray.onBeforeRender = (renderer, scene, camera) => {
@@ -676,8 +693,8 @@ export function createWater(scene, course, daylight, tier = 1) {
       }
       u.skimCount.value = skimming
       u.count.value = n
-      spray.geometry.setDrawRange(0, n * drops)
-      spray.visible = n > 0
+      spray.geometry.instanceCount = n * drops
+      spray.visible = n > 0 && u._impacts.some((hit, i) => i < n && hit.z < 2.35)
       crowns.count = n
       crowns.visible = n > 0 && u._impacts.some((hit, i) => i < n && hit.z < 0.69)
     },
