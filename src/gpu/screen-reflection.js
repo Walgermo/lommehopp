@@ -74,10 +74,17 @@ export function screenReflectionSample({
   reach = 48,
   ceiling = 80,
   steps = 22,
+  flipY = false,
 }) {
   return Fn(() => {
     const c0 = viewProj.mul(vec4(origin, 1))
     const cd = viewProj.mul(vec4(direction, 0))
+    // WebGPU colour targets use v=0 at the top. NDC y=+1 is the top of the film.
+    const sampleUV = (clip) => {
+      const ndc = clip.xy.div(clip.w)
+      const v = flipY ? float(0.5).sub(ndc.y.mul(0.5)) : ndc.y.mul(0.5).add(0.5)
+      return vec2(ndc.x.mul(0.5).add(0.5), v)
+    }
     const t = float(first).mul(float(1).add(noise)).toVar()
     const grow = max(float(1.26), pow(max(float(reach).div(max(t, 0.02)), 1), float(1).div(steps)))
     const last = float(0).toVar()
@@ -99,7 +106,7 @@ export function screenReflectionSample({
         done.assign(true)
         Break()
       })
-      const at = c.xy.div(c.w).mul(0.5).add(0.5).toVar()
+      const at = sampleUV(c).toVar()
       If(any(lessThan(at, vec2(0))).or(any(greaterThanEqual(at, vec2(1)))), () => {
         done.assign(true)
         Break()
@@ -120,7 +127,7 @@ export function screenReflectionSample({
             Loop({ start: int(0), end: int(5), type: 'int', condition: '<' }, () => {
               const m = a.add(b).mul(0.5)
               const cm = c0.add(cd.mul(m))
-              const am = cm.xy.div(cm.w).mul(0.5).add(0.5)
+              const am = sampleUV(cm)
               const md = depth.sample(am).x
               If(cm.w.greaterThan(md), () => {
                 b.assign(m)
@@ -129,7 +136,7 @@ export function screenReflectionSample({
               })
             })
             const ch = c0.add(cd.mul(b))
-            const ah = ch.xy.div(ch.w).mul(0.5).add(0.5)
+            const ah = sampleUV(ch)
             const behind = ch.w.sub(depth.sample(ah).x)
             const thickness = float(0.1).add(ch.w.mul(0.02)).add(abs(cd.w).mul(b.sub(a)).mul(2))
             If(

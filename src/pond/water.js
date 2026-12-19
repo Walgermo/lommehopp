@@ -27,7 +27,6 @@ import {
   smoothstep,
   exp,
   sin,
-  cos,
   atan,
   clamp,
   select,
@@ -181,20 +180,24 @@ function detailMap() {
   map.generateMipmaps = true
   map.minFilter = T.LinearMipmapLinearFilter
   map.magFilter = T.LinearFilter
-  // Grazing lobby/approach cameras otherwise mip the ripple field into a flat sheet.
-  map.anisotropy = 8
+  map.anisotropy = 4
   map.needsUpdate = true
   return map
+}
+
+/** Still pond until the ski hits. After entry, wake is the only surface motion. */
+export function pondWaterCalm(run) {
+  return run?.entryAt ? 0 : 1
 }
 
 /**
  * Compile-time reflection specialization for pond water.
  * Caps variants at two live graphs (no combinatorial explosion):
- * - `ssr` — kvalitet/ultra default: opaque capture + screen-space march
+ * - `ssr` — kvalitet/ultra default: opaque capture + screen-space march,
+ *   plus a planar fill so still start water can mirror the course
  * - `sky` — ytelse / `?mirror=off`: baked peaks + buoy paint only (no SSR Loop, no planar)
  *
- * Planar sampling used to share the SSR material behind a uniform branch; that
- * left the 22-step march compiled into ytelse. Split at material build instead.
+ * Ytelse stays on the sky graph so the 22-step march is not compiled there.
  */
 export function pondWaterReflectionMode(tier = 1) {
   return screenReflectionEnabled(tier) ? 'ssr' : 'sky'
@@ -204,7 +207,7 @@ export function pondWaterReflectionMode(tier = 1) {
  * @param {object} uniforms
  * @param {{ reflection?: 'ssr' | 'sky' | 'planar' }} [options]
  */
-export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
+export function buildWaterMaterial(uniforms, { reflection = 'ssr', flipScreenY = false } = {}) {
   // uniforms.field/detail/peaks/reflected are already TSL texture() nodes.
   const fieldMap = uniforms.field
   const detailTex = uniforms.detail
@@ -214,7 +217,6 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
 
   const pointV = varying(vec3(), 'waterPoint')
   const fieldUVV = varying(vec2(), 'waterFieldUV')
-  const swellV = varying(vec2(), 'waterSwell')
 
   const material = new T.NodeMaterial()
   material.name = 'pondWater'
@@ -226,38 +228,26 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const point = positionLocal.toVar()
     const fieldUV = uv().mul(uniforms.size.sub(1)).add(0.5).div(uniforms.size)
     const h = fieldMap.sample(fieldUV).r.mul(255).sub(128).div(320)
-    const a = vec2(1.24, 2.13),
-      b = vec2(-2.63, 1.17)
-    const p = dot(a, point.xz).sub(uniforms.time.mul(2.7))
-    const q = dot(b, point.xz).sub(uniforms.time.mul(3.5))
-    const swell = a.mul(0.024).mul(cos(p)).add(b.mul(0.017).mul(cos(q)))
-    point.y.assign(h.add(float(0.058).mul(sin(p)).add(float(0.039).mul(sin(q))).mul(smoothstep(0, 0.006, min(uv().y, float(1).sub(uv().y))))))
+    // Still sheet until contact. Wake height is the only displacement.
+    point.y.assign(h)
     vertexStage(pointV.assign(point))
     vertexStage(fieldUVV.assign(fieldUV))
-    vertexStage(swellV.assign(swell))
     return point
   })()
 
   material.fragmentNode = Fn(() => {
     const point = pointV
     const fieldUV = fieldUVV
-    const swell = swellV
     const p = point.xz
     const eye = cameraPosition.sub(point)
     const distanceToEye = tslLength(eye)
     const view = eye.div(distanceToEye)
     const wake = fieldMap.sample(fieldUV)
-    const slope = wake.gb.mul(255).sub(128).div(170).toVar()
-    const wind = vec2(-0.062, 0.037).mul(uniforms.time)
-    // Negative bias keeps ripple/caustic structure on the far start-camera pool.
-    const ripples = Fn(([tUV]) => detailTex.sample(tUV).bias(float(-1.35)).rg.sub(0.5))
-    const web = Fn(([tUV]) => float(1).sub(smoothstep(0, 0.2, detailTex.sample(tUV).bias(float(-1.1)).b)))
-    const crossed = vec2(p.y.mul(0.86).add(p.x.mul(0.34)), p.x.mul(0.86).sub(p.y.mul(0.34)))
-    const wave = ripples(p.mul(vec2(0.23, 0.2)).add(wind.mul(0.55)))
-    const chop = ripples(crossed.mul(vec2(0.48, 0.43)).sub(wind.mul(1.18)).add(wave.mul(0.09)))
-    const fine = ripples(p.mul(vec2(1.14, 1.06)).add(wind.mul(1.68)).add(chop.mul(0.06)))
-    const rough = wave.mul(0.4).add(chop.mul(0.3)).add(fine.mul(0.19))
-
+    const calm = uniforms.calm
+    const disturbed = float(1).sub(calm)
+    // Wake slope only after the ski hits. A repeating ripple field reads as a
+    // stamped pattern and breaks the start-camera mirror.
+    const slope = wake.gb.mul(255).sub(128).div(170).mul(disturbed).toVar()
     const d = float(1e5).toVar()
     const buoy = vec2(1).toVar()
     // Nearest gate — unroll GATES.length in JS for TSL.
@@ -272,11 +262,10 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       buoy.assign(select(closer, delta, buoy))
     }
     d.assign(sqrt(d))
-    const radius = d.add(wave.x.mul(0.047))
+    const radius = d
     const ring = sin(radius.mul(17).sub(uniforms.time.mul(5.7)))
-    const ripple = float(1).sub(smoothstep(0.48, 1.68, radius))
+    const ripple = float(1).sub(smoothstep(0.48, 1.68, radius)).mul(disturbed)
     slope.addAssign(buoy.div(max(0.25, d)).mul(ring.mul(ripple).mul(0.054)))
-    slope.addAssign(swell.mul(1.45).add(rough.mul(float(1.35).add(wake.a.mul(1.35)))))
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
     const facing = clamp(dot(normal, view), 0, 1)
     const ray = reflect(view.negate(), normal)
@@ -287,14 +276,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const edge = max(0, min(bank, lip))
     const depth = float(0.67).add(float(1.95).mul(smoothstep(0, 5, min(lip, bank.mul(1.75)))))
     const floorXZ = p.add(transmitted.xz.mul(depth.div(max(0.45, transmitted.y.negate()))))
-    const jitter = ripples(floorXZ.mul(0.097).add(wind.mul(0.45)))
-    const caustic = floorXZ.mul(0.102).add(jitter.mul(0.084))
-    const light = web(caustic.add(wind.mul(0.27))).add(web(caustic.yx.mul(1.22).sub(wind.mul(0.38))).mul(0.74))
-    const pebbles = detailTex.sample(floorXZ.mul(0.251)).bias(float(-0.85)).a
+    const pebbles = detailTex.sample(floorXZ.mul(0.251)).a
     const pools = detailTex.sample(floorXZ.mul(0.024)).a
-    const bed = mix(vec3(0.24, 0.5, 0.48), vec3(0.8, 0.93, 0.78), pebbles)
-      .mul(float(0.46).add(pools.mul(0.86)))
-      .add(vec3(0.96, 0.93, 0.7).mul(light).mul(light).mul(1.42))
+    // Quiet bed. Animated caustic webs stamp the same pattern over the pool.
+    const bed = mix(vec3(0.18, 0.42, 0.44), vec3(0.52, 0.7, 0.62), pebbles)
+      .mul(float(0.42).add(pools.mul(0.38)))
       .toVar()
     const path = depth.mul(float(0.83).add(float(1).div(max(0.45, transmitted.y.negate()))))
     // Beer–Lambert RGB extinction along the refracted path (shader-skills water.glsl).
@@ -344,7 +330,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
         const shoreMask = float(1).sub(smoothstep(float(0.06), float(0.52), edge))
         If(shoreMask.greaterThan(0.02), () => {
           const clip = uniforms.ssrViewProj.mul(vec4(point, 1))
-          const screenAt = clip.xy.div(max(0.05, clip.w)).mul(0.5).add(0.5)
+          const screenNdc = clip.xy.div(max(0.05, clip.w))
+          const screenAt = vec2(
+            screenNdc.x.mul(0.5).add(0.5),
+            flipScreenY ? float(0.5).sub(screenNdc.y.mul(0.5)) : screenNdc.y.mul(0.5).add(0.5),
+          )
           If(all(greaterThan(screenAt, vec2(0))).and(all(lessThan(screenAt, vec2(1)))), () => {
             const opaqueDist = uniforms.ssrDepth.sample(screenAt).x
             If(opaqueDist.greaterThan(0.001), () => {
@@ -367,61 +357,80 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
           reach: 56,
           ceiling: 90,
           steps: 22,
+          flipY: flipScreenY,
         })
         reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight).mul(occlude)))
       })
-    } else if (mode === 'planar') {
+    }
+    // Still pond: planar capture mirrors houses, flags, ridges, and buoys.
+    // SSR alone misses on the flat start sheet and leaves a pale wash.
+    const mirrorClip = uniforms.projection.mul(vec4(p.x, 0, p.y, 1))
+    const mirrorNdc = mirrorClip.xy.div(max(0.05, mirrorClip.w))
+    // WebGPU stores the planar target with v=0 at the top. The true-mirror
+    // capture keeps sky, mountains, and the course in the lower half, so the
+    // pond sample flips V. Unflipped UVs land on the clipped black half and
+    // the near sheet goes dark.
+    const mirrorV = flipScreenY
+      ? float(0.5).sub(mirrorNdc.y.mul(0.5))
+      : float(0.5).add(mirrorNdc.y.mul(0.5))
+    const wobbleY = slope.y.mul(0.21).add(point.y.mul(0.045))
+    const mUV = vec2(float(0.5).add(mirrorNdc.x.mul(0.5)), mirrorV)
+      .add(
+        clamp(
+          vec2(slope.x.mul(0.044), flipScreenY ? wobbleY.negate() : wobbleY),
+          vec2(-0.08),
+          vec2(0.08),
+        ),
+      )
+      .toVar()
+    if (mode === 'ssr' || mode === 'planar') {
       If(uniforms.weight.greaterThan(0), () => {
-        const mirror = uniforms.projection.mul(vec4(p.x, 0, p.y, 1))
-        const mUV = float(0.5)
-          .add(mirror.xy.mul(0.5).div(max(0.05, mirror.w)))
-          .add(clamp(vec2(slope.x.mul(0.044), slope.y.mul(0.21).add(point.y.mul(0.045))), vec2(-0.08), vec2(0.08)))
-          .toVar()
         const margin = min(mUV, float(1).sub(mUV))
         const visible = smoothstep(0, 0.046, min(margin.x, margin.y))
-        reflection.assign(mix(reflection, reflectedMap.sample(mUV).rgb, visible.mul(uniforms.weight)))
+        const planarMix = visible.mul(uniforms.weight).mul(mode === 'ssr' ? mix(float(0.42), float(1), calm) : float(1))
+        reflection.assign(mix(reflection, reflectedMap.sample(mUV).rgb, planarMix))
       })
     }
 
     // Exact air↔water Fresnel (shader-skills water.glsl) — replaces Schlick power fit.
     const fresnel = fresnelDielectric(facing, ETA_AIR, ETA_WATER)
-    // Start cameras look down a long pool; keep more body/caustics there without
-    // dulling the closer mid-run reflection.
-    const farPool = smoothstep(16, 52, distanceToEye)
-    const col = mix(water, reflection, fresnel.mul(mix(float(1), float(0.64), farPool))).toVar()
-    // GGX sun glitter from local slope roughness (shader-skills shading.glsl).
+    // Still water is a mirror: sky, mountains, and course. Body colour stays
+    // in the steep near view; grazing lobby/approach keep the reflection.
+    const mirrorMix = mix(fresnel, max(fresnel, float(1)), calm)
+    const col = mix(water, reflection, mirrorMix).toVar()
     const sunPath = normalize(uniforms.sun.mul(vec3(1, 0.62, 1)))
-    const slopeRough = clamp(tslLength(rough).mul(2.4).add(0.08), 0.06, 0.42)
+    const slopeRough = mix(float(0.035), float(0.16), disturbed)
     const sunSpec = specularGGX(normal, view, sunPath, slopeRough, float(0.02))
-    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(2.35)))
+    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(mix(float(0.42), float(1.35), disturbed)).mul(disturbed)))
     col.addAssign(vec3(0.03, 0.14, 0.13).mul(max(0, point.y.mul(7.2))))
     col.assign(mix(col, col.mul(vec3(0.78, 0.9, 0.96)), max(0, point.y.negate().mul(5.4))))
 
-    const shore = float(1).sub(smoothstep(0, float(0.38).add(wave.x.mul(0.28)), edge))
+    const shore = float(1).sub(smoothstep(0, 0.38, edge))
     const density = wake.a
       .mul(1.18)
-      .add(shore.mul(0.52))
+      .mul(disturbed)
+      .add(shore.mul(0.22).mul(disturbed))
       .add(ripple.mul(float(0.1).add(float(0.42).mul(float(1).sub(smoothstep(0.48, 0.62, radius))))))
       .toVar()
-    const drift = p.mul(0.37).add(wave.mul(0.06)).add(chop.mul(0.019)).add(wind.mul(0.24))
-    const holes = detailTex.sample(drift).b
-    const bubbles = detailTex.sample(drift.mul(2.64).add(wind.mul(0.47))).b
     const crest = max(point.y, 0).mul(4.4)
     density.addAssign(crest.add(max(0, ring).mul(ripple).mul(0.28)))
-    const froth = smoothstep(
-      0.08,
-      0.36,
-      density.sub(holes.mul(0.55)).sub(bubbles.mul(0.38)).add(fine.x.mul(0.42)).add(chop.y.mul(0.28)),
-    )
-    col.assign(mix(col, vec3(0.82, 0.94, 1).mul(float(0.93).add(fine.y.mul(0.32)).sub(bubbles.mul(0.2))), froth))
-    col.assign(mix(col, vec3(0.34, 0.56, 0.7), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000011)))))
+    const froth = smoothstep(0.08, 0.36, density)
+    col.assign(mix(col, vec3(0.82, 0.94, 1), froth))
+    const haze = float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000011)))
+    col.assign(mix(col, vec3(0.34, 0.56, 0.7), haze.mul(disturbed.mul(0.65).add(0.04))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
     // Fade shore alpha to true zero over the snow bed so no gray plane lip remains
     // (Mac 2be634b: 0.12 floor + overhang still read as a hard clip / gray border).
-    const shoreFade = smoothstep(float(-0.2), float(0.65), edge)
+    const shoreFade = mix(
+      smoothstep(float(-0.2), float(0.65), edge),
+      smoothstep(float(-0.08), float(0.22), edge),
+      calm,
+    )
     // Rider and gates redraw after water, so the sheet can stay translucent
     // enough to read as water without ghosting the skier. Crash still opens a skim hole.
-    const body = mix(float(0.88).sub(clear.mul(0.34)), float(1), max(fresnel.mul(0.72), froth))
+    const wetBody = mix(float(0.88).sub(clear.mul(0.34)), float(1), max(fresnel.mul(0.72), froth))
+    const restBody = mix(float(0.96), float(1), max(mirrorMix, froth))
+    const body = mix(wetBody, restBody, calm)
     const alpha = body.mul(shoreFade).mul(occlude)
     If(alpha.lessThan(0.02), () => {
       Discard()
@@ -450,14 +459,16 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
       spray ??= scene.getObjectByName('pondSpray')
       return [surface, spray]
     },
+    trueMirror: true,
     // Match prior cadence: ultra ~every frame at 60 Hz; kvalitet/lav reuse colour.
     getInterval: () => (tier === 2 ? 0.012 : 0.046),
-    getLimit: () => (tier === 2 ? 544 : 320),
+    getLimit: () => (tier === 2 ? 1024 : 768),
   })
   return {
+    target: pass.target,
     update(time) {
       const h = camera.position.y
-      uniforms.weight.value = tier > 0 && h > 0 ? 1 - T.MathUtils.smoothstep(h, 11, 21) : 0
+      uniforms.weight.value = tier > 0 && h > 0 ? 1 : 0
       pass.update(renderer, camera, time, {
         weight: uniforms.weight.value,
         projectionMatrix: uniforms.projection.value,
@@ -543,17 +554,21 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
     ssrViewProj: uniform(new T.Matrix4()),
     ssrNearFar: uniform(new T.Vector2(0.07, 5700)),
     ssrWeight: uniform(0),
+    calm: uniform(1),
   }
   const geometry = new T.PlaneGeometry(width, length, field.cols - 1, field.rows - 1)
   geometry.rotateX(-Math.PI / 2)
   // Plane is longer than ENTRY…EXIT by lengthPad on each end; keep the pool centred.
   geometry.translate(0, 0, -(ENTRY + EXIT) / 2)
-  const surface = new T.Mesh(geometry, buildWaterMaterial(uniforms, { reflection }))
+  const surface = new T.Mesh(geometry, buildWaterMaterial(uniforms, { reflection, flipScreenY: useGpu }))
   surface.name = 'pondWater'
   surface.renderOrder = -5
   scene.add(surface)
-  // Planar mirror only when that specialized graph is compiled (not ytelse/sky).
-  const mirror = reflection === 'planar' ? mirrorPass(scene, surface, uniforms, renderer, camera, tier) : null
+  // Planar fill for kvalitet/ultra still water. Ytelse stays sky-only.
+  const mirror =
+    reflection === 'planar' || reflection === 'ssr'
+      ? mirrorPass(scene, surface, uniforms, renderer, camera, tier)
+      : null
   let spray
   // LOM-22: schedule opaque capture/reuse via LOM-13 helper (policy owns scale).
   const scheduled = useSsr
@@ -582,19 +597,23 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   const stride = HZ / 60
   function reflectionWeight() {
     const h = camera.position.y
-    return tier > 0 && h > 0 ? 1 - T.MathUtils.smoothstep(h, 11, 21) : 0
+    // Lobby sits near y≈19. The old 11–21 fade dropped SSR under the 0.45
+    // sample gate, so start water never mirrored the course.
+    return tier > 0 && h > 0 ? 1 : 0
   }
   function reset() {
     field.reset()
     mirror?.reset()
     scheduled?.reset()
     lastTick = lastX = lastS = 0
+    uniforms.calm.value = 1
   }
   function update(r, time) {
     if (r.tick < lastTick) reset()
     lastRun = r
     lastSimTime = time
     uniforms.time.value = time
+    uniforms.calm.value = pondWaterCalm(r)
     uniforms.sun.value.subVectors(sun.position, sun.target.position).normalize()
     uniforms.ski.value.set(
       r.x,
@@ -628,14 +647,9 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       }
     })
     const w = reflectionWeight()
-    if (useSsr) {
-      uniforms.ssrWeight.value = w
-      uniforms.weight.value = 0
-    } else {
-      uniforms.ssrWeight.value = 0
-      if (mirror) timePass('mirror', () => mirror.update(time))
-      else uniforms.weight.value = 0
-    }
+    uniforms.ssrWeight.value = useSsr ? w : 0
+    if (mirror) timePass('mirror', () => mirror.update(time))
+    else uniforms.weight.value = 0
   }
   /**
    * Opaque scene → cropped blit → water/spray overlay (soft depth via SSR buffer).
@@ -652,7 +666,6 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
         sky.uniforms.weather.value.x,
       )
     })
-
     if (!useSsr || !scheduled || !opaque || !(uniforms.ssrWeight.value > 0)) {
       timePass('picture', () => {
         hideSkyDomeAtmosphere(scene)

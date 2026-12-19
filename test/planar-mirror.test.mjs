@@ -142,3 +142,183 @@ test('planar mirror hides listed objects for the capture only', () => {
   assert.equal(decoy.visible, true)
   pass.dispose()
 })
+
+test('planar mirror clips WebGPU captures with ClippingGroup and restores the scene', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const decoy = new T.Object3D()
+  scene.add(decoy)
+  const renderer = mockRenderer()
+  renderer.isWebGPURenderer = true
+  renderer.backend = { isWebGPUBackend: true }
+  let parentDuringCapture = null
+  let planesDuringCapture = null
+  renderer.render = (renderedScene) => {
+    parentDuringCapture = decoy.parent
+    planesDuringCapture = parentDuringCapture?.clippingPlanes ?? null
+    renderer.renderCalls++
+    assert.equal(renderedScene, scene)
+  }
+  const camera = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  camera.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0,
+    getLimit: () => 64,
+  })
+  pass.update(renderer, camera, 0, {
+    weight: 1,
+    projectionMatrix: new T.Matrix4(),
+    textureUniform: { value: null },
+  })
+  assert.equal(parentDuringCapture?.isClippingGroup, true)
+  assert.equal(planesDuringCapture?.length, 1)
+  assert.equal(decoy.parent, scene)
+  assert.equal(scene.children.includes(decoy), true)
+  assert.equal(
+    scene.children.some((child) => child.isClippingGroup),
+    false,
+  )
+  pass.dispose()
+})
+
+test('planar mirror keeps the reflected camera below the water plane', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const renderer = mockRenderer()
+  let mirrorCamera = null
+  renderer.render = (_scene, camera) => {
+    mirrorCamera = camera
+    renderer.renderCalls++
+  }
+  const camera = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  camera.position.set(0, 4, 8)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0,
+    getLimit: () => 64,
+    trueMirror: true,
+  })
+  pass.update(renderer, camera, 0, {
+    weight: 1,
+    projectionMatrix: new T.Matrix4(),
+    textureUniform: { value: null },
+  })
+  assert.ok(mirrorCamera)
+  assert.ok(mirrorCamera.matrixWorld.elements[13] < 0)
+  assert.ok(mirrorCamera.matrixWorld.determinant() < 0)
+  assert.equal(mirrorCamera.matrixWorldAutoUpdate, false)
+  assert.equal(mirrorCamera.matrixAutoUpdate, false)
+  const onPlane = new T.Vector3(0.4, 0, -6)
+  const mainNdc = onPlane.clone().project(camera)
+  const mirrorNdc = onPlane.clone().project(mirrorCamera)
+  assert.ok(Math.abs(mainNdc.x - mirrorNdc.x) < 1e-5)
+  assert.ok(Math.abs(mainNdc.y - mirrorNdc.y) < 1e-5)
+  pass.dispose()
+})
+
+function projectedSignedArea(camera, a, b, c) {
+  const pa = a.clone().project(camera)
+  const pb = b.clone().project(camera)
+  const pc = c.clone().project(camera)
+  return (pb.x - pa.x) * (pc.y - pa.y) - (pc.x - pa.x) * (pb.y - pa.y)
+}
+
+function captureCullsTriangle(side, signedArea) {
+  if (side === T.DoubleSide) return false
+  if (side === T.FrontSide) return signedArea <= 0
+  if (side === T.BackSide) return signedArea >= 0
+  const exhaustive = side
+  throw new Error(`Unhandled material side ${exhaustive}`)
+}
+
+test('pond mirror capture keeps the bank heightfield front face', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  // Bank triangle above the water, counter-clockwise when seen from above.
+  const bank = [
+    new T.Vector3(8, 2.4, -6),
+    new T.Vector3(11, 2.4, -6),
+    new T.Vector3(9.5, 3.1, -9),
+  ]
+  const geometry = new T.BufferGeometry().setFromPoints(bank)
+  const snow = new T.MeshPhongNodeMaterial({ side: T.FrontSide })
+  const mound = new T.Mesh(geometry, snow)
+  mound.name = 'pondSnow'
+  scene.add(mound)
+
+  const renderer = mockRenderer()
+  let mirrorCamera = null
+  let sideDuringCapture = null
+  renderer.render = (_scene, camera) => {
+    mirrorCamera = camera
+    sideDuringCapture = snow.side
+    renderer.renderCalls++
+  }
+  const camera = new T.PerspectiveCamera(50, 16 / 9, 0.1, 200)
+  camera.position.set(0, 19.5, 18)
+  camera.lookAt(0, 0, -8)
+  camera.updateMatrixWorld()
+
+  const mainArea = projectedSignedArea(camera, bank[0], bank[1], bank[2])
+  assert.ok(mainArea > 0)
+
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0,
+    getLimit: () => 64,
+    trueMirror: true,
+  })
+  pass.update(renderer, camera, 0, {
+    weight: 1,
+    projectionMatrix: new T.Matrix4(),
+    textureUniform: { value: null },
+  })
+  assert.ok(mirrorCamera)
+  assert.ok(mirrorCamera.matrixWorld.determinant() < 0)
+  const mirrorArea = projectedSignedArea(mirrorCamera, bank[0], bank[1], bank[2])
+  assert.ok(mirrorArea > 0)
+  assert.equal(sideDuringCapture, T.DoubleSide)
+  assert.equal(captureCullsTriangle(sideDuringCapture, mirrorArea), false)
+  assert.equal(captureCullsTriangle(T.BackSide, mirrorArea), true)
+  assert.equal(snow.side, T.FrontSide)
+  pass.dispose()
+  geometry.dispose()
+  snow.dispose()
+})
+
+test('fjordrush mirror capture still uses the X-flipped camera', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const renderer = mockRenderer()
+  let mirrorCamera = null
+  renderer.render = (_scene, camera) => {
+    mirrorCamera = camera
+    renderer.renderCalls++
+  }
+  const camera = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  camera.position.set(0, 4, 8)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0,
+    getLimit: () => 64,
+  })
+  pass.update(renderer, camera, 0, {
+    weight: 1,
+    projectionMatrix: new T.Matrix4(),
+    textureUniform: { value: null },
+  })
+  assert.ok(mirrorCamera)
+  assert.ok(mirrorCamera.matrixWorld.determinant() > 0)
+  const flippedX = camera.matrixWorld.elements[0] * -1
+  assert.ok(Math.abs(mirrorCamera.matrixWorld.elements[0] - flippedX) < 1e-6)
+  pass.dispose()
+})
