@@ -233,6 +233,24 @@ export function pondReflectionWeights({
 }
 
 /**
+ * Kvalitet/ultra still water must keep the depthless water overlay. The cheap
+ * single-pass draw loses the distant lobby sheet to the submerged snow bed.
+ * Compact still water still skips the SSR opaque capture.
+ *
+ * @param {{ useSsr?: boolean, ssrWeight?: number, hasCapture?: boolean }} [opts]
+ * @returns {'cheap' | 'overlay'}
+ */
+export function pondWaterPicturePath({
+  useSsr = false,
+  ssrWeight = 0,
+  hasCapture = false,
+} = {}) {
+  if (!useSsr) return 'cheap'
+  if (ssrWeight > 0 && !hasCapture) return 'cheap'
+  return 'overlay'
+}
+
+/**
  * @param {object} uniforms
  * @param {{ reflection?: 'ssr' | 'sky' | 'planar' }} [options]
  */
@@ -687,7 +705,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   }
   /**
    * Opaque scene → cropped blit → water/spray overlay (soft depth via SSR buffer).
-   * One full-ish scene draw instead of planar mirror + main.
+   * Compact still water skips the opaque SSR capture and keeps this overlay so
+   * the lobby sheet still draws over the submerged snow bed.
    */
   function drawPicture(renderer) {
     // Always refresh depthless atmosphere before any canvas/opaque path.
@@ -700,7 +719,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
         sky.uniforms.weather.value.x,
       )
     })
-    if (!useSsr || !scheduled || !opaque || !(uniforms.ssrWeight.value > 0)) {
+    const drawCheapPicture = () => {
       timePass('picture', () => {
         hideSkyDomeAtmosphere(scene)
         renderer.setRenderTarget(null)
@@ -715,36 +734,35 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       })
       return false
     }
+    if (!useSsr || !scheduled || !opaque) {
+      return drawCheapPicture()
+    }
 
-    timePass('opaque', () => {
-      scheduled.update(
-        renderer,
-        camera,
-        lastSimTime,
-        {
-          colour: uniforms.ssrColour,
-          depth: uniforms.ssrDepth,
-          viewProj: uniforms.ssrViewProj.value,
-          nearFar: uniforms.ssrNearFar.value,
-        },
-        { weight: uniforms.ssrWeight.value, run: lastRun },
-      )
-    })
-
-    if (!opaque.hasCapture) {
-      timePass('picture', () => {
-        hideSkyDomeAtmosphere(scene)
-        renderer.setRenderTarget(null)
-        atmosphere.blit(renderer, { clear: true })
-        const prevAutoClear = renderer.autoClear
-        try {
-          renderer.autoClear = false
-          renderer.render(scene, camera)
-        } finally {
-          renderer.autoClear = prevAutoClear
-        }
+    if (uniforms.ssrWeight.value > 0) {
+      timePass('opaque', () => {
+        scheduled.update(
+          renderer,
+          camera,
+          lastSimTime,
+          {
+            colour: uniforms.ssrColour,
+            depth: uniforms.ssrDepth,
+            viewProj: uniforms.ssrViewProj.value,
+            nearFar: uniforms.ssrNearFar.value,
+          },
+          { weight: uniforms.ssrWeight.value, run: lastRun },
+        )
       })
-      return false
+    }
+
+    if (
+      pondWaterPicturePath({
+        useSsr,
+        ssrWeight: uniforms.ssrWeight.value,
+        hasCapture: Boolean(opaque.hasCapture),
+      }) === 'cheap'
+    ) {
+      return drawCheapPicture()
     }
 
     timePass('picture', () => {
