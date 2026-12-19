@@ -24,13 +24,14 @@ import {
   floor,
   transpose,
   normalize,
-  cross,
+  normalWorld,
   pow,
   dot,
   sin,
 } from 'three/tsl'
 import { fb3, valueNoise, valueNoiseD, hash12 } from '../gpu/noise.js'
 import { specularGGX } from '../gpu/optics.js'
+import { terrainNormalView } from '../gpu/terrain-normal.js'
 
 const R = mat2(0.8, 0.6, -0.6, 0.8)
 
@@ -115,13 +116,16 @@ export function makeIceMaterial() {
     const q = shelf.xz
     const scratch = valueNoiseD(q.mul(vec2(42, 4.1)))
     const glaze = valueNoiseD(q.mul(vec2(9.5, 18)))
-    return normalize(vec3(scratch.y.mul(-0.035).add(glaze.y.mul(-0.012)), 1, scratch.z.mul(-0.02).add(glaze.z.mul(-0.018))))
+    return terrainNormalView(
+      scratch.y.mul(0.035).add(glaze.y.mul(0.012)),
+      scratch.z.mul(0.02).add(glaze.z.mul(0.018)),
+    )
   })()
 
   mat.emissiveNode = Fn(() => {
     const q = shelf.xz
     const V = normalize(cameraPosition.sub(shelf))
-    const N = normalize(cross(dFdx(shelf), dFdy(shelf)))
+    const N = normalWorld
     const sunDir = normalize(vec3(-0.84, 0.48, -0.62))
     const sunlit = smoothstep(0.02, 0.35, max(0, dot(N, sunDir)))
     const glass = valueNoise(q.mul(3.4))

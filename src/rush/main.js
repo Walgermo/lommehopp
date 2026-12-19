@@ -488,12 +488,13 @@ function launchFrame(frame, phase, left) {
 const camera = lobbyPreview($('view'), invalidateEntry)
 const refreshActivity = activityPreview()
 reduced.addEventListener('change', invalidateEntry)
-let drawnEntry
+let drawnEntry, rendererLost = false
 function invalidateEntry() { drawnEntry = null }
 window.addEventListener('resize', invalidateEntry)
 document.addEventListener('visibilitychange', invalidateEntry)
 $('view').addEventListener('webglcontextrestored', invalidateEntry)
 function draw(now) {
+  if (rendererLost) return
   requestAnimationFrame(draw)
   const dt = Math.min(0.12, (now - last) / 1000)
   last = now
@@ -806,6 +807,11 @@ function setup() {
     muteUI()
   }
   muteUI()
+  $('view').addEventListener('rendererlost', () => {
+    rendererLost = true
+    controls.reset()
+    split.pause()
+  })
   $('menu').onclick = () => {
     controls.reset()
     split.pause()

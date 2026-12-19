@@ -160,3 +160,18 @@ test('wide vannsklie replay and result keep the skier and the directional winter
     }
   }
 })
+
+test('wide water chase leaves room to see the wake before the balance bar', () => {
+  for (const [width, heightPx] of [[1280, 720], [1440, 900]]) {
+    for (const s of [81, 120, 168]) {
+      const run = runTo(s)
+      const shot = posedShot(run, 'play', width, heightPx)
+      assert.ok(shot.ski - shot.helmet > heightPx * 0.13, 'skier is too small to read the lean')
+      assert.ok(shot.ski < heightPx * 0.84, 'balance bar covers the ski tail')
+      assertSunDiscOnFilm(shot, heightPx, 'skim')
+      const replay = posedShot(run, 'replay', width, heightPx)
+      assert.equal(replay.helmet, shot.helmet)
+      assert.equal(replay.ski, shot.ski)
+    }
+  }
+})

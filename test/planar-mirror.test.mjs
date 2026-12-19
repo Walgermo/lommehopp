@@ -360,3 +360,30 @@ test('fjordrush mirror capture still uses the X-flipped camera', () => {
   assert.ok(Math.abs(mirrorCamera.matrixWorld.elements[0] - flippedX) < 1e-6)
   pass.dispose()
 })
+
+test('clipped mirror has its own render cache entry and releases the draw hook even on errors', () => {
+  const scene = new T.Scene()
+  const camera = new T.PerspectiveCamera()
+  camera.position.set(0, 4, 8)
+  const pass = makePlanarMirrorPass({ scene, getLimit: () => 320, getInterval: () => 0 })
+  const renderer = mockRenderer()
+  let hook = null
+  let cacheKey
+  renderer.getRenderObjectFunction = () => hook
+  renderer.setRenderObjectFunction = (fn) => { hook = fn }
+  renderer.renderObject = (...args) => { cacheKey = args.at(-1) }
+  renderer.render = () => hook.call(renderer, null, scene, camera)
+  const draw = (t) => pass.update(renderer, camera, t, { weight: 1, projectionMatrix: new T.Matrix4() })
+  draw(1)
+  assert.equal(cacheKey, 'planarMirror')
+  assert.equal(hook, null)
+  renderer.render = () => { throw Error('mirror failed') }
+  assert.throws(() => draw(2), /mirror failed/)
+  assert.equal(hook, null)
+  const external = () => {}
+  hook = external
+  renderer.render = () => assert.equal(hook, external)
+  draw(3)
+  assert.equal(hook, external)
+  pass.dispose()
+})

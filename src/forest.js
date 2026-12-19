@@ -18,7 +18,11 @@ import {
   varying,
   positionLocal,
   positionWorld,
-  normalLocal,
+  normalViewGeometry,
+  normalWorldGeometry,
+  negateOnBackSide,
+  transformNormal,
+  transformNormalToView,
   normalWorld,
   attribute,
   uv,
@@ -34,6 +38,15 @@ import {
   texture as sampleMap,
   buffer,
   referenceAttribute,
+  positionGeometry,
+  positionView,
+  screenCoordinate,
+  materialColor,
+  uniform,
+  bool,
+  select,
+  sin as tslSin,
+  cos as tslCos,
 } from 'three/tsl'
 import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
@@ -212,6 +225,28 @@ function branches(mobile) {
   }
   return atlas
 }
+// Interleaved gradient noise for a stable, opaque cutout in the rider sightline.
+// Only the view should fade. Sunlight still sees the complete caster.
+export function keepSightline(material, visibility) {
+  const dither = fract(fract(dot(screenCoordinate.xy, vec2(0.06711, 0.00584))).mul(52.982))
+  const visible = visibility.greaterThanEqual(dither)
+  material.maskNode = material.maskNode ? material.maskNode.and(visible) : visible
+  material.maskShadowNode = bool(true)
+}
+
+// Rest-anchored spring response from wind.glsl. The instance transform has
+// already run in positionNode, so apply the final deflection in scene units.
+function spring(phase, harmonic) {
+  const ratio = harmonic / 3.35
+  const elastic = 1 - ratio * ratio
+  const loss = 0.48 * ratio
+  const a = phase.mul(harmonic)
+  return tslCos(a)
+    .mul(elastic)
+    .add(tslSin(a).mul(loss))
+    .div(elastic * elastic + loss * loss)
+}
+
 function bough(clearance, time, mobile) {
   const mat = new T.MeshLambertNodeMaterial({
     map: branches(mobile),
@@ -221,7 +256,83 @@ function bough(clearance, time, mobile) {
     side: T.DoubleSide,
     vertexColors: true,
   })
-  // gap: windBough positionNode + sightline dither + snow grain tint
+  const tint = varying(float(), 'pineTint')
+  mat.positionNode = Fn(() => {
+    const matrix = referenceAttribute('instanceMatrix', 'mat4')
+    const base = matrix.mul(vec4(0, 0, 0, 1)).xyz
+    const height = length(matrix.mul(vec4(0, 1, 0, 0)).xyz)
+    const breadth = length(matrix.mul(vec4(1, 0, 0, 0)).xyz)
+    const center = attribute('shootCenter', 'vec3')
+    const flex = attribute('shootFlex', 'vec2')
+    const crown = center.y.clamp(0, 1)
+    const variety = dot(base.xz, vec2(0.81, 0.34))
+    const branch = variety.add(dot(center, vec3(14, 25, 6)))
+    const side = normalize(matrix.mul(vec4(center.x, 0, center.z, 0)).xz)
+    const broad = float(1).add(tslCos(branch).mul(0.15)).add(tslSin(variety).mul(0.085))
+    const scale = broad.mul(
+      float(1)
+        .add(smoothstep(1.35, 2.2, height.div(breadth)).mul(0.24))
+        .sub(side.x.mul(0.105)),
+    )
+    tint.assign(float(0.95).add(tslSin(variety).mul(0.09)).add(tslCos(branch).mul(0.09)))
+
+    const phase = time
+      .mul(0.82)
+      .add(dot(base.xz, vec2(0.036, -0.013)))
+      .sub(flex.x.mul(0.21))
+      .sub(crown.mul(0.28))
+    const gust = float(35)
+      .sub(spring(phase, 1).mul(56))
+      .add(spring(phase, 2).mul(28))
+      .sub(spring(phase, 3).mul(8))
+      .add(spring(phase, 4))
+      .div(128)
+      .mul(
+        tslSin(time.mul(0.32).add(variety.mul(0.13)))
+          .mul(0.24)
+          .add(0.69),
+      )
+    const load = gust.add(0.12)
+    const ripple = tslSin(time.mul(3.1).add(branch).sub(flex.x.mul(1.2))).mul(gust.mul(0.12).add(0.1))
+    const tip = min(0.28, length(center.xz).mul(breadth).mul(0.075)).mul(flex.x).mul(flex.x).mul(flex.y)
+    const sway = min(height.mul(0.002), 0.145)
+      .mul(crown)
+      .mul(crown)
+      .mul(gust)
+      .add(tip.mul(load.add(ripple)))
+    const xz = base.xz.add(positionLocal.xz.sub(base.xz).mul(scale)).add(vec2(-0.94, 0.34).mul(sway))
+    const y = positionLocal.y
+      .add(height.mul(0.015).mul(tslSin(branch)).mul(flex.x))
+      .add(tip.mul(load.mul(side.x).add(gust.mul(0.26)).add(ripple.mul(0.3))))
+    return vec3(xz.x, y, xz.y)
+  })()
+  // WebGPURenderer builds its shadow pass from the live material.
+  mat.castShadowPositionNode = mat.positionNode
+  const d = positionView.z.negate()
+  const corridor = select(clearance.greaterThan(0), clearance.add(0.52), float(5.8))
+  const centre = length(positionView.xy.mul(vec2(0.94, 1.05)))
+  keepSightline(
+    mat,
+    max(
+      smoothstep(d.mul(0.1).add(0.14), d.mul(0.29).add(0.38), centre),
+      smoothstep(corridor.sub(0.85), corridor.add(0.8), d),
+    ),
+  )
+  mat.colorNode = Fn(() => {
+    const shade = tint.toVar()
+    If(materialColor.b.greaterThan(0.19), () => {
+      shade.mulAssign(smoothstep(0.1, 0.74, abs(normalWorldGeometry.y)).mul(0.24).add(0.79))
+      If(d.lessThan(14), () => {
+        const grain = valueNoise(uv().mul(401))
+        const frost = grain
+          .sub(0.5)
+          .mul(0.16)
+          .add(smoothstep(0.84, 0.98, grain).mul(0.14))
+        shade.mulAssign(float(1).add(frost.mul(float(1).sub(smoothstep(3, 14, d)))))
+      })
+    })
+    return vec4(materialColor.rgb.mul(shade), materialColor.a)
+  })()
   const depth = new T.MeshDepthMaterial({
     depthPacking: T.RGBADepthPacking,
     map: mat.map,
@@ -330,14 +441,24 @@ function rock(mobile) {
 // Shared by the solo terrain streamer and the fixed multiplayer course.
 // One set of materials per world, including the matching shadow passes.
 export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
-  const clearance = { value: 0 }
-  const time = { value: 0 }
+  const clearance = uniform(0)
+  const time = uniform(0)
   const alpine = terrain.endless && terrain.treeline === Infinity
   const { leaves, depth } = alpine ? {} : bough(clearance, time, mobile)
   const wood = new T.MeshLambertNodeMaterial()
+  const distance = positionView.z.negate()
+  const trunkRadius = distance.mul(0.14).add(0.48)
+  keepSightline(
+    wood,
+    max(
+      smoothstep(clearance.sub(0.3), clearance, distance),
+      smoothstep(trunkRadius.sub(0.12), trunkRadius, length(positionView.xy)),
+    ),
+  )
   const barkUv = varying(vec2(), 'barkUv')
   wood.positionNode = Fn(() => {
-    barkUv.assign(vec2(uv().x, positionLocal.y))
+    const height = length(referenceAttribute('instanceMatrix', 'mat4').mul(vec4(0, 1, 0, 0)).xyz)
+    barkUv.assign(vec2(uv().x, positionGeometry.y.mul(select(height.greaterThan(36), float(3.6), float(1)))))
     return positionLocal
   })()
   wood.colorNode = Fn(() => {
@@ -430,11 +551,13 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     snow = mix(snow, vec3(0.39, 0.59, 0.79), capCut.x)
     return mix(cliff, snow, coat)
   })()
+  // capDir is an extra geometry attribute, so apply the same inverse-transpose
+  // as the mesh normals for each rotated, non-uniformly scaled rock.
+  const capView = varying(transformNormalToView(transformNormal(capDir, instanceMatrix)), 'graniteCapView')
   granite.normalNode = Fn(() => {
-    // Smooth radial capDir on snow crowns; leave more fractured faces on bare stone.
-    const smooth = normalize(attribute('capDir', 'vec3'))
-    const coat = smoothstep(float(-0.02), float(0.42), normalWorld.y)
-    return normalize(mix(normalLocal, smooth, max(coat.mul(0.95), float(0.4))))
+    const coat = smoothstep(float(-0.02), float(0.42), normalWorldGeometry.y)
+    const smooth = mix(normalViewGeometry, normalize(capView), max(coat.mul(0.95), float(0.4)))
+    return negateOnBackSide(normalize(smooth))
   })()
   granite.shininess = 18
   granite.specular = new T.Color(0x141414)

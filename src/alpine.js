@@ -235,7 +235,7 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
   sky.castShadow = false
   sky.receiveShadow = false
   sky.frustumCulled = false
-  // Sky dome only: depthless capture + film/pond composite. Ridges stay in-scene.
+  // The direct path reveals the dome before solids. Film and pond capture it separately.
   sky.visible = false
   dome.userData.skyDome = sky
   dome.add(sky)

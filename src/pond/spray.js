@@ -10,6 +10,9 @@ import {
   attribute,
   varying,
   modelViewMatrix,
+  cameraProjectionMatrix,
+  viewportSize,
+  dot,
   mix,
   max,
   min,
@@ -21,8 +24,8 @@ import {
   Discard,
   positionLocal,
 } from 'three/tsl'
+import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
 import { DT, HZ, FINISH, height, slope } from './physics.js'
-import { softPointDisc } from '../gpu/point-soft.js'
 
 const { sin: msin, cos: mcos, min: mmin, max: mmax, PI } = Math
 const span = 44 // Samples from each edge retained in the unbroken sheet.
@@ -62,51 +65,35 @@ const valueNoiseD = Fn(([p]) => {
   )
 })
 
-function particles(root, count, softPoints = false) {
+// One billboard per bead. Three r187 skips sizeNode on Points primitives on
+// both backends, so position, footprint and opacity share one vertex path.
+function particles(root, count) {
   const capacity = count * HZ
-  const geo = new T.BufferGeometry()
-  function buffer(name, size) {
-    const b = new T.BufferAttribute(new Float32Array(capacity * size), size).setUsage(T.DynamicDrawUsage)
-    geo.setAttribute(name, b)
-    return b
-  }
-  const pos = buffer('position', 3),
-    speed = buffer('speed', 3),
-    birth = buffer('birth', 4)
-  const clock = uniform(0),
-    pixels = uniform(1)
-
+  const buffer = (size) =>
+    new T.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(T.DynamicDrawUsage)
+  const pos = buffer(3),
+    speed = buffer(3),
+    birth = buffer(4)
+  const streams = [pos, speed, birth]
+  const geo = billboardGeometry({ particleCenter: pos, speed, birth })
+  geo.instanceCount = 0
+  const clock = uniform(0)
   const speedAttr = attribute('speed', 'vec3')
   const birthAttr = attribute('birth', 'vec4')
   const streakV = varying(vec2(), 'sprayStreak')
   const lightV = varying(vec3(), 'sprayLight')
 
-  const mat = new T.PointsNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    sizeAttenuation: true,
-  })
-
-  // Ballistic position in local space for PointsNodeMaterial.positionNode
-  mat.positionNode = Fn(() => {
+  const mat = new T.NodeMaterial()
+  mat.transparent = true
+  mat.depthWrite = false
+  mat.fog = false
+  mat.vertexNode = Fn(() => {
     const age = clock.sub(birthAttr.x)
     const t = age.div(max(0.01, birthAttr.y))
     const fog = birthAttr.w.greaterThan(1.5)
     const drag = select(fog, float(4), float(1.45))
     const travel = float(1).sub(exp(drag.mul(age).negate())).div(drag)
-    const p = positionLocal.add(speedAttr.mul(travel)).toVar()
-    const g = select(fog, float(4), select(birthAttr.w.greaterThan(0.5), float(12), float(30)))
-    p.y.subAssign(g.mul(age.sub(travel)).div(drag))
-    return p
-  })()
-
-  mat.sizeNode = Fn(() => {
-    const age = clock.sub(birthAttr.x)
-    const t = age.div(max(0.01, birthAttr.y))
-    const fog = birthAttr.w.greaterThan(1.5)
-    const drag = select(fog, float(4), float(1.45))
-    const travel = float(1).sub(exp(drag.mul(age).negate())).div(drag)
-    const p = positionLocal.add(speedAttr.mul(travel)).toVar()
+    const p = particleCenter.add(speedAttr.mul(travel)).toVar()
     const g = select(fog, float(4), select(birthAttr.w.greaterThan(0.5), float(12), float(30)))
     p.y.subAssign(g.mul(age.sub(travel)).div(drag))
     const v = modelViewMatrix.mul(vec4(p, 1))
@@ -121,39 +108,44 @@ function particles(root, count, softPoints = false) {
     const tail = select(birthAttr.w.lessThan(0.5), min(0.018, length(motion).mul(0.0015)), float(0))
     streakV.assign(motion.div(max(0.001, length(motion))).mul(tail).div(d.add(tail)))
     lightV.assign(vec3(birthAttr.w, opacity, smoothstep(0.013, 0.048, d)))
-    // WebGPU point size is 1px on native backend; sizeNode still helps WebGL2 backend.
-    return select(dead, float(1.35), clamp(pixels.mul(d.add(tail)).div(depth), 1.35, 128))
+    const pixels = viewportSize.y.mul(0.5).mul(cameraProjectionMatrix[1].y)
+    // Wide chase projects most beads below one pixel. Keep a soft core
+    // and a hint of reflected water even against the bright sun path.
+    const diameter = clamp(pixels.mul(d.add(tail)).div(depth), 2.25, 128)
+    return select(dead, vec4(2, 2, 2, 1), billboardVertex(p, diameter))
   })()
 
-  // gap: gl_PointCoord / streak shaping needs Sprite instancing on WebGPU (1px points).
-  // Portable approximation: tint + opacity from birth kind / age via lightV.
-  mat.colorNode = Fn(() => {
+  mat.fragmentNode = Fn(() => {
+    // Closest point on a short projected velocity segment. Mist keeps its
+    // soft round footprint, while fast droplets stretch along their path.
+    const corner = particleUV().mul(2).sub(1)
+    const along = clamp(dot(corner, streakV).div(max(0.00001, dot(streakV, streakV))), -1, 1)
+    const p = corner.sub(streakV.mul(along)).div(max(0.01, float(1).sub(length(streakV))))
+    const r = dot(p, p)
+    If(r.greaterThan(1), () => {
+      Discard()
+    })
     const tint = vec3(0.91, 0.97, 1).toVar()
-    If(lightV.x.lessThan(0.5), () => {
-      tint.assign(mix(vec3(1), mix(vec3(0.038, 0.24, 0.33), vec3(0.91, 0.97, 1), 0.55), lightV.z))
-    })
-    return tint
-  })()
-  mat.opacityNode = Fn(() => {
-    const a = lightV.y.toVar()
+    const alpha = float(1).sub(smoothstep(0.22, 1, r)).toVar()
     If(lightV.x.greaterThan(1.5), () => {
-      a.assign(a.mul(0.17))
-    }).Else(() => {
-      If(lightV.x.lessThan(0.5), () => {
-        a.mulAssign(float(1).sub(lightV.z.mul(0.52)))
-      })
+      const falloff = float(1).sub(r)
+      alpha.assign(falloff.mul(falloff).mul(0.17))
+    }).ElseIf(lightV.x.lessThan(0.5), () => {
+      const rim = smoothstep(0.24, 0.77, r)
+      const sky = smoothstep(-0.3, 0.34, p.y)
+      const spark = p.add(vec2(0.34, 0.41))
+      const glint = float(1).sub(smoothstep(0.01, 0.125, dot(spark, spark)))
+      const body = mix(float(0.34), float(1), lightV.z).mul(float(1).sub(rim))
+      tint.assign(mix(vec3(1), mix(vec3(0.038, 0.24, 0.33), tint, sky), body).add(glint))
+      alpha.mulAssign(float(1).sub(body.mul(float(0.52).sub(glint.mul(0.44)))))
     })
-    // Soft disc on WebGL; native WebGPU points are 1px (see softPoints).
-    return softPoints ? a.mul(softPointDisc()) : a
+    return vec4(tint, alpha.mul(lightV.y))
   })()
 
-  const cloud = new T.Points(geo, mat)
+  const cloud = new T.Mesh(geo, mat)
+  cloud.name = 'pondDroplets'
   cloud.frustumCulled = false
   cloud.renderOrder = 5
-  const size = new T.Vector2()
-  cloud.onBeforeRender = (renderer, scene, camera) => {
-    pixels.value = renderer.getDrawingBufferSize(size).y * 0.5 * camera.projectionMatrix.elements[5]
-  }
   root.add(cloud)
   let total = 0,
     uploaded = 0,
@@ -169,19 +161,22 @@ function particles(root, count, softPoints = false) {
     clock.value = t
     cloud.visible = t < expires
     if (total === uploaded) return
-    geo.setDrawRange(0, mmin(total, capacity))
+    geo.instanceCount = mmin(total, capacity)
     const start = uploaded % capacity,
       n = total - uploaded
-    for (const key in geo.attributes) {
-      const a = geo.attributes[key]
-      if (start + n <= capacity) a.addUpdateRange(start * a.itemSize, n * a.itemSize)
-      else a.addUpdateRange(0, capacity * a.itemSize)
+    const first = mmin(n, capacity - start)
+    for (const a of streams) {
+      if (n >= capacity) a.addUpdateRange(0, capacity * a.itemSize)
+      else {
+        a.addUpdateRange(start * a.itemSize, first * a.itemSize)
+        if (n > first) a.addUpdateRange(0, (n - first) * a.itemSize)
+      }
       a.needsUpdate = true
     }
     uploaded = total
   }
   function reset() {
-    total = uploaded = expires = 0
+    total = uploaded = expires = geo.instanceCount = 0
     cloud.visible = false
   }
   return { drop, draw, reset }
@@ -309,13 +304,13 @@ function confetti(root, low) {
   }
 }
 
-export function createSpray(scene, { mobile, tier, reduced, softPoints = false }) {
+export function createSpray(scene, { mobile, tier, reduced }) {
   const root = new T.Group()
   root.name = 'pondSpray'
   scene.add(root)
   const low = mobile || tier === 0
   const count = low ? 20 : tier === 2 ? 56 : 42
-  const cloud = particles(root, count, softPoints)
+  const cloud = particles(root, count)
   const drawSheet = sheet(root, low)
   const celebrate = confetti(root, low)
   const history = Array.from({ length: span + 1 }, () => ({}))

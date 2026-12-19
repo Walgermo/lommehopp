@@ -7,7 +7,10 @@ import {
   vec4,
   attribute,
   varying,
-  positionLocal,
+  viewportSize,
+  abs as tslAbs,
+  dot as tslDot,
+  select,
   modelViewMatrix,
   mix,
   max as tslMax,
@@ -17,6 +20,7 @@ import {
   exp,
   mat3,
 } from 'three/tsl'
+import { billboardGeometry, billboardVertex, particleCenter, particleUV, softDisc } from '../gpu/billboards.js'
 import { grindEnergy } from './workbench.js'
 import { contacts } from './snow-bed.js'
 import { rockGlideAt } from './joints.js'
@@ -38,6 +42,30 @@ function mask(round) {
   texture.minFilter = texture.magFilter = T.LinearFilter
   texture.needsUpdate = true
   return texture
+}
+
+// Legacy PointsMaterial projected size against half the viewport height.
+// One quad per flake keeps the same soft footprint on both backends.
+export function snowCloud(capacity, size, opacity, material) {
+  const centers = new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(T.DynamicDrawUsage)
+  const geometry = billboardGeometry({ particleCenter: centers })
+  geometry.instanceCount = 0
+  if (!material) {
+    material = new T.NodeMaterial()
+    material.transparent = true
+    material.depthWrite = false
+    material.fog = false
+    const tint = new T.Color(0xe9f7ff)
+    material.vertexNode = Fn(() => {
+      const depth = tslMax(0.1, modelViewMatrix.mul(vec4(particleCenter, 1)).z.negate())
+      const diameter = viewportSize.y.mul(size * 0.5).div(depth)
+      return billboardVertex(particleCenter, clamp(diameter, 1, 256))
+    })()
+    material.fragmentNode = Fn(() => vec4(vec3(tint.r, tint.g, tint.b), softDisc().mul(opacity)))()
+  }
+  const cloud = new T.Mesh(geometry, material)
+  cloud.frustumCulled = cloud.visible = false
+  return cloud
 }
 
 export function createSnow(root, course) {
@@ -70,22 +98,7 @@ export function createSnow(root, course) {
   const shadows = overlay(12, dot, 0x17375c, 0.42)
   const tracks = overlay(12 * 64, track, 0x5785b5, 0.39)
   function layer(size, capacity, opacity, material) {
-    const geometry = new T.BufferGeometry()
-    const pos = new T.BufferAttribute(new Float32Array(capacity * 3), 3)
-    pos.setUsage(T.DynamicDrawUsage)
-    geometry.setAttribute('position', pos)
-    const cloud = new T.Points(
-      geometry,
-      material ?? new T.PointsMaterial({
-        size,
-        map: dot,
-        opacity,
-        transparent: true,
-        depthWrite: false,
-        color: 0xe9f7ff,
-      }),
-    )
-    cloud.frustumCulled = false
+    const cloud = snowCloud(capacity, size, opacity, material)
     root.add(cloud)
     layers.push(cloud)
     return cloud
@@ -97,8 +110,12 @@ export function createSnow(root, course) {
   const flareAttr = attribute('flare', 'vec4')
   const fireV = varying(vec3(), 'sparkFire')
   const glowV = varying(float(), 'sparkGlow')
-  const sparkMat = new T.PointsNodeMaterial({ transparent: true, depthWrite: false, sizeAttenuation: true })
-  sparkMat.positionNode = Fn(() => {
+  const axisV = varying(vec2(), 'sparkAxis')
+  const sparkMat = new T.NodeMaterial()
+  sparkMat.transparent = true
+  sparkMat.depthWrite = false
+  sparkMat.fog = false
+  sparkMat.vertexNode = Fn(() => {
     const glow = flareAttr.w
     glowV.assign(glow)
     // Compact blackbody approx for grind sparks (Kelvin mix).
@@ -119,30 +136,34 @@ export function createSnow(root, course) {
       .toVar()
     rgb.assign(tslMax(rgb, 0))
     fireV.assign(rgb.div(tslMax(tslMax(rgb.r, rgb.g), tslMax(rgb.b, 1e-6))))
-    return positionLocal
-  })()
-  sparkMat.sizeNode = Fn(() => {
-    const view = modelViewMatrix.mul(vec4(positionLocal, 1))
+    const view = modelViewMatrix.mul(vec4(particleCenter, 1))
     const vel = mat3(modelViewMatrix).mul(flareAttr.xyz)
     const motion = vel.xy.add(view.xy.mul(vel.z).div(tslMax(0.1, view.z.negate()))).mul(vec2(1, -1))
     const speed = length(motion)
-    return clamp(
+    axisV.assign(select(speed.greaterThan(0.001), motion.div(tslMax(0.001, speed)), vec2(1, 0)))
+    const diameter = clamp(
       float(29)
         .add(tslMin(202, speed.mul(15)))
         .mul(float(0.5).add(float(0.75).mul(flareAttr.w)))
-        .div(tslMax(0.5, view.w)),
+        .div(tslMax(0.5, view.z.negate())),
       2,
       54,
     )
+    return billboardVertex(particleCenter, diameter)
   })()
-  sparkMat.colorNode = Fn(() => mix(vec3(1, 0.088, 0.003), fireV.mul(1.7), 0.55))()
-  sparkMat.opacityNode = Fn(() => {
-    // gap: Gaussian capsule via gl_PointCoord
-    return tslMin(1, glowV.mul(1.1))
+  sparkMat.fragmentNode = Fn(() => {
+    const q = particleUV().sub(0.5)
+    const along = tslMax(0, tslAbs(tslDot(q, axisV)).sub(0.31))
+    const across = tslDot(q, vec2(axisV.y.negate(), axisV.x))
+    const d2 = along.mul(along).add(across.mul(across))
+    const halo = exp(d2.mul(-138))
+    const core = exp(d2.mul(-1600))
+    const hot = mix(vec3(1, 0.088, 0.003), fireV.mul(1.7), core)
+    return vec4(hot, tslMin(1, core.add(halo.mul(0.65)).mul(glowV).mul(1.65)))
   })()
   const sparks = layer(0, 12 * 12 * sparksPerSample, 1, sparkMat)
   sparks.name = 'railSparks'
-  const flare = new T.BufferAttribute(new Float32Array(sparks.geometry.attributes.position.count * 4), 4)
+  const flare = new T.InstancedBufferAttribute(new Float32Array(sparks.geometry.attributes.particleCenter.count * 4), 4)
   sparks.geometry.setAttribute('flare', flare.setUsage(T.DynamicDrawUsage))
   const mist = layer(0.93, 12 * 96, 0.38)
   const specks = layer(0.11, 12 * 160, 0.89)
@@ -152,9 +173,9 @@ export function createSnow(root, course) {
   const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
   const wakes = new Map()
   function point(layer, x, y, z) {
-    const a = layer.geometry.attributes.position
-    const range = layer.geometry.drawRange
-    if (range.count < a.count) a.setXYZ(range.count++, x, y, z)
+    const g = layer.geometry
+    const a = g.attributes.particleCenter
+    if (g.instanceCount < a.count) a.setXYZ(g.instanceCount++, x, y, z)
   }
 
   const history = new Map()
@@ -218,8 +239,8 @@ export function createSnow(root, course) {
         if (age < 0.25) point(specks, b.x + 0.13 * sin(78 * b.s), b.y + 0.045, -b.s)
       }
       if (b.grind && age < sparkLifetime && !reduced?.matches) {
-        const range = sparks.geometry.drawRange
-        for (let j = 0; j < Math.ceil(sparksPerSample * b.grind) && range.count < flare.count; j++) {
+        const pool = sparks.geometry
+        for (let j = 0; j < Math.ceil(sparksPerSample * b.grind) && pool.instanceCount < flare.count; j++) {
           const seed = b.s * 78.34 + j * 31.73
           const side = j % 2 ? 1 : -1
           if (abs(b.x + side * 0.14 - b.rail.x) > b.rail.width * 0.5) continue
@@ -236,7 +257,7 @@ export function createSnow(root, course) {
           const along = 6 + 4 * cos(seed)
           const tail = spread ? spread * (b.s - a.s) : 0
           const ds = max(-0.35 - tail, b.rail.s - b.s) + life * along
-          flare.setXYZW(range.count, across, up + b.grade * along - 9.82 * life, -along, min(1, 1.35 * heat))
+          flare.setXYZW(pool.instanceCount, across, up + b.grade * along - 9.82 * life, -along, min(1, 1.35 * heat))
           point(sparks, b.x + side * 0.14 + life * across,
             b.y + b.grade * ds + 0.04 + life * (up - 4.91 * life), -b.s - ds)
         }
@@ -296,7 +317,7 @@ export function createSnow(root, course) {
     } else time = max(time, lastTime)
     lastTime = time
     for (const layer of layers) {
-      if (layer.isPoints) layer.geometry.setDrawRange(0, 0)
+      if (layer.geometry.isInstancedBufferGeometry) layer.geometry.instanceCount = 0
       else layer.count = 0
     }
     // Split screen draws the same instant twice with independent chasers.
@@ -308,16 +329,6 @@ export function createSnow(root, course) {
     for (const rider of riders) {
       if (abs(rider.s - focus.s) < 62) trace(rider, time, focus, cue)
     }
-    sparks.visible = sparks.geometry.drawRange.count > 0
-    if (sparks.visible) {
-      // Send only the live prefix, even though the pool fits a full room.
-      for (const attr of [flare, sparks.geometry.attributes.position]) {
-        attr.clearUpdateRanges()
-        attr.addUpdateRange(0, sparks.geometry.drawRange.count * attr.itemSize)
-        attr.needsUpdate = true
-      }
-    }
-    wisps.visible = wisps.geometry.drawRange.count > 0
     for (const slide of slides) {
       if (!focus || abs(slide.s - focus.s) > 100) continue
       for (let i = 0; i < 30; i++) {
@@ -329,15 +340,27 @@ export function createSnow(root, course) {
       }
     }
     for (const layer of layers) {
-      if (!layer.visible || layer === sparks) continue
-      if (layer.isPoints) layer.geometry.attributes.position.needsUpdate = true
-      else layer.instanceMatrix.needsUpdate = true
+      const g = layer.geometry
+      if (!g.isInstancedBufferGeometry) {
+        layer.instanceMatrix.needsUpdate = true
+        continue
+      }
+      layer.visible = g.instanceCount > 0
+      if (!layer.visible) continue
+      // Upload only the live instances, never the static quad or unused pool.
+      for (const name in g.attributes) {
+        const attr = g.attributes[name]
+        if (!attr.isInstancedBufferAttribute) continue
+        attr.clearUpdateRanges()
+        attr.addUpdateRange(0, g.instanceCount * attr.itemSize)
+        attr.needsUpdate = true
+      }
     }
   }
   function dispose() {
     for (const layer of layers) {
       layer.material.dispose()
-      if (layer.isPoints) layer.geometry.dispose()
+      if (layer.geometry.isInstancedBufferGeometry) layer.geometry.dispose()
       else layer.dispose()
     }
     plane.dispose()

@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { uniform } from 'three/tsl'
 import { jointNames } from './joints.js'
 const { abs, round, hypot, max, min } = Math
 const radii = jointNames.map((name) =>
@@ -92,30 +93,28 @@ export function fruitTracks(course) {
   return { marks, byRow, trace }
 }
 
-// 128 m circular strip across the full face. One metre is 15 texels across
+// Circular strip spanning 128 ski units. Each unit is 15 texels across
 // and 8 downhill. RG store cut and heave, in millimetres. Recycle rows as
-// the spectator moves. Upload only changed spans, not the full 8 MiB.
+// the spectator moves. Three r187 WebGPURenderer uploads the full texture
+// on both backends. Keep the two occupied channels only (4 MiB per bed).
 const W = 2048,
   H = 1024,
   SX = 15,
   SS = 8
 export function snowBed(course) {
-  const bytes = new Uint8Array(W * H * 4)
-  const map = new T.DataTexture(bytes, W, H)
+  const bytes = new Uint8Array(W * H * 2)
+  const map = new T.DataTexture(bytes, W, H, T.RGFormat)
   map.wrapT = T.RepeatWrapping
   map.magFilter = map.minFilter = T.LinearFilter
   map.needsUpdate = true
-  let full = true
-  map.onUpdate = () => {
-    full = false
-  }
-  const first = new Int32Array(H).fill(W),
-    last = new Int32Array(H),
-    dirty = []
-  function mark(row, x0, x1) {
-    if (first[row] === W) dirty.push(row)
-    first[row] = min(first[row], x0)
-    last[row] = max(last[row], x1)
+  // Crossing an empty row during flight or on ice should not trigger an upload.
+  const used = new Uint8Array(H)
+  let dirty = false
+  function raise(row, channel, value) {
+    if (value <= bytes[channel]) return
+    bytes[channel] = value
+    used[row] = 1
+    dirty = true
   }
   function stamp(a, b) {
     const dx = b.x - a.x,
@@ -130,7 +129,6 @@ export function snowBed(course) {
     for (let j = start; j <= end; j++) {
       const row = j & (H - 1)
       const z = j / SS - a.s
-      mark(row, x0, x1)
       for (let i = x0; i <= x1; i++) {
         const x = (i - W / 2) / SX - a.x
         const t = len ? max(0, min(1, (x * dx + z * ds) / len)) : 1
@@ -138,20 +136,20 @@ export function snowBed(course) {
           v = z - t * ds
         const d = Math.sqrt(u * u + v * v)
         if (d >= reach) continue
-        const k = (row * W + i) * 4
+        const k = (row * W + i) * 2
         if (d < b.radius) {
           const cut = (a.depth + (b.depth - a.depth) * t) * min(1, (b.radius - d) * 19)
-          bytes[k] = max(bytes[k], min(240, round(1000 * cut)))
+          raise(row, k, min(240, round(1000 * cut)))
         } else if (!b.side || b.side * u > 0) {
           const lip = 1 - abs((d - b.radius) * 16 - 1)
           const ridge = lip * b.volume * (b.side ? 1.18 : 0.92)
-          bytes[k + 1] = max(bytes[k + 1], min(135, round(1000 * ridge)))
+          raise(row, k + 1, min(135, round(1000 * ridge)))
         }
       }
     }
   }
   const history = new Map()
-  const focus = { value: 0 }
+  const focus = uniform(0)
   let prevTime = -1,
     center = 0
   let lastTrail, printed = 0
@@ -164,16 +162,19 @@ export function snowBed(course) {
       (!riders.length && history.size)
     focus.value = s
     if (reset) {
-      bytes.fill(0)
-      full = true
-      map.clearUpdateRanges()
-      map.needsUpdate = true
+      if (used.includes(1)) {
+        bytes.fill(0)
+        used.fill(0)
+        dirty = true
+      }
       history.clear()
     } else {
       for (let i = min(center, row); i < max(center, row); i++) {
         const j = (i + H / 2) & (H - 1)
-        bytes.fill(0, j * W * 4, (j + 1) * W * 4)
-        mark(j, 0, W - 1)
+        if (!used[j]) continue
+        used[j] = 0
+        bytes.fill(0, j * W * 2, (j + 1) * W * 2)
+        dirty = true
       }
     }
     const previous = Math.floor(center / SS)
@@ -211,15 +212,10 @@ export function snowBed(course) {
       }
       history.set(r.id, samples)
     }
-    for (const j of dirty) {
-      if (!full) map.addUpdateRange(4 * (j * W + first[j]), 4 * (last[j] - first[j] + 1))
-      first[j] = W
-      last[j] = 0
-    }
-    if (dirty.length) map.needsUpdate = true
-    dirty.length = 0
+    if (dirty) map.needsUpdate = true
+    dirty = false
   }
-  return { map, focus, update }
+  return { map, focus, update, sx: SX, ss: SS, origin: new T.Vector2(10000, 10000) }
 }
 
 export const relief = `
@@ -237,7 +233,7 @@ export const relief = `
 // A travelling subdivision of the original terrain, with the same triangle
 // diagonals and edge heights. Only the close-up region needs actual relief;
 // farther away the same height field still supplies normals and occlusion.
-export function closeSnow(root, material, geo, cols, firstRow, mobile) {
+export function closeSnow(root, material, geo, cols, firstRow, mobile, origin) {
   const n = mobile ? 8 : 12
   const w = 10 * n,
     h = 14 * n
@@ -250,7 +246,6 @@ export function closeSnow(root, material, geo, cols, firstRow, mobile) {
   patch.receiveShadow = true
   patch.frustumCulled = false
   root.add(patch)
-  const origin = new T.Vector2(10000, 10000)
   const names = ['position', 'normal', 'color']
   for (const key of names) grid.attributes[key].setUsage(T.DynamicDrawUsage)
   const courseEnd = firstRow + geo.attributes.position.count / cols - 1

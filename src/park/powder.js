@@ -1,9 +1,6 @@
 import * as T from 'three/webgpu'
 import {
   Fn,
-  float,
-  vec2,
-  vec3,
   vec4,
   uniform,
   attribute,
@@ -11,15 +8,15 @@ import {
   modelViewMatrix,
   clamp,
   max,
-  positionLocal,
+  cameraProjectionMatrix,
 } from 'three/tsl'
 import { rng } from '../alpine.js'
 import { grain } from './snow.js'
-import { softPointDisc } from '../gpu/point-soft.js'
+import { billboardGeometry, billboardVertex, particleCenter, softDisc } from '../gpu/billboards.js'
 
 // Coarse chips catch the scene lights. A smaller set of translucent soft
 // billboards follows the same trajectories, expanding as the fines disperse.
-export function powder(scene, low, evening, { softPoints = false } = {}) {
+export function powder(scene, low, evening) {
   const random = rng(380)
   const count = low ? 240 : 450
   const cloud = new T.InstancedMesh(
@@ -28,38 +25,27 @@ export function powder(scene, low, evening, { softPoints = false } = {}) {
     count,
   )
   cloud.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  const haze = new T.BufferGeometry()
   const spots = Math.ceil(count / 4)
-  const position = new T.BufferAttribute(new Float32Array(spots * 3), 3).setUsage(T.DynamicDrawUsage)
-  const mist = new T.BufferAttribute(new Float32Array(spots * 2), 2).setUsage(T.DynamicDrawUsage)
-  haze.setAttribute('position', position)
-  haze.setAttribute('mist', mist)
+  const position = new T.InstancedBufferAttribute(new Float32Array(spots * 3), 3).setUsage(T.DynamicDrawUsage)
+  const mist = new T.InstancedBufferAttribute(new Float32Array(spots * 2), 2).setUsage(T.DynamicDrawUsage)
+  const haze = billboardGeometry({ particleCenter: position, mist })
 
   const pixels = uniform(1)
-  const tint = uniform(new T.Color(evening ? 0xc9e2ff : 0xf7fbff))
   const mistAttr = attribute('mist', 'vec2')
-  const opacityV = varying(float(), 'hazeOp')
-
-  const material = new T.PointsNodeMaterial({
+  const material = new T.MeshBasicNodeMaterial({
+    color: evening ? 0xc9e2ff : 0xf7fbff,
     transparent: true,
     depthWrite: false,
-    sizeAttenuation: true,
+    fog: false,
   })
-  material.positionNode = Fn(() => {
-    opacityV.assign(mistAttr.y)
-    return positionLocal
+  material.vertexNode = Fn(() => {
+    const depth = modelViewMatrix.mul(vec4(particleCenter, 1)).z.negate()
+    const diameter = pixels.mul(cameraProjectionMatrix[1].y).mul(mistAttr.x).div(max(0.1, depth))
+    return billboardVertex(particleCenter, clamp(diameter, 1, 120))
   })()
-  material.sizeNode = Fn(() => {
-    const p = modelViewMatrix.mul(vec4(positionLocal, 1))
-    return clamp(mistAttr.x.mul(pixels).mul(40).div(max(0.1, p.z.negate())), 1, 120)
-  })()
-  material.colorNode = Fn(() => tint)()
-  material.opacityNode = Fn(() => {
-    const alpha = opacityV.mul(0.55)
-    return softPoints ? alpha.mul(softPointDisc()) : alpha
-  })()
+  material.opacityNode = varying(mistAttr.y).mul(softDisc())
 
-  const veil = new T.Points(haze, material)
+  const veil = new T.Mesh(haze, material)
   cloud.frustumCulled = veil.frustumCulled = false
   scene.add(cloud, veil)
   const temp = new T.Object3D()
@@ -84,7 +70,7 @@ export function powder(scene, low, evening, { softPoints = false } = {}) {
     cloud.count = n
     cloud.instanceMatrix.needsUpdate = n > 0
     pixels.value = pixelCount
-    haze.setDrawRange(0, m)
+    haze.instanceCount = m
     position.needsUpdate = mist.needsUpdate = m > 0
   }
 }

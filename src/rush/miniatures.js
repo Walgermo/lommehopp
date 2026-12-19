@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import { Fn, float, sin as tslSin, positionLocal, reference } from 'three/tsl'
+import { Fn, float, sin as tslSin, positionGeometry, vec4, referenceAttribute } from 'three/tsl'
 import { kit } from './banks.js'
 import { metalFinish } from './craft.js'
 
@@ -23,17 +23,17 @@ export function miniatures(course, add, box, materials, sightline, time, sky) {
   // Pin the bunting to the thread, with gusts travelling down the run.
   const cloth = new T.MeshLambertNodeMaterial()
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const clock = reference('value', 'float', time)
     cloth.positionNode = Fn(() => {
-      const p = positionLocal.toVar()
-      // gap: instanceMatrix[3].z phase — approximate with local Z only
-      const phase = p.z.mul(1.37).add(clock.mul(5))
-      const tip = float(0.48).sub(p.y)
+      // Bend in the pennant's own coordinates, then transform once per instance.
+      const matrix = referenceAttribute('instanceMatrix', 'mat4')
+      const phase = matrix.mul(vec4(0, 0, 0, 1)).z.mul(1.37).add(time.mul(5))
+      const p = positionGeometry.toVar()
+      const tip = float(0.48).sub(positionGeometry.y)
       p.x.addAssign(
         tip.mul(float(0.18).add(float(0.14).mul(tslSin(phase))).add(float(0.07).mul(tslSin(phase.mul(2.8))))),
       )
       p.y.addAssign(tip.mul(0.06).mul(float(1).add(tslSin(phase))))
-      return p
+      return matrix.mul(vec4(p, 1)).xyz
     })()
   }
   sightline(cloth)

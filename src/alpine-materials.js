@@ -15,6 +15,7 @@ import {
   positionWorld,
   normalLocal,
   normalWorld,
+  normalWorldGeometry,
   cameraPosition,
   varying,
   dFdx,
@@ -73,6 +74,9 @@ import {
   snowScatterLight,
   horizonSnowAccent,
 } from './gpu/snow-surface.js'
+import { terrainNormalView } from './gpu/terrain-normal.js'
+import { LENGTH, METRE } from './physics.js'
+import { EDGE } from './jump.js'
 
 /**
  * Horizon / piste NodeMaterials for WebGPURenderer.
@@ -492,7 +496,7 @@ function atmosphereMaterial(name) {
 export function makeSkyDomeMaterial(skyUniforms, seconds) {
   const mat = atmosphereMaterial('skyDomeAtmosphere')
   mat.side = T.BackSide
-  // Sky is depthless-capture only (composited where viewZ≈0). Ridges use normal depth.
+  // Direct views draw the dome first. The film path composites a separate sky capture.
   mat.depthTest = false
   mat.depthWrite = false
   mat.fragmentNode = skyDomeFragment(skyUniforms, seconds)
@@ -529,7 +533,6 @@ export function makePisteMaterial({
   contactPoint,
   bedOrigin,
   bedMap,
-  isWild,
   jump,
   free,
   endless,
@@ -557,7 +560,7 @@ export function makePisteMaterial({
   const vColor = vertexColor()
   // Specialize jump / race-gate marks at material build — freeride never pays those branches.
   const includeJumpMarks = !!jump
-  const includeGateMarks = !free
+  const includeGateMarks = !free && !jump && !endless
   const gate = float(gateX)
 
   function bedSample(p) {
@@ -596,7 +599,7 @@ export function makePisteMaterial({
     const swept = smoothstep(0.28, 0.81, glass.add(float(0.46).sub(drift).mul(0.47)))
     const scratch = valueNoiseD(p.mul(vec2(38, 3.2)).add(wind.mul(0.4)))
     g.addAssign(scratch.yz.mul(vec2(0.018, 0.011)).mul(swept))
-    return normalize(vec3(g.x.negate(), 1, g.y.negate()))
+    return terrainNormalView(g.x, g.y)
   })()
 
   mat.colorNode = Fn(() => {
@@ -637,20 +640,37 @@ export function makePisteMaterial({
       albedo.mulAssign(float(1).sub(vec3(0.27, 0.2, 0.15).mul(compact)).add(rim.mul(0.15)))
     })
 
+    // p is XZ. Downhill distance is -Z, independent of the piste's elevation.
     if (includeJumpMarks) {
-      const s = wp.y.negate()
-      const x = abs(wp.x)
+      const s = p.y.negate()
+      const x = abs(p.x)
+      If(s.lessThan(EDGE).and(x.lessThan(2.2)), () => {
+        const pressed = float(1).sub(smoothstep(0.5, 0.91, x.add(wind.sub(0.5).mul(0.15))))
+        const cut = float(1).sub(smoothstep(0.009, 0.051, abs(x.sub(0.163))))
+        const scrape = abs(fract(s.mul(0.37).add(p.x.mul(0.12)).add(wind.mul(0.04))).sub(0.5))
+        albedo.mulAssign(float(1).sub(cut.mul(0.16).add(0.052).add(faces.mul(0.04)).mul(pressed)))
+        const groove = float(1).sub(smoothstep(0.01, 0.045, scrape))
+        albedo.mulAssign(float(1).sub(smoothstep(0.63, 0.96, x).mul(0.06).mul(groove)))
+      })
+      // Red 3 m line, measured from the takeoff edge.
       const mark = float(1)
-        .sub(smoothstep(0.02, 0.093, abs(s.sub(63.9).add(float(0.086).mul(wind.sub(0.5))))))
+        .sub(smoothstep(0.02, 0.093, abs(s.sub(EDGE + 3 / METRE).add(float(0.086).mul(wind.sub(0.5))))))
         .mul(float(1).sub(smoothstep(4.3, 4.4, x)))
-        .mul(smoothstep(26.4, 27, s))
-        .mul(float(1).sub(smoothstep(79, 80, s)))
       albedo.assign(mix(albedo, vec3(0.81, 0.035, 0.014), mark.mul(0.85)))
+      // Offset builder's boot prints outside the jump lane.
+      If(p.x.greaterThan(4.8).and(p.x.lessThan(10)).and(s.lessThan(88)), () => {
+        const n = floor(s.add(1).div(5.7))
+        const by = mod(s.add(1), 5.7).sub(2.85)
+        const bx = p.x.sub(7).sub(sin(n.mul(2.84)).mul(0.71)).add(by.mul(0.14).mul(cos(n.mul(2.6))))
+        const deep = length(vec2(bx.mul(1.57), by.mul(0.58))).add(wind.sub(0.5).mul(0.12))
+        const tread = select(fract(by.mul(3.7).add(abs(bx).mul(1.7))).greaterThanEqual(0.47), 0.24, 0.12)
+        albedo.mulAssign(float(1).sub(tread.mul(float(1).sub(smoothstep(0.75, 1, deep)))))
+      })
     }
 
     if (includeGateMarks) {
-      If(and(abs(wp.y.add(420)).lessThan(0.52), abs(wp.x.sub(gate)).lessThan(10.15)), () => {
-        albedo.assign(mix(vec3(0.05, 0.09, 0.135), vec3(1), mod(floor(wp.x.mul(2)).add(floor(wp.y.mul(2))), 2)))
+      If(and(abs(p.y.add(LENGTH)).lessThan(0.52), abs(p.x.sub(gate)).lessThan(10.15)), () => {
+        albedo.assign(mix(vec3(0.05, 0.09, 0.135), vec3(1), mod(floor(p.x.mul(2)).add(floor(p.y.mul(2))), 2)))
       })
     }
 
@@ -662,10 +682,7 @@ export function makePisteMaterial({
     const micro = snowWindGradient(p, glass, fluff, footprint)
     albedo.mulAssign(mix(float(1), micro.z, 0.35))
     // Cool shade only — never lift sunlit albedo (clips to white under Lambert + sun).
-    // Soften dFdx face normals with vertex normals so coarse piste tris don't facet
-    // (Mac #31 recheck: ski photo + fri mid-run still showed shaded triangles).
-    const faceN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.96))
-    const sunAmt = smoothstep(-0.05, 0.4, dot(faceN, skyUniforms.daylight))
+    const sunAmt = smoothstep(-0.05, 0.4, dot(normalWorldGeometry, skyUniforms.daylight))
     albedo.mulAssign(mix(vec3(0.9, 0.94, 1.03), vec3(1), sunAmt))
     return albedo
   })()
@@ -684,8 +701,6 @@ export function makePisteMaterial({
       vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(vec2(22, 0.94)).add(wind.mul(2.73)),
     )
     const V = normalize(cameraPosition.sub(wp))
-    const geoN = normalize(mix(normalize(cross(dFdx(wp), dFdy(wp))), normalWorld, 0.96))
-    const micro = snowWindGradient(p, glass, fluff, footprint)
     const bedOn = smoothstep(0, 0.0001, bedOrigin.z)
     const h = bedSample(p)
     const compact = float(1).sub(exp(h.x.mul(-58))).mul(bedOn)
@@ -700,7 +715,8 @@ export function makePisteMaterial({
       hZ.y.sub(hZ.x).sub(hZn.y.sub(hZn.x)).div(e.mul(2)),
     ).mul(bedOn)
     const wall = clamp(dot(bedG, skyUniforms.daylight.xz), -0.5, 0.5)
-    const N = normalize(geoN.add(vec3(micro.x, 0, micro.y)).add(vec3(bedG.x.mul(1.3), 0, bedG.y.mul(1.3))))
+    // normalWorld already includes wind, ice and track-wall detail from normalNode.
+    const N = normalWorld
     const bankLight = snowBankLight(p, glass, fluff, footprint)
     const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, skyUniforms.daylight)))
     const scatter = snowScatterLight(
@@ -730,9 +746,6 @@ export function makePisteMaterial({
     // Sparse extras only — broad scatter double-counts MeshLambert and whites out snow.
     return scatter.add(glitter).mul(cavity).mul(0.22)
   })()
-
-  void isWild
-  void endless
 
   return mat
 }

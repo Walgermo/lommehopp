@@ -965,6 +965,10 @@ $('bank').onclick = () => {
   finish()
 }
 $('stop').onclick = pause
+$('view').addEventListener('rendererlost', () => {
+  hold = true
+  pause()
+})
 $('pauseMenu').onclose = () => {
   $('bank').hidden = true
   sound.pauseMusic(false)
@@ -1846,7 +1850,7 @@ installGameDebug({
     shot: currentShot(),
     follow: scene.settings.camera,
     weather: resolveWeatherName(params, storage.getItem('light')),
-    tier: params.get('grafikk') || storage.getItem('graphics'),
+    tier: $('view').dataset.graphicsTier,
     settled: scene.fall?.settled,
     fallSpeed: scene.fall?.speed,
   }),

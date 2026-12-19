@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   pondWaterReflectionMode,
   pondWaterCalm,
-  pondCompactStillWater,
+  createWater,
   pondReflectionWeights,
   pondWaterPicturePath,
   buildWaterMaterial,
@@ -28,59 +28,118 @@ test('pondWaterCalm stays still until the ski hits the water', () => {
   assert.equal(pondWaterCalm({ entryAt: 240 }), 0)
 })
 
-test('desktop kvalitet still water keeps SSR and planar together', () => {
-  assert.deepEqual(pondReflectionWeights({ tier: 1, cameraY: 19, compact: false, calm: 1 }), {
-    planar: 1,
-    ssr: 1,
-  })
-  assert.deepEqual(pondReflectionWeights({ tier: 2, cameraY: 4, compact: false, calm: 0 }), {
-    planar: 1,
-    ssr: 1,
-  })
-})
-
-test('compact still water keeps the planar mirror and skips SSR until contact', () => {
-  assert.equal(pondCompactStillWater({ compact: true, calm: 1 }), true)
-  assert.equal(pondCompactStillWater({ compact: true, calm: 0 }), false)
-  assert.equal(pondCompactStillWater({ compact: false, calm: 1 }), false)
-  assert.deepEqual(pondReflectionWeights({ tier: 1, cameraY: 19, compact: true, calm: 1 }), {
-    planar: 1,
-    ssr: 0,
-  })
-  assert.deepEqual(pondReflectionWeights({ tier: 1, cameraY: 4, compact: true, calm: 0 }), {
-    planar: 1,
-    ssr: 1,
-  })
-  assert.deepEqual(pondReflectionWeights({ tier: 0, cameraY: 19, compact: true, calm: 1 }), {
-    planar: 0,
-    ssr: 0,
-  })
-})
-
-test('compact kvalitet lobby still water keeps planar overlay and skips SSR capture', () => {
-  const lobby = pondReflectionWeights({ tier: 1, cameraY: 19.97, compact: true, calm: 1 })
-  assert.deepEqual(lobby, { planar: 1, ssr: 0 })
-  assert.equal(
-    pondWaterPicturePath({ useSsr: true, ssrWeight: lobby.ssr, hasCapture: false }),
-    'overlay',
-  )
-  const approach = pondReflectionWeights({ tier: 1, cameraY: 8, compact: true, calm: 1 })
-  assert.deepEqual(approach, { planar: 1, ssr: 0 })
-  assert.equal(
-    pondWaterPicturePath({ useSsr: true, ssrWeight: approach.ssr, hasCapture: false }),
-    'overlay',
-  )
-  const desktop = pondReflectionWeights({ tier: 1, cameraY: 19.97, compact: false, calm: 1 })
-  assert.deepEqual(desktop, { planar: 1, ssr: 1 })
-  assert.equal(
-    pondWaterPicturePath({ useSsr: true, ssrWeight: desktop.ssr, hasCapture: true }),
-    'overlay',
-  )
-  assert.equal(
-    pondWaterPicturePath({ useSsr: true, ssrWeight: desktop.ssr, hasCapture: false }),
-    'cheap',
-  )
+test('all quality and ultra views keep the planar overlay without SSR until contact', () => {
+  for (const tier of [1, 2]) {
+    for (const cameraY of [19.97, 8, 4]) {
+      const calm = pondReflectionWeights({ tier, cameraY, calm: 1 })
+      assert.deepEqual(calm, { planar: 1, ssr: 0 })
+      assert.equal(
+        pondWaterPicturePath({
+          useSsr: true,
+          ssrWeight: calm.ssr,
+          hasCapture: false,
+        }),
+        'overlay',
+      )
+      assert.deepEqual(pondReflectionWeights({ tier, cameraY, calm: 0 }), {
+        planar: 1,
+        ssr: 1,
+      })
+    }
+  }
+  for (const calm of [0, 1]) {
+    assert.deepEqual(pondReflectionWeights({ tier: 0, cameraY: 19, calm }), {
+      planar: 0,
+      ssr: 0,
+    })
+    assert.deepEqual(pondReflectionWeights({ tier: 1, cameraY: -1, calm }), {
+      planar: 0,
+      ssr: 0,
+    })
+  }
+  assert.equal(pondWaterPicturePath({ useSsr: true, ssrWeight: 1, hasCapture: true }), 'overlay')
+  assert.equal(pondWaterPicturePath({ useSsr: true, ssrWeight: 1, hasCapture: false }), 'cheap')
   assert.equal(pondWaterPicturePath({ useSsr: false, ssrWeight: 0, hasCapture: false }), 'cheap')
+})
+
+test('sky and pond passes submit visible spray only once per view and restore hidden objects', () => {
+  const scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(47, 16 / 9, 0.07, 5700)
+  camera.position.set(0, 8, 5)
+  const sun = new T.DirectionalLight()
+  const dome = new T.Mesh()
+  dome.material.name = 'skyDomeAtmosphere'
+  dome.visible = false
+  const sky = {
+    uniforms: {
+      solar: { value: new T.Vector3(0, 1, 0) },
+      night: { value: 0 },
+      weather: { value: new T.Vector3() },
+    },
+  }
+  const spray = new T.Group()
+  spray.name = 'pondSpray'
+  const mist = new T.Points()
+  const droplets = new T.Mesh()
+  const hidden = new T.Sprite()
+  hidden.visible = false
+  spray.add(mist, droplets, hidden)
+  const line = new T.LineSegments()
+  const sprite = new T.Sprite()
+  scene.add(dome, spray, line, sprite, sun)
+  let target = null
+  const draws = []
+  const renderer = {
+    autoClear: true,
+    shadowMap: { autoUpdate: true },
+    getDrawingBufferSize: (v) => v.set(1280, 720),
+    getRenderTarget: () => target,
+    setRenderTarget(next) {
+      target = next
+    },
+    render(object) {
+      if (object !== scene) return
+      const visible = new Set()
+      object.traverseVisible((obj) => visible.add(obj))
+      const surface = scene.getObjectByName('pondWater')
+      draws.push({
+        pass:
+          target?.texture.name ??
+          (visible.has(surface) ? 'water' : visible.has(mist) ? 'spray' : 'solids'),
+        visible,
+        shadows: sun.shadow.autoUpdate,
+      })
+    },
+  }
+  for (const mobile of [false, true]) {
+    draws.length = 0
+    const water = createWater(scene, {
+      renderer,
+      camera,
+      sky,
+      sun,
+      tier: 1,
+      mobile,
+    })
+    water.update({ x: 0, s: 42, tick: 0, phase: 'snow' }, 1)
+    water.drawPicture(renderer)
+    const passes = (obj) => draws.filter(({ visible }) => visible.has(obj)).map(({ pass }) => pass)
+    assert.deepEqual(
+      draws.map(({ pass }) => pass),
+      ['planarMirrorColour', 'skyDepthless', 'solids', 'water', 'spray'],
+    )
+    assert.deepEqual(passes(mist), ['spray'])
+    assert.deepEqual(passes(droplets), ['spray'])
+    assert.deepEqual(passes(hidden), [])
+    assert.deepEqual(passes(line), ['planarMirrorColour', 'solids'])
+    assert.deepEqual(passes(sprite), ['planarMirrorColour', 'solids'])
+    assert.equal(draws.at(-1).shadows, false)
+    assert.equal(sun.shadow.autoUpdate, true)
+    assert.equal(hidden.visible, false)
+    assert.equal(dome.visible, false)
+    assert.equal(renderer.autoClear, true)
+    water.dispose()
+  }
 })
 
 function stubUniforms() {

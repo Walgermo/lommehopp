@@ -11,7 +11,8 @@ import {
   uniform,
   attribute,
   varying,
-  positionLocal,
+  cameraProjectionMatrix,
+  mat3,
   modelViewMatrix,
   cameraPosition,
   mix,
@@ -36,26 +37,24 @@ import {
 import { rng } from './alpine.js'
 import { makeDynamicGi } from './gpu/dynamic-gi.js'
 import { clamp, HZ } from './physics.js'
-import { softPointDisc } from './gpu/point-soft.js'
+import { billboardGeometry, billboardVertex, particleCenter, particleUV } from './gpu/billboards.js'
 const { sin, cos, min, max, abs } = Math
 
 // Analytical trajectories in a ring of contact events. Scrubbing to a frame
 // reconstructs only the living part of the spray, seeded by simulation tick.
-export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, caps, { softPoints = false } = {}) {
+export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, caps) {
   const crumbs = granules(scene, terrain, quality)
   // LOM-16: temporal analytic bounce (shader-skills dual-HG + snowlight patches).
   const light = makeDynamicGi(lamp, terrain)
   const capacity = mobile ? 1900 : 3900
-  const geo = new T.BufferGeometry()
-  function bufferAttr(key, size) {
-    const a = new T.BufferAttribute(new Float32Array(capacity * size), size).setUsage(T.DynamicDrawUsage)
-    geo.setAttribute(key, a)
-    return a
-  }
-  const pos = bufferAttr('position', 3),
-    vel = bufferAttr('launch', 3),
-    data = bufferAttr('birth', 4),
-    plane = bufferAttr('plane', 3)
+  const stream = (size) =>
+    new T.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(T.DynamicDrawUsage)
+  const pos = stream(3),
+    vel = stream(3),
+    data = stream(4),
+    plane = stream(3)
+  const geo = billboardGeometry({ particleCenter: pos, launch: vel, birth: data, plane })
+  geo.instanceCount = 0
   const clock = uniform(0),
     pixel = uniform(720)
   const launchAttr = attribute('launch', 'vec3')
@@ -64,12 +63,8 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   const moteV = varying(vec4(), 'sprayMote')
   const worldV = varying(vec3(), 'sprayWorld')
 
-  const material = new T.PointsNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    sizeAttenuation: true,
-  })
-  material.positionNode = Fn(() => {
+  const material = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
+  material.vertexNode = Fn(() => {
     const age = clock.sub(birthAttr.x)
     const t = age.div(tslMax(0.01, birthAttr.y))
     const dust = step(0.14, birthAttr.w)
@@ -92,7 +87,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     const angle = age.mul(float(6.3).add(birthAttr.z.mul(3))).add(1.2)
     const radius = dust.mul(tslMin(0.27, age.mul(0.58))).mul(exp(age.mul(-0.66)))
     offset.xy.addAssign(radius.mul(vec2(side.mul(float(1).add(tslCos(angle))), float(0.65).add(tslSin(angle)))))
-    const p = positionLocal.add(offset)
+    const p = particleCenter.add(offset)
     const heightAbovePlane = dot(offset, planeAttr)
     const mv = modelViewMatrix.mul(vec4(p, 1))
     const dist = tslMax(0.1, mv.z.negate())
@@ -103,24 +98,21 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     const dead = t.greaterThanEqual(1).or(age.lessThan(0)).or(birthAttr.w.equal(0)).or(alpha.lessThan(0.001))
     moteV.assign(vec4(birthAttr.z, select(dead, float(0), alpha), t, dust))
     worldV.assign(p)
-    return select(dead, vec3(1e5), p)
-  })()
-  material.sizeNode = Fn(() => {
-    const age = clock.sub(birthAttr.x)
-    const t = age.div(tslMax(0.01, birthAttr.y))
-    const dust = step(0.14, birthAttr.w)
     const diameter = birthAttr.w.mul(float(1).add(dust.mul(2.4).mul(t)))
-    const mv = modelViewMatrix.mul(vec4(positionLocal, 1))
-    const dist = tslMax(0.1, mv.z.negate())
-    return tslClamp(diameter.mul(pixel).mul(0.5).div(dist), 1, 190)
+    const size = tslClamp(diameter.mul(pixel).mul(0.5).mul(cameraProjectionMatrix[1].y).div(dist), 1, 190)
+    return select(dead, vec4(2, 2, 2, 1), billboardVertex(p, size))
   })()
+  const q = particleUV().mul(2).sub(1)
+  const seed = moteV.x.mul(53)
+  const puff = q.mul(4).add(vec2(seed, seed.mul(0.76))).add(moteV.z.mul(2))
+  const billow = tslSin(puff.x.add(tslSin(puff.y).mul(1.4))).mul(tslCos(puff.y.add(tslSin(puff.x.mul(2)).mul(0.65))))
   material.colorNode = Fn(() => {
     const lightAmt = float(0.5).add(float(0.5).mul(tslSin(moteV.x.mul(53).add(moteV.z.mul(4)))))
     // Self-shadowed core: denser grains stay cooler/blue; lit rims go warm white.
     const core = float(0.35).add(float(0.65).mul(lightAmt))
     const c = mix(vec3(0.42, 0.58, 0.78), vec3(1, 0.99, 0.94), float(0.18).add(float(0.82).mul(core))).toVar()
     If(moteV.w.greaterThan(0.5), () => {
-      c.assign(mix(vec3(0.4, 0.58, 0.8), vec3(1, 1, 0.985), float(0.48).add(float(0.2).mul(lightAmt))))
+      c.assign(mix(vec3(0.4, 0.58, 0.8), vec3(1, 1, 0.985), float(0.49).sub(q.y.mul(0.53)).add(billow.mul(0.22))))
     })
     // Daytime sun catch — volumetric-feeling sparkle toward camera/light.
     If(night.lessThan(0.5), () => {
@@ -140,11 +132,20 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     return c
   })()
   material.opacityNode = Fn(() => {
-    // Soft particles vs depth: dust more translucent; grains keep denser cores.
-    const alpha = moteV.y.mul(select(moteV.w.greaterThan(0.5), float(0.24), float(0.72)))
-    return softPoints ? alpha.mul(softPointDisc()) : alpha
+    // Turbulent puffs spread and fade, while larger chips rotate in flight.
+    const opacity = float(0).toVar()
+    If(moteV.w.greaterThan(0.5), () => {
+      const d = dot(q, q).add(billow.mul(0.13))
+      opacity.assign(float(1).sub(smoothstep(0, 1, d)).mul(float(0.94).add(billow.mul(0.22))).mul(0.211))
+    }).Else(() => {
+      const spin = seed.add(moteV.z.mul(12))
+      const local = q.mul(tslCos(spin)).add(vec2(q.y.negate(), q.x).mul(tslSin(spin)))
+      const rim = tslMax(tslAbs(local.x).mul(1.22), tslAbs(local.y).add(tslAbs(local.x).mul(0.43)))
+      opacity.assign(float(0.94).mul(float(1).sub(smoothstep(0.62, 1, rim))))
+    })
+    return moteV.y.mul(opacity)
   })()
-  const cloud = new T.Points(geo, material)
+  const cloud = new T.Mesh(geo, material)
   cloud.onBeforeRender = light.bind
   cloud.frustumCulled = false
   cloud.renderOrder = 3
@@ -160,6 +161,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     data.setXYZW(next, t, life, seed, d)
     plane.setXYZ(next, n[0], n[1], n[2])
     next = (next + 1) % capacity
+    if (geo.instanceCount < capacity) geo.instanceCount++
     written++
   }
   function contact(f, id, time, landing = 0, crash = false) {
@@ -348,26 +350,24 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   // Wrap a sparse, world-anchored field of windblown crystals around the eye.
   const windClock = uniform(0),
     seeded = rng(18223)
-  const crystals = new T.BufferGeometry()
-  crystals.setAttribute(
-    'position',
-    new T.BufferAttribute(
-      Float32Array.from({ length: (mobile ? 490 : 1180) * 3 }, () => seeded()),
-      3,
-    ),
-  )
+  function field(count) {
+    return billboardGeometry({
+      particleCenter: new T.InstancedBufferAttribute(Float32Array.from({ length: count * 3 }, () => seeded()), 3),
+    })
+  }
+  const crystals = field(mobile ? 490 : 1180)
   const glowV = varying(float(), 'spindleGlow')
-  const spindleMat = new T.PointsNodeMaterial({ transparent: true, depthWrite: false, sizeAttenuation: true })
-  spindleMat.positionNode = Fn(() => {
+  const spindleMat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
+  spindleMat.vertexNode = Fn(() => {
     const span = vec3(32, 18, 44)
     const t = windClock
-    const seed = positionLocal.z.mul(182)
+    const seed = particleCenter.z.mul(182)
     const travel = vec3(
-      t.mul(float(0.63).add(float(0.26).mul(positionLocal.y))).add(float(0.27).mul(tslSin(seed.add(t.mul(1.4))))),
+      t.mul(float(0.63).add(float(0.26).mul(particleCenter.y))).add(float(0.27).mul(tslSin(seed.add(t.mul(1.4))))),
       float(-0.31).mul(t).add(float(0.15).mul(tslSin(seed.add(t.mul(1.65))))),
       t.mul(0.28),
     )
-    const local = mod(positionLocal.mul(span).add(travel).sub(cameraPosition), span).sub(span.mul(0.5))
+    const local = mod(particleCenter.mul(span).add(travel).sub(cameraPosition), span).sub(span.mul(0.5))
     const d = length(local)
     const sparkle = pow(tslMax(0, tslSin(seed.add(t.mul(2.7)).add(dot(normalize(local), vec3(7, 4, 6))))), 6)
     glowV.assign(
@@ -377,45 +377,35 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         .mul(float(1).sub(smoothstep(9, 19, d)))
         .mul(float(1).sub(smoothstep(6, 9, tslAbs(local.y)))),
     )
-    return cameraPosition.add(local)
+    const size = tslClamp(pixel.mul(float(0.013).add(float(0.024).mul(particleCenter.x))).div(tslMax(1, d)), 1, 5)
+    return billboardVertex(cameraPosition.add(local), size)
   })()
-  spindleMat.sizeNode = Fn(() =>
-    tslClamp(pixel.mul(float(0.013).add(float(0.024).mul(positionLocal.x))).div(tslMax(1, length(positionLocal))), 1, 5),
-  )()
   spindleMat.colorNode = Fn(() => vec3(1, 0.985, 0.948))()
-  spindleMat.opacityNode = Fn(() => {
-    const alpha = glowV.mul(0.75)
-    return softPoints ? alpha.mul(softPointDisc()) : alpha
-  })()
-  const spindrift = new T.Points(crystals, spindleMat)
+  spindleMat.opacityNode = glowV.mul(float(1).sub(smoothstep(0.03, 1, dot(q, q))))
+  const spindrift = new T.Mesh(crystals, spindleMat)
   spindrift.frustumCulled = false
   scene.add(spindrift)
   // Sample densely inside the small volume the miniature lamp can reach.
-  const snowfall = new T.BufferGeometry()
-  snowfall.setAttribute(
-    'position',
-    new T.BufferAttribute(
-      Float32Array.from({ length: (mobile ? 8500 : 15800) * 3 }, () => seeded()),
-      3,
-    ),
-  )
+  const flakeCount = mobile ? 8500 : 15800
+  const snowfall = field(flakeCount)
   const driftCentre = uniform(new T.Vector3()),
     observerVelocity = uniform(new T.Vector3()),
     shutter = uniform(0)
   const grainV = varying(vec4(), 'flurryGrain')
   const radianceV = varying(vec3(), 'flurryRad')
-  const flurryMat = new T.PointsNodeMaterial({ transparent: true, depthWrite: false, sizeAttenuation: true })
-  flurryMat.positionNode = Fn(() => {
-    const seed = positionLocal.x.mul(73.5).add(positionLocal.z.mul(192))
+  const trailV = varying(vec4(), 'flurryTrail')
+  const flurryMat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
+  flurryMat.vertexNode = Fn(() => {
+    const seed = particleCenter.x.mul(73.5).add(particleCenter.z.mul(192))
     const size = fract(seed.mul(9.781))
     const t = windClock
-    const a = seed.add(t.mul(float(2.1).add(positionLocal.y.mul(3.1))))
-    const velocity = vec3(float(0.68).add(float(0.27).mul(positionLocal.z)), float(-1.18).sub(float(1.54).mul(size)), 0.34)
+    const a = seed.add(t.mul(float(2.1).add(particleCenter.y.mul(3.1))))
+    const velocity = vec3(float(0.68).add(float(0.27).mul(particleCenter.z)), float(-1.18).sub(float(1.54).mul(size)), 0.34)
     const travel = velocity
       .mul(t)
       .add(vec3(float(0.117).mul(tslSin(a)), float(0.054).mul(tslSin(a.mul(1.43))), float(0.089).mul(tslCos(a))))
     const span = vec3(18, 13, 22)
-    const cell = fract(positionLocal.add(travel.sub(driftCentre).div(span))).sub(0.5)
+    const cell = fract(particleCenter.add(travel.sub(driftCentre).div(span))).sub(0.5)
     const p = driftCentre.add(cell.mul(span))
     const eye = p.sub(cameraPosition)
     const d = tslMax(0.001, length(eye))
@@ -435,16 +425,37 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       base.assign(base.mul(light.particleRadiance(p, normalize(eye))))
     })
     radianceV.assign(base)
-    grainV.assign(vec4(brightness.mul(fade), float(0), float(0), a))
-    return select(dead.or(brightness.mul(fade).lessThan(0.014)), vec3(1e5), p)
+    // Project a moving flake with bounded blur and preserve its coverage
+    // as the footprint grows (flurry.vert.glsl).
+    const scale = pixel.mul(0.5).mul(cameraProjectionMatrix[1].y).div(tslMax(0.3, mv.z.negate()))
+    const dia = float(0.009).add(size.mul(size).mul(0.044)).mul(scale)
+    const defocus = tslMin(pixel.mul(0.012), pixel.mul(0.009).mul(tslAbs(d.reciprocal().sub(1 / 6))))
+    const diameter = dia.mul(dia).add(defocus.mul(defocus)).add(1.1).sqrt()
+    const cover = tslMin(1, dia.mul(dia).add(0.5).div(diameter.mul(diameter)))
+    const relative = mat3(modelViewMatrix).mul(velocity.sub(observerVelocity))
+    const motion = relative.xy.add(mv.xy.mul(relative.z).div(tslMax(0.3, mv.z.negate())))
+      .mul(vec2(1, -1)).mul(scale).mul(shutter)
+    const speed = length(motion)
+    const len = tslMin(speed, tslMin(pixel.mul(0.014), diameter.mul(2)))
+    const dir = motion.div(tslMax(0.001, speed))
+    const extent = diameter.mul(2.55).add(len).ceil()
+    const alpha = brightness.mul(fade).mul(cover).mul(diameter).div(diameter.add(len.mul(0.55)))
+    trailV.assign(vec4(dir, len.mul(0.5), diameter.mul(0.5)))
+    grainV.assign(vec4(alpha, night, extent, a))
+    return select(dead.or(brightness.mul(fade).lessThan(0.014)), vec4(2, 2, 2, 1), billboardVertex(p, extent))
   })()
-  flurryMat.sizeNode = Fn(() => tslClamp(pixel.mul(0.04), 1, 12))()
-  flurryMat.colorNode = Fn(() => radianceV)()
+  flurryMat.colorNode = radianceV
   flurryMat.opacityNode = Fn(() => {
-    const alpha = tslMin(1, grainV.x)
-    return softPoints ? alpha.mul(softPointDisc()) : alpha
+    const offset = particleUV().sub(0.5).mul(grainV.z)
+    const along = tslClamp(dot(offset, trailV.xy), trailV.z.negate(), trailV.z)
+    const p = offset.sub(trailV.xy.mul(along)).div(trailV.w)
+    const d = dot(p, p)
+    const edge = tslSin(p.x.mul(3).add(grainV.w)).mul(tslSin(p.y.mul(4).sub(grainV.w)))
+    const core = float(1).sub(smoothstep(0.03, 1.12, d.mul(float(1).add(edge.mul(0.3)))))
+    const halo = exp(d.mul(-0.82)).mul(grainV.y).mul(0.16)
+    return tslMin(1, grainV.x.mul(core.add(halo)))
   })()
-  const flurry = new T.Points(snowfall, flurryMat)
+  const flurry = new T.Mesh(snowfall, flurryMat)
   flurry.frustumCulled = false
   flurry.onBeforeRender = light.bind
   flurry.renderOrder = 4
@@ -460,7 +471,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   let windStart = 0
   function update(frames, r, extra, pixelHeight, hit, idle, orbit = 0) {
     flurry.visible = !!night.value || weather.value.z > 0
-    snowfall.setDrawRange(0, Math.floor(snowfall.attributes.position.count * [0.48, 0.78, 1][quality.value]))
+    snowfall.instanceCount = Math.floor(flakeCount * [0.48, 0.78, 1][quality.value])
     if (weather.value.z > 0) {
       driftCentre.value.set(r.x, r.y + 1, -r.s - 2)
       observerVelocity.value.set(r.vx, r.vy, -r.v)
@@ -473,6 +484,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     pixel.value = pixelHeight
     clock.value = r.tick / HZ + extra + orbit
     if (r.tick < last || extra * HZ + 1 < postStep || (r.tick === 0 && last > 0)) {
+      geo.instanceCount = 0
       last = next = postStep = 0
       crumbs.reset()
       caps.reset()

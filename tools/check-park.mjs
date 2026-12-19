@@ -77,7 +77,7 @@ try {
     assert.equal(await points('#scores .me strong'), ms)
   }
   await page.click('#board .close')
-  await page.click('#results a')
+  await page.click('#results a[href="/#modus"]')
   await page.click('[data-preview=fjellside]')
   await page.click('#menuButton')
   await page.click('#leaders')

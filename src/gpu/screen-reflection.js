@@ -28,6 +28,7 @@ import { mirrorsDisabled } from './planar-mirror.js'
 import { makeShaderQuad } from './shader-quad.js'
 import { hideSkyDomeAtmosphere } from './atmosphere-pass.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
+import { makeViewZPass } from './view-z.js'
 import {
   createReflectionPolicy,
   opaqueScale,
@@ -47,8 +48,8 @@ export function resetOpaqueSceneStats() {
 }
 
 /**
- * Pond uses opaque+SSR for kvalitet/ultra (tier > 0). Same path for everyone —
- * no feature flag. Lav keeps the cheap sky/peaks fallback (no secondary draw).
+ * Pond uses opaque+SSR for moving water on kvalitet/ultra (tier > 0).
+ * Ytelse keeps the cheap sky/peaks fallback (no secondary draw).
  * `?mirror=off` still disables reflection capture for A/B benches.
  */
 export function screenReflectionEnabled(tier = 1) {
@@ -57,7 +58,7 @@ export function screenReflectionEnabled(tier = 1) {
 
 /**
  * Growing-step screen-space reflection against an opaque colour + linear view-Z buffer.
- * Depth is a packed R32F colour texture (positive camera distance), never a DepthTexture —
+ * Depth is the red channel of a floating-point colour texture, never a DepthTexture —
  * sampling DepthTexture from NodeMaterials left depthStencil.format undefined on Metal.
  *
  * @returns {import('three/tsl').Node} vec4(rgb, confidence)
@@ -79,7 +80,7 @@ export function screenReflectionSample({
   return Fn(() => {
     const c0 = viewProj.mul(vec4(origin, 1))
     const cd = viewProj.mul(vec4(direction, 0))
-    // WebGPU colour targets use v=0 at the top. NDC y=+1 is the top of the film.
+    // TSL normalises both backends' render targets to v=0 at the top.
     const sampleUV = (clip) => {
       const ndc = clip.xy.div(clip.w)
       const v = flipY ? float(0.5).sub(ndc.y.mul(0.5)) : ndc.y.mul(0.5).add(0.5)
@@ -111,7 +112,7 @@ export function screenReflectionSample({
         done.assign(true)
         Break()
       })
-      // Packed linear view distance (R32F colour). Cleared texels stay ~0.
+      // Packed linear view distance. Cleared texels stay ~0.
       const sceneDist = depth.sample(at).x
       const background = sceneDist.lessThan(0.001)
       const gap = c.w.sub(sceneDist)
@@ -129,7 +130,9 @@ export function screenReflectionSample({
               const cm = c0.add(cd.mul(m))
               const am = sampleUV(cm)
               const md = depth.sample(am).x
-              If(cm.w.greaterThan(md), () => {
+              // A sky gap is still in front of the next surface. Keep the
+              // far bound on a real hit when refining across a silhouette.
+              If(md.greaterThanEqual(0.001).and(cm.w.greaterThan(md)), () => {
                 b.assign(m)
               }).Else(() => {
                 a.assign(m)
@@ -163,13 +166,8 @@ export function screenReflectionSample({
 }
 
 /**
- * Opaque colour capture + a second override pass that packs linear view-Z into an
- * R32F colour target. No DepthTexture is created or sampled — Metal LOM-29 left
- * depthStencil.format undefined whenever a NodeMaterial touched DepthTexture
- * (NodeMaterial_359), including the prior depth→colour blit that still sampled it.
- *
- * Callers composite water into the same RT with the pad camera, then blit the
- * cropped centre to the screen.
+ * Opaque colour capture and a matching, depth-tested linear view-Z pass.
+ * Both use internal depth. Water samples colour textures only (Metal LOM-29).
  */
 export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, getScale = () => 1 }) {
   // Cleared view-Z stand-in (0 = background). Materials never sample a DepthTexture.
@@ -190,14 +188,15 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   target.texture.minFilter = T.LinearFilter
   target.texture.magFilter = T.LinearFilter
 
-  // View-Z pack is colour-only (no depth attachment) so opaqueViewZPack never needs
-  // a depthStencil state. RGBA + NoBlending stays Metal-legal (Mac 56a4d69).
+  // Without internal depth, later ridges overwrite the nearer skier and banks.
+  // RGBA + NoBlending stays Metal-legal (Mac 56a4d69).
   const depthColor = new T.RenderTarget(1, 1, {
     type: T.FloatType,
     format: T.RGBAFormat,
     colorSpace: T.NoColorSpace,
-    depthBuffer: false,
+    depthBuffer: true,
     stencilBuffer: false,
+    samples: 0,
   })
   depthColor.texture.name = 'opaqueSceneViewZ'
   // Packed view-Z must stay nearest: linear filtering blends sky (0) with
@@ -210,11 +209,13 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   depthMaterial.fog = false
   depthMaterial.transparent = false
   depthMaterial.blending = T.NoBlending
-  depthMaterial.depthTest = false
-  depthMaterial.depthWrite = false
+  depthMaterial.depthTest = true
+  depthMaterial.depthWrite = true
+  depthMaterial.side = T.DoubleSide
   depthMaterial.toneMapped = false
   // Positive camera distance — matches clip.w comparisons in SSR / soft-occlude.
   depthMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
+  const viewZ = makeViewZPass(depthMaterial)
 
   const pad = new T.PerspectiveCamera()
   const size = new T.Vector2()
@@ -282,25 +283,20 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
       depthColor.setSize(lastW, lastH)
     }
     // Allocate internal depth format before opaqueViewZPack compiles (Metal LOM-29).
-    if (typeof renderer.initRenderTarget === 'function') {
-      renderer.initRenderTarget(depthColor)
-    }
+    primeDepthAttachment(renderer, depthColor)
     const prev = renderer.getRenderTarget()
-    const prevOverride = scene.overrideMaterial
     const prevAutoClear = renderer.autoClear
     const hadClearColor = typeof renderer.getClearColor === 'function'
     const prevAlpha = hadClearColor && typeof renderer.getClearAlpha === 'function' ? renderer.getClearAlpha() : 1
     if (hadClearColor) renderer.getClearColor(clearScratch)
     try {
-      scene.overrideMaterial = depthMaterial
       // Cleared texels stay 0 → background in SSR / soft-occlude.
       if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 1)
       renderer.autoClear = true
       renderer.setRenderTarget(depthColor)
-      renderer.render(scene, pad)
+      viewZ.render(renderer, scene, pad)
       depthPacked = true
     } finally {
-      scene.overrideMaterial = prevOverride
       renderer.autoClear = prevAutoClear
       if (hadClearColor && typeof renderer.setClearColor === 'function') {
         renderer.setClearColor(clearScratch, prevAlpha)
@@ -349,19 +345,17 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
 
     const prev = renderer.getRenderTarget()
     const shadows = renderer.shadowMap?.autoUpdate
+    // A failed pack must never pair the new colour with the old distance.
+    hasCapture = false
     hideForCapture()
     hideSkyDomeAtmosphere(scene)
     try {
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
-      if (typeof renderer.initRenderTarget === 'function') {
-        renderer.initRenderTarget(target)
-        renderer.initRenderTarget(depthColor)
-      }
       primeDepthAttachment(renderer, target)
       renderer.setRenderTarget(target)
       renderer.render(scene, pad)
-      hasCapture = true
       packViewZ(renderer)
+      hasCapture = true
       bindPackedDepth(bind)
       opaqueSceneStats.captures++
       return true
@@ -400,7 +394,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
       target.dispose()
       depthPlaceholder.dispose()
       depthColor.dispose()
-      depthMaterial.dispose()
+      viewZ.dispose()
       hasCapture = false
       depthPacked = false
     },
@@ -408,15 +402,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
 }
 
 /**
- * Integration helper for pond/rush once LOM-12 releases `pond/water.js`.
- * Owns policy + opaque pass; caller supplies hide list / guard / bind uniforms.
- *
- * Wire sketch (in pond drawPicture, after release):
- *   const scheduled = createScheduledOpaqueReflection({ scene, tier, getHide, getGuard })
- *   const result = scheduled.update(renderer, camera, time, bind, { weight, run })
- *
- * Optional: multiply SSR hit confidence by LOM-12 `optics.js` fresnelDielectric /
- * specularGGX when those land — do not invent optics here.
+ * Schedule matching colour and depth captures for the pond reflection.
  *
  * @param {object} options
  * @param {import('three').Scene} options.scene
@@ -466,7 +452,9 @@ export function createScheduledOpaqueReflection({
         coverage,
         roughness,
       })
-      plannedScale = decision.scale
+      // Tiny changes in roughness/coverage would otherwise reallocate both
+      // colour and depth targets every frame. Round upwards in 1/32 steps.
+      plannedScale = Math.ceil(decision.scale * 32) / 32
       if (!(decision.scale > 0)) return { ...decision, result: false }
       const result = opaque.captureOrReuse(renderer, camera, bind, decision)
       if (result === 'captured') policy.markCaptured(time, camera)

@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { snowCloud } from './riders-snow.js'
 import { duration, settleTicks } from './spill.js'
 import {
   PICNIC_BOARD_HALF_S,
@@ -150,19 +151,8 @@ export function createClementines(root, course) {
     count,
   )
   const flakes = 12
-  const points = new T.BufferAttribute(new Float32Array(count * flakes * 3), 3)
-  const plume = new T.Points(
-    new T.BufferGeometry().setAttribute('position', points.setUsage(T.DynamicDrawUsage)),
-    new T.PointsMaterial({
-      map,
-      size: 0.22,
-      color: 0xe9f7ff,
-      opacity: 0.86,
-      transparent: true,
-      depthWrite: false,
-    }),
-  )
-  plume.frustumCulled = plume.visible = false
+  const plume = snowCloud(count * flakes, 0.22, 0.86)
+  const points = plume.geometry.attributes.particleCenter
   root.add(plume)
   const meshes = [fruit, contact]
   for (const mesh of meshes) {
@@ -216,7 +206,7 @@ export function createClementines(root, course) {
         points.setXYZ(specks++, x + dx, ground - (dx * normal.x + dz * normal.z) / normal.y + rise, -s + dz)
       }
     }
-    plume.geometry.setDrawRange(0, specks)
+    plume.geometry.instanceCount = specks
     plume.visible = specks > 0
     if (plume.visible) points.needsUpdate = true
     for (const mesh of meshes) {

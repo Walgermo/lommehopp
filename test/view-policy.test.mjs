@@ -8,7 +8,6 @@ import {
   defaultQualityName,
   isCompactView,
   rushTierIndex,
-  softPointsFromBackend,
 } from '../src/gpu/view-policy.js'
 import { pisteCourseFlags } from '../src/alpine.js'
 import { isAlpineCourse, soloCourseLength, soloTerrain } from '../src/solo-course.js'
@@ -106,11 +105,6 @@ test('pixel ratio budgets keep alpine and compact ceilings', () => {
     scale: 0.8,
   })
   assert.equal(adapted, Math.min(2, 1, Math.sqrt(3100000 / (1280 * 720))) * 0.8)
-})
-
-test('soft points stay on the WebGL backend only', () => {
-  assert.equal(softPointsFromBackend('webgl'), true)
-  assert.equal(softPointsFromBackend('webgpu'), false)
 })
 
 test('piste course flags specialise jump vs wild snow', () => {

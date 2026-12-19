@@ -1,11 +1,6 @@
 import * as T from 'three/webgpu'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
-import {
-  compactPixelRatio,
-  compactTierIndex,
-  isCompactView,
-  softPointsFromBackend,
-} from '../gpu/view-policy.js'
+import { compactPixelRatio, compactTierIndex, isCompactView } from '../gpu/view-policy.js'
 import { hideSkyDomeAtmosphere } from '../gpu/atmosphere-pass.js'
 import { attachGpuTimestamps, timePass, endPassFrame } from '../gpu/pass-timing.js'
 import {
@@ -18,7 +13,7 @@ import { makeSky } from '../sky.js'
 import { horizon } from '../alpine.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
-import { resolveWeatherName, skyPreset } from '../graphics.js'
+import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
 import { storage } from '../storage.js'
 import { EXIT, FINISH, height, slope } from './physics.js'
 import { framePondCamera } from './camera.js'
@@ -40,8 +35,9 @@ export async function makeView(canvas) {
     stored: storage.getItem('graphics'),
     mobile,
   })
+  canvas.dataset.graphicsTier = tiers[tier]
   const low = mobile || tier === 0
-  const { renderer, backend } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
   attachGpuTimestamps(renderer)
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(47, 1, 0.07, 5700)
@@ -86,6 +82,10 @@ export async function makeView(canvas) {
     far: 95,
   })
   sun.shadow.camera.updateProjectionMatrix()
+  // r187 checks LightShadow per camera. Reuse the previous map in the
+  // clipped mirror, then refresh once in the first full scene draw.
+  sun.shadow.autoUpdate = false
+  sun.shadow.needsUpdate = true
   sun.shadow.bias = -0.00014
   sun.shadow.normalBias = 0.021
   applySolarPenumbra(sun, { tier, occluderDistance: 10 })
@@ -95,9 +95,7 @@ export async function makeView(canvas) {
   const poolBounce = new T.HemisphereLight(WATER_BOUNCE_COLOR, 0x1a3a42, waterBounceIntensity(sun.intensity))
   scene.add(sun, sun.target, hemi, poolBounce)
 
-  // Soft discs need gl_PointCoord — WebGL only. Native WebGPU PointsNodeMaterial
-  // rejects pointUV/gl_PointCoord (Mac Metal recheck on c6402d0).
-  const options = { renderer, camera, sky, sun, mobile, tier, reduced, softPoints: softPointsFromBackend(backend) }
+  const options = { renderer, camera, sky, sun, mobile, tier, reduced }
   const rider = createJumper(uniforms, { obstacles: [] })
   rider.root.name = 'pondRider'
   rider.root.traverse((obj) => {
@@ -161,6 +159,7 @@ export async function makeView(canvas) {
     spray.update(r, time)
     // Frame order (Swash-inspired): sim → opaque → water/spray → blit.
     water.update(r, time)
+    sun.shadow.needsUpdate = true
     if (water.drawPicture) water.drawPicture(renderer)
     else timePass('picture', () => renderer.render(scene, camera))
     endPassFrame()

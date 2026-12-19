@@ -1,5 +1,6 @@
 import { WebGPURenderer, PCFShadowMap, REVISION } from 'three/webgpu'
-import { preferWebGPU, rendererPreference, webgpuAvailable, webgpuUsable } from './detect.js'
+import { preferWebGPU, rendererPreference, webgpuAvailable, rememberWebGPUFailure } from './detect.js'
+import { verifyWebGPUDraw, watchRendererLoss } from './renderer-recovery.js'
 import { patchMetalDepthStencilFormat, primeDepthAttachment } from './metal-depth-stencil.js'
 
 /**
@@ -31,7 +32,7 @@ export function rendererFeatureFlags(search = typeof location !== 'undefined' ? 
 /**
  * Create the game renderer via Three.js WebGPURenderer (official migration path).
  *
- * Prefers the native WebGPU backend when the mapped-buffer probe passes.
+ * Prefers native WebGPU when the initialized device passes a one-pixel draw.
  * Otherwise uses the WebGL 2 backend of the same WebGPURenderer so all
  * NodeMaterials / TSL still run. Override with `?renderer=webgpu|webgl`.
  * Custom ShaderMaterial and onBeforeCompile are not supported.
@@ -51,8 +52,7 @@ export async function createGameRenderer(canvas, options = {}) {
     trackTimestamp = features.trackTimestamp,
   } = options
 
-  const wantWebGPU = !forceWebGLOption && (await preferWebGPU()) && preference !== 'webgl'
-  let forceWebGL = forceWebGLOption || preference === 'webgl' || !wantWebGPU
+  const forceWebGL = forceWebGLOption || !(await preferWebGPU())
 
   const build = (useWebGL) =>
     new WebGPURenderer({
@@ -68,22 +68,26 @@ export async function createGameRenderer(canvas, options = {}) {
   let renderer = build(forceWebGL)
   await renderer.init()
 
-  // If native WebGPU came up but looks unusable after init, rebuild on WebGL.
-  if (!forceWebGL && renderer.backend?.isWebGPUBackend && preference === 'auto') {
-    const usable = await webgpuUsable()
-    if (!usable) {
-      renderer.dispose()
-      forceWebGL = true
-      renderer = build(true)
-      await renderer.init()
+  // r187 binds the WebGPU canvas lazily. Test only an offscreen target
+  // before the first canvas draw so a failed probe leaves it free for GL.
+  if (renderer.backend.isWebGPUBackend) {
+    patchMetalDepthStencilFormat(renderer)
+    if (preference === 'auto') {
+      try {
+        await verifyWebGPUDraw(renderer)
+      } catch (error) {
+        console.warn('[lommehopp] WebGPU draw failed, switching to WebGL 2', error)
+        await renderer.dispose()
+        renderer = build(true)
+        await renderer.init()
+      }
     }
   }
 
-  // Metal LOM-29: never let pipelines compile with depthStencil.format undefined.
-  if (renderer.backend?.isWebGPUBackend) {
-    patchMetalDepthStencilFormat(renderer)
-    primeDepthAttachment(renderer)
-  }
+  if (renderer.backend.isWebGPUBackend) primeDepthAttachment(renderer)
+  // Also cover Three's own initialization fallback.
+  else if (!forceWebGL && preference === 'auto') rememberWebGPUFailure()
+  watchRendererLoss(renderer, canvas)
 
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
@@ -101,7 +105,7 @@ export async function createGameRenderer(canvas, options = {}) {
     api: 'webgpu',
     backend,
     preference,
-    forceWebGL,
+    forceWebGL: backend === 'webgl',
     revision: REVISION,
     features: {
       reversedDepthBuffer: Boolean(renderer.reversedDepthBuffer),

@@ -30,13 +30,19 @@ export function hill(x, s) {
     t = clamp((a - 8) / 13),
     d = clamp((s - EDGE) / 0.65)
   const bed = s > EDGE ? profile(s) + 3.2 * HILL * (1 - d) : profile(s)
-  const wild = 3 * sin(x * 0.26 + s * 0.1) + 2 * sin(x * 0.42 - s * 0.2) + 0.22 * sin(s * 1.3 + x)
+  // Soften the decorative banks into the runout. Uniform ridges otherwise
+  // repeat all the way to the horizon under grazing sunlight. The skier
+  // follows profile(s) and grade(s), independent of this scenery.
+  const detail = 1 - clamp((s - EDGE - 8) / 52)
+  const wild =
+    (3 * sin(x * 0.26 + s * 0.1) + 2 * sin(x * 0.42 - s * 0.2)) * (0.28 + 0.72 * detail) +
+    0.22 * detail * sin(s * 1.3 + x)
   return (
     bed +
     t * (wild + min(15, 0.19 * (a - 8))) -
     clamp((a - 2.5) / 5) * clamp((EDGE + 4 - s) / 7) * max(0, 5.8 - 0.14 * s) +
     0.25 * exp(-square((a - 1.23) / 0.47)) * (0.87 + 0.13 * sin(s * 2.6 + x)) * clamp((EDGE - s) / 2) +
-    clamp((a - 4.4) / 2) * (0.066 * cos(3.8 * x + s * 1.3) + 0.074 * sin(x * 0.54 + 2 * s))
+    detail * clamp((a - 4.4) / 2) * (0.066 * cos(3.8 * x + s * 1.3) + 0.074 * sin(x * 0.54 + 2 * s))
   )
 }
 // Repeatable course wind, in m/s. Positive values blow towards the runout
