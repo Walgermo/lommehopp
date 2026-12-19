@@ -85,6 +85,9 @@ export async function createGameRenderer(canvas, options = {}) {
     primeDepthAttachment(renderer)
   }
 
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFShadowMap
+
   const backend = renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl'
   canvas.dataset.rendererApi = 'webgpu'
   canvas.dataset.rendererBackend = backend

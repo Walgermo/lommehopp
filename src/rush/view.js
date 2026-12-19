@@ -1,8 +1,8 @@
 import * as T from 'three/webgpu'
-import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
+import { createGameRenderer } from '../gpu/renderer.js'
+import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-policy.js'
 import { readCamera, skiView } from '../ski-camera.js'
 import { makeLens } from '../lens.js'
-import { tiers } from '../graphics.js'
 import { storage } from '../storage.js'
 import { sceneryReady } from './banks.js'
 import { createWorld } from './world.js'
@@ -18,8 +18,6 @@ const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 export async function makeView(canvas, tags, ownId = () => 'preview') {
   const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = PCFShadowMap
   // Share the scene and renderer, never the spring state between cameras.
   const views = [0, 1].map(() => ({
     // The sky dome is centred a kilometre downhill, beyond the start camera.
@@ -36,9 +34,15 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
   const scene = new T.Scene(),
     target = new T.Vector3(),
     label = new T.Vector3()
-  const mobile = matchMedia('(pointer: coarse)').matches || innerWidth < 760
-  const profile = tiers.indexOf(storage.getItem('graphics'))
-  const tier = profile >= 0 ? profile : mobile || navigator.hardwareConcurrency <= 4 ? 0 : 1
+  const mobile = isCompactView({
+    coarse: matchMedia('(pointer: coarse)').matches,
+    width: innerWidth,
+  })
+  const tier = rushTierIndex({
+    stored: storage.getItem('graphics'),
+    mobile,
+    cores: navigator.hardwareConcurrency,
+  })
   let cameraMode = readCamera()
   const shutter = storage.getItem('shutter')
   const blur = shutter === 'yes' || (!mobile && shutter !== 'no')
@@ -58,14 +62,13 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     film = storage.getItem('rush-film') !== 'off'
   function resize() {
     renderer.setPixelRatio(
-      min(
-        split ? 1 : devicePixelRatio,
-        [1, mobile ? 1.55 : 1.65, 2][tier],
-        Math.sqrt(
-          (mobile ? [740000, 1200000, 1800000] : [1600000, 3100000, 5600000])[tier] /
-            (innerWidth * innerHeight),
-        ),
-      ),
+      alpinePixelRatio({
+        dpr: split ? 1 : devicePixelRatio,
+        width: innerWidth,
+        height: innerHeight,
+        tier,
+        mobile,
+      }),
     )
     renderer.setSize(innerWidth, innerHeight, false)
   }

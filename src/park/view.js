@@ -17,7 +17,13 @@ import {
   fwidth,
   If,
 } from 'three/tsl'
-import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
+import { createGameRenderer } from '../gpu/renderer.js'
+import {
+  compactPixelRatio,
+  compactTierIndex,
+  isCompactView,
+  softPointsFromBackend,
+} from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
 import { positionReplay } from './replay-camera.js'
@@ -32,7 +38,7 @@ import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { storage } from '../storage.js'
 import { floodlights } from './lighting.js'
-import { skies, tiers } from '../graphics.js'
+import { resolveWeatherName, skyPreset } from '../graphics.js'
 import { valueNoise, fb3 } from '../gpu/noise.js'
 import { height, slope, lips, length, HZ } from './physics.js'
 
@@ -297,30 +303,24 @@ function twinTips(ski) {
 }
 
 export async function makeView(canvas, history = pisteHistory()) {
-  const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760
+  const mobile = isCompactView({
+    coarse: matchMedia('(pointer:coarse)').matches,
+    width: innerWidth,
+  })
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const params = new URLSearchParams(location.search)
-  const choice = tiers.indexOf(params.get('grafikk') || storage.getItem('graphics'))
-  const tier = choice < 0 ? (mobile ? 0 : 1) : choice
+  const tier = compactTierIndex({
+    requested: params.get('grafikk'),
+    stored: storage.getItem('graphics'),
+    mobile,
+  })
   const { renderer, backend } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
-  const softPoints = backend === 'webgl'
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = PCFShadowMap
+  const softPoints = softPointsFromBackend(backend)
   const cam = new T.PerspectiveCamera(43, 1, 0.07, 5700)
   const scene = new T.Scene()
-  const stored = storage.getItem('light')
-  const skyName = params.has('natt')
-    ? 'natt'
-    : params.has('dag')
-      ? 'sol'
-      : params.get('vaer') || (stored === 'night' ? 'natt' : stored)
+  const skyName = resolveWeatherName(params, storage.getItem('light'))
   const evening = skyName === 'natt' || skyName === 'blaatime'
-  const [index, light, power, ambient, bounce, fill, haze, density, cloud, dusk, snow] = Object.hasOwn(
-    skies,
-    skyName,
-  )
-    ? skies[skyName]
-    : skies.sol
+  const { index, light, power, ambient, bounce, fill, haze, density, cloud, dusk, snow } = skyPreset(skyName)
   scene.fog = new T.FogExp2(haze, Math.max(0.018, density))
   const { uniforms, setNight } = makeSky(renderer)
   setNight(skyName === 'natt', index)
@@ -387,11 +387,13 @@ export async function makeView(canvas, history = pisteHistory()) {
       heightPx = innerHeight
       cam.aspect = width / heightPx
       renderer.setPixelRatio(
-        min(
-          devicePixelRatio,
-          [1, 1.65, 2][tier],
-          Math.sqrt((mobile ? 1400000 : 3400000) / (width * heightPx)),
-        ),
+        compactPixelRatio({
+          dpr: devicePixelRatio,
+          width,
+          height: heightPx,
+          tier,
+          mobile,
+        }),
       )
       renderer.setSize(width, heightPx, false)
     }

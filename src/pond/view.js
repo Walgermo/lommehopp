@@ -1,5 +1,11 @@
 import * as T from 'three/webgpu'
-import { createGameRenderer, PCFShadowMap, warmCompile } from '../gpu/renderer.js'
+import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
+import {
+  compactPixelRatio,
+  compactTierIndex,
+  isCompactView,
+  softPointsFromBackend,
+} from '../gpu/view-policy.js'
 import { hideSkyDomeAtmosphere } from '../gpu/atmosphere-pass.js'
 import { attachGpuTimestamps, timePass, endPassFrame } from '../gpu/pass-timing.js'
 import {
@@ -13,14 +19,14 @@ import { horizon } from '../alpine.js'
 import { aimSolarIntoUpperFilm } from '../sky.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
-import { skies, tiers } from '../graphics.js'
+import { resolveWeatherName, skyPreset } from '../graphics.js'
 import { storage } from '../storage.js'
 import { HZ, ENTRY, EXIT, FINISH, GATES, HALF_WIDTH, height, slope } from './physics.js'
 import { createArena } from './arena.js'
 import { createWater } from './water.js'
 import { createSpray } from './spray.js'
 
-const { sin, cos, min, max, abs } = Math
+const { sin, cos, max, abs } = Math
 const { smoothstep: ease, lerp, clamp } = T.MathUtils
 
 // Derive the shot from the run itself so pausing or seeking a replay doesn't
@@ -102,33 +108,27 @@ function frame(camera, target, r, mode, reduced, width, heightPx, photo) {
 }
 
 export async function makeView(canvas) {
-  const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760
+  const mobile = isCompactView({
+    coarse: matchMedia('(pointer:coarse)').matches,
+    width: innerWidth,
+  })
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const prefs = new URLSearchParams(location.search)
-  const index = tiers.indexOf(prefs.get('grafikk') || storage.getItem('graphics'))
-  const tier = index < 0 ? (mobile ? 0 : 1) : index
+  const tier = compactTierIndex({
+    requested: prefs.get('grafikk'),
+    stored: storage.getItem('graphics'),
+    mobile,
+  })
   const low = mobile || tier === 0
   const { renderer, backend } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
   attachGpuTimestamps(renderer)
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = PCFShadowMap
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(47, 1, 0.07, 5700)
   const target = new T.Vector3()
   // Match park/alpine weather bootstrap so ?vaer=sol keeps winter sun on-screen.
-  const storedLight = storage.getItem('light')
-  const skyName = prefs.has('natt')
-    ? 'natt'
-    : prefs.has('dag')
-      ? 'sol'
-      : prefs.get('vaer') || (storedLight === 'night' ? 'natt' : storedLight)
+  const skyName = resolveWeatherName(prefs, storage.getItem('light'))
   const evening = skyName === 'natt' || skyName === 'blaatime'
-  const [skyIndex, light, power, ambient, bounce, fill, haze, , cloud, dusk, snow] = Object.hasOwn(
-    skies,
-    skyName,
-  )
-    ? skies[skyName]
-    : skies.sol
+  const { index: skyIndex, light, power, ambient, bounce, fill, haze, cloud, dusk, snow } = skyPreset(skyName)
   scene.fog = new T.FogExp2(haze, 0.0033)
   const sky = makeSky(renderer)
   const { uniforms, setNight } = sky
@@ -171,7 +171,7 @@ export async function makeView(canvas) {
 
   // Soft discs need gl_PointCoord — WebGL only. Native WebGPU PointsNodeMaterial
   // rejects pointUV/gl_PointCoord (Mac Metal recheck on c6402d0).
-  const options = { renderer, camera, sky, sun, mobile, tier, reduced, softPoints: backend === 'webgl' }
+  const options = { renderer, camera, sky, sun, mobile, tier, reduced, softPoints: softPointsFromBackend(backend) }
   const rider = createJumper(uniforms, { obstacles: [] })
   scene.add(rider.root)
   const arena = createArena(scene, options)
@@ -199,11 +199,13 @@ export async function makeView(canvas) {
       width = innerWidth
       heightPx = innerHeight
       renderer.setPixelRatio(
-        min(
-          devicePixelRatio,
-          [1, 1.65, 2][tier],
-          Math.sqrt((mobile ? 1400000 : 3400000) / (width * heightPx)),
-        ),
+        compactPixelRatio({
+          dpr: devicePixelRatio,
+          width,
+          height: heightPx,
+          tier,
+          mobile,
+        }),
       )
       renderer.setSize(width, heightPx, false)
     }

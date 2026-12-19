@@ -12,6 +12,18 @@ import {
 } from './alpine-materials.js'
 import { height, ice, powder, center, width, clamp, gate, LENGTH } from './physics.js'
 
+/** Course flags for `makePisteMaterial`. Keep jump / free / endless in one place. */
+export function pisteCourseFlags(terrain, gateX) {
+  const jump = Boolean(terrain?.jump)
+  return {
+    isWild: !jump,
+    jump,
+    free: Boolean(terrain?.free),
+    endless: Boolean(terrain?.endless),
+    gateX,
+  }
+}
+
 export function rng(seed = 77) {
   return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 }
@@ -341,11 +353,7 @@ export function piste(scene, mobile, terrain = meadow, skyUniforms) {
     contactPoint,
     bedOrigin: bedOriginU,
     bedMap,
-    isWild: !jump,
-    jump: !!jump,
-    free: !!terrain.free,
-    endless: !!terrain.endless,
-    gateX: gate,
+    ...pisteCourseFlags(terrain, gate),
   })
   const parts = [],
     nx = extraColumns + (mobile ? (jump ? 80 : 90) : 138),
