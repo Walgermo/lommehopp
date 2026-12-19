@@ -4,8 +4,15 @@ import { PerspectiveCamera, Vector3 } from 'three'
 import { storage } from '../src/storage.js'
 import { cycleCamera, readCamera, skiView } from '../src/ski-camera.js'
 
-test('C preserves the two chase views and stores the new first-person view', () => {
+test('Oversikt is the default when the saved camera is missing or invalid', () => {
+  assert.equal(readCamera(), 'wide')
+  assert.equal(storage.getItem('camera'), null)
   storage.setItem('camera', 'invalid')
+  assert.equal(readCamera(), 'wide')
+})
+
+test('C keeps a saved camera and cycles through all three views', () => {
+  storage.setItem('camera', 'near')
   assert.equal(readCamera(), 'near')
   for (const mode of ['wide', 'first', 'near']) {
     assert.equal(cycleCamera(readCamera()), mode)

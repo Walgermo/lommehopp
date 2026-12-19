@@ -5,7 +5,7 @@ export const cameraLabels = { near: 'Nært', wide: 'Oversikt', first: 'Førstepe
 
 export function readCamera() {
   const mode = storage.getItem('camera')
-  return modes.includes(mode) ? mode : 'near'
+  return modes.includes(mode) ? mode : 'wide'
 }
 
 export function cycleCamera(mode) {
