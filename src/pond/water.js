@@ -459,7 +459,6 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
       spray ??= scene.getObjectByName('pondSpray')
       return [surface, spray]
     },
-    openSnow: true,
     trueMirror: true,
     // Match prior cadence: ultra ~every frame at 60 Hz; kvalitet/lav reuse colour.
     getInterval: () => (tier === 2 ? 0.012 : 0.046),

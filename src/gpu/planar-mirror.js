@@ -48,9 +48,8 @@ export function mirrorsDisabled() {
  * @param {import('three').Scene} options.scene
  * @param {() => import('three').Object3D[]} [options.getHide] Extra objects to hide for this capture
  * @param {number} [options.clipBias=0.025]
- * @param {boolean} [options.openSnow=false] Pond snow is a heightfield. From the
- *   mirror camera its FrontSide faces hide the banks, so the pond capture draws
- *   the underside and leaves the reflected course visible.
+ * @param {boolean} [options.trueMirror=false] Pond uses a true y=0 reflection.
+ *   Fjordrush keeps the previous X-flipped camera.
  * @param {() => number} options.getLimit Max RT edge length in pixels
  * @param {() => number} options.getInterval Min seconds between captures (0 = every call)
  */
@@ -58,7 +57,6 @@ export function makePlanarMirrorPass({
   scene,
   getHide = () => [],
   clipBias = 0.025,
-  openSnow = false,
   trueMirror = false,
   getLimit,
   getInterval,
@@ -104,10 +102,10 @@ export function makePlanarMirrorPass({
     reparented.length = 0
   }
 
-  // Mirror camera sits under the water. FrontSide banks cull away and leave
-  // black holes; DoubleSide keeps those faces in the planar capture.
-  // A true y=0 reflection reverses winding, and the pond snow heightfield
-  // otherwise hides the reflected houses and mountains.
+  // Mirror camera sits under the water. FrontSide banks can cull away and
+  // leave black holes; DoubleSide keeps those faces in the planar capture.
+  // The true y=0 pond camera keeps bank-snow winding front-facing, so the
+  // heightfield stays on that same DoubleSide path. BackSide would cull it.
   const mirroredSides = []
   function revealMirrorFaces() {
     mirroredSides.length = 0
@@ -118,7 +116,7 @@ export function makePlanarMirrorPass({
       for (const mat of list) {
         if (!mat || mat.side !== T.FrontSide) continue
         mirroredSides.push(mat, mat.side)
-        mat.side = openSnow && object.name === 'pondSnow' ? T.BackSide : T.DoubleSide
+        mat.side = T.DoubleSide
         mat.needsUpdate = true
       }
     })
