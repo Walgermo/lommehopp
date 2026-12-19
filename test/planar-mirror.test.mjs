@@ -142,3 +142,74 @@ test('planar mirror hides listed objects for the capture only', () => {
   assert.equal(decoy.visible, true)
   pass.dispose()
 })
+
+test('planar mirror clips WebGPU captures with ClippingGroup and restores the scene', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const decoy = new T.Object3D()
+  scene.add(decoy)
+  const renderer = mockRenderer()
+  renderer.isWebGPURenderer = true
+  renderer.backend = { isWebGPUBackend: true }
+  let parentDuringCapture = null
+  let planesDuringCapture = null
+  renderer.render = (renderedScene) => {
+    parentDuringCapture = decoy.parent
+    planesDuringCapture = parentDuringCapture?.clippingPlanes ?? null
+    renderer.renderCalls++
+    assert.equal(renderedScene, scene)
+  }
+  const camera = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  camera.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0,
+    getLimit: () => 64,
+  })
+  pass.update(renderer, camera, 0, {
+    weight: 1,
+    projectionMatrix: new T.Matrix4(),
+    textureUniform: { value: null },
+  })
+  assert.equal(parentDuringCapture?.isClippingGroup, true)
+  assert.equal(planesDuringCapture?.length, 1)
+  assert.equal(decoy.parent, scene)
+  assert.equal(scene.children.includes(decoy), true)
+  assert.equal(
+    scene.children.some((child) => child.isClippingGroup),
+    false,
+  )
+  pass.dispose()
+})
+
+test('planar mirror keeps the reflected camera below the water plane', () => {
+  resetPlanarMirrorStats()
+  const scene = new T.Scene()
+  const renderer = mockRenderer()
+  let mirrorCamera = null
+  renderer.render = (_scene, camera) => {
+    mirrorCamera = camera
+    renderer.renderCalls++
+  }
+  const camera = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  camera.position.set(0, 4, 8)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+  const pass = makePlanarMirrorPass({
+    scene,
+    getHide: () => [],
+    getInterval: () => 0,
+    getLimit: () => 64,
+  })
+  pass.update(renderer, camera, 0, {
+    weight: 1,
+    projectionMatrix: new T.Matrix4(),
+    textureUniform: { value: null },
+  })
+  assert.ok(mirrorCamera)
+  assert.ok(mirrorCamera.matrixWorld.elements[13] < 0)
+  assert.equal(mirrorCamera.matrixWorldAutoUpdate, false)
+  assert.equal(mirrorCamera.matrixAutoUpdate, false)
+  pass.dispose()
+})

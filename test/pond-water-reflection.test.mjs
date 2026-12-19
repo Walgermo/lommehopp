@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pondWaterReflectionMode, buildWaterMaterial } from '../src/pond/water.js'
+import { pondWaterReflectionMode, pondWaterCalm, buildWaterMaterial } from '../src/pond/water.js'
 import { mirrorsDisabled } from '../src/gpu/planar-mirror.js'
 import { uniform, texture } from 'three/tsl'
 import * as T from 'three/webgpu'
@@ -13,6 +13,12 @@ test('pondWaterReflectionMode picks ssr for kvalitet/ultra when mirrors allowed'
 
 test('pondWaterReflectionMode picks sky for ytelse (no SSR Loop compiled)', () => {
   assert.equal(pondWaterReflectionMode(0), 'sky')
+})
+
+test('pondWaterCalm stays still until the ski hits the water', () => {
+  assert.equal(pondWaterCalm(null), 1)
+  assert.equal(pondWaterCalm({ entryAt: 0 }), 1)
+  assert.equal(pondWaterCalm({ entryAt: 240 }), 0)
 })
 
 function stubUniforms() {
@@ -36,6 +42,7 @@ function stubUniforms() {
     ssrViewProj: uniform(new T.Matrix4()),
     ssrNearFar: uniform(new T.Vector2(0.07, 5700)),
     ssrWeight: uniform(0),
+    calm: uniform(1),
   }
 }
 
