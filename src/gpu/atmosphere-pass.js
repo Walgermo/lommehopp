@@ -132,10 +132,11 @@ export function makeAtmospherePass() {
         .add(float(0.16).mul(float(1).sub(exp(max(vec3(0), sky.sub(0.84)).mul(-6.25)))))
         .toVar()
       const dSun = length(uv().sub(sunUV.xy).mul(vec2(aspect, 1)))
+      // Readable cream core. The old dark limb (0.017–0.032) read as a gray iris.
       const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
-      const limb = float(1).sub(smoothstep(float(0.017), float(0.032), dSun)).sub(core)
-      lit.assign(mix(lit, lit.mul(vec3(0.42, 0.46, 0.55)), limb.mul(sunUV.z).mul(0.45)))
+      const halo = exp(dSun.mul(-48)).mul(float(1).sub(core))
       lit.assign(mix(lit, vec3(1.0, 0.94, 0.78), core.mul(sunUV.z)))
+      lit.addAssign(vec3(0.22, 0.14, 0.05).mul(halo).mul(sunUV.z))
       return vec4(lit, float(1))
     })(),
   })
@@ -183,7 +184,7 @@ export function makeAtmospherePass() {
       renderer.autoClear = prev
     },
     /**
-     * Pond has no lens punch. After the sky shoulder, the blit draws a small
+     * Pond has no lens punch. After the sky shoulder, the blit draws a cream
      * core on the lighting sun. Scene geometry drawn afterward still occludes it.
      * @param {import('three').Camera} camera
      * @param {import('three').Vector3} solar
@@ -192,7 +193,7 @@ export function makeAtmospherePass() {
      */
     aimSun(camera, solar, night, cloud) {
       aspect.value = camera.aspect || 1
-      if (night > 0.5 || cloud > 0.85 || !solar) {
+      if (night > 0.5 || cloud > 0.72 || !solar) {
         sunUV.value.set(0.5, 0.2, 0)
         return sunUV.value
       }
@@ -240,9 +241,11 @@ export function makeAtmosphereCompositeBlit() {
         .add(float(0.16).mul(float(1).sub(exp(max(vec3(0), raw.sub(0.84)).mul(-6.25)))))
         .toVar()
       const dSun = length(uv().sub(sunUV.xy).mul(vec2(aspect, 1)))
-      const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
       const skyPx = viewZ.lessThan(0.001)
+      const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
+      const halo = exp(dSun.mul(-48)).mul(float(1).sub(core))
       atmos.assign(mix(atmos, vec3(1.0, 0.94, 0.78), core.mul(sunUV.z).mul(skyPx)))
+      atmos.addAssign(vec3(0.22, 0.14, 0.05).mul(halo).mul(sunUV.z).mul(skyPx))
       return vec4(select(viewZ.lessThan(0.001), atmos, scene), 1)
     })(),
   })
