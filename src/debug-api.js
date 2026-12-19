@@ -161,6 +161,7 @@ export function installGameDebug(adapter) {
       return api.state
     },
     setMotionBlur(on) {
+      if (!writable) throw new Error('motion blur toggle requires ?debug=1')
       if (typeof adapter.setMotionBlur !== 'function') throw new Error('motion blur toggle unavailable')
       adapter.setMotionBlur(Boolean(on))
       return api.motionBlur

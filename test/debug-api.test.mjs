@@ -65,6 +65,8 @@ test('installGameDebug exposes read API and gates writes', async () => {
   globalThis.window = {}
   globalThis.location = { search: '' }
   let paused = false
+  let blur = true
+  const storage = { shutter: 'yes' }
   const api = installGameDebug({
     mode: 'pond',
     ready: () => true,
@@ -77,14 +79,26 @@ test('installGameDebug exposes read API and gates writes', async () => {
     setPaused: (held) => {
       paused = held
     },
+    motionBlur: () => blur,
+    setMotionBlur: (on) => {
+      blur = on
+      storage.shutter = on ? 'yes' : 'no'
+    },
   })
   try {
     assert.equal(window.__GAME__, api)
     assert.equal(api.mode, 'pond')
     assert.equal(api.ready, true)
     assert.equal(api.debug, false)
+    assert.equal(api.motionBlur, true)
     assert.deepEqual(api.scenes, ['ready', 'water'])
     assert.throws(() => api.setScene('water'), /debug=1/)
+    assert.throws(() => api.setPaused(true), /debug=1/)
+    assert.equal(paused, false)
+    assert.throws(() => api.setMotionBlur(false), /debug=1/)
+    assert.equal(blur, true)
+    assert.equal(storage.shutter, 'yes')
+    assert.equal(api.motionBlur, true)
     assert.equal((await api.waitReady(200)).phase, 'ready')
   } finally {
     globalThis.window = previousWindow
@@ -97,6 +111,8 @@ test('installGameDebug allows named scenes when debug is on', () => {
   const previousLocation = globalThis.location
   globalThis.window = {}
   globalThis.location = { search: '?debug=1' }
+  let blur = true
+  const storage = { shutter: 'yes' }
   const api = installGameDebug({
     mode: 'park',
     ready: () => true,
@@ -104,10 +120,18 @@ test('installGameDebug allows named scenes when debug is on', () => {
     scenes: ['ready', 'lip'],
     setScene: (name) => ({ scene: name }),
     setPaused: () => {},
+    motionBlur: () => blur,
+    setMotionBlur: (on) => {
+      blur = on
+      storage.shutter = on ? 'yes' : 'no'
+    },
   })
   try {
     assert.equal(api.debug, true)
     assert.deepEqual(api.setScene('lip'), { scene: 'lip' })
+    assert.equal(api.setMotionBlur(false), false)
+    assert.equal(blur, false)
+    assert.equal(storage.shutter, 'no')
   } finally {
     globalThis.window = previousWindow
     globalThis.location = previousLocation
