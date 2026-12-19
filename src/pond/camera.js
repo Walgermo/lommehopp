@@ -5,16 +5,16 @@ const { sin, cos, max } = Math
 const { smoothstep: ease, lerp, clamp } = MathUtils
 
 // Lobby / start keep the 17° lift that parks the winter sun in the ridge notch.
-// Wide play sits closer and lower than the 16° / 12° field chase, so the
-// third-person body reads at play size while the winter sun stays on the
-// 1440×900 ramp. Compact already has a taller portrait field; 10° keeps that
-// skier and sun. Replay and result use the same chase.
+// Wide play sits farther back and opens the field so the helmet, body, and
+// ski stay on a 1440×900 film with margin. The 16° chase plus this field
+// still keeps the winter sun on that film. Compact already has a taller
+// portrait field; 10° keeps that skier and sun. Replay and result use the
+// same chase.
 export const POND_LOBBY_PITCH_DEG = 17
-export const POND_CHASE_PITCH_DEG = 14
+export const POND_CHASE_PITCH_DEG = 16
 export const POND_COMPACT_CHASE_PITCH_DEG = 10
-export const POND_CHASE_FOV_BOOST = 9
-export const POND_CHASE_RANGE = 5.9
-export const POND_CHASE_LIFT = 1.7
+export const POND_CHASE_FOV_BOOST = 20
+export const POND_CHASE_RANGE = 16
 
 export function pondChasePitchDeg(s, portrait = 0) {
   const start = 1 - ease(s, 0, 14)
@@ -37,10 +37,9 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   const water = ease(s, ENTRY - 18, ENTRY + 2)
   const restRange = lerp(6.65, 7.2, portrait)
   const chaseRange = lerp(POND_CHASE_RANGE, restRange, portrait)
-  const chaseLift = lerp(POND_CHASE_LIFT, 2.11, portrait)
   let range = lerp(chaseRange, restRange, start) - lerp(3.15, 2.45, portrait) * start - 1.65 * fall - 0.7 * finish
   let azimuth = lerp(0.14, -0.09, portrait) * start + 0.025 * x - 0.4 * r.yaw
-  let lift = lerp(chaseLift + 0.78 * portrait + 0.6 * water, 1.1, start) - 1.18 * finish - fall
+  let lift = lerp(2.11 + 0.78 * portrait + 0.6 * water, 1.1, start) - 1.18 * finish - fall
   let bank = reduced ? 0 : 0.09 * r.roll
   let fov = lerp(47 + 11 * start, 71, portrait) + (reduced ? 0 : speed * 4)
   if (!reduced) {
