@@ -5,6 +5,7 @@ import {
   pondWaterCalm,
   pondCompactStillWater,
   pondReflectionWeights,
+  pondWaterPicturePath,
   buildWaterMaterial,
 } from '../src/pond/water.js'
 import { mirrorsDisabled } from '../src/gpu/planar-mirror.js'
@@ -54,6 +55,32 @@ test('compact still water keeps the planar mirror and skips SSR until contact', 
     planar: 0,
     ssr: 0,
   })
+})
+
+test('compact kvalitet lobby still water keeps planar overlay and skips SSR capture', () => {
+  const lobby = pondReflectionWeights({ tier: 1, cameraY: 19.97, compact: true, calm: 1 })
+  assert.deepEqual(lobby, { planar: 1, ssr: 0 })
+  assert.equal(
+    pondWaterPicturePath({ useSsr: true, ssrWeight: lobby.ssr, hasCapture: false }),
+    'overlay',
+  )
+  const approach = pondReflectionWeights({ tier: 1, cameraY: 8, compact: true, calm: 1 })
+  assert.deepEqual(approach, { planar: 1, ssr: 0 })
+  assert.equal(
+    pondWaterPicturePath({ useSsr: true, ssrWeight: approach.ssr, hasCapture: false }),
+    'overlay',
+  )
+  const desktop = pondReflectionWeights({ tier: 1, cameraY: 19.97, compact: false, calm: 1 })
+  assert.deepEqual(desktop, { planar: 1, ssr: 1 })
+  assert.equal(
+    pondWaterPicturePath({ useSsr: true, ssrWeight: desktop.ssr, hasCapture: true }),
+    'overlay',
+  )
+  assert.equal(
+    pondWaterPicturePath({ useSsr: true, ssrWeight: desktop.ssr, hasCapture: false }),
+    'cheap',
+  )
+  assert.equal(pondWaterPicturePath({ useSsr: false, ssrWeight: 0, hasCapture: false }), 'cheap')
 })
 
 function stubUniforms() {
