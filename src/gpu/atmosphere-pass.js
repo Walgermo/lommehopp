@@ -6,8 +6,11 @@
 import * as T from 'three/webgpu'
 import {
   Fn,
+  exp,
   float,
   length,
+  max,
+  min,
   mix,
   select,
   smoothstep,
@@ -109,7 +112,10 @@ export function forEachAtmosphereMesh(scene, fn) {
  * Depthless sky RT + fullscreen blit for pond/canvas paths without lens film.
  */
 export function makeAtmospherePass() {
+  // Pond has no lens film. Keep sky radiance above 1 so the blit can roll the
+  // HG core off instead of clipping a white ball into the 8-bit capture.
   const target = new T.RenderTarget(1, 1, {
+    type: T.HalfFloatType,
     colorSpace: T.SRGBColorSpace,
     depthBuffer: false,
     stencilBuffer: false,
@@ -121,11 +127,15 @@ export function makeAtmospherePass() {
   const quad = makeShaderQuad({
     fragmentNode: Fn(() => {
       const sky = map.sample(uv()).rgb
-      const delta = uv().sub(sunUV.xy).mul(vec2(aspect, 1))
-      const d = length(delta)
-      const core = float(1).sub(smoothstep(float(0.011), float(0.018), d))
-      const lit = sky.toVar()
-      lit.assign(mix(lit, vec3(1.85, 1.62, 1.12), core.mul(sunUV.z)))
+      // Same shoulder as the alpine lens, so the pond sky keeps a disc instead of a blown core.
+      const lit = min(sky, 0.84)
+        .add(float(0.16).mul(float(1).sub(exp(max(vec3(0), sky.sub(0.84)).mul(-6.25)))))
+        .toVar()
+      const dSun = length(uv().sub(sunUV.xy).mul(vec2(aspect, 1)))
+      const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
+      const limb = float(1).sub(smoothstep(float(0.017), float(0.032), dSun)).sub(core)
+      lit.assign(mix(lit, lit.mul(vec3(0.42, 0.46, 0.55)), limb.mul(sunUV.z).mul(0.45)))
+      lit.assign(mix(lit, vec3(1.0, 0.94, 0.78), core.mul(sunUV.z)))
       return vec4(lit, float(1))
     })(),
   })
@@ -173,9 +183,8 @@ export function makeAtmospherePass() {
       renderer.autoClear = prev
     },
     /**
-     * Pond has no lens punch. The sky capture washes the disc into pale day sky,
-     * so the blit draws a small core on the lighting sun. Scene geometry drawn
-     * afterward still occludes it.
+     * Pond has no lens punch. After the sky shoulder, the blit draws a small
+     * core on the lighting sun. Scene geometry drawn afterward still occludes it.
      * @param {import('three').Camera} camera
      * @param {import('three').Vector3} solar
      * @param {number} night
@@ -226,10 +235,14 @@ export function makeAtmosphereCompositeBlit() {
       const st = uv().mul(float(1).sub(g.mul(2))).add(g)
       const viewZ = depthMap.sample(st).x
       const scene = sceneMap.sample(st).rgb
-      const atmos = atmosMap.sample(uv()).rgb.toVar()
-      const delta = uv().sub(sunUV.xy).mul(vec2(aspect, 1))
-      const core = float(1).sub(smoothstep(float(0.011), float(0.018), length(delta)))
-      atmos.assign(mix(atmos, vec3(1.85, 1.62, 1.12), core.mul(sunUV.z).mul(viewZ.lessThan(0.001))))
+      const raw = atmosMap.sample(uv()).rgb
+      const atmos = min(raw, 0.84)
+        .add(float(0.16).mul(float(1).sub(exp(max(vec3(0), raw.sub(0.84)).mul(-6.25)))))
+        .toVar()
+      const dSun = length(uv().sub(sunUV.xy).mul(vec2(aspect, 1)))
+      const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
+      const skyPx = viewZ.lessThan(0.001)
+      atmos.assign(mix(atmos, vec3(1.0, 0.94, 0.78), core.mul(sunUV.z).mul(skyPx)))
       return vec4(select(viewZ.lessThan(0.001), atmos, scene), 1)
     })(),
   })

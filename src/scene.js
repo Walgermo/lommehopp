@@ -523,6 +523,13 @@ export async function makeScene(canvas, jump = false, mountain) {
     }
     if (!jump && !tumble && !crash && !portrait) target.y += (1 - cut) * (0.64 + 0.93 * f)
     camera.lookAt(target)
+    // Race and freeride chase look down the fall line and leave the ~8° lighting
+    // sun just above the film. Pitch up only while running so the disc sits in
+    // the sky band; the gondola lobby stays put. `alpine` here is the endless
+    // tour flag, so this has to cover every downhill chase, not only that tour.
+    if (!jump && mode === 'run' && !crash && !tumble && cut < 0.2) {
+      camera.rotateX((portrait ? 0.08 : 0.128) * (1 - cut))
+    }
     if (!reduced.matches)
       camera.rotateZ(((close ? 0.059 : 0.024) * bank + 0.05 * carveOffset) * f * (1 - cut))
     const macro = shot === 'macro' && !crash && !r.air

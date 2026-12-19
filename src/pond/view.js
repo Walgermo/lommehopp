@@ -137,12 +137,14 @@ export async function makeView(canvas) {
   setNight(skyName === 'natt', skyIndex)
   uniforms.quality.value = tier
   uniforms.weather.value.set(cloud, dusk, snow)
-  // Evening: custom low disc. Clear-day sun sits down the valley at a low
-  // winter altitude so lobby and chase both catch it in open sky; sky.json
+  // Evening: custom low disc. Clear-day sun sits down the valley; sky.json
   // azimuth is behind the left ridge from this camera.
   if (evening) {
     uniforms.daylight.value.set(-0.4, 0.64, -0.67).normalize()
   } else {
+    // Lobby disc sits in the sky notch above the central ridge. A higher
+    // winter sun leaves the top of the lobby film, and the halo reads as a
+    // bloom behind the peaks with no disc.
     uniforms.daylight.value.set(0.05, 0.18, -0.982).normalize()
   }
   uniforms.solar.value.copy(uniforms.daylight.value)
