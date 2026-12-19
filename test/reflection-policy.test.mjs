@@ -21,16 +21,16 @@ import {
 
 test('tierOpaqueBase matches pond SSR defaults', () => {
   assert.equal(tierOpaqueBase(0), 0)
-  assert.equal(tierOpaqueBase(1), 0.78)
-  assert.equal(tierOpaqueBase(2), 0.9)
+  assert.equal(tierOpaqueBase(1), 1)
+  assert.equal(tierOpaqueBase(2), 1)
 })
 
 test('opaqueScale stays within mild caps (no regression-hiding cuts)', () => {
   const full = opaqueScale({ tier: 1, coverage: 1, roughness: 0, weight: 1 })
   const roughFar = opaqueScale({ tier: 1, coverage: 0.1, roughness: 1, weight: 0.5 })
-  assert.ok(full >= 0.4)
-  assert.ok(full <= 0.7)
-  assert.ok(roughFar >= 0.4)
+  assert.ok(full >= 0.72)
+  assert.ok(full <= 1)
+  assert.ok(roughFar >= 0.72)
   assert.ok(roughFar <= full)
 })
 

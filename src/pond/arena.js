@@ -196,9 +196,10 @@ function canvasMap(w, h, draw) {
   return map
 }
 
-function vinyl(sky, options) {
-  const material = new T.MeshStandardNodeMaterial({ roughness: 0.25, ...options })
-  applyToyReflection(material, sky.uniforms.toySky)
+function vinyl(sky, options = {}) {
+  const { wet, ...materialOptions } = options
+  const material = new T.MeshStandardNodeMaterial({ roughness: 0.25, ...materialOptions })
+  applyToyReflection(material, sky.uniforms.toySky, null, wet == null ? {} : { wet })
   return material
 }
 
@@ -270,8 +271,10 @@ function buoys(root, sky) {
     colors.push(color.r, color.g, color.b)
   }
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  const paint = vinyl(sky, { vertexColors: true })
+  const paint = vinyl(sky, { vertexColors: true, roughness: 0.34, wet: 0.18 })
   const pair = new T.InstancedMesh(g, paint, GATES.length * 2)
+  pair.name = 'pondBuoys'
+  pair.renderOrder = 2
   pair.castShadow = pair.receiveShadow = true
   root.add(pair)
   const post = new T.Object3D()
@@ -286,7 +289,7 @@ function buoys(root, sky) {
         const shift = (Math.sign(offset) || side) * push
         post.position.set(
           gate.x + side * gate.half + shift,
-          0.033 * sin(phase) + 0.048 * wake - 0.14 * push,
+          0.07 + 0.033 * sin(phase) + 0.048 * wake - 0.14 * push,
           -gate.s,
         )
         post.rotation.set(
@@ -294,6 +297,7 @@ function buoys(root, sky) {
           0,
           0.066 * cos(phase) - 0.11 * side * wake - 0.64 * shift,
         )
+        post.scale.setScalar(1.58)
         post.updateMatrix()
         pair.setMatrixAt(i++, post.matrix)
       }
@@ -410,8 +414,8 @@ function crowd(add, box, low) {
     pick = (palette) => palette[Math.floor(rnd() * palette.length)]
   const coats = [0xc32229, 0xf5a42d, 0x31a697, navy, white, 0x793e71, 0x266baf, 0xf15b12]
   const faces = [0xf7b990, 0xb9764b, 0xf3a676, 0x975338]
-  const sphere = new T.SphereGeometry(1, low ? 5 : 7, low ? 3 : 4)
-  const cloth = new T.MeshLambertNodeMaterial()
+  const sphere = new T.SphereGeometry(1, low ? 7 : 12, low ? 5 : 8)
+  const cloth = new T.MeshStandardNodeMaterial({ roughness: 0.72, metalness: 0 })
   const cheer = uniform(new T.Vector2())
   // Spectators jump in a travelling wave as the skier passes.
   cloth.positionNode = Fn(() => {

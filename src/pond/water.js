@@ -1,7 +1,6 @@
 import * as T from 'three/webgpu'
 import {
   hideSkyDomeAtmosphere,
-  makeAtmosphereCompositeBlit,
   makeAtmospherePass,
 } from '../gpu/atmosphere-pass.js'
 import {
@@ -229,8 +228,8 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       b = vec2(-2.63, 1.17)
     const p = dot(a, point.xz).sub(uniforms.time.mul(2.7))
     const q = dot(b, point.xz).sub(uniforms.time.mul(3.5))
-    const swell = a.mul(0.009).mul(cos(p)).add(b.mul(0.006).mul(cos(q)))
-    point.y.assign(h.add(float(0.009).mul(sin(p)).add(float(0.006).mul(sin(q))).mul(smoothstep(0, 0.006, min(uv().y, float(1).sub(uv().y))))))
+    const swell = a.mul(0.016).mul(cos(p)).add(b.mul(0.011).mul(cos(q)))
+    point.y.assign(h.add(float(0.046).mul(sin(p)).add(float(0.031).mul(sin(q))).mul(smoothstep(0, 0.006, min(uv().y, float(1).sub(uv().y))))))
     vertexStage(pointV.assign(point))
     vertexStage(fieldUVV.assign(fieldUV))
     vertexStage(swellV.assign(swell))
@@ -250,10 +249,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const wind = vec2(-0.062, 0.037).mul(uniforms.time)
     const ripples = Fn(([tUV]) => detailTex.sample(tUV).rg.sub(0.5))
     const web = Fn(([tUV]) => float(1).sub(smoothstep(0, 0.136, detailTex.sample(tUV).b)))
-    const wave = ripples(p.mul(vec2(0.084, 0.143)).add(wind.mul(0.45)))
-    const chop = ripples(p.mul(vec2(0.29, 0.49)).sub(wind).add(wave.mul(0.075)))
-    const fine = ripples(p.mul(vec2(0.82, 1.18)).add(wind.mul(1.47)).add(chop.mul(0.052)))
-    const rough = wave.mul(0.172).add(chop.mul(0.135)).add(fine.mul(0.102))
+    const crossed = vec2(p.y.mul(0.86).add(p.x.mul(0.34)), p.x.mul(0.86).sub(p.y.mul(0.34)))
+    const wave = ripples(p.mul(vec2(0.16, 0.18)).add(wind.mul(0.45)))
+    const chop = ripples(crossed.mul(vec2(0.39, 0.36)).sub(wind).add(wave.mul(0.075)))
+    const fine = ripples(p.mul(vec2(0.97, 0.93)).add(wind.mul(1.47)).add(chop.mul(0.052)))
+    const rough = wave.mul(0.26).add(chop.mul(0.20)).add(fine.mul(0.14))
 
     const d = float(1e5).toVar()
     const buoy = vec2(1).toVar()
@@ -387,12 +387,13 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const sunPath = normalize(uniforms.sun.mul(vec3(1, 0.62, 1)))
     const slopeRough = clamp(tslLength(rough).mul(2.4).add(0.08), 0.06, 0.42)
     const sunSpec = specularGGX(normal, view, sunPath, slopeRough, float(0.02))
-    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(1.85)))
+    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(2.15)))
     col.addAssign(vec3(0.015, 0.098, 0.095).mul(max(0, point.y.mul(4))))
 
-    const shore = float(1).sub(smoothstep(0, float(0.55).add(wave.x.mul(0.35)), edge))
+    const shore = float(1).sub(smoothstep(0, float(0.38).add(wave.x.mul(0.28)), edge))
     const density = wake.a
-      .add(shore.mul(0.85))
+      .mul(1.18)
+      .add(shore.mul(0.52))
       .add(ripple.mul(float(0.1).add(float(0.42).mul(float(1).sub(smoothstep(0.48, 0.62, radius))))))
       .toVar()
     const drift = p.mul(0.37).add(wave.mul(0.06)).add(chop.mul(0.019)).add(wind.mul(0.24))
@@ -411,9 +412,10 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     // Fade shore alpha to true zero over the snow bed so no gray plane lip remains
     // (Mac 2be634b: 0.12 floor + overhang still read as a hard clip / gray border).
     const shoreFade = smoothstep(float(-0.2), float(0.65), edge)
-    const alpha = mix(float(0.82).sub(clear.mul(0.55)), float(1), max(fresnel.mul(0.65), froth))
-      .mul(shoreFade)
-      .mul(occlude)
+    // Rider and gates redraw after water, so the sheet can stay translucent
+    // enough to read as water without ghosting the skier. Crash still opens a skim hole.
+    const body = mix(float(0.84).sub(clear.mul(0.38)), float(1), max(fresnel.mul(0.78), froth))
+    const alpha = body.mul(shoreFade).mul(occlude)
     If(alpha.lessThan(0.02), () => {
       Discard()
     })
@@ -421,6 +423,16 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
   })()
 
   return material
+}
+
+function underNamed(obj, root) {
+  if (!obj || !root) return false
+  let node = obj
+  while (node) {
+    if (node === root) return true
+    node = node.parent
+  }
+  return false
 }
 
 function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
@@ -551,7 +563,6 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   const opaque = scheduled?.opaque ?? null
   // Depthless *Atmosphere capture + canvas blit (Metal LOM-29; fixes black mid-run sky).
   const atmosphere = makeAtmospherePass()
-  const atmosphereComposite = useSsr ? makeAtmosphereCompositeBlit() : null
   if (typeof window !== 'undefined') {
     window.__LOMMEHOPP_WATER__ = { reflection, useSsr, tier }
   }
@@ -680,18 +691,37 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       spray ??= scene.getObjectByName('pondSpray')
       hideSkyDomeAtmosphere(scene)
       renderer.setRenderTarget(null)
-      // Depth-aware composite: opaque clears sky to black — keep atmosphere where viewZ≈0.
-      atmosphereComposite.render(renderer, {
-        colour: opaque.target.texture,
-        atmosphere: atmosphere.texture,
-        depth: uniforms.ssrDepth.value,
-        guard: opaque.guard,
-      })
+      // Native canvas solids after the sky blit. The scaled opaque RT composite
+      // stair-stepped mountain/sky edges on Mac mid-run; SSR still uses that RT.
+      atmosphere.blit(renderer, { clear: true })
+      const nativeHidden = []
+      spray ??= scene.getObjectByName('pondSpray')
+      for (const obj of [surface, spray]) {
+        if (obj?.visible) {
+          obj.visible = false
+          nativeHidden.push(obj)
+        }
+      }
+      const nativeAutoClear = renderer.autoClear
+      try {
+        renderer.autoClear = false
+        renderer.render(scene, camera)
+      } finally {
+        renderer.autoClear = nativeAutoClear
+        for (const obj of nativeHidden) obj.visible = true
+      }
 
+      const rider = scene.getObjectByName('pondRider')
+      const buoys = scene.getObjectByName('pondBuoys')
+      const keepRider = !lastRun?.crash
+      const overlay = []
       const solids = []
       scene.traverse((obj) => {
         if (!obj.visible || !obj.isMesh) return
-        if (obj === surface || obj === spray) return
+        if (obj === surface || underNamed(obj, spray) || underNamed(obj, buoys) || (keepRider && underNamed(obj, rider))) {
+          overlay.push(obj)
+          return
+        }
         solids.push(obj)
         obj.visible = false
       })
@@ -699,19 +729,32 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       const shadows = renderer.shadowMap?.autoUpdate
       const depthTest = surface.material.depthTest
       const depthWrite = surface.material.depthWrite
+      const surfaceVisible = surface.visible
       try {
-        // Single water+spray overlay after blit. A second solids pass regressed
-        // depthStencil.format undefined on Metal (e28f46e / LOM-29).
+        // Two overlay draws: transparent water first, then gates / rider / spray.
+        // A single pass lets water cover the opaque skier (Mac ghost reflection).
+        // Leave rider/buoy materials untouched — mutating NodeMaterial depth
+        // flags flattened the jumper into an untextured blob on this path.
         surface.material.depthTest = false
         surface.material.depthWrite = false
         if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
         renderer.autoClear = false
+        for (const obj of overlay) {
+          if (obj !== surface) obj.visible = false
+        }
+        renderer.render(scene, camera)
+        surface.visible = false
+        for (const obj of overlay) {
+          if (obj !== surface) obj.visible = true
+        }
         renderer.render(scene, camera)
       } finally {
+        surface.visible = surfaceVisible
         renderer.autoClear = prevAutoClear
         if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
         surface.material.depthTest = depthTest
         surface.material.depthWrite = depthWrite
+        for (const obj of overlay) obj.visible = true
         for (const obj of solids) obj.visible = true
       }
     })
@@ -727,7 +770,6 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
     mirror?.dispose()
     scheduled?.dispose()
     atmosphere.dispose()
-    atmosphereComposite?.dispose()
     ssrPlaceholder.dispose()
     ssrDepthPlaceholder.dispose()
   }

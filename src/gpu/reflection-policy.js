@@ -46,8 +46,9 @@ export const INVALIDATION = Object.freeze({
  */
 export function tierOpaqueBase(tier) {
   // Kvalitet was 0.55 — blocky depth sheared the soft-occlude cut into a pool seam.
-  if (tier >= 2) return 0.9
-  if (tier > 0) return 0.78
+  // Native scale keeps mountain/sky silhouettes from stair-stepping on Mac kvalitet.
+  if (tier >= 2) return 1
+  if (tier > 0) return 1
   return 0
 }
 
@@ -135,12 +136,12 @@ export function estimatePondCoverage(camera, corners) {
 export function opaqueScale({ tier, coverage, roughness, weight }) {
   const base = tierOpaqueBase(tier)
   if (!(base > 0) || !(weight > 0)) return 0
-  const coverageFactor = clamp(0.7 + 0.3 * clamp(coverage, 0, 1), 0.7, 1)
-  const roughnessFactor = clamp(0.82 + 0.18 * (1 - clamp(roughness, 0, 1)), 0.82, 1)
+  const coverageFactor = clamp(0.88 + 0.12 * clamp(coverage, 0, 1), 0.88, 1)
+  const roughnessFactor = clamp(0.92 + 0.08 * (1 - clamp(roughness, 0, 1)), 0.92, 1)
   const w = clamp(weight, 0.2, 1)
-  const scale = base * coverageFactor * roughnessFactor * (0.85 + 0.15 * w)
-  const ceiling = tier >= 2 ? 0.95 : 0.7
-  return clamp(scale, Math.min(0.4, base * 0.75), ceiling)
+  const scale = base * coverageFactor * roughnessFactor * (0.94 + 0.06 * w)
+  const ceiling = 1
+  return clamp(scale, Math.min(0.72, base * 0.82), ceiling)
 }
 
 /**

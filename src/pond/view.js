@@ -173,6 +173,10 @@ export async function makeView(canvas) {
   // rejects pointUV/gl_PointCoord (Mac Metal recheck on c6402d0).
   const options = { renderer, camera, sky, sun, mobile, tier, reduced, softPoints: backend === 'webgl' }
   const rider = createJumper(uniforms, { obstacles: [] })
+  rider.root.name = 'pondRider'
+  rider.root.traverse((obj) => {
+    if (obj.isMesh) obj.renderOrder = 2
+  })
   scene.add(rider.root)
   const arena = createArena(scene, options)
   const spray = createSpray(scene, options)
@@ -193,6 +197,9 @@ export async function makeView(canvas) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)
       rider.setColor(color)
+      rider.root.traverse((obj) => {
+        if (obj.isMesh) obj.renderOrder = 2
+      })
       dirty = false
     }
     if (width !== innerWidth || heightPx !== innerHeight) {
