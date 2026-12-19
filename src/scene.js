@@ -724,10 +724,13 @@ export async function makeScene(canvas, jump = false, mountain) {
     flags(weatherTime)
     if (scaleProps) scaleProps.visible = s < 6
     if (first) camera.getWorldDirection(focus).multiplyScalar(9).add(camera.position)
+    // Lens adds 0.58 m so a standing skier is focused at the chest. A fallen
+    // body is already at belly height, so keep the crash-camera plane on it.
+    const lensSubject = tumble ? focus.clone().setY(focus.y - 0.58) : focus
     lens(
       scene,
       camera,
-      focus,
+      lensSubject,
       time,
       settings.blur && !ready && !result && !shot && !reduced.matches
         ? (tumble?.physics ? 0.12 : jump ? 0.47 : first ? 0.46 : 1) * fast * (1 - cut)
