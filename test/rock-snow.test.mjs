@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
 import * as terrain from '../src/physics.js'
@@ -47,6 +48,14 @@ test('Steintreff i Granskaret gjenskapes i reprisen uten spor fra forrige forsø
   assert.ok(!caps.pixels.some(Boolean) && !caps.centres.some(Boolean))
   assert.deepEqual(strike(), first)
   assert.deepEqual(caps.pixels, pixels)
+})
+test('Granite still samples the struck-rock snow atlas so a hit can clear the crown', async () => {
+  const src = await readFile(new URL('../src/forest.js', import.meta.url), 'utf8')
+  assert.match(src, /sampleMap\(map\)/)
+  assert.match(src, /buffer\(caps\.centres/)
+  assert.match(src, /capMap\.sample\(atlas\)/)
+  assert.match(src, /coat\.mul\(float\(1\)\.sub\(scrape\)\)/)
+  assert.match(src, /pos\.y\.addAssign\(snow\.g/)
 })
 test('Snøklumper bremses av terrenget uavhengig av bildefrekvens', () => {
   function landing(rate) {
