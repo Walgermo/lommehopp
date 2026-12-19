@@ -34,6 +34,37 @@ const timber = 0x915130,
   rail = 0xba7c4b,
   W = HALF_WIDTH
 const sides = [-1, 1]
+// Course-marker scale for the pond cones. 1.58 made them taller than the
+// ~12 cm toy, so chase and approach read them as giant obstacles.
+export const POND_BUOY_SCALE = 0.82
+const BUOY_REST_LIFT = 0.07
+const BUOY_PROFILE = [
+  [0, -0.28],
+  [0.41, -0.26],
+  [0.51, -0.16],
+  [0.535, -0.07],
+  [0.52, 0.08],
+  [0.505, 0.13],
+  [0.501, 0.14],
+  [0.36, 0.48],
+  [0.355, 0.49],
+  [0.239, 0.74],
+  [0.234, 0.75],
+  [0.13, 0.94],
+  [0.077, 0.98],
+  [0, 0.99],
+]
+const BUOY_LATHE_RADIUS = Math.max(...BUOY_PROFILE.map((p) => p[0]))
+const BUOY_LATHE_TIP = Math.max(...BUOY_PROFILE.map((p) => p[1]))
+
+export function pondBuoyMarkerSize() {
+  return {
+    scale: POND_BUOY_SCALE,
+    radius: BUOY_LATHE_RADIUS * POND_BUOY_SCALE,
+    diameter: 2 * BUOY_LATHE_RADIUS * POND_BUOY_SCALE,
+    visibleHeight: BUOY_REST_LIFT + BUOY_LATHE_TIP * POND_BUOY_SCALE,
+  }
+}
 
 function ground(x, s) {
   const d = abs(x)
@@ -244,24 +275,8 @@ function finishArch(root, sky) {
 }
 
 function buoys(root, sky) {
-  const points = [
-    [0, -0.28],
-    [0.41, -0.26],
-    [0.51, -0.16],
-    [0.535, -0.07],
-    [0.52, 0.08],
-    [0.505, 0.13],
-    [0.501, 0.14],
-    [0.36, 0.48],
-    [0.355, 0.49],
-    [0.239, 0.74],
-    [0.234, 0.75],
-    [0.13, 0.94],
-    [0.077, 0.98],
-    [0, 0.99],
-  ]
   const g = new T.LatheGeometry(
-    points.map((p) => new T.Vector2(...p)),
+    BUOY_PROFILE.map((p) => new T.Vector2(...p)),
     32,
   )
   const color = new T.Color()
@@ -290,7 +305,7 @@ function buoys(root, sky) {
         const shift = (Math.sign(offset) || side) * push
         post.position.set(
           gate.x + side * gate.half + shift,
-          0.07 + 0.033 * sin(phase) + 0.048 * wake - 0.14 * push,
+          BUOY_REST_LIFT + 0.033 * sin(phase) + 0.048 * wake - 0.14 * push,
           -gate.s,
         )
         post.rotation.set(
@@ -298,7 +313,7 @@ function buoys(root, sky) {
           0,
           0.066 * cos(phase) - 0.11 * side * wake - 0.64 * shift,
         )
-        post.scale.setScalar(1.58)
+        post.scale.setScalar(POND_BUOY_SCALE)
         post.updateMatrix()
         pair.setMatrixAt(i++, post.matrix)
       }
