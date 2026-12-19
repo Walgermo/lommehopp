@@ -1,5 +1,6 @@
 import { frameShowcase } from './showcase.js'
 import { positionReplay } from './replay-camera.js'
+import { frameFreeride, freerideImpact } from './freeride-camera.js'
 import { readCamera, skiView } from './ski-camera.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
@@ -53,7 +54,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     alpha: false,
     powerPreference: 'high-performance',
   })
-  const lens = makeLens(renderer, mobile, terrain)
+  const impact = {}
+  const lens = makeLens(renderer, mobile, terrain, !!mountain)
   const settings = {
     camera: readCamera(),
     blur:
@@ -383,6 +385,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     const nearX = -x
     // A finite, exponentially damped history follows the slope, not each bump.
     // Sample simulation time so replay seeks and uneven frame rates agree.
+    const freeride = !!mountain && chasing && cut === 0 && !demo && !photo && !tumble && !crash && !won
     const close = settings.camera !== 'wide' && !jump
     let heading = yaw,
       bank = lean,
@@ -408,7 +411,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     const side = replay ? 1.45 * sin(s * 0.051) : 0
     camera.position.set(
       x + nearX * (1 - f) + f * (side + followX - x),
-      (ground + startY) * (1 - f) + (playY + (alpine ? 1.62 : 0)) * f,
+      (ground + startY) * (1 - f) + (playY + (alpine ? (freeride ? 0.44 : 1.62) : 0)) * f,
       s * -1 + startZ * (1 - f) + playZ * f,
     )
     const look = close ? 6 + fast * 3.1 : 7
@@ -419,12 +422,8 @@ export async function makeScene(canvas, jump = false, mountain) {
       ? max(y - 4.7, min(y + 0.22, fallLine + 1.42 + air * 0.52))
       : max(ground + air * 0.5 - 1.45, fallLine + 0.94)
     target.set(ahead * f, (ground + 1.42) * (1 - f) + aim * f, -s - 2.12 * (1 - f) - look * f)
-    if (alpine) {
-      // Read the landing zone over the lip without tilting the horizon with each bump.
-      // Chase look-down hid an ~8° world sun above the film; lift the aim so the
-      // disc stays in the sky band through active play.
-      target.y += (portrait ? 1.35 : 2.55) * f - (1 - f) * 0.12
-    }
+    const snowHit = freeride && !launch && !reduced.matches ? freerideImpact(impact, frames, tick) : null
+    if (alpine && !freeride) target.y += (portrait ? 1.35 : 2.55) * f - (1 - f) * 0.12
     // Tie the camera side to a recorded frame so seeks and replays match.
     const finishSide = cut > 0 && frames.find((sample) => sample.s >= LENGTH - 17)?.x > 0 ? -1 : 1
     if (cut > 0) {
@@ -483,7 +482,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       cut * 11 -
       (jump ? 11 * ease((s - EDGE + 12 * HILL) / (28 * HILL)) : 0) -
       (tumble ? ease(post) * 7 : 0)
-    if (alpine) camera.fov += portrait ? 5 * f : 5
+    if (alpine) camera.fov += portrait ? 5 * f : freeride ? 8 : 5
     camera.updateProjectionMatrix()
     // A short damped spring responds to normal impact, including replay seeks.
     if (!reduced.matches && !tumble && !ready) {
@@ -521,13 +520,11 @@ export async function makeScene(canvas, jump = false, mountain) {
       }
       if (air > 0) target.y -= 0.42 * ease(air) * ease((0.25 - r.vy) / 4)
     }
-    if (!jump && !tumble && !crash && !portrait) target.y += (1 - cut) * (0.64 + 0.93 * f)
+    if (freeride) frameFreeride(eye, target, x, skiY, s, camera.fov, close, air)
+    else if (!jump && !tumble && !crash && !portrait) target.y += (1 - cut) * (0.64 + 0.93 * f)
     camera.lookAt(target)
-    // Race and freeride chase look down the fall line and leave the ~8° lighting
-    // sun just above the film. Pitch up only while running so the disc sits in
-    // the sky band; the gondola lobby stays put. `alpine` here is the endless
-    // tour flag, so this has to cover every downhill chase, not only that tour.
-    if (!jump && mode === 'run' && !crash && !tumble && cut < 0.2) {
+    // Only the race chase needs the extra sky framing.
+    if (!freeride && !jump && mode === 'run' && !crash && !tumble && cut < 0.2) {
       camera.rotateX((portrait ? 0.08 : 0.128) * (1 - cut))
     }
     if (!reduced.matches)
@@ -676,6 +673,10 @@ export async function makeScene(canvas, jump = false, mountain) {
       skiView(camera, x, skiY, s, yaw, skiPitch, grade, heading, bank, fast, reduced.matches)
       camera.updateProjectionMatrix()
     }
+    if (snowHit) {
+      camera.rotateX(-snowHit.pitch * (first ? 0.52 : 1))
+      camera.rotateZ(snowHit.roll * (first ? 0.52 : 1))
+    }
     dome.position.copy(camera.position)
     const weatherTime = reduced.matches
       ? 0
@@ -740,6 +741,7 @@ export async function makeScene(canvas, jump = false, mountain) {
         tier,
         tunnelSpeed: !jump && mode === 'run' && !replay && !tumble ? velocity : 0,
         firstPerson: first,
+        snowHit,
         sprayRider: chasing && mode === 'run' && !demo && !launch && !tumble && !crash && !won && !photo && !reduced.matches ? r : null,
         sun,
         lamp,

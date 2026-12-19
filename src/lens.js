@@ -195,7 +195,36 @@ function shaftsFragment(u) {
   })()
 }
 
-function shutterFragment(u) {
+function lensPowder(u, tex, clip, ratio, col) {
+  // Snow adheres to the outside of the lens. Keep the centre clean,
+  // then let the larger clumps slip down as the finer spray melts.
+  const snow = select(tex.x.lessThan(0.5), u.powder.x, u.powder.y)
+  If(snow.greaterThan(0.006).and(abs(clip.x).greaterThan(0.49)), () => {
+    const edge = smoothstep(0.49, 1.05, abs(clip.x))
+    const drift = u.powder.z.mul(u.powder.z).mul(0.052)
+    const at = tex.sub(vec2(0, drift)).mul(ratio)
+    const dust = hash2(floor(at.mul(480)))
+    const flakes = hash2(floor(at.mul(125)))
+    const ice = mix(vec3(0.96, 0.985, 1), vec3(0.36, 0.46, 0.64), u.night)
+    const cover = float(0).toVar()
+    for (const size of [13, 43]) {
+      const grid = at.mul(size)
+      const cell = floor(grid)
+      const seed = hash2(cell.mul(vec2(3.7, 17.1)))
+      const centre = vec2(hash2(cell), hash2(cell.yx.add(4.7))).mul(0.56).add(0.22)
+      const q = fract(grid).sub(centre)
+      const radius = length(q.mul(vec2(1.23, 0.87))).add(dust.mul(0.1)).add(flakes.mul(0.105))
+      const clump = float(1).sub(smoothstep(0.068, 0.39, radius)).mul(dust.mul(0.58).add(0.66))
+      cover.addAssign(clump.mul(smoothstep(0.55, 0.84, seed)))
+    }
+    const haze = dust.mul(0.13).mul(edge)
+    const weight = min(0.88, cover.mul(2.4).add(haze).mul(edge).mul(snow).mul(tex.y.add(0.52)))
+    const shade = vec3(0.28, 0.4, 0.59).mul(float(1).sub(u.night.mul(0.66)))
+    col.assign(mix(col, mix(shade, ice, smoothstep(0.12, 0.72, cover)), weight))
+  })
+}
+
+function shutterFragment(u, freeride) {
   return Fn(() => {
     const tex = uv()
     const clip = tex.mul(2).sub(1)
@@ -333,6 +362,7 @@ function shutterFragment(u) {
         const ice = mix(vec3(0.94, 0.98, 1), vec3(0.34, 0.46, 0.63), u.night)
         col.assign(mix(col, ice, spray.mul(fan).mul(min(1, grains))))
       })
+      if (freeride) lensPowder(u, tex, clip, ratio, col)
       If(u.splash.greaterThan(0.005).and(length(clip).greaterThan(0.68)), () => {
         const beadUV = tex.mul(ratio).mul(13)
         const id = floor(beadUV)
@@ -380,7 +410,7 @@ function shutterFragment(u) {
   })()
 }
 
-export function makeLens(renderer, mobile, terrain) {
+export function makeLens(renderer, mobile, terrain, freeride = false) {
   const spray = makeEdgeSpray()
   const size = new T.Vector2()
   // Internal depth (auto DepthTexture). samples=0 — MSAA depth broke Metal.
@@ -479,10 +509,11 @@ export function makeLens(renderer, mobile, terrain) {
     movement: uniform(new T.Vector2()),
     splash: uniform(0),
     edgeSpray: uniform(new T.Vector4()),
+    powder: uniform(new T.Vector3()),
     clock: uniform(0),
   }
 
-  const film = makeShaderQuad({ fragmentNode: shutterFragment(u) })
+  const film = makeShaderQuad({ fragmentNode: shutterFragment(u, freeride) })
   film.material.name = 'lensFilm'
   const air = makeShaderQuad({ fragmentNode: shaftsFragment(u) })
   air.material.name = 'lensShafts'
@@ -552,6 +583,9 @@ export function makeLens(renderer, mobile, terrain) {
 
   return (scene, camera, subject, now, intensity, options) => {
     const { tier, lamp, sun, sky, macro, splash, clock } = options
+    const snow = options.snowHit
+    if (snow) u.powder.value.set(snow.left, snow.right, snow.age)
+    else u.powder.value.set(0, 0, 0)
     const sprayVal = spray(tier && !options.paused ? options.sprayRider : null, clock, options.firstPerson)
     u.edgeSpray.value.set(sprayVal[0], sprayVal[1], sprayVal[2], sprayVal[3])
 

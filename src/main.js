@@ -1804,6 +1804,9 @@ function loop(now) {
 const alpineScenes = jump
   ? ['ready', 'active-play', 'air', 'finish', 'fall']
   : ['ready', 'trace', 'air', 'active-play', 'finish', 'fall', 'crash']
+// On /?fri=123456 these distances frame the crest, impact and settling powder.
+const freerideScenes = { crest: 50, airborne: 65, touchdown: 75.4, recovery: 83, clear: 99 }
+if (endless) alpineScenes.push(...Object.keys(freerideScenes))
 function setNamedScene(name) {
   reset()
   place(free && name === 'fall' ? -6 : name === 'fall' ? 5 : name === 'crash' ? 9 : 0)
@@ -1811,6 +1814,7 @@ function setNamedScene(name) {
     const goal = jump
       ? { 'active-play': 19, air: 40, finish: 51, fall: 80 }[name]
       : {
+          ...freerideScenes,
           fall: 420,
           'active-play': 154,
           trace: 33,

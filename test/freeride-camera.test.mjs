@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { PerspectiveCamera, Vector3 } from 'three/webgpu'
+import { frameFreeride, freerideImpact } from '../src/freeride-camera.js'
+
+test('the skier stays in the follow shot over crests, landings and uphill transitions', () => {
+  for (const close of [true, false]) {
+    for (const aspect of [16 / 9, 390 / 844]) {
+      for (const air of [0, 1, 4]) {
+        for (const rise of [-14, 0, 8]) {
+          const camera = new PerspectiveCamera(62, aspect, 0.08, 5700)
+          const back = close ? 4.6 : 7
+          camera.position.set(-1, 0.6 * back + 2 + air, back)
+          const target = new Vector3(1, rise, -7)
+          frameFreeride(camera.position, target, 0, air, 0, camera.fov, close, air)
+          camera.lookAt(target)
+          camera.updateMatrixWorld()
+          for (const point of [
+            new Vector3(0, air, 0),
+            new Vector3(0, air + 1.52, 0),
+            new Vector3(0, air + 0.3, 1),
+          ]) {
+            point.project(camera)
+            assert.ok(Math.abs(point.x) < 0.8 && Math.abs(point.y) < 0.81)
+          }
+        }
+      }
+    }
+  }
+})
+
+const snow = { v: 23, deep: 0.9, hard: 0, lean: 0, vx: -1, shock: 0, air: 0, load: 1 }
+
+test('a landing kicks the camera briefly, then the powder clears independently of draw cadence', () => {
+  const frames = Array(240).fill(snow)
+  frames[1] = { ...snow, air: 0.1 }
+  frames[2] = { ...snow, shock: 0.9 }
+  const idle = { left: 0, right: 0, pitch: 0, roll: 0, age: 0 }
+  const out = {}
+  assert.deepEqual(freerideImpact(out, frames, 2), idle)
+  const hit = { ...freerideImpact(out, frames, 8) }
+  assert.ok(hit.left > 0.4 && hit.left === hit.right)
+  assert.ok(hit.pitch > 0 && hit.roll < 0)
+  freerideImpact(out, frames, 71)
+  assert.ok(Math.abs(out.pitch) < 0.001 && out.left > 0 && out.left < hit.left)
+  assert.deepEqual(freerideImpact(out, frames, 210), idle)
+  assert.deepEqual(freerideImpact(out, frames, 8), hit)
+})
+
+test('a loaded carve throws snow on one side and cannot continuously retrigger', () => {
+  const turn = { ...snow, lean: 0.84 }
+  const frames = [snow, ...Array(230).fill(turn)]
+  const hit = freerideImpact({}, frames, 11)
+  assert.ok(hit.left > hit.right * 6)
+  assert.equal(freerideImpact({}, frames, 226).left, 0)
+  for (const extra of [{ hard: 1 }, { load: 0 }, { air: 2 }, { v: 2 }]) {
+    const sample = [snow, ...Array(10).fill({ ...turn, ...extra })]
+    assert.equal(freerideImpact({}, sample, 11).left, 0)
+  }
+})
