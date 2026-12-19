@@ -45,3 +45,9 @@ test('horizon NodeMaterials opt out of scene fog (clear-day whiteout guard)', ()
     assert.equal(mat.fog, false)
   }
 })
+
+test('summit horizon ridges stay DoubleSide for the chase and photo cameras', () => {
+  const sky = stubSky()
+  const mat = makeSummitMaterial(sky, uniform(0), uniform(0))
+  assert.equal(mat.side, T.DoubleSide)
+})
