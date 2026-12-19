@@ -22,10 +22,21 @@ function chaseShot({
   heightPx = 900,
   mode = 'play',
   photo = null,
+  success = false,
 }) {
   const camera = new PerspectiveCamera(47, width / heightPx, 0.07, 5700)
   const target = new Vector3()
-  const run = { x: 0, s, tick: 400, v, yaw: 0, roll: 0, crashAt: 0, entryAt: s >= 54 ? 360 : 0 }
+  const run = {
+    x: 0,
+    s,
+    tick: 400,
+    v,
+    yaw: 0,
+    roll: 0,
+    crashAt: 0,
+    entryAt: s >= 54 ? 360 : 0,
+    success,
+  }
   framePondCamera(camera, target, run, mode, false, width, heightPx, photo)
   const ground = height(s)
   // Directional sun: a point far along the camera-to-sun ray, not a short
@@ -92,4 +103,19 @@ test('photo mode skips chase pitch and the chase field boost', () => {
   assert.ok(chase.camera.fov > 50, `chase fov ${chase.camera.fov}`)
   assert.ok(Math.abs(photo.chest - chase.chest) > 40, `photo chest ${photo.chest} chase ${chase.chest}`)
   assert.ok(photo.chest > 400 && photo.chest < 560, `photo chest ${photo.chest}`)
+})
+
+test('wide vannsklie replay and result keep the skier and the directional winter sun on the ramp', () => {
+  // Cinematic replay skipped the field boost and put the s=24 sun at Y -206.7.
+  // Result also skipped the boost; the reverse finish shot looked away from the sun.
+  for (const mode of ['replay', 'result']) {
+    for (const s of [11, 18, 24, 30, 36, 42]) {
+      const shot = chaseShot({ s, v: 16.4, mode, success: mode === 'result' })
+      assertSkierOnFilm(shot, 900, `${mode} s=${s}`)
+      assertSunDiscOnFilm(shot, 900, `${mode} s=${s}`)
+      const forward = new Vector3()
+      shot.camera.getWorldDirection(forward)
+      assert.ok(forward.dot(WINTER_SUN) > 0.5, `${mode} s=${s} sun behind camera`)
+    }
+  }
 })

@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from 'three'
-import { HZ, ENTRY, EXIT, FINISH, GATES, HALF_WIDTH, height } from './physics.js'
+import { HZ, ENTRY, EXIT, FINISH, HALF_WIDTH, height } from './physics.js'
 
-const { sin, cos, max, abs } = Math
+const { sin, cos, max } = Math
 const { smoothstep: ease, lerp, clamp } = MathUtils
 
 // Lobby / start keep the 17° lift that parks the winter sun in the ridge notch.
@@ -10,6 +10,9 @@ const { smoothstep: ease, lerp, clamp } = MathUtils
 // film. Pitch alone cannot also drop the winter sun below the practice banner
 // on the ramp, so the wide chase opens the vertical field after the start blend.
 // Compact already has a taller portrait field; 10° keeps that skier and sun.
+// Replay and result use the same chase shot. The old replay crane sat high
+// enough that 16° plus a 12° field still left the ramp sun above the film,
+// and the reverse finish shot looked away from the winter sun.
 export const POND_LOBBY_PITCH_DEG = 17
 export const POND_CHASE_PITCH_DEG = 16
 export const POND_COMPACT_CHASE_PITCH_DEG = 10
@@ -28,7 +31,6 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   const { x, s, tick } = r
   const portrait = 1 - ease(width / heightPx, 0.52, 1.16)
   const stacked = width < 760 && heightPx > width
-  const film = mode === 'replay' && !reduced
   const start = 1 - ease(s, 0, 14)
   const finish = ease(s, EXIT + 2, FINISH)
   const fall = r.crashAt ? ease((tick - r.crashAt) / HZ, 0, 1.35) : 0
@@ -40,34 +42,12 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   let lift = lerp(2.11 + 0.78 * portrait + 0.6 * water, 1.1, start) - 1.18 * finish - fall
   let bank = reduced ? 0 : 0.09 * r.roll
   let fov = lerp(47 + 11 * start, 71, portrait) + (reduced ? 0 : speed * 4)
-  if (film) {
-    // Swoop in from high over the ramp. Skim the wake, then crane
-    // over each buoy pair as it passes between the rider and the lens.
-    const dive = ease(s, 8, ENTRY)
-    let crane = 0
-    for (const gate of GATES) {
-      const d = abs(s - gate.s - 3)
-      crane = max(crane, (1 - ease(d, 3, 9)) * (1 - ease(abs(x - gate.x), 3, 6)))
-    }
-    range = 7.8 - 4.1 * dive + 0.84 * portrait + 0.94 * crane
-    azimuth = 0.63 * cos(s * 0.072) - 0.18 * r.yaw
-    lift = 4.8 - 3.64 * dive + 1.45 * crane + 0.48 * sin(0.105 * s) + fall * 0.68
-    bank = 0.086 * r.roll + 0.035 * sin(s * 0.072)
-    fov = lerp(51, 67, portrait)
-  }
   if (!reduced) {
     azimuth += 0.51 * finish - 0.57 * fall
     if (r.entryAt) {
       const t = (tick - r.entryAt) / HZ
       lift += 0.14 * sin(25 * t) * Math.exp(-7 * t)
     }
-  }
-  if (mode === 'result' && r.success) {
-    range = 3.96 + 0.82 * portrait
-    azimuth = Math.PI - 0.29
-    lift = 1.27
-    fov = lerp(45, 67, portrait)
-    bank = 0
   }
   if (photo) {
     const d = max(4.6, (2.4 * heightPx) / width) / photo.zoom
@@ -91,9 +71,9 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   if (!photo) camera.rotateX((pondChasePitchDeg(s, portrait) * Math.PI) / 180)
   camera.rotateZ(bank)
   camera.fov = fov
-  // Wide chase only. Lobby keeps the start field, compact already has a taller
-  // portrait field, and photo / replay / result keep their own lenses.
-  if (!photo && !film && mode !== 'result') {
+  // Wide chase, including replay and result. Lobby keeps the start field,
+  // compact already has a taller portrait field, and photo keeps its own lens.
+  if (!photo) {
     camera.fov += POND_CHASE_FOV_BOOST * (1 - start) * (1 - portrait)
   }
   // Shift the optical centre independently of the pose to make room
@@ -102,7 +82,7 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   const resultOffset = mode !== 'result' ? 0.16 : r.success ? 0.26 : 0.34
   const cy = photo
     ? 0
-    : lerp(film ? -0.035 : lerp(-0.105, -0.03, portrait), stacked ? resultOffset : -0.015, panel)
+    : lerp(lerp(-0.105, -0.03, portrait), stacked ? resultOffset : -0.015, panel)
   camera.setViewOffset(width, heightPx, cx * width, cy * heightPx, width, heightPx)
   camera.updateMatrixWorld()
 }

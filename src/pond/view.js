@@ -146,8 +146,8 @@ export async function makeView(canvas) {
     framePondCamera(camera, target, r, mode, reduced.matches, width, heightPx, photo)
     dome.position.copy(camera.position)
     dome.position.y += 305
-    // The fjord mesh spans a half circle. Face it into the reverse finish shot.
-    dome.rotation.y = mode === 'result' && r.success ? Math.PI : 0
+    // Chase, replay, and result all look down the course, so the fjord stays put.
+    dome.rotation.y = 0
     dome.userData.seconds.value = time
     if (!evening) uniforms.solar.value.copy(uniforms.daylight.value)
     sun.target.position.set(0.6 * x, height(s), -s - 6 + 5 * ease(s, EXIT, FINISH))
