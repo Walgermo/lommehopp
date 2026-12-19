@@ -11,6 +11,7 @@ export const passTiming = {
   simMs: 0,
   mirrorMs: 0,
   opaqueMs: 0,
+  atmosphereMs: 0,
   pictureMs: 0,
   /** Sum of resolved GPU render timestamps (ms) when trackTimestamp is on. */
   gpuRenderMs: 0,
@@ -26,6 +27,7 @@ export function resetPassTiming() {
   passTiming.simMs = 0
   passTiming.mirrorMs = 0
   passTiming.opaqueMs = 0
+  passTiming.atmosphereMs = 0
   passTiming.pictureMs = 0
   passTiming.gpuRenderMs = 0
   passTiming.gpuResolves = 0
@@ -62,20 +64,33 @@ export async function resolveGpuPassFrame() {
   return null
 }
 
-/** @param {'sim'|'mirror'|'opaque'|'picture'} bucket */
+/** @param {'sim'|'mirror'|'opaque'|'atmosphere'|'picture'} bucket */
 export function timePass(bucket, fn) {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now()
   try {
     return fn()
   } finally {
     const dt = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0
-    if (bucket === 'sim') passTiming.simMs += dt
-    else if (bucket === 'mirror') passTiming.mirrorMs += dt
-    else if (bucket === 'opaque') passTiming.opaqueMs += dt
-    else if (bucket === 'picture') passTiming.pictureMs += dt
-    else {
-      const _exhaustive = bucket
-      void _exhaustive
+    switch (bucket) {
+      case 'sim':
+        passTiming.simMs += dt
+        break
+      case 'mirror':
+        passTiming.mirrorMs += dt
+        break
+      case 'opaque':
+        passTiming.opaqueMs += dt
+        break
+      case 'atmosphere':
+        passTiming.atmosphereMs += dt
+        break
+      case 'picture':
+        passTiming.pictureMs += dt
+        break
+      default: {
+        const _exhaustive = bucket
+        void _exhaustive
+      }
     }
   }
 }

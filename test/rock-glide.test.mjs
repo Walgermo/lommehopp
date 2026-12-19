@@ -100,7 +100,9 @@ test('A real downhill approach clears the trailing edge without a second hit', (
   const r = startFree(1.5, m)
   let glides = 0
   while (r.tick < 3400 && r.status === 'running') {
-    stepFree(r, controls(0, 0, r.tick % 160 === 27), m)
+    // Periodic hops used to be ignored in the air. Keep this glide probe on grounded hops
+    // so coyote/buffer forgiveness does not rewrite the approach line.
+    stepFree(r, controls(0, 0, r.air === 0 && r.tick % 160 === 27), m)
     const tap = r.rockTap
     if (!tap) continue
     assert.ok(r.vy < 0)

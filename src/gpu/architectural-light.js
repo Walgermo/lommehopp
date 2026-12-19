@@ -88,6 +88,18 @@ export function applySolarPenumbra(light, opts = {}) {
   return light.shadow.radius
 }
 
+/** Stadium GI registers this so reserved alpine light setup can cut hemi without a new argument. */
+let bakeHemiCut = false
+
+/** @param {boolean} active */
+export function setBakeHemiCut(active) {
+  bakeHemiCut = Boolean(active)
+}
+
+export function bakeHemiCutActive() {
+  return bakeHemiCut
+}
+
 /**
  * Warm key / cool sky energy split inspired by glsl-studies sun-shaft LightRig.
  * Does not rewrite preset hex colours — only scales existing Three lights so
@@ -108,7 +120,8 @@ export function balanceSunSky({ sun, hemi }, opts = {}) {
   }
   if (hemi) {
     let scale = evening ? 1.08 : 0.97
-    if (opts.bakeActive) scale *= LIGHT_BUDGET.hemiWithBake
+    const bakeActive = opts.bakeActive ?? bakeHemiCut
+    if (bakeActive) scale *= LIGHT_BUDGET.hemiWithBake
     hemi.intensity *= scale
   }
 }

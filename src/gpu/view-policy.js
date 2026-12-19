@@ -54,9 +54,11 @@ export function compactTierIndex({ requested, stored, mobile }) {
 }
 
 /**
- * Fjordrush: storage only (no `grafikk` query), with the same core fallback as solo.
+ * Fjordrush: URL `grafikk`, then storage, then the same core fallback as solo.
  */
-export function rushTierIndex({ stored, mobile, cores }) {
+export function rushTierIndex({ requested, stored, mobile, cores }) {
+  const fromUrl = tiers.indexOf(requested)
+  if (fromUrl >= 0) return fromUrl
   const index = tiers.indexOf(stored)
   return index >= 0 ? index : mobile || cores <= 4 ? 0 : 1
 }

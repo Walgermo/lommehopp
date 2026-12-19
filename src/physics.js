@@ -11,6 +11,9 @@ export const LENGTH = 420,
   DT = 1 / HZ
 const { sin, cos, hypot, exp, abs, min, max } = Math
 export const clamp = (a, lo = 0, hi = 1) => min(hi, max(lo, a))
+/** ~100 ms of hop forgiveness at 120 Hz. Replay stays deterministic from the same inputs. */
+export const HOP_COYOTE_TICKS = 12
+export const HOP_BUFFER_TICKS = 12
 const gauss = (a) => exp(-a * a)
 const smooth = (a) => ((a = clamp(a)), a * a * (3 - 2 * a))
 export const center = (s) => 5.4 * sin(s * 0.03) * smooth(s / 50) + 2.1 * sin(0.053 * s) * smooth(s / 100)
@@ -267,10 +270,32 @@ export function createRun(start = 0, terrain = course) {
     bankRate: 0,
     support: null,
     touchdown: 0,
+    groundedTick: -1000,
+    hopBuffer: -1000,
+    hopLaunch: 0,
   }
 }
 function skiSupport(r, x, s, height) {
   return skiBase(x, s, r.yaw, r.pitch, height)
+}
+
+function tryHop(r) {
+  if (!r.support || r.support.unsupported) return false
+  if (r.tick - (r.hopTick ?? -200) < 134) return false
+  const grounded = r.air === 0
+  const coyote =
+    !grounded && !r.hopLaunch && r.tick - (r.groundedTick ?? -1000) <= HOP_COYOTE_TICKS
+  if (!grounded && !coyote) return false
+  const { hx, hs } = r.support
+  const impulse = 1.56 / hypot(1, hx, hs)
+  r.vx -= hx * impulse
+  r.v -= hs * impulse
+  r.vy += impulse
+  r.hopTick = r.tick
+  r.air = 0.003
+  r.hopLaunch = 1
+  r.hopBuffer = -1000
+  return true
 }
 
 // A single 120 Hz integration step. Courses supply the running surface.
@@ -286,18 +311,9 @@ export function stepSki(r, terrain, steer, trim, hop) {
     const [x, s, , radius] = r.rockTap.hit
     if (abs(r.s - s) > radius + 1.6 || abs(r.x - x) > radius + 1.6) r.rockTap = null
   }
-  // Short impulse normal to the snow. One edge per press; no mid-air thrust.
-  if (hop) {
-    if (r.air === 0 && r.support && r.tick - (r.hopTick ?? -200) >= 134) {
-      const { hx, hs } = r.support
-      const impulse = 1.56 / hypot(1, hx, hs)
-      r.vx -= hx * impulse
-      r.v -= hs * impulse
-      r.vy += impulse
-      r.hopTick = r.tick
-      r.air = 0.003
-    }
-  }
+  // Short impulse normal to the snow. Coyote covers a late press after leaving
+  // support; a press in the air is buffered and fires on the next landing.
+  if (hop && !tryHop(r)) r.hopBuffer = r.tick
   r.lean += (steer - r.lean) * 0.062
   const flying = r.air > 0 && r.s > 1
   r.touchdown *= 0.91
@@ -435,10 +451,18 @@ export function stepSki(r, terrain, steer, trim, hop) {
     r.y = floor
     r.air = 0
     r.flight = 0
+    r.groundedTick = r.tick
+    r.hopLaunch = 0
+    if (r.hopBuffer >= 0 && r.tick - r.hopBuffer <= HOP_BUFFER_TICKS) {
+      r.hopBuffer = -1000
+      tryHop(r)
+    }
   } else if (r.s > 1) {
     r.flight += r.s - oldS
     if (!terrain.alpine) r.longest = max(r.longest, r.flight)
   }
+  if (r.air === 0) r.groundedTick = r.tick
+  else if (r.hopBuffer >= 0 && r.tick - r.hopBuffer > HOP_BUFFER_TICKS) r.hopBuffer = -1000
   brush(r, oldS, shoots)
   snowContact(r, speed, terrain.variedSnow)
   r.yaw += (Math.atan2(r.vx, max(3, r.v)) - r.yaw) * 0.15

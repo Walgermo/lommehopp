@@ -19,11 +19,12 @@ export function hopPad() {
     finger = id
     origin = y
     direction = 1
-    impulse = !run.air
-    // A quick ground tap jumps flat. A tap during flight gives a short
-    // correction even if both pointer events arrive in one render frame.
-    liftAt = run.tick + (impulse ? 10 : 0)
-    tapUntil = impulse ? 0 : run.tick + 9
+    impulse = true
+    // Ground and coyote taps hop. A tap during flight still queues the hop
+    // for landing buffer, and also gives a short pitch correction.
+    const grounded = !run.air
+    liftAt = run.tick + (grounded ? 10 : 0)
+    tapUntil = grounded ? 0 : run.tick + 9
     return true
   }
 

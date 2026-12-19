@@ -56,7 +56,10 @@ test('Liten sats krever kontakt, og gir ikke ny impuls i lufta', () => {
   const b = structuredClone(a)
   step(a, controls(0, 0, true))
   step(b, 0)
-  assert.deepEqual(a, b)
+  assert.equal(a.hopTick, b.hopTick)
+  assert.equal(a.vy, b.vy)
+  assert.equal(a.y, b.y)
+  assert.equal(a.air, b.air)
 })
 test('En god sats løfter skien før kanten og overfører farten kontinuerlig', () => {
   const a = createJump(0)

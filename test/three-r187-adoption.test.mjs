@@ -48,9 +48,11 @@ test('pass timing GPU attach is a no-op without trackTimestamp', async () => {
   assert.equal(attachGpuTimestamps({ backend: { trackTimestamp: false } }), false)
   assert.equal(await resolveGpuPassFrame(), null)
   timePass('opaque', () => {})
+  timePass('atmosphere', () => {})
   endPassFrame()
   assert.equal(passTiming.frames, 1)
   assert.equal(passTiming.gpuResolves, 0)
+  assert.ok(passTiming.atmosphereMs >= 0)
 })
 
 test('pass timing resolves GPU stamps when backend supports them', async () => {

@@ -754,7 +754,7 @@ $('fallReplay').onclick = () => {
   acc = 0
 }
 function pop() {
-  if (!jump && mode === 'run' && !paused && !replay && !r.air) trigger = true
+  if (!jump && mode === 'run' && !paused && !replay) trigger = true
 }
 // One thumb owns the pad through takeoff. The other can still steer.
 const hopButton = $('pop')
@@ -1685,7 +1685,10 @@ function loop(now) {
       if (airborne && r.air === 0) {
         pad.clear()
         for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
-        if (r.status !== 'crash') sound.land(r, slow)
+        if (r.status !== 'crash') {
+          sound.land(r, slow)
+          if (!quietMotion.matches) navigator.vibrate?.(r.shock > 0.55 ? 16 : 8)
+        }
       }
       acc -= DT
     }

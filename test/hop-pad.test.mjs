@@ -18,7 +18,7 @@ test('Ett trykk gir én sats. Kort trykk slipper før vinkelstyringen starter.',
   }
   pad.down(7, 412, run)
   pad.release(7, false)
-  assert.equal(pad.takeImpulse(), false)
+  assert.equal(pad.takeImpulse(), true)
   assert.equal(pad.pitch(run), 1)
   for (let i = 0; i < 9; i++) step(run, controls(0, pad.pitch(run)))
   assert.equal(pad.pitch(run), 0)

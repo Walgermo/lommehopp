@@ -1,5 +1,7 @@
 # Baked GI (LOM-14) — stadium irradiance probes
 
+Bake vs real-time on this repo: stadium wood uses this offline SH bake; sun, lamps, SSR/planar water, and night spray bounce stay real-time. Full-mountain lightmaps are not in this pass.
+
 Multi-bounce **diffuse** irradiance for the hoppbakke stadium wood kit.
 
 | Knob | Value |
@@ -8,7 +10,8 @@ Multi-bounce **diffuse** irradiance for the hoppbakke stadium wood kit.
 | Lighter tier | Off on `ytelse` / lav |
 | Debug escape | `?gi=0` only (temporary); `?gi=1` forces on even on ytelse |
 | Module | `src/gi/` |
-| Integration | `src/stadium.js` when GI enabled |
+| Integration | `src/stadium.js` when GI enabled; registers `setBakeHemiCut` so `balanceSunSky` scales hemi by `hemiWithBake` |
+
 | Specular | untouched (`toy-reflection` / LOM-13) |
 
 ## Technique

@@ -29,7 +29,7 @@ import { bindControls } from './controls.js'
 import { createRecap } from './recap.js'
 import { bindSplit } from './split.js'
 import { dropFrame } from '../drop.js'
-import { installGameDebug, snapshotRun } from '../debug-api.js'
+import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
 
 translatePage(document, rushWords)
 const $ = (id) => document.getElementById(id)
@@ -893,9 +893,16 @@ try {
       training: Boolean(training),
       split: Boolean(split?.active),
       rider: snapshotRun(racer()),
+      tier: view.tier,
     }),
-    camera: () => ({ follow: view.camera ?? null, shot: state?.phase ?? 'entry', available: false }),
+    camera: () => ({
+      follow: view.camera ?? null,
+      shot: state?.phase ?? 'entry',
+      available: Boolean(view.pose),
+      ...cameraSnapshot(view.pose),
+    }),
     canvas: () => $('view'),
+    renderer: () => view.renderer,
   })
   makeCourse(dailySeed())
   lineup()
