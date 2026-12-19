@@ -19,7 +19,8 @@ test('lens and pond blit paint a cream core without a dark solar iris', () => {
     assert.doesNotMatch(src, /smoothstep\(float\(0\.017\), float\(0\.032\)/)
     assert.match(src, /smoothstep\(float\(0\.01\), float\(0\.017\)/)
   }
-  assert.match(lens, /vec3\(1\.52, 1\.34, 0\.92\)/)
+  assert.match(lens, /vec3\(0\.99, 0\.90, 0\.68\)/)
+  assert.doesNotMatch(lens, /vec3\(1\.52, 1\.34, 0\.92\)/)
   assert.match(atmosphere, /vec3\(1\.0, 0\.94, 0\.78\)/)
   assert.match(lens, /sky\.weather\.value\.x > 0\.72/)
   assert.match(atmosphere, /cloud > 0\.72/)

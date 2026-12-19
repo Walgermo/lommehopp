@@ -370,8 +370,9 @@ function shutterFragment(u) {
         const dSun = length(tex.sub(u.sunUV.xy).mul(vec2(u.aspect, 1)))
         const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
         const halo = exp(dSun.mul(-48)).mul(float(1).sub(core))
-        col.assign(mix(col, vec3(1.52, 1.34, 0.92), core.mul(discClear)))
-        col.addAssign(vec3(0.26, 0.16, 0.05).mul(halo).mul(discClear))
+        // Ski film drops a core mixed above 1, so the readable cream stays in display range.
+        col.assign(mix(col, vec3(0.99, 0.90, 0.68), core.mul(discClear)))
+        col.addAssign(vec3(0.18, 0.10, 0.03).mul(halo).mul(discClear))
       },
     )
     return vec4(col, 1)
