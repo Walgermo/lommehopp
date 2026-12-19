@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { height } from '../src/pond/physics.js'
 import {
+  POND_CHASE_FOV_BOOST,
+  POND_CHASE_LIFT,
   POND_CHASE_PITCH_DEG,
+  POND_CHASE_RANGE,
   POND_COMPACT_CHASE_PITCH_DEG,
   POND_LOBBY_PITCH_DEG,
   framePondCamera,
@@ -73,17 +76,23 @@ test('pond lobby keeps the start pitch and a full third-person skier', () => {
 
 test('wide vannsklie chase keeps the skier and the directional winter sun on the ramp', () => {
   assert.equal(pondChasePitchDeg(24), POND_CHASE_PITCH_DEG)
-  // 10° dropped the directional sun above the wide film from about s=11 to s=41.
-  // Sample that stretch, plus the approach where the disc first came back.
+  assert.equal(POND_CHASE_FOV_BOOST, 9)
+  assert.equal(POND_CHASE_RANGE, 5.9)
+  assert.equal(POND_CHASE_LIFT, 1.7)
+  // 16° plus a 12° field kept skier and sun on film, but the body shrank to
+  // about 131 px and sat on the HUD. Wide play now sits closer and lower.
   for (const s of [11, 18, 24, 30, 36, 42]) {
     const shot = chaseShot({ s, v: 16.4 })
     assertSkierOnFilm(shot, 900, `wide s=${s}`)
-    // 14° put the s=24 centre near y=41, still behind the practice banner.
-    // The readable disc sits below that band, around y=180 on the verified chase.
+    const skierH = shot.feet - shot.head
+    assert.ok(skierH > 150, `wide s=${s} skier height ${skierH}`)
+    assert.ok(shot.feet < 850, `wide s=${s} feet ${shot.feet}`)
+    // The readable disc sits below the practice banner, around y=164.
     assertSunDiscOnFilm(shot, 900, `wide s=${s}`, 150)
   }
   const water = chaseShot({ s: 64, v: 16.4 })
   assertSkierOnFilm(water, 900, 'wide water')
+  assert.ok(water.feet - water.head > 180, `wide water skier height ${water.feet - water.head}`)
   assertSunDiscOnFilm(water, 900, 'wide water')
 })
 
