@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
-import { createGameRenderer } from '../gpu/renderer.js'
+import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
+import { attachGpuTimestamps } from '../gpu/pass-timing.js'
 import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-policy.js'
 import { readCamera, skiView } from '../ski-camera.js'
 import { makeLens } from '../lens.js'
@@ -18,6 +19,7 @@ const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 export async function makeView(canvas, tags, ownId = () => 'preview') {
   const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  attachGpuTimestamps(renderer)
   // Share the scene and renderer, never the spring state between cameras.
   const views = [0, 1].map(() => ({
     // The sky dome is centred a kilometre downhill, beyond the start camera.
@@ -39,6 +41,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     width: innerWidth,
   })
   const tier = rushTierIndex({
+    requested: new URLSearchParams(location.search).get('grafikk'),
     stored: storage.getItem('graphics'),
     mobile,
     cores: navigator.hardwareConcurrency,
@@ -93,6 +96,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     water = createWater(scene, course, world.sky.daylight, tier)
     ice = createIce(scene, course)
     models = createRiders(scene, course, world.sky)
+    void warmCompile(renderer, scene, views[0].cam)
   }
   function drawSplit(state) {
     if (!split) {
@@ -438,6 +442,15 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     drawSplit,
     get camera() {
       return cameraMode
+    },
+    get pose() {
+      return views[0].cam
+    },
+    get renderer() {
+      return renderer
+    },
+    get tier() {
+      return tier
     },
     set camera(value) {
       cameraMode = value

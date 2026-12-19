@@ -19,7 +19,9 @@ import { createDescent, TOUR_VERSION, LIMIT, remaining } from './wild.js'
 import { dailySeed, mountainName, validSeed, createMountain, startFree, stepFree } from './freeride.js'
 import { winterMenus } from './menu-snow.js'
 import { finishZoom, skateTime, slideAt, runoutTime } from './finish.js'
-import { graphics } from './graphics.js'
+import { graphics, resolveWeatherName } from './graphics.js'
+import { installGameDebug, snapshotRun } from './debug-api.js'
+import { giCapturePlan } from './gi/index.js'
 import { photoMode } from './photo.js'
 import { setupRideMusic } from './music.js'
 import { createShowcase } from './showcase.js'
@@ -752,7 +754,7 @@ $('fallReplay').onclick = () => {
   acc = 0
 }
 function pop() {
-  if (!jump && mode === 'run' && !paused && !replay && !r.air) trigger = true
+  if (!jump && mode === 'run' && !paused && !replay) trigger = true
 }
 // One thumb owns the pad through takeoff. The other can still steer.
 const hopButton = $('pop')
@@ -1683,7 +1685,10 @@ function loop(now) {
       if (airborne && r.air === 0) {
         pad.clear()
         for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
-        if (r.status !== 'crash') sound.land(r, slow)
+        if (r.status !== 'crash') {
+          sound.land(r, slow)
+          if (!quietMotion.matches) navigator.vibrate?.(r.shock > 0.55 ? 16 : 8)
+        }
       }
       acc -= DT
     }
@@ -1792,6 +1797,80 @@ function loop(now) {
     if (openPickerOnLoad) chooseMode()
   }
 }
+const alpineScenes = jump
+  ? ['ready', 'active-play', 'air', 'finish', 'fall']
+  : ['ready', 'trace', 'air', 'active-play', 'finish', 'fall', 'crash']
+function setNamedScene(name) {
+  reset()
+  place(free && name === 'fall' ? -6 : name === 'fall' ? 5 : name === 'crash' ? 9 : 0)
+  if (name !== 'ready') {
+    const goal = jump
+      ? { 'active-play': 19, air: 40, finish: 51, fall: 80 }[name]
+      : {
+          fall: 420,
+          'active-play': 154,
+          trace: 33,
+          air: 93,
+          finish: endless ? 190 : LENGTH - 4,
+          crash: 420,
+        }[name]
+    if (!goal) throw Error(name)
+    runName = ''
+    drop()
+    while (r.s < goal && r.status === 'running') {
+      if (jump && name === 'fall' && r.took) pressed.set('test', 1)
+      advance()
+    }
+    if (name === 'fall') {
+      coast()
+      post = 1.85
+      scene.draw(r, mode, elapsed, post, replay, frames)
+    }
+    if (name === 'crash' && r.status === 'crash') {
+      post = 0.8
+      finish()
+    } else updateHud()
+  }
+  scene.draw(r, mode, elapsed, post, replay, frames)
+  return { state: name }
+}
+installGameDebug({
+  mode: sport,
+  ready: () => Boolean(scene?.renderer) && $('loading').hidden,
+  state: () => ({
+    ...snapshotRun(r),
+    playMode: mode,
+    paused,
+    replay,
+    hold,
+    shot: currentShot(),
+    follow: scene.settings.camera,
+    weather: resolveWeatherName(params, storage.getItem('light')),
+    tier: params.get('grafikk') || storage.getItem('graphics'),
+    settled: scene.fall?.settled,
+    fallSpeed: scene.fall?.speed,
+  }),
+  camera: () => ({
+    follow: scene.settings.camera,
+    shot: currentShot() || '',
+    available: false,
+  }),
+  canvas: () => $('view'),
+  renderer: () => scene.renderer,
+  scenes: alpineScenes,
+  bookmarks: jump ? giCapturePlan() : [],
+  setScene: setNamedScene,
+  setPaused: (held) => {
+    hold = held
+  },
+  motionBlur: () => scene.settings.blur,
+  setMotionBlur: (on) => {
+    scene.settings.blur = on
+    storage.setItem('shutter', on ? 'yes' : 'no')
+    $('motion').querySelector('span').textContent = tr('Fartsuskarphet · ') + (on ? tr('På') : tr('Av'))
+    $('motion').setAttribute('aria-pressed', String(on))
+  },
+})
 if (import.meta.env.DEV) {
   window.__THREE_GAME_DIAGNOSTICS__ = {
     get renderer() {
@@ -1813,40 +1892,7 @@ if (import.meta.env.DEV) {
     setPausedForScreenshot(b) {
       hold = b
     },
-    setState(name) {
-      reset()
-      place(free && name === 'fall' ? -6 : name === 'fall' ? 5 : name === 'crash' ? 9 : 0)
-      if (name !== 'ready') {
-        const goal = jump
-          ? { 'active-play': 19, air: 40, finish: 51, fall: 80 }[name]
-          : {
-              fall: 420,
-              'active-play': 154,
-              trace: 33,
-              air: 93,
-              finish: endless ? 190 : LENGTH - 4,
-              crash: 420,
-            }[name]
-        if (!goal) throw Error(name)
-        runName = ''
-        drop()
-        while (r.s < goal && r.status === 'running') {
-          if (jump && name === 'fall' && r.took) pressed.set('test', 1)
-          advance()
-        }
-        if (name === 'fall') {
-          coast()
-          post = 1.85
-          scene.draw(r, mode, elapsed, post, replay, frames)
-        }
-        if (name === 'crash' && r.status === 'crash') {
-          post = 0.8
-          finish()
-        } else updateHud()
-      }
-      scene.draw(r, mode, elapsed, post, replay, frames)
-      return { state: name }
-    },
+    setState: setNamedScene,
   }
 }
 Promise.resolve(scene.ready).then(() => requestAnimationFrame(loop))

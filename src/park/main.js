@@ -10,6 +10,8 @@ import { makeAudio } from './audio.js'
 import { leaders, startRun, saveRun } from './board.js'
 import { bindHabitResults } from '../habit-ui.js'
 import { HZ, createRun, step, height, lips, length, popWindow } from './physics.js'
+import { installGameDebug, snapshotRun } from '../debug-api.js'
+import { resolveWeatherName } from '../graphics.js'
 const habitUi = bindHabitResults({
   mode: 'park',
   path: '/triksparken.html',
@@ -36,7 +38,8 @@ let r = createRun(),
   inputs,
   previousMask,
   elapsed = 0,
-  last = 0
+  last = 0,
+  hold = false
 let name = nickname(storage.getItem('nick'))
 const keys = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, Space: 16 }
 const held = new Map()
@@ -475,7 +478,7 @@ if (location.hash === '#toppliste') showBoard()
 
 function loop(now) {
   requestAnimationFrame(loop)
-  if (document.hidden) return
+  if (document.hidden || hold) return
   if (phase === 'replay') return film.advance(now)
   if (phase === 'pause' && dirty) {
     dirty = false
@@ -516,6 +519,7 @@ async function load() {
     const { makeView } = await import('./view.js')
     draw = await makeView($('view'), snow)
     draw(r, 0, phase)
+    installParkDebug()
     window.addEventListener('resize', drawStill)
     $('drop').querySelector('span').textContent = tr('Slipp hopperen')
     $('drop').disabled = false
@@ -526,5 +530,43 @@ async function load() {
     $('drop').disabled = false
     $('drop').onclick = () => location.reload()
   }
+}
+const parkScenes = ['ready', 'lip', 'air', 'finish']
+function setParkScene(name) {
+  if (!parkScenes.includes(name)) throw Error(name)
+  if (name === 'ready') {
+    ready()
+    return { state: name }
+  }
+  ticket = { error: 'debug' }
+  inputs = []
+  elapsed = previousMask = 0
+  r = createRun()
+  change('run')
+  const goal = { lip: lips[0] - 1, air: lips[0] + 4, finish: length - 8 }[name]
+  while (!r.done && r.s < goal && r.tick < HZ * 40) step(r, 0)
+  draw(r, r.tick / HZ, phase)
+  hud()
+  return { state: name, s: r.s, air: r.air }
+}
+function installParkDebug() {
+  installGameDebug({
+    mode: 'park',
+    ready: () => typeof draw === 'function',
+    state: () => ({
+      ...snapshotRun(r),
+      playMode: phase,
+      hold,
+      weather: resolveWeatherName(location.search, storage.getItem('light')),
+      tier: new URLSearchParams(location.search).get('grafikk') || storage.getItem('graphics'),
+    }),
+    camera: () => ({ follow: null, shot: phase, available: false }),
+    canvas: () => $('view'),
+    scenes: parkScenes,
+    setScene: setParkScene,
+    setPaused: (held) => {
+      hold = held
+    },
+  })
 }
 load()

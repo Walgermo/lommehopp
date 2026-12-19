@@ -19,6 +19,7 @@ import { valueNoise } from './gpu/noise.js'
 import { METRE } from './physics.js'
 import { bakeIrradianceProbes, giEnabled, hexToRadiance } from './gi/index.js'
 import { applyIrradiance } from './gi/apply-irradiance.js'
+import { setBakeHemiCut } from './gpu/architectural-light.js'
 
 // A child's snow jump made with an ordinary spade, wood strips, twine
 // and measuring tape. Positions are laid out in the 8 cm model frame.
@@ -209,7 +210,11 @@ export function stadium(scene) {
   // Multi-bounce SH irradiance: on by default for kvalitet/ultra; ytelse stays lighter.
   // Temporary debug escape: ?gi=0. Force-on: ?gi=1.
   // Uses shader-skills diffusePatchWeight + hemisphere fill; snow albedo from glsl-studies ice/snow.
-  if (giEnabled()) {
+  const baked = giEnabled()
+  // Alpine `setSky` calls `balanceSunSky` every draw and resets hemi first.
+  // Register the cut here so hoppbakke can honour LOM-15 without editing scene.js.
+  setBakeHemiCut(baked)
+  if (baked) {
     // Match graphics.js `skies.sol` ambient/bounce/fill without importing that module
     // (LOM-15 owns scene/preset light balance; keep GI coupling read-only here).
     const sky = hexToRadiance(0xa7caff, 1.94 * 0.45)

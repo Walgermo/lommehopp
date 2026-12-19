@@ -10,6 +10,8 @@ import {
   volumeSunTint,
   balanceSunSky,
   applySolarPenumbra,
+  setBakeHemiCut,
+  bakeHemiCutActive,
 } from '../src/gpu/architectural-light.js'
 import * as T from 'three/webgpu'
 
@@ -75,6 +77,19 @@ test('balanceSunSky warms day key and can cut hemi when bake is active', () => {
   balanceSunSky({ sun, hemi }, { evening: false, bakeActive: true })
   assert.ok(sun.intensity > 4)
   assert.ok(hemi.intensity < 2 * LIGHT_BUDGET.hemiWithBake + 0.01)
+})
+
+test('registered stadium bake cuts hemi even when the caller omits bakeActive', () => {
+  setBakeHemiCut(true)
+  try {
+    assert.equal(bakeHemiCutActive(), true)
+    const sun = new T.DirectionalLight(0xffebce, 4)
+    const hemi = new T.HemisphereLight(0xa7caff, 0xd7e4ff, 2)
+    balanceSunSky({ sun, hemi }, { evening: false })
+    assert.ok(hemi.intensity < 2 * LIGHT_BUDGET.hemiWithBake + 0.01)
+  } finally {
+    setBakeHemiCut(false)
+  }
 })
 
 test('applySolarPenumbra writes shadow.radius from frustum + map size', () => {

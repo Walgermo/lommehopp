@@ -64,6 +64,16 @@ test('tier defaults stay mode-specific', () => {
   assert.equal(rushTierIndex({ stored: null, mobile: false, cores: 8 }), 1)
   assert.equal(rushTierIndex({ stored: null, mobile: false, cores: 4 }), 0)
   assert.equal(rushTierIndex({ stored: 'ultra', mobile: true, cores: 2 }), 2)
+  assert.equal(rushTierIndex({ requested: 'ytelse', stored: 'ultra', mobile: false, cores: 8 }), 0)
+  assert.equal(rushTierIndex({ requested: 'nope', stored: 'kvalitet', mobile: true, cores: 2 }), 1)
+})
+
+test('pixel ceilings cover 1080p at dpr 1 and stay below native 4K', () => {
+  const hd = alpinePixelRatio({ dpr: 1, width: 1920, height: 1080, tier: 1, mobile: false })
+  assert.equal(hd, 1)
+  const uhd = alpinePixelRatio({ dpr: 1, width: 3840, height: 2160, tier: 2, mobile: false })
+  assert.ok(uhd < 1)
+  assert.ok(3840 * 2160 * uhd * uhd <= 5600000 + 1)
 })
 
 test('pixel ratio budgets keep alpine and compact ceilings', () => {

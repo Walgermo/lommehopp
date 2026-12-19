@@ -4,7 +4,9 @@ import { storage, sessionOnly } from '../storage.js'
 import { nickname } from '../nickname.js'
 import { courseBoard } from '../course-board.js'
 import { createAudio } from './audio.js'
-import { HZ, createRun, step, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
+import { HZ, MAX_TICKS, createRun, step, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
+import { installGameDebug, snapshotRun } from '../debug-api.js'
+import { resolveWeatherName } from '../graphics.js'
 import { photoMode } from '../photo.js'
 import { bindHabitResults } from '../habit-ui.js'
 import { METRE } from '../physics.js'
@@ -34,7 +36,8 @@ let time = 0,
   last = 0,
   elapsed = 0,
   previousMask = 0,
-  cursor = 0
+  cursor = 0,
+  hold = false
 let name = nickname(storage.getItem('nick'))
 const controls = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, KeyW: 1, KeyS: 2, KeyA: 4, KeyD: 8 }
 const held = new Map()
@@ -411,7 +414,7 @@ $('exitReplay').onclick = endReplay
 
 function loop(now) {
   requestAnimationFrame(loop)
-  if (document.hidden) return
+  if (document.hidden || hold) return
   if (phase === 'pause') {
     if (photoDirty) drawStill()
     photoDirty = false
@@ -452,6 +455,7 @@ async function load() {
     change('ready')
     $('loading').hidden = true
     $('drop').disabled = false
+    installPondDebug()
     window.addEventListener('resize', drawStill)
     window.addEventListener('pagehide', (e) => {
       if (!e.persisted) {
@@ -467,5 +471,42 @@ async function load() {
     retry.onclick = () => location.reload()
     $('loading').replaceChildren(retry)
   }
+}
+const pondScenes = ['ready', 'approach', 'water', 'shore']
+function setPondScene(name) {
+  if (!pondScenes.includes(name)) throw Error(name)
+  if (name === 'ready') {
+    ready()
+    return { state: name }
+  }
+  ticket = { error: 'debug' }
+  inputs = []
+  reset('play')
+  const goal = { approach: 42, water: ENTRY + 10, shore: EXIT - 6 }[name]
+  while (!r.done && r.s < goal && r.tick < MAX_TICKS) step(r, r.phase === 'snow' ? 1 : 0)
+  time = r.tick / HZ
+  view.draw(r, time, phase)
+  hud()
+  return { state: name, s: r.s, phase: r.phase }
+}
+function installPondDebug() {
+  installGameDebug({
+    mode: 'pond',
+    ready: () => Boolean(view) && $('loading').hidden,
+    state: () => ({
+      ...snapshotRun(r),
+      playMode: phase,
+      hold,
+      weather: resolveWeatherName(location.search, storage.getItem('light')),
+      tier: new URLSearchParams(location.search).get('grafikk') || storage.getItem('graphics'),
+    }),
+    camera: () => ({ follow: null, shot: phase, available: false }),
+    canvas: () => $('view'),
+    scenes: pondScenes,
+    setScene: setPondScene,
+    setPaused: (held) => {
+      hold = held
+    },
+  })
 }
 load()
