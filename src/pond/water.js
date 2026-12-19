@@ -1,7 +1,6 @@
 import * as T from 'three/webgpu'
 import {
   hideSkyDomeAtmosphere,
-  makeAtmosphereCompositeBlit,
   makeAtmospherePass,
 } from '../gpu/atmosphere-pass.js'
 import {
@@ -182,6 +181,8 @@ function detailMap() {
   map.generateMipmaps = true
   map.minFilter = T.LinearMipmapLinearFilter
   map.magFilter = T.LinearFilter
+  // Grazing lobby/approach cameras otherwise mip the ripple field into a flat sheet.
+  map.anisotropy = 8
   map.needsUpdate = true
   return map
 }
@@ -229,8 +230,8 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       b = vec2(-2.63, 1.17)
     const p = dot(a, point.xz).sub(uniforms.time.mul(2.7))
     const q = dot(b, point.xz).sub(uniforms.time.mul(3.5))
-    const swell = a.mul(0.009).mul(cos(p)).add(b.mul(0.006).mul(cos(q)))
-    point.y.assign(h.add(float(0.009).mul(sin(p)).add(float(0.006).mul(sin(q))).mul(smoothstep(0, 0.006, min(uv().y, float(1).sub(uv().y))))))
+    const swell = a.mul(0.024).mul(cos(p)).add(b.mul(0.017).mul(cos(q)))
+    point.y.assign(h.add(float(0.058).mul(sin(p)).add(float(0.039).mul(sin(q))).mul(smoothstep(0, 0.006, min(uv().y, float(1).sub(uv().y))))))
     vertexStage(pointV.assign(point))
     vertexStage(fieldUVV.assign(fieldUV))
     vertexStage(swellV.assign(swell))
@@ -248,12 +249,14 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const wake = fieldMap.sample(fieldUV)
     const slope = wake.gb.mul(255).sub(128).div(170).toVar()
     const wind = vec2(-0.062, 0.037).mul(uniforms.time)
-    const ripples = Fn(([tUV]) => detailTex.sample(tUV).rg.sub(0.5))
-    const web = Fn(([tUV]) => float(1).sub(smoothstep(0, 0.136, detailTex.sample(tUV).b)))
-    const wave = ripples(p.mul(vec2(0.084, 0.143)).add(wind.mul(0.45)))
-    const chop = ripples(p.mul(vec2(0.29, 0.49)).sub(wind).add(wave.mul(0.075)))
-    const fine = ripples(p.mul(vec2(0.82, 1.18)).add(wind.mul(1.47)).add(chop.mul(0.052)))
-    const rough = wave.mul(0.172).add(chop.mul(0.135)).add(fine.mul(0.102))
+    // Negative bias keeps ripple/caustic structure on the far start-camera pool.
+    const ripples = Fn(([tUV]) => detailTex.sample(tUV).bias(float(-1.35)).rg.sub(0.5))
+    const web = Fn(([tUV]) => float(1).sub(smoothstep(0, 0.2, detailTex.sample(tUV).bias(float(-1.1)).b)))
+    const crossed = vec2(p.y.mul(0.86).add(p.x.mul(0.34)), p.x.mul(0.86).sub(p.y.mul(0.34)))
+    const wave = ripples(p.mul(vec2(0.23, 0.2)).add(wind.mul(0.55)))
+    const chop = ripples(crossed.mul(vec2(0.48, 0.43)).sub(wind.mul(1.18)).add(wave.mul(0.09)))
+    const fine = ripples(p.mul(vec2(1.14, 1.06)).add(wind.mul(1.68)).add(chop.mul(0.06)))
+    const rough = wave.mul(0.4).add(chop.mul(0.3)).add(fine.mul(0.19))
 
     const d = float(1e5).toVar()
     const buoy = vec2(1).toVar()
@@ -273,7 +276,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const ring = sin(radius.mul(17).sub(uniforms.time.mul(5.7)))
     const ripple = float(1).sub(smoothstep(0.48, 1.68, radius))
     slope.addAssign(buoy.div(max(0.25, d)).mul(ring.mul(ripple).mul(0.054)))
-    slope.addAssign(swell.add(rough.mul(float(1).add(wake.a.mul(1.35)))))
+    slope.addAssign(swell.mul(1.45).add(rough.mul(float(1.35).add(wake.a.mul(1.35)))))
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
     const facing = clamp(dot(normal, view), 0, 1)
     const ray = reflect(view.negate(), normal)
@@ -286,17 +289,17 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const floorXZ = p.add(transmitted.xz.mul(depth.div(max(0.45, transmitted.y.negate()))))
     const jitter = ripples(floorXZ.mul(0.097).add(wind.mul(0.45)))
     const caustic = floorXZ.mul(0.102).add(jitter.mul(0.084))
-    const light = web(caustic.add(wind.mul(0.27))).add(web(caustic.yx.mul(1.22).sub(wind.mul(0.38))).mul(0.62))
-    const pebbles = detailTex.sample(floorXZ.mul(0.251)).a
+    const light = web(caustic.add(wind.mul(0.27))).add(web(caustic.yx.mul(1.22).sub(wind.mul(0.38))).mul(0.74))
+    const pebbles = detailTex.sample(floorXZ.mul(0.251)).bias(float(-0.85)).a
     const pools = detailTex.sample(floorXZ.mul(0.024)).a
-    const bed = mix(vec3(0.36, 0.57, 0.55), vec3(0.86, 0.95, 0.82), pebbles)
-      .mul(float(0.53).add(pools.mul(0.76)))
-      .add(vec3(0.92, 0.89, 0.67).mul(light).mul(light))
+    const bed = mix(vec3(0.24, 0.5, 0.48), vec3(0.8, 0.93, 0.78), pebbles)
+      .mul(float(0.46).add(pools.mul(0.86)))
+      .add(vec3(0.96, 0.93, 0.7).mul(light).mul(light).mul(1.42))
       .toVar()
     const path = depth.mul(float(0.83).add(float(1).div(max(0.45, transmitted.y.negate()))))
     // Beer–Lambert RGB extinction along the refracted path (shader-skills water.glsl).
     const transmission = beerTransmittance(vec3(0.94, 0.255, 0.29), path)
-    const deep = vec3(0.001, 0.152, 0.227).mul(float(0.39).add(pools.mul(0.99)))
+    const deep = vec3(0.001, 0.1, 0.18).mul(float(0.32).add(pools.mul(0.92)))
     const water = mix(deep, bed, transmission)
       .mul(float(0.53).add(float(0.47).mul(smoothstep(0, 1.25, bank))))
       .mul(float(0.36).add(float(0.64).mul(smoothstep(0.3, 1.08, tslLength(buoy.add(uniforms.sun.xz.mul(0.38)))))))
@@ -382,17 +385,22 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
 
     // Exact air↔water Fresnel (shader-skills water.glsl) — replaces Schlick power fit.
     const fresnel = fresnelDielectric(facing, ETA_AIR, ETA_WATER)
-    const col = mix(water, reflection, fresnel).toVar()
+    // Start cameras look down a long pool; keep more body/caustics there without
+    // dulling the closer mid-run reflection.
+    const farPool = smoothstep(16, 52, distanceToEye)
+    const col = mix(water, reflection, fresnel.mul(mix(float(1), float(0.64), farPool))).toVar()
     // GGX sun glitter from local slope roughness (shader-skills shading.glsl).
     const sunPath = normalize(uniforms.sun.mul(vec3(1, 0.62, 1)))
     const slopeRough = clamp(tslLength(rough).mul(2.4).add(0.08), 0.06, 0.42)
     const sunSpec = specularGGX(normal, view, sunPath, slopeRough, float(0.02))
-    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(1.85)))
-    col.addAssign(vec3(0.015, 0.098, 0.095).mul(max(0, point.y.mul(4))))
+    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(2.35)))
+    col.addAssign(vec3(0.03, 0.14, 0.13).mul(max(0, point.y.mul(7.2))))
+    col.assign(mix(col, col.mul(vec3(0.78, 0.9, 0.96)), max(0, point.y.negate().mul(5.4))))
 
-    const shore = float(1).sub(smoothstep(0, float(0.55).add(wave.x.mul(0.35)), edge))
+    const shore = float(1).sub(smoothstep(0, float(0.38).add(wave.x.mul(0.28)), edge))
     const density = wake.a
-      .add(shore.mul(0.85))
+      .mul(1.18)
+      .add(shore.mul(0.52))
       .add(ripple.mul(float(0.1).add(float(0.42).mul(float(1).sub(smoothstep(0.48, 0.62, radius))))))
       .toVar()
     const drift = p.mul(0.37).add(wave.mul(0.06)).add(chop.mul(0.019)).add(wind.mul(0.24))
@@ -406,14 +414,15 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       density.sub(holes.mul(0.55)).sub(bubbles.mul(0.38)).add(fine.x.mul(0.42)).add(chop.y.mul(0.28)),
     )
     col.assign(mix(col, vec3(0.82, 0.94, 1).mul(float(0.93).add(fine.y.mul(0.32)).sub(bubbles.mul(0.2))), froth))
-    col.assign(mix(col, vec3(0.46, 0.65, 0.81), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000025)))))
+    col.assign(mix(col, vec3(0.34, 0.56, 0.7), float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000011)))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
     // Fade shore alpha to true zero over the snow bed so no gray plane lip remains
     // (Mac 2be634b: 0.12 floor + overhang still read as a hard clip / gray border).
     const shoreFade = smoothstep(float(-0.2), float(0.65), edge)
-    const alpha = mix(float(0.82).sub(clear.mul(0.55)), float(1), max(fresnel.mul(0.65), froth))
-      .mul(shoreFade)
-      .mul(occlude)
+    // Rider and gates redraw after water, so the sheet can stay translucent
+    // enough to read as water without ghosting the skier. Crash still opens a skim hole.
+    const body = mix(float(0.88).sub(clear.mul(0.34)), float(1), max(fresnel.mul(0.72), froth))
+    const alpha = body.mul(shoreFade).mul(occlude)
     If(alpha.lessThan(0.02), () => {
       Discard()
     })
@@ -421,6 +430,16 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
   })()
 
   return material
+}
+
+function underNamed(obj, root) {
+  if (!obj || !root) return false
+  let node = obj
+  while (node) {
+    if (node === root) return true
+    node = node.parent
+  }
+  return false
 }
 
 function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
@@ -551,7 +570,6 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
   const opaque = scheduled?.opaque ?? null
   // Depthless *Atmosphere capture + canvas blit (Metal LOM-29; fixes black mid-run sky).
   const atmosphere = makeAtmospherePass()
-  const atmosphereComposite = useSsr ? makeAtmosphereCompositeBlit() : null
   if (typeof window !== 'undefined') {
     window.__LOMMEHOPP_WATER__ = { reflection, useSsr, tier }
   }
@@ -680,18 +698,37 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       spray ??= scene.getObjectByName('pondSpray')
       hideSkyDomeAtmosphere(scene)
       renderer.setRenderTarget(null)
-      // Depth-aware composite: opaque clears sky to black — keep atmosphere where viewZ≈0.
-      atmosphereComposite.render(renderer, {
-        colour: opaque.target.texture,
-        atmosphere: atmosphere.texture,
-        depth: uniforms.ssrDepth.value,
-        guard: opaque.guard,
-      })
+      // Native canvas solids after the sky blit. The scaled opaque RT composite
+      // stair-stepped mountain/sky edges on Mac mid-run; SSR still uses that RT.
+      atmosphere.blit(renderer, { clear: true })
+      const nativeHidden = []
+      spray ??= scene.getObjectByName('pondSpray')
+      for (const obj of [surface, spray]) {
+        if (obj?.visible) {
+          obj.visible = false
+          nativeHidden.push(obj)
+        }
+      }
+      const nativeAutoClear = renderer.autoClear
+      try {
+        renderer.autoClear = false
+        renderer.render(scene, camera)
+      } finally {
+        renderer.autoClear = nativeAutoClear
+        for (const obj of nativeHidden) obj.visible = true
+      }
 
+      const rider = scene.getObjectByName('pondRider')
+      const buoys = scene.getObjectByName('pondBuoys')
+      const keepRider = !lastRun?.crash
+      const overlay = []
       const solids = []
       scene.traverse((obj) => {
         if (!obj.visible || !obj.isMesh) return
-        if (obj === surface || obj === spray) return
+        if (obj === surface || underNamed(obj, spray) || underNamed(obj, buoys) || (keepRider && underNamed(obj, rider))) {
+          overlay.push(obj)
+          return
+        }
         solids.push(obj)
         obj.visible = false
       })
@@ -699,19 +736,32 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
       const shadows = renderer.shadowMap?.autoUpdate
       const depthTest = surface.material.depthTest
       const depthWrite = surface.material.depthWrite
+      const surfaceVisible = surface.visible
       try {
-        // Single water+spray overlay after blit. A second solids pass regressed
-        // depthStencil.format undefined on Metal (e28f46e / LOM-29).
+        // Two overlay draws: transparent water first, then gates / rider / spray.
+        // A single pass lets water cover the opaque skier (Mac ghost reflection).
+        // Leave rider/buoy materials untouched — mutating NodeMaterial depth
+        // flags flattened the jumper into an untextured blob on this path.
         surface.material.depthTest = false
         surface.material.depthWrite = false
         if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
         renderer.autoClear = false
+        for (const obj of overlay) {
+          if (obj !== surface) obj.visible = false
+        }
+        renderer.render(scene, camera)
+        surface.visible = false
+        for (const obj of overlay) {
+          if (obj !== surface) obj.visible = true
+        }
         renderer.render(scene, camera)
       } finally {
+        surface.visible = surfaceVisible
         renderer.autoClear = prevAutoClear
         if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
         surface.material.depthTest = depthTest
         surface.material.depthWrite = depthWrite
+        for (const obj of overlay) obj.visible = true
         for (const obj of solids) obj.visible = true
       }
     })
@@ -727,7 +777,6 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
     mirror?.dispose()
     scheduled?.dispose()
     atmosphere.dispose()
-    atmosphereComposite?.dispose()
     ssrPlaceholder.dispose()
     ssrDepthPlaceholder.dispose()
   }

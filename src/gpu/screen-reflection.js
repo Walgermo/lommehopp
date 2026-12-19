@@ -180,6 +180,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     samples: 0,
   })
   target.texture.name = 'opaqueSceneColour'
+  target.texture.minFilter = T.LinearFilter
+  target.texture.magFilter = T.LinearFilter
 
   // View-Z pack is colour-only (no depth attachment) so opaqueViewZPack never needs
   // a depthStencil state. RGBA + NoBlending stays Metal-legal (Mac 56a4d69).
@@ -191,6 +193,10 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     stencilBuffer: false,
   })
   depthColor.texture.name = 'opaqueSceneViewZ'
+  // Packed view-Z must stay nearest: linear filtering blends sky (0) with
+  // mountain depth and reprints the silhouette as a gray torn fringe.
+  depthColor.texture.minFilter = T.NearestFilter
+  depthColor.texture.magFilter = T.NearestFilter
 
   const depthMaterial = new T.NodeMaterial()
   depthMaterial.name = 'opaqueViewZPack'
