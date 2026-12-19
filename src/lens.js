@@ -251,7 +251,9 @@ function shutterFragment(u) {
           .sub(t.mul(0.29))
           .mul(float(1).sub(smoothstep(0.04, 0.28, reject.div(d))))
           .toVar()
-        const tap = u.frame.sample(p).rgb
+        // Main pass hides the depthless sky, so frame sky texels are the clear
+        // colour. Motion/DOF that tap those texels painted countdown sky charcoal.
+        const tap = select(sampleView.lessThan(0.001), u.skyFrame.sample(p).rgb, u.frame.sample(p).rgb)
         w.mulAssign(float(1).add(float(0.75).mul(smoothstep(0.76, 1, tap.g)).mul(smoothstep(1, 4, coc))))
         col.addAssign(tap.mul(w))
         total.addAssign(w)
@@ -306,11 +308,15 @@ function shutterFragment(u) {
           )
           const xy = tex.sub(u.sunUV.xy).mul(ratio)
           const ghost = tex.sub(0.5).add(u.sunUV.xy.sub(0.5).mul(0.64)).mul(ratio)
+          // Ghost is a camera flare opposite the disc. Keep it off snow/props
+          // (Mac baseline cyan blob on fri mid-run snow).
+          const skyPx = select(u.viewZ.sample(tex).x.lessThan(0.001), float(1), float(0))
           col.addAssign(
             sun.mul(
               vec3(0.33, 0.213, 0.09)
                 .mul(exp(length(xy).mul(-19)))
-                .add(vec3(0.014, 0.052, 0.042).mul(exp(dot(ghost, ghost).mul(-310)))),
+                .mul(skyPx)
+                .add(vec3(0.014, 0.052, 0.042).mul(exp(dot(ghost, ghost).mul(-310))).mul(skyPx)),
             ),
           )
         },
@@ -349,20 +355,22 @@ function shutterFragment(u) {
       col.mulAssign(mix(vec3(0.964, 1, 1.025), vec3(1.009, 0.998, 0.978), smoothstep(0.15, 0.84, light)))
     })
     // Hard limb+core LAST — after gain/tonemap/vignette so clear-day wash cannot erase it.
-    // sunUV.z is a visibility flag (far-sun remapped NDC z≈1 made lessThan(1) skip mid-run).
+    // Only on sky: an ungated sticker painted the gondola roof and ignored occlusion.
     If(
       u.night
         .lessThan(0.5)
         .and(u.sunUV.z.greaterThan(0.5))
         .and(all(greaterThan(u.sunUV.xy, vec2(0.02))))
-        .and(all(lessThan(u.sunUV.xy, vec2(0.98)))),
+        .and(all(lessThan(u.sunUV.xy, vec2(0.98))))
+        .and(u.viewZ.sample(u.sunUV.xy).x.lessThan(0.001))
+        .and(u.viewZ.sample(tex).x.lessThan(0.001)),
       () => {
         const clear = float(1).sub(u.weather.x)
         const dSun = length(tex.sub(u.sunUV.xy).mul(vec2(u.aspect, 1)))
-        const core = float(1).sub(smoothstep(float(0.014), float(0.024), dSun))
-        const limb = float(1).sub(smoothstep(float(0.024), float(0.055), dSun)).sub(core)
-        col.assign(mix(col, col.mul(vec3(0.14, 0.18, 0.28)), limb.mul(clear)))
-        col.assign(mix(col, vec3(1.35, 1.18, 0.78), core.mul(clear)))
+        const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
+        const limb = float(1).sub(smoothstep(float(0.017), float(0.032), dSun)).sub(core)
+        col.assign(mix(col, col.mul(vec3(0.42, 0.46, 0.55)), limb.mul(clear).mul(0.45)))
+        col.assign(mix(col, vec3(1.55, 1.32, 0.86), core.mul(clear)))
       },
     )
     return vec4(col, 1)
@@ -513,24 +521,18 @@ export function makeLens(renderer, mobile, terrain) {
       u.sunUV.value.set(0.5, 0.18, 0)
       return
     }
+    // lookAt / rotateZ leave matrixWorld stale until the next render.
+    camera.updateMatrixWorld()
     camera.getWorldDirection(camFwd)
     const facing = sky.solar.value.dot(camFwd) > 0.02
     sunWorld.copy(camera.position).addScaledVector(sky.solar.value, 3000).project(camera)
     // NDC → QuadMesh UV (y flipped vs typical bottom-origin screen space).
-    let sx = sunWorld.x * 0.5 + 0.5
-    let sy = 0.5 - sunWorld.y * 0.5
-    const inNdc = Math.abs(sunWorld.x) < 1.05 && Math.abs(sunWorld.y) < 1.05 && sunWorld.z > -1 && sunWorld.z < 1
-    if (!facing) {
-      u.sunUV.value.set(0.5, 0.18, 0)
+    const sx = sunWorld.x * 0.5 + 0.5
+    const sy = 0.5 - sunWorld.y * 0.5
+    const inNdc = Math.abs(sunWorld.x) < 1.02 && Math.abs(sunWorld.y) < 1.02 && sunWorld.z > -1 && sunWorld.z < 1
+    if (!facing || !inNdc || sx < 0.02 || sx > 0.98 || sy < 0.02 || sy > 0.98) {
+      u.sunUV.value.set(sx, sy, 0)
       return
-    }
-    if (!inNdc || sx < 0.04 || sx > 0.96 || sy < 0.03 || sy > 0.92) {
-      sx = 0.5
-      sy = 0.18
-    } else {
-      // Upper film band in QuadMesh UV (low y = top of screen).
-      sy = Math.min(0.32, Math.max(0.08, sy))
-      sx = Math.min(0.9, Math.max(0.1, sx))
     }
     u.sunUV.value.set(sx, sy, 1)
   }

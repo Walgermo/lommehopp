@@ -16,7 +16,6 @@ import {
 } from '../gpu/architectural-light.js'
 import { makeSky } from '../sky.js'
 import { horizon } from '../alpine.js'
-import { aimSolarIntoUpperFilm } from '../sky.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { resolveWeatherName, skyPreset } from '../graphics.js'
@@ -94,6 +93,9 @@ function frame(camera, target, r, mode, reduced, width, heightPx, photo) {
   eye.y = height(-eye.z) + lift
   target.set(x, height(s) + 0.76 - fall * 0.51, -s)
   camera.lookAt(target)
+  // Original chase looks down the pitch. Lift enough that the world sun sits
+  // in the sky band on lobby / approach and stays on-film through mid-run.
+  if (!photo) camera.rotateX(((start * 17 + (1 - start) * 22) * Math.PI) / 180)
   camera.rotateZ(bank)
   camera.fov = fov
   // Shift the optical centre independently of the pose to make room
@@ -135,10 +137,13 @@ export async function makeView(canvas) {
   setNight(skyName === 'natt', skyIndex)
   uniforms.quality.value = tier
   uniforms.weather.value.set(cloud, dusk, snow)
-  // Evening: custom low disc. Clear-day lighting from sky.json; solar is re-aimed
-  // each frame from the camera so lobby + skim FOVs both catch a readable disc.
+  // Evening: custom low disc. Clear-day sun sits down the valley at a low
+  // winter altitude so lobby and chase both catch it in open sky; sky.json
+  // azimuth is behind the left ridge from this camera.
   if (evening) {
     uniforms.daylight.value.set(-0.4, 0.64, -0.67).normalize()
+  } else {
+    uniforms.daylight.value.set(0.05, 0.18, -0.982).normalize()
   }
   uniforms.solar.value.copy(uniforms.daylight.value)
   uniforms.toySky.capture()
@@ -223,10 +228,7 @@ export async function makeView(canvas) {
     // The fjord mesh spans a half circle. Face it into the reverse finish shot.
     dome.rotation.y = mode === 'result' && r.success ? Math.PI : 0
     dome.userData.seconds.value = time
-    // Upper-third film aim (same mid-run fix as freeride — not camera centre).
-    if (!evening) {
-      aimSolarIntoUpperFilm(camera, uniforms.solar.value, 0.78)
-    }
+    if (!evening) uniforms.solar.value.copy(uniforms.daylight.value)
     sun.target.position.set(0.6 * x, height(s), -s - 6 + 5 * ease(s, EXIT, FINISH))
     sun.position.copy(sun.target.position).addScaledVector(direction, 46)
     uniforms.toySky.snowNormal.value.set(0, 1, slope(s)).normalize()

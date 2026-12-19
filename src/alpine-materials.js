@@ -12,6 +12,7 @@ import {
   textureSize,
   textureLevel,
   positionLocal,
+  positionWorld,
   normalLocal,
   normalWorld,
   cameraPosition,
@@ -82,8 +83,8 @@ function skyDomeFragment(sky, seconds) {
   // sky.scatterMap is already a TSL texture() node from makeSky.
   const scatterMap = sky.scatterMap
   return Fn(() => {
-    const p = positionLocal
-    const d = normalize(p)
+    // View ray in world space so a yawed / lifted dome still meets the lighting sun.
+    const d = normalize(positionWorld.sub(cameraPosition))
     const px = max(length(dFdx(d)), length(dFdy(d)))
     const daylight = sky.daylight
     const night = sky.night
@@ -114,9 +115,8 @@ function skyDomeFragment(sky, seconds) {
       c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
       c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
       c.assign(skyGrade(c, d, f, weather))
-      // Corona on daylight; readable disc on `solar`. Additive-on-white failed mid-run
-      // (Mac 56a4d69) — replace a dark limb then a hard warm core so the circle reads
-      // through clear-day bloom (mesh disc in scene.js is the primary silhouette).
+      // Corona and disc share `solar` (kept equal to daylight). A 0.09 rad dark
+      // limb read as a clipped hole once the camera-aim missed the film.
       const clear = float(1).sub(weather.x)
       const sunMu = clamp(dot(d, solar), -1, 1)
       c.addAssign(
@@ -134,16 +134,16 @@ function skyDomeFragment(sky, seconds) {
           .mul(vec3(1, 0.86, 0.58))
           .mul(phaseHG(sunMu, float(0.9)).mul(0.04).add(phaseHG(sunMu, float(0.97)).mul(0.018))),
       )
-      const limb = sunDisk(d, solar, float(0.09), px)
-      const core = sunDisk(d, solar, float(0.04), px)
-      const limbW = max(limb.x, max(limb.y, limb.z)).mul(clear)
-      const coreW = max(core.x, max(core.y, core.z)).mul(clear)
-      c.assign(mix(c, c.mul(vec3(0.16, 0.2, 0.3)), limbW))
-      c.assign(mix(c, vec3(1.28, 1.1, 0.76), coreW))
+      // Readable core on the lighting sun. Pond has no lens punch, and the old
+      // 0.09 rad dark limb read as a clipped gray ring once the disc met the film edge.
+      const discR = max(radii.x.mul(4.2), float(0.02))
+      const disc = sunDisk(d, solar, discR, px)
+      const discW = max(disc.x, max(disc.y, disc.z)).mul(clear)
+      c.assign(mix(c, vec3(1.55, 1.32, 0.88), discW))
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(55, 42, 24))
-          .mul(sunDisk(d, solar, max(radii.x.mul(8), float(0.05)), px))
+          .mul(vec3(18, 13, 7))
+          .mul(sunDisk(d, solar, discR.mul(2.4), px))
           .mul(float(1).sub(wisps.mul(0.35))),
       )
     }).Else(() => {
