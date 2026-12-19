@@ -418,6 +418,10 @@ export function makeLens(renderer, mobile, terrain) {
   viewZMaterial.blending = T.NoBlending
   viewZMaterial.depthTest = true
   viewZMaterial.depthWrite = true
+  // overrideMaterial drops each mesh's side. Summit ridges are DoubleSide, and
+  // the chase camera sees their back faces; FrontSide pack leaves viewZ=0 there
+  // and the sky composite paints over the horizon skyline.
+  viewZMaterial.side = T.DoubleSide
   viewZMaterial.toneMapped = false
   viewZMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
 

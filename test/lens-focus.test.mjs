@@ -25,6 +25,12 @@ test('lens view-Z pack keeps the nearest surface for crash-camera focus', () => 
   assert.match(lens, /never a DepthTexture/)
 })
 
+test('lens view-Z pack is DoubleSide so summit ridges keep a skyline', () => {
+  // Summit atmosphere is DoubleSide. A FrontSide override writes no viewZ on the
+  // back faces the chase camera sees, and the sky composite then hides the ridge.
+  assert.match(lens, /viewZMaterial\.side = T\.DoubleSide/)
+})
+
 test('crash camera focuses the lens on the fallen jumper and keeps that subject sharp', () => {
   assert.match(lens, /u\.subject\.value\.set\(focus\.x \* 0\.5 \+ 0\.5, 0\.5 - focus\.y \* 0\.5\)/)
   assert.match(lens, /\.mul\(float\(1\)\.sub\(mask\)\)/)
