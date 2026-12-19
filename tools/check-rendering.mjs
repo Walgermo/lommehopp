@@ -42,6 +42,13 @@ async function capture(page, backend, name) {
     row.blue = [550, 680].map((x) => Math.round(pixels(image, x, 50, 80, 55, (r, g, b) => b) / 4400))
     if (row.blue.some((v) => v < 100)) errors.add(file + ' missing daylight sky')
   }
+  if (name.startsWith('freeride-')) {
+    // The default red suit used to drop below the HUD at the first crest.
+    assert.equal(state.follow, 'wide')
+    const rider = pixels(image, 550, 310, 180, 255, (r, g, b) => Number(r > g + 35 && r > b + 20))
+    row.rider = rider
+    if (rider < 100) errors.add(file + ' missing skier in chase view')
+  }
   if (name === 'park-lip') {
     row.stripe = pixels(image, 380, 465, 150, 58, (r, g, b) => r - b > 65)
     row.arrows = pixels(image, 0, 469, 288, 23, (r, g, b) => b - r > 55)
@@ -117,10 +124,15 @@ try {
     await check(browser, backend, 'rush', '/fjordrush.html?', 'ytelse')
     await check(browser, backend, 'split', '/fjordrush.html?', 'kvalitet')
     await check(browser, backend, 'park', '/triksparken.html?', 'kvalitet', ['approach', 'lip', 'air'])
-    await check(browser, backend, 'pond', '/vannsklie.html?', 'kvalitet', ['water', 'skim', 'shore'])
+    await check(browser, backend, 'pond', '/vannsklie.html?', 'kvalitet', [
+      'approach', 'entry', 'water', 'buoy', 'carveLeft', 'carveRight', 'skim', 'splash', 'rings', 'shore',
+    ])
     await check(browser, backend, 'phone', '/vannsklie.html?', 'kvalitet', ['skim'])
     await check(browser, backend, 'hill', '/?', 'ytelse')
     await check(browser, backend, 'downhill', '/?', 'kvalitet', ['active-play', 'finish'])
+    await check(browser, backend, 'freeride', '/?fri=123456&', 'kvalitet', [
+      'crest', 'airborne', 'touchdown', 'recovery', 'clear',
+    ])
     await check(browser, backend, 'jump', '/?hopp&', 'kvalitet', ['air', 'finish'])
   }
 } finally {

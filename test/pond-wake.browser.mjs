@@ -1,0 +1,97 @@
+// A fixed camera isolates the pond from the moving rider, sky and flags.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { PNG } from 'pngjs'
+import { createServer } from 'vite'
+
+test('Vannsklie is still until contact, focuses sunlight in the wake and resets cleanly', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    resolve: { preserveSymlinks: true },
+    optimizeDeps: { noDiscovery: true },
+    server: { host: '127.0.0.1', port: 0, hmr: false },
+  })
+  t.after(() => server.close())
+  await server.listen()
+  const browser = await chromium.launch({ channel: 'chrome' })
+  t.after(() => browser.close())
+  for (const backend of ['webgpu', 'webgl']) {
+    await t.test(backend, async (t) => {
+      const page = await browser.newPage({ viewport: { width: 512, height: 320 } })
+      t.after(() => page.close())
+      const errors = []
+      page.on('pageerror', (e) => errors.push(e.message))
+      page.on('console', (m) => {
+        if (m.type() === 'error' || /THREE\.TSL|validation error/i.test(m.text())) errors.push(m.text())
+      })
+      await page.route('**/probe', (r) =>
+        r.fulfill({
+          contentType: 'text/html',
+          body: '<body style="margin:0"><canvas></canvas></body>',
+        }),
+      )
+      await page.goto(server.resolvedUrls.local[0] + 'probe')
+      const gpu = await page.evaluate(async (backend) => {
+        const T = await import('/node_modules/three/build/three.webgpu.js')
+        const { createWater } = await import('/src/pond/water.js')
+        const { createRun, step, HZ } = await import('/src/pond/physics.js')
+        const renderer = new T.WebGPURenderer({
+          canvas: document.querySelector('canvas'),
+          forceWebGL: backend === 'webgl',
+        })
+        await renderer.init()
+        renderer.setSize(512, 320)
+        const scene = new T.Scene()
+        const camera = new T.PerspectiveCamera(100, 512 / 320, 0.1, 100)
+        camera.position.set(0, 2.65, -71)
+        camera.up.set(0, 0, -1)
+        camera.lookAt(0, 0, -71)
+        const sun = new T.DirectionalLight()
+        sun.position.set(0.05, 0.18, -0.982)
+        let water, run
+        window.drawPond = (tick, intensity) => {
+          if (intensity !== undefined) {
+            water?.dispose()
+            sun.intensity = intensity
+            water = createWater(scene, { renderer, camera, sun, tier: 0 })
+            run = createRun()
+          } else if (tick < run.tick) {
+            water.reset()
+            run = createRun()
+          }
+          while (run.tick < tick) {
+            step(run, run.phase === 'snow' ? 1 : 0)
+            if (run.tick % 2 === 0) water.update(run, run.tick / HZ)
+          }
+          water.update(run, run.tick / HZ)
+          renderer.render(scene, camera)
+          return [!!renderer.backend.isWebGPUBackend, water.field.gpu]
+        }
+        return window.drawPond(0, 4)
+      }, backend)
+      assert.deepEqual(gpu, [backend === 'webgpu', backend === 'webgpu'])
+      const shot = async (tick, intensity) => {
+        await page.evaluate(([n, power]) => window.drawPond(n, power), [tick, intensity])
+        return PNG.sync.read(await page.screenshot()).data
+      }
+      const still = await shot(0)
+      assert.ok(still.equals(await shot(400)), 'no movement down the ramp')
+      const lit = await shot(530)
+      assert.ok(!lit.equals(await shot(552)), 'the wake must evolve')
+      assert.ok(still.equals(await shot(0)), 'reset must remove all wave history')
+      const unlit = await shot(530, 0)
+      // Specular highlights only add light. Both darker and brighter patches
+      // on the same bed demonstrate redistribution by the refracted rays.
+      let darker = 0,
+        brighter = 0
+      for (let i = 1; i < lit.length; i += 4) {
+        if (lit[i] < unlit[i] - 3) darker++
+        if (lit[i] > unlit[i] + 3) brighter++
+      }
+      t.diagnostic(JSON.stringify({ darker, brighter }))
+      assert.ok(darker > 100 && brighter > 100, 'missing wake caustics')
+      assert.deepEqual(errors, [])
+    })
+  }
+})

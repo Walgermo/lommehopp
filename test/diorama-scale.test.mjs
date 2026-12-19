@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { METRE } from '../src/physics.js'
+import { gate, height, LENGTH, METRE } from '../src/physics.js'
 import {
   TOY_HEIGHT,
   TOY_SKI_LENGTH,
@@ -10,8 +10,7 @@ import {
   MODEL_TREE_FAR,
   RUSH_BACKDROP_TREE,
   RUSH_DISTANT_TREE,
-  FINISH_POST_HEIGHT,
-  FINISH_ARCH_LIFT,
+  finishGateLayout,
   PICNIC_SCALE,
   PICNIC_SCALE_PENDING,
   PICNIC_FRUIT_RADIUS,
@@ -72,10 +71,32 @@ test('Froude metre scale is unchanged', () => {
   assert.equal(METRE, 0.08)
 })
 
-test('finish gate posts stay a few toy-heights, not metre towers', () => {
-  assert.ok(FINISH_POST_HEIGHT < 7)
-  assert.ok(FINISH_POST_HEIGHT / TOY_HEIGHT < 4)
-  assert.ok(FINISH_ARCH_LIFT < FINISH_POST_HEIGHT)
+test('the level finish banner clears the snow crown across the entire scoring lane', () => {
+  const { beam } = finishGateLayout()
+  const bottom = beam.y - beam.height / 2
+  for (let dx = -10; dx <= 10; dx += 0.05) {
+    for (const ds of [-beam.depth / 2, 0, beam.depth / 2]) {
+      assert.ok(bottom - height(gate + dx, LENGTH + ds) >= 2 * TOY_HEIGHT)
+    }
+  }
+})
+
+test('both finish posts sit in the snow, join the banner and stay in toy scale', () => {
+  const { beam, posts } = finishGateLayout()
+  assert.equal(posts.length, 2)
+  for (const post of posts) {
+    const base = post.y - post.height / 2
+    const top = post.y + post.height / 2
+    assert.ok(post.height / TOY_HEIGHT < 4)
+    assert.ok(Math.abs(post.x - gate) > 10)
+    assert.ok(top > beam.y - beam.height / 2 && top < beam.y)
+    for (const dx of [-0.275, 0.275]) {
+      for (const ds of [-0.35, 0.35]) {
+        const bite = height(post.x + dx, LENGTH + ds) - base
+        assert.ok(bite > 0 && bite < 0.5, `post sinks by ${bite}`)
+      }
+    }
+  }
 })
 
 test('picnic craft scale shrinks hikers and fruit together', () => {

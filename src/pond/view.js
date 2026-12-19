@@ -104,7 +104,7 @@ export async function makeView(canvas) {
   scene.add(rider.root)
   const arena = createArena(scene, options)
   const spray = createSpray(scene, options)
-  const water = createWater(scene, options)
+  const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys })
   // Sky dome stays off warmCompile; depthStencil format is patched at renderer init.
   hideSkyDomeAtmosphere(scene)
   // r187 parallel pipeline compile — non-blocking; first frames may still hitch slightly.
