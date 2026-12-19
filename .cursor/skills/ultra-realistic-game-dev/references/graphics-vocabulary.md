@@ -1,0 +1,14 @@
+# Graphics vocabulary
+- **PBR** physically based rendering: albedo, roughness, metalness, normal; energy-conserving.
+- **GI** global illumination: direct + indirect (bounced) light, color bleeding. **Baked GI** / lightmaps / light probes vs real-time GI.
+- **Path tracing**: offline rays per lightmap texel, multiple bounces, samples per pixel (spp).
+- **Shadow maps**; separate dynamic shadow map for moving objects.
+- **Reflections**: planar (mirrored camera render-to-texture), reflection probes/cubemaps, SSR.
+- **HDR, exposure, tone mapping, bloom**.
+- **Anti-aliasing**: TAA, TAAU (temporal upscaling), MSAA, FXAA.
+- **Volumetric lighting**/fog, god rays.
+- **Normal & bump mapping, parallax occlusion mapping**.
+- **Post/lens**: film grain, camcorder/body-cam, dreamscape, anamorphic flares, chromatic aberration, vignette, motion blur, depth of field.
+- **LOD**, proxies, quadtree/cube-sphere terrain, chunked streaming, culling (frustum/occlusion/size), instancing.
+- **Camera-relative rendering / floating origin** for precision.
+- **Z-fighting**: coplanar surfaces flicker; fix by offsetting geometry.
