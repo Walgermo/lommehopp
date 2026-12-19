@@ -4,46 +4,56 @@ import { readCamera, skiView } from './ski-camera.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
-import { reference } from './scale.js'
-import { skies, tiers } from './graphics.js'
+import { skyPreset, tiers } from './graphics.js'
 import { makeSky, aimSolarIntoUpperFilm } from './sky.js'
 import { makeLens } from './lens.js'
-import { lowBranches } from './twigs.js'
 import { landingMesh } from './landing.js'
 import { tracks } from './tracks.js'
 import { rockSnow } from './rock-snow.js'
 import { powderFX } from './spray.js'
 import * as T from 'three/webgpu'
-import { createGameRenderer, PCFShadowMap } from './gpu/renderer.js'
+import { createGameRenderer } from './gpu/renderer.js'
+import {
+  alpinePixelRatio,
+  defaultQualityName,
+  isCompactView,
+  softPointsFromBackend,
+} from './gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from './gpu/architectural-light.js'
 import { horizon, piste } from './alpine.js'
-import { summit } from './summit.js'
-import { scenery, raceKit } from './forest.js'
-import { forestLift } from './crossing.js'
-import { boardingX, cableway, crossingLift, createDrop, dropFrame, dropTail } from './drop.js'
+import { scenery } from './forest.js'
+import { boardingX, dropFrame, dropTail } from './drop.js'
 import { createJumper } from './jumper.js'
 import { collision, beginFall } from './fall.js'
-import { jumpField, EDGE, HILL } from './jump.js'
-import { stadium } from './stadium.js'
-import { raceTerrain, skateTime, slideAt, runoutTime } from './finish.js'
-import { clamp, LENGTH as raceLength } from './physics.js'
+import { EDGE, HILL } from './jump.js'
+import { skateTime, slideAt, runoutTime } from './finish.js'
+import { clamp } from './physics.js'
+import {
+  attachSoloDressing,
+  isAlpineCourse,
+  soloCourseLength,
+  soloTerrain,
+} from './solo-course.js'
 const { min, max, sin, cos } = Math
 const ease = (x) => ((x = clamp(x)), x * x * (3 - 2 * x))
 export async function makeScene(canvas, jump = false, mountain) {
-  const LENGTH = mountain?.LENGTH ?? raceLength
-  const terrain = jump ? jumpField : (mountain ?? raceTerrain),
+  const LENGTH = soloCourseLength(mountain)
+  const terrain = soloTerrain(jump, mountain),
     { height, slope } = terrain
   let tumble = null
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const mobile =
-    matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 570 || innerWidth < 760
+  const mobile = isCompactView({
+    coarse: matchMedia('(pointer: coarse)').matches,
+    width: innerWidth,
+    height: innerHeight,
+    minSide: 570,
+  })
   const { renderer, backend } = await createGameRenderer(canvas, {
     antialias: true,
     alpha: false,
     powerPreference: 'high-performance',
   })
-  // Soft point discs need gl_PointCoord (WebGL backend). Native WebGPU points are 1px.
-  const softPoints = backend === 'webgl'
+  const softPoints = softPointsFromBackend(backend)
   const lens = makeLens(renderer, mobile, terrain)
   const settings = {
     camera: readCamera(),
@@ -51,8 +61,6 @@ export async function makeScene(canvas, jump = false, mountain) {
       storage.getItem('shutter') === 'yes' ||
       (!mobile && !reduced.matches && storage.getItem('shutter') !== 'no'),
   }
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = PCFShadowMap
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(50, 1, 0.08, 5700)
   const sun = new T.DirectionalLight(0xffebce, 3.92)
@@ -140,7 +148,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   function setSky(name) {
     if (name === skyName) return
     skyName = name
-    const [index, light, power, ambient, bounce, fill, haze, density, cloud, dusk, snow] = skies[name]
+    const { index, light, power, ambient, bounce, fill, haze, density, cloud, dusk, snow } = skyPreset(name)
     const n = name === 'natt'
     sky.setNight(n, index)
     skyUniforms.weather.value.set(cloud, dusk, snow)
@@ -163,7 +171,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     jumper.band.visible = n
   }
   scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
-  const alpine = terrain.endless && terrain.treeline === Infinity
+  const alpine = isAlpineCourse(terrain)
   const dome = horizon(scene, mobile, skyUniforms, alpine),
     // High-contrast mesh disc (cream-on-white washed out in lens bloom — Mac 1e982bf).
     // Limb is dark shell; core is hot. depthTest off so mountains never eat it.
@@ -205,16 +213,19 @@ export async function makeScene(canvas, jump = false, mountain) {
     { parts, nx, ny, contactPoint, bed, syncBed, stream } = piste(scene, mobile, terrain, skyUniforms),
     caps = rockSnow(terrain),
     forest = scenery(scene, mobile, terrain, caps),
-    flags = mountain ? summit(scene, mountain) : jump ? stadium(scene) : raceKit(scene)
-  const scaleProps = jump || mountain ? null : reference(scene)
+    { flags, scaleProps, gondola, line, crossing, shoots } = attachSoloDressing(scene, {
+      jump,
+      mountain,
+      alpine,
+      height,
+      length: LENGTH,
+      mobile,
+      terrain,
+    })
   const crystals = edgeCamera(scene, terrain)
   const drift = powderClouds(scene, terrain, skyUniforms, { softPoints })
   const jumper = createJumper(skyUniforms, terrain)
   scene.add(jumper.root)
-  const gondola = jump ? null : createDrop(scene)
-  const line = jump ? null : cableway(scene, height, 13.8, Math.min(LENGTH, 840))
-  const crossing = jump || mountain ? null : crossingLift(scene, forestLift)
-  const shoots = jump || alpine ? null : lowBranches(scene, mobile, terrain)
   const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
   const imprint = tracks(parts, nx, ny, terrain),
     spray = powderFX(
@@ -231,10 +242,15 @@ export async function makeScene(canvas, jump = false, mountain) {
     target = new T.Vector3()
   function resize() {
     camera.aspect = innerWidth / innerHeight
-    const limit = [1, mobile ? 1.55 : 1.65, 2][tier] || 1
-    const ceiling = (mobile ? [740000, 1200000, 1800000] : [1600000, 3100000, 5600000])[tier] || 3100000
     renderer.setPixelRatio(
-      min(devicePixelRatio, limit, Math.sqrt(ceiling / (innerWidth * innerHeight))) * scale,
+      alpinePixelRatio({
+        dpr: devicePixelRatio,
+        width: innerWidth,
+        height: innerHeight,
+        tier,
+        mobile,
+        scale,
+      }),
     )
     renderer.setSize(innerWidth, innerHeight, false)
   }
@@ -689,9 +705,10 @@ export async function makeScene(canvas, jump = false, mountain) {
     const front =
       0.5 + 0.32 * sin(0.17 * weatherTime + 0.008 * s) + 0.18 * sin(0.51 * weatherTime + 0.032 * x)
     const cloud = skyUniforms.weather.value.x
+    const weather = skyPreset(skyName)
     scene.fog.density =
-      skies[skyName][7] * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
-    sun.intensity = skies[skyName][2] * (1 - (0.08 + 0.15 * cloud) * front)
+      weather.density * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
+    sun.intensity = weather.power * (1 - (0.08 + 0.15 * cloud) * front)
     // NDC-unproject into upper film; closer disc so angular size reads mid-run.
     if (skyName !== 'natt') {
       aimSolarIntoUpperFilm(camera, skyUniforms.solar.value, 0.78)
@@ -795,7 +812,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     settings,
     environment,
     adapt,
-    defaultTier: mobile || navigator.hardwareConcurrency <= 4 ? 'ytelse' : 'kvalitet',
+    defaultTier: defaultQualityName(mobile, navigator.hardwareConcurrency),
     setColor: jumper.setColor,
     setType(type, outfit) {
       caps.reset()

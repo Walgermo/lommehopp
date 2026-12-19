@@ -23,7 +23,7 @@ import {
   clamp,
   select,
 } from 'three/tsl'
-import { createGameRenderer, PCFShadowMap } from '../gpu/renderer.js'
+import { createGameRenderer } from '../gpu/renderer.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 
 // Match the shift-free Blender camera, including its landscape sensor fit.
@@ -333,8 +333,6 @@ export async function workshop(canvas, control) {
   const { renderer } = await createGameRenderer(canvas, { antialias: true, alpha: false })
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.04
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = PCFShadowMap
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(fov, 1, 0.06, 7)
   camera.position.set(0, 0.515, 1.48)
