@@ -645,6 +645,12 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, api, 
     // Always refresh depthless atmosphere before any canvas/opaque path.
     timePass('atmosphere', () => {
       atmosphere.capture(renderer, scene, camera)
+      atmosphere.aimSun(
+        camera,
+        sky.uniforms.solar.value,
+        sky.uniforms.night.value,
+        sky.uniforms.weather.value.x,
+      )
     })
 
     if (!useSsr || !scheduled || !opaque || !(uniforms.ssrWeight.value > 0)) {

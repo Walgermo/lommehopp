@@ -133,31 +133,6 @@ function scatterFragment(lightDir) {
   })()
 }
 
-const _solarFwd = new T.Vector3()
-
-/**
- * Place the readable solar disc through a fixed upper-film NDC point.
- * Camera-up lift projected onto downhill snow (Mac 2178089). Unprojecting
- * NDC (0, +ndcY) forces the mesh into open sky for any pitch.
- * @param {number} [ndcY=0.72] NDC y in (0,1) — upper third of the gate.
- */
-export function aimSolarIntoUpperFilm(camera, solar, ndcY = 0.72) {
-  if (!camera || !solar) return
-  // NDC y=+1 is top of the film; keep the disc clearly above the snow horizon.
-  const y = Math.min(0.92, Math.max(0.45, ndcY))
-  _solarFwd.set(0, y, 0.5).unproject(camera)
-  _solarFwd.sub(camera.position)
-  if (_solarFwd.lengthSq() < 1e-10) {
-    camera.getWorldDirection(solar)
-  } else {
-    solar.copy(_solarFwd).normalize()
-  }
-  if (solar.y < 0.12) {
-    solar.y = 0.12
-    solar.normalize()
-  }
-}
-
 export function makeSky(renderer) {
   const uniforms = {
     night: uniform(0),

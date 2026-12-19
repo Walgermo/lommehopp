@@ -5,7 +5,7 @@ import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
 import { skyPreset, tiers } from './graphics.js'
-import { makeSky, aimSolarIntoUpperFilm } from './sky.js'
+import { makeSky } from './sky.js'
 import { makeLens } from './lens.js'
 import { landingMesh } from './landing.js'
 import { tracks } from './tracks.js'
@@ -152,7 +152,13 @@ export async function makeScene(canvas, jump = false, mountain) {
     const n = name === 'natt'
     sky.setNight(n, index)
     skyUniforms.weather.value.set(cloud, dusk, snow)
-    // Disc aim is updated each frame from the camera (see draw). Daylight keeps lighting.
+    // sky.json azimuth sits behind the gondola from the lobby lens, and the
+    // chase camera then loses a 9.6° sun off the top. Keep a low winter sun
+    // down the fall line so the disc stays in open sky and matches the light.
+    if (!n && name !== 'blaatime') {
+      skyUniforms.daylight.value.set(-0.22, 0.145, -0.965).normalize()
+    }
+    // Readable disc stays on the lighting sun (see draw).
     if (!n) skyUniforms.solar.value.copy(skyUniforms.daylight.value)
     skyUniforms.toySky.capture()
     sun.color.setHex(light)
@@ -173,43 +179,6 @@ export async function makeScene(canvas, jump = false, mountain) {
   scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
   const alpine = isAlpineCourse(terrain)
   const dome = horizon(scene, mobile, skyUniforms, alpine),
-    // High-contrast mesh disc (cream-on-white washed out in lens bloom — Mac 1e982bf).
-    // Limb is dark shell; core is hot. depthTest off so mountains never eat it.
-    // Lens shutter punches a hard disc after gain as the primary mid-run read.
-    sunOrb = (() => {
-      const group = new T.Group()
-      group.name = 'solarDisc'
-      group.frustumCulled = false
-      const limbMat = new T.MeshBasicNodeMaterial({
-        color: 0x1a2233,
-        fog: false,
-        toneMapped: false,
-        depthTest: false,
-        depthWrite: false,
-      })
-      limbMat.name = 'solarDiscLimbMat'
-      const limb = new T.Mesh(new T.SphereGeometry(1, 24, 18), limbMat)
-      limb.name = 'solarDiscLimb'
-      limb.frustumCulled = false
-      limb.scale.setScalar(90)
-      limb.renderOrder = -2
-      const coreMat = new T.MeshBasicNodeMaterial({
-        color: 0xffe2a0,
-        fog: false,
-        toneMapped: false,
-        depthTest: false,
-        depthWrite: false,
-      })
-      coreMat.name = 'solarDiscCoreMat'
-      const core = new T.Mesh(new T.SphereGeometry(1, 24, 18), coreMat)
-      core.name = 'solarDiscCore'
-      core.frustumCulled = false
-      core.scale.setScalar(48)
-      core.renderOrder = -1
-      group.add(limb, core)
-      dome.add(group)
-      return group
-    })(),
     { parts, nx, ny, contactPoint, bed, syncBed, stream } = piste(scene, mobile, terrain, skyUniforms),
     caps = rockSnow(terrain),
     forest = scenery(scene, mobile, terrain, caps),
@@ -452,7 +421,9 @@ export async function makeScene(canvas, jump = false, mountain) {
     target.set(ahead * f, (ground + 1.42) * (1 - f) + aim * f, -s - 2.12 * (1 - f) - look * f)
     if (alpine) {
       // Read the landing zone over the lip without tilting the horizon with each bump.
-      target.y -= (portrait ? 1.7 : 1.3) * f + (1 - f) * 0.12
+      // Chase look-down hid an ~8° world sun above the film; lift the aim so the
+      // disc stays in the sky band through active play.
+      target.y += (portrait ? 1.35 : 2.55) * f - (1 - f) * 0.12
     }
     // Tie the camera side to a recorded frame so seeks and replays match.
     const finishSide = cut > 0 && frames.find((sample) => sample.s >= LENGTH - 17)?.x > 0 ? -1 : 1
@@ -552,6 +523,13 @@ export async function makeScene(canvas, jump = false, mountain) {
     }
     if (!jump && !tumble && !crash && !portrait) target.y += (1 - cut) * (0.64 + 0.93 * f)
     camera.lookAt(target)
+    // Race and freeride chase look down the fall line and leave the ~8° lighting
+    // sun just above the film. Pitch up only while running so the disc sits in
+    // the sky band; the gondola lobby stays put. `alpine` here is the endless
+    // tour flag, so this has to cover every downhill chase, not only that tour.
+    if (!jump && mode === 'run' && !crash && !tumble && cut < 0.2) {
+      camera.rotateX((portrait ? 0.08 : 0.128) * (1 - cut))
+    }
     if (!reduced.matches)
       camera.rotateZ(((close ? 0.059 : 0.024) * bank + 0.05 * carveOffset) * f * (1 - cut))
     const macro = shot === 'macro' && !crash && !r.air
@@ -709,14 +687,10 @@ export async function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       weather.density * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = weather.power * (1 - (0.08 + 0.15 * cloud) * front)
-    // NDC-unproject into upper film; closer disc so angular size reads mid-run.
-    if (skyName !== 'natt') {
-      aimSolarIntoUpperFilm(camera, skyUniforms.solar.value, 0.78)
-      sunOrb.visible = true
-      sunOrb.position.copy(skyUniforms.solar.value).multiplyScalar(700)
-    } else {
-      sunOrb.visible = false
-    }
+    // Keep the readable disc on the lighting sun. Camera-film aim walked the
+    // mesh/sky disc off the true direction, and the lens fallback then painted
+    // a second sticker at a fixed UV (gondola roof, valley haze).
+    if (skyName !== 'natt') skyUniforms.solar.value.copy(skyUniforms.daylight.value)
     contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
     // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.
     sun.target.position.copy(focus).add(new T.Vector3(0, -1.6, -16))

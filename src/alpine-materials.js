@@ -12,6 +12,7 @@ import {
   textureSize,
   textureLevel,
   positionLocal,
+  positionWorld,
   normalLocal,
   normalWorld,
   cameraPosition,
@@ -82,8 +83,8 @@ function skyDomeFragment(sky, seconds) {
   // sky.scatterMap is already a TSL texture() node from makeSky.
   const scatterMap = sky.scatterMap
   return Fn(() => {
-    const p = positionLocal
-    const d = normalize(p)
+    // View ray in world space so a yawed / lifted dome still meets the lighting sun.
+    const d = normalize(positionWorld.sub(cameraPosition))
     const px = max(length(dFdx(d)), length(dFdy(d)))
     const daylight = sky.daylight
     const night = sky.night
@@ -114,9 +115,8 @@ function skyDomeFragment(sky, seconds) {
       c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
       c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
       c.assign(skyGrade(c, d, f, weather))
-      // Corona on daylight; readable disc on `solar`. Additive-on-white failed mid-run
-      // (Mac 56a4d69) — replace a dark limb then a hard warm core so the circle reads
-      // through clear-day bloom (mesh disc in scene.js is the primary silhouette).
+      // Corona and disc share `solar` (kept equal to daylight). A 0.09 rad dark
+      // limb read as a clipped hole once the camera-aim missed the film.
       const clear = float(1).sub(weather.x)
       const sunMu = clamp(dot(d, solar), -1, 1)
       c.addAssign(
@@ -134,16 +134,17 @@ function skyDomeFragment(sky, seconds) {
           .mul(vec3(1, 0.86, 0.58))
           .mul(phaseHG(sunMu, float(0.9)).mul(0.04).add(phaseHG(sunMu, float(0.97)).mul(0.018))),
       )
-      const limb = sunDisk(d, solar, float(0.09), px)
-      const core = sunDisk(d, solar, float(0.04), px)
-      const limbW = max(limb.x, max(limb.y, limb.z)).mul(clear)
-      const coreW = max(core.x, max(core.y, core.z)).mul(clear)
-      c.assign(mix(c, c.mul(vec3(0.16, 0.2, 0.3)), limbW))
-      c.assign(mix(c, vec3(1.28, 1.1, 0.76), coreW))
+      // Readable core on the lighting sun. Pond has no lens tonemap, so the old
+      // vec3(18,13,7) corona clipped to a blown white ball. Keep a compact warm
+      // disc that still reads on that path, with only a short corona.
+      const discR = max(radii.x.mul(3.1), float(0.0135))
+      const disc = sunDisk(d, solar, discR, px)
+      const discW = max(disc.x, max(disc.y, disc.z)).mul(clear)
+      c.assign(mix(c, vec3(1.42, 1.26, 0.9), discW))
       c.addAssign(
         pow(clear, 3)
-          .mul(vec3(55, 42, 24))
-          .mul(sunDisk(d, solar, max(radii.x.mul(8), float(0.05)), px))
+          .mul(vec3(2.1, 1.45, 0.62))
+          .mul(sunDisk(d, solar, discR.mul(1.55), px))
           .mul(float(1).sub(wisps.mul(0.35))),
       )
     }).Else(() => {
@@ -608,9 +609,12 @@ export function makePisteMaterial({
       vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(vec2(22, 0.94)).add(wind.mul(2.73)),
     )
     const swept = smoothstep(0.28, 0.81, glass.add(float(0.46).sub(drift).mul(0.47)))
-    // Pale-blue ice albedo vs warm powder white.
-    const iceBed = mix(vec3(0.402, 0.685, 0.851), vec3(0.721, 0.85, 0.955), faces.mul(0.32).add(blades.mul(0.68)))
-    const albedo = mix(vec3(0.94, 0.976, 1), iceBed, swept).toVar()
+    // Ice stays a broken glaze. A smooth cyan bell reads as a sun ghost on the
+    // freeride chase (Mac fri mid-run / orbit). Physics ice is unchanged.
+    const iceBreak = smoothstep(0.18, 0.72, drift.mul(0.58).add(faces.mul(0.42)).add(blades.mul(0.25)))
+    const iceMask = swept.mul(iceBreak)
+    const iceBed = mix(vec3(0.70, 0.80, 0.86), vec3(0.84, 0.90, 0.94), faces.mul(0.45).add(blades.mul(0.55)))
+    const albedo = mix(vec3(0.94, 0.976, 1), iceBed, iceMask.mul(0.62)).toVar()
     albedo.mulAssign(float(1).sub(fluff.mul(0.15)))
     albedo.mulAssign(float(1).sub(rut.mul(vec3(0.88, 0.716, 0.54))))
 

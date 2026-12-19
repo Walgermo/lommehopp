@@ -4,8 +4,27 @@
  * format is guaranteed by patchMetalDepthStencilFormat (LOM-29).
  */
 import * as T from 'three/webgpu'
-import { Fn, float, select, texture, uniform, uv, vec4 } from 'three/tsl'
+import {
+  Fn,
+  exp,
+  float,
+  length,
+  max,
+  min,
+  mix,
+  select,
+  smoothstep,
+  texture,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl'
 import { makeShaderQuad } from './shader-quad.js'
+
+const _sun = new T.Vector3()
+const _fwd = new T.Vector3()
 
 export function isSkyDomeAtmosphereMaterial(material) {
   return material?.name === 'skyDomeAtmosphere'
@@ -93,15 +112,32 @@ export function forEachAtmosphereMesh(scene, fn) {
  * Depthless sky RT + fullscreen blit for pond/canvas paths without lens film.
  */
 export function makeAtmospherePass() {
+  // Pond has no lens film. Keep sky radiance above 1 so the blit can roll the
+  // HG core off instead of clipping a white ball into the 8-bit capture.
   const target = new T.RenderTarget(1, 1, {
+    type: T.HalfFloatType,
     colorSpace: T.SRGBColorSpace,
     depthBuffer: false,
     stencilBuffer: false,
   })
   target.texture.name = 'skyDepthless'
   const map = texture(target.texture)
+  const sunUV = uniform(new T.Vector3(0.5, 0.2, 0))
+  const aspect = uniform(1)
   const quad = makeShaderQuad({
-    fragmentNode: Fn(() => vec4(map.sample(uv()).rgb, float(1)))(),
+    fragmentNode: Fn(() => {
+      const sky = map.sample(uv()).rgb
+      // Same shoulder as the alpine lens, so the pond sky keeps a disc instead of a blown core.
+      const lit = min(sky, 0.84)
+        .add(float(0.16).mul(float(1).sub(exp(max(vec3(0), sky.sub(0.84)).mul(-6.25)))))
+        .toVar()
+      const dSun = length(uv().sub(sunUV.xy).mul(vec2(aspect, 1)))
+      const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
+      const limb = float(1).sub(smoothstep(float(0.017), float(0.032), dSun)).sub(core)
+      lit.assign(mix(lit, lit.mul(vec3(0.42, 0.46, 0.55)), limb.mul(sunUV.z).mul(0.45)))
+      lit.assign(mix(lit, vec3(1.0, 0.94, 0.78), core.mul(sunUV.z)))
+      return vec4(lit, float(1))
+    })(),
   })
   const size = new T.Vector2()
 
@@ -146,6 +182,36 @@ export function makeAtmospherePass() {
       quad.render(renderer)
       renderer.autoClear = prev
     },
+    /**
+     * Pond has no lens punch. After the sky shoulder, the blit draws a small
+     * core on the lighting sun. Scene geometry drawn afterward still occludes it.
+     * @param {import('three').Camera} camera
+     * @param {import('three').Vector3} solar
+     * @param {number} night
+     * @param {number} cloud
+     */
+    aimSun(camera, solar, night, cloud) {
+      aspect.value = camera.aspect || 1
+      if (night > 0.5 || cloud > 0.85 || !solar) {
+        sunUV.value.set(0.5, 0.2, 0)
+        return sunUV.value
+      }
+      camera.updateMatrixWorld()
+      _sun.copy(camera.position).addScaledVector(solar, 3000).project(camera)
+      const sx = _sun.x * 0.5 + 0.5
+      const sy = 0.5 - _sun.y * 0.5
+      camera.getWorldDirection(_fwd)
+      const facing = solar.dot(_fwd) > 0.02
+      const onFilm = sx > 0.02 && sx < 0.98 && sy > 0.02 && sy < 0.98 && _sun.z > -1 && _sun.z < 1
+      sunUV.value.set(sx, sy, facing && onFilm ? 1 : 0)
+      return sunUV.value
+    },
+    get sun() {
+      return sunUV.value
+    },
+    get sunAspect() {
+      return aspect.value
+    },
     dispose() {
       target.dispose()
       quad.dispose()
@@ -161,13 +227,22 @@ export function makeAtmosphereCompositeBlit() {
   const atmosMap = texture(new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1))
   const depthMap = texture(new T.DataTexture(new Float32Array([0]), 1, 1, T.RedFormat, T.FloatType))
   const guard = uniform(0)
+  const sunUV = uniform(new T.Vector3(0.5, 0.2, 0))
+  const aspect = uniform(1)
   const quad = makeShaderQuad({
     fragmentNode: Fn(() => {
       const g = guard
       const st = uv().mul(float(1).sub(g.mul(2))).add(g)
       const viewZ = depthMap.sample(st).x
       const scene = sceneMap.sample(st).rgb
-      const atmos = atmosMap.sample(uv()).rgb
+      const raw = atmosMap.sample(uv()).rgb
+      const atmos = min(raw, 0.84)
+        .add(float(0.16).mul(float(1).sub(exp(max(vec3(0), raw.sub(0.84)).mul(-6.25)))))
+        .toVar()
+      const dSun = length(uv().sub(sunUV.xy).mul(vec2(aspect, 1)))
+      const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
+      const skyPx = viewZ.lessThan(0.001)
+      atmos.assign(mix(atmos, vec3(1.0, 0.94, 0.78), core.mul(sunUV.z).mul(skyPx)))
       return vec4(select(viewZ.lessThan(0.001), atmos, scene), 1)
     })(),
   })
@@ -181,6 +256,8 @@ export function makeAtmosphereCompositeBlit() {
       atmosMap.value = maps.atmosphere
       depthMap.value = maps.depth
       guard.value = maps.guard ?? 0
+      if (maps.sunUV) sunUV.value.copy(maps.sunUV)
+      if (maps.aspect) aspect.value = maps.aspect
       const prev = renderer.autoClear
       renderer.autoClear = true
       quad.render(renderer)

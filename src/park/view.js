@@ -333,7 +333,13 @@ export async function makeView(canvas, history = pisteHistory()) {
     uniforms.daylight.value.set(0.76, 0.52, -0.36).normalize()
     uniforms.solar.value.copy(uniforms.daylight.value)
   }
-  uniforms.toySky.capture(sky.rotation.y)
+  // Dome yaw used to swing a local-space disc into the park quarter. World-space
+  // sky rays need the same world sun that casts the park shadows.
+  const parkYaw = new T.Vector3(0, 1, 0)
+  uniforms.daylight.value.applyAxisAngle(parkYaw, sky.rotation.y)
+  uniforms.solar.value.applyAxisAngle(parkYaw, sky.rotation.y)
+  uniforms.lunar.value.applyAxisAngle(parkYaw, sky.rotation.y)
+  uniforms.toySky.capture()
   const sun = new T.DirectionalLight(light, power)
   sun.castShadow = !evening || tier === 2
   sun.shadow.mapSize.setScalar(mobile || tier === 0 ? 1024 : 2048)
@@ -345,7 +351,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   const hemi = new T.HemisphereLight(ambient, bounce, evening ? fill + 0.44 : fill)
   balanceSunSky({ sun, hemi }, { evening })
   scene.add(sun, sun.target, hemi)
-  const direction = uniforms.daylight.value.clone().applyAxisAngle(new T.Vector3(0, 1, 0), sky.rotation.y)
+  const direction = uniforms.daylight.value
   const track = piste(scene, history)
   const wave = park(scene, mobile || tier === 0, evening)
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
