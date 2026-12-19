@@ -6,14 +6,19 @@ const { smoothstep: ease, lerp, clamp } = MathUtils
 
 // Lobby / start keep the 17° lift that parks the winter sun in the ridge notch.
 // The old 22° in-run lift looked so far up that a wide chase cropped the skier
-// to a helmet at the bottom edge. 10° keeps the third-person body on film and
-// still holds the sun on the approach and mid-run sky.
+// to a helmet at the bottom edge. 16° keeps the third-person body on a wide
+// film. Pitch alone cannot also drop the winter sun below the practice banner
+// on the ramp, so the wide chase opens the vertical field after the start blend.
+// Compact already has a taller portrait field; 10° keeps that skier and sun.
 export const POND_LOBBY_PITCH_DEG = 17
-export const POND_CHASE_PITCH_DEG = 10
+export const POND_CHASE_PITCH_DEG = 16
+export const POND_COMPACT_CHASE_PITCH_DEG = 10
+export const POND_CHASE_FOV_BOOST = 12
 
-export function pondChasePitchDeg(s) {
+export function pondChasePitchDeg(s, portrait = 0) {
   const start = 1 - ease(s, 0, 14)
-  return start * POND_LOBBY_PITCH_DEG + (1 - start) * POND_CHASE_PITCH_DEG
+  const chase = lerp(POND_CHASE_PITCH_DEG, POND_COMPACT_CHASE_PITCH_DEG, portrait)
+  return start * POND_LOBBY_PITCH_DEG + (1 - start) * chase
 }
 
 // Derive the shot from the run itself so pausing or seeking a replay doesn't
@@ -83,9 +88,14 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   camera.lookAt(target)
   // Original chase looks down the pitch. Lift enough that the world sun sits
   // in the sky band on lobby / approach and stays on-film through mid-run.
-  if (!photo) camera.rotateX((pondChasePitchDeg(s) * Math.PI) / 180)
+  if (!photo) camera.rotateX((pondChasePitchDeg(s, portrait) * Math.PI) / 180)
   camera.rotateZ(bank)
   camera.fov = fov
+  // Wide chase only. Lobby keeps the start field, compact already has a taller
+  // portrait field, and photo / replay / result keep their own lenses.
+  if (!photo && !film && mode !== 'result') {
+    camera.fov += POND_CHASE_FOV_BOOST * (1 - start) * (1 - portrait)
+  }
   // Shift the optical centre independently of the pose to make room
   // for the side sheet, touch controls or a stacked mobile scorecard.
   const cx = stacked || photo ? 0 : 0.16 * panel
