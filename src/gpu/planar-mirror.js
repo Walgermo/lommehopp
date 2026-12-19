@@ -82,6 +82,8 @@ export function makePlanarMirrorPass({
   let lastH = 0
   const hidden = []
   const reparented = []
+  const cloneList = []
+  const doubleSideClones = new WeakMap()
 
   function beginWebGPUClip(renderer) {
     if (!renderer?.backend?.isWebGPUBackend && renderer?.isWebGPURenderer !== true) return false
@@ -106,29 +108,49 @@ export function makePlanarMirrorPass({
   // leave black holes; DoubleSide keeps those faces in the planar capture.
   // The true y=0 pond camera keeps bank-snow winding front-facing, so the
   // heightfield stays on that same DoubleSide path. BackSide would cull it.
-  const mirroredSides = []
+  // Swap cached DoubleSide clones instead of rewriting live materials: changing
+  // `side` + needsUpdate every capture rebuilt pipelines on each mirror frame.
+  const mirroredMeshes = []
+  function doubleSideClone(mat) {
+    let clone = doubleSideClones.get(mat)
+    if (!clone) {
+      clone = mat.clone()
+      clone.side = T.DoubleSide
+      clone.needsUpdate = true
+      doubleSideClones.set(mat, clone)
+      cloneList.push(clone)
+    }
+    return clone
+  }
+
   function revealMirrorFaces() {
-    mirroredSides.length = 0
+    mirroredMeshes.length = 0
     scene.traverse((object) => {
       const material = object.material
       if (!material) return
-      const list = Array.isArray(material) ? material : [material]
-      for (const mat of list) {
-        if (!mat || mat.side !== T.FrontSide) continue
-        mirroredSides.push(mat, mat.side)
-        mat.side = T.DoubleSide
-        mat.needsUpdate = true
+      if (Array.isArray(material)) {
+        let swapped = false
+        const next = material.map((mat) => {
+          if (!mat || mat.side !== T.FrontSide) return mat
+          swapped = true
+          return doubleSideClone(mat)
+        })
+        if (!swapped) return
+        mirroredMeshes.push(object, material)
+        object.material = next
+        return
       }
+      if (material.side !== T.FrontSide) return
+      mirroredMeshes.push(object, material)
+      object.material = doubleSideClone(material)
     })
   }
 
   function restoreMirrorFaces() {
-    for (let i = 0; i < mirroredSides.length; i += 2) {
-      const mat = mirroredSides[i]
-      mat.side = mirroredSides[i + 1]
-      mat.needsUpdate = true
+    for (let i = 0; i < mirroredMeshes.length; i += 2) {
+      mirroredMeshes[i].material = mirroredMeshes[i + 1]
     }
-    mirroredSides.length = 0
+    mirroredMeshes.length = 0
   }
 
   const skyDepthTest = []
@@ -244,9 +266,13 @@ export function makePlanarMirrorPass({
       }
       hideSkyDomeAtmosphere(scene)
       primeDepthAttachment(renderer, target)
-      revealMirrorFaces()
-      // Depth is primed; the depthless sky dome can fill mirror misses with sky.
-      showSkyDome()
+      // Pond true-mirror needs DoubleSide banks and the sky dome in the RT.
+      // Fjordrush keeps the previous FrontSide / hidden-sky capture.
+      if (trueMirror) {
+        revealMirrorFaces()
+        // Depth is primed; the depthless sky dome can fill mirror misses with sky.
+        showSkyDome()
+      }
       renderer.setRenderTarget(target)
       renderer.render(scene, mirror)
       captured = time
@@ -258,8 +284,10 @@ export function makePlanarMirrorPass({
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
       if (!usedGroup) renderer.clippingPlanes = planes
       endWebGPUClip(usedGroup)
-      hideSkyDome()
-      restoreMirrorFaces()
+      if (trueMirror) {
+        hideSkyDome()
+        restoreMirrorFaces()
+      }
       for (const object of hidden) object.visible = true
       hidden.length = 0
     }
@@ -274,6 +302,8 @@ export function makePlanarMirrorPass({
     },
     dispose() {
       target.dispose()
+      for (const clone of cloneList) clone.dispose()
+      cloneList.length = 0
     },
   }
 }
