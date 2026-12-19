@@ -296,29 +296,18 @@ function buoys(root, sky) {
   pair.castShadow = pair.receiveShadow = true
   root.add(pair)
   const post = new T.Object3D()
-  return (r, time) => {
+  post.scale.setScalar(POND_BUOY_SCALE)
+  return (poses) => {
     let i = 0
-    for (const gate of GATES)
+    for (const gate of GATES) {
       for (const side of sides) {
-        const phase = 2.82 * time + i * 2.51
-        const wake = max(0, 1 - abs(r.s - gate.s - 1.3) / 3.1)
-        const offset = gate.x + side * gate.half - r.x
-        const push = max(0, 1 - abs(offset) / 1.08) * max(0, 1 - abs(r.s - gate.s) / 2.1)
-        const shift = (Math.sign(offset) || side) * push
-        post.position.set(
-          gate.x + side * gate.half + shift,
-          BUOY_REST_LIFT + 0.033 * sin(phase) + 0.048 * wake - 0.14 * push,
-          -gate.s,
-        )
-        post.rotation.set(
-          0.044 * sin(phase + 0.5) + 0.16 * wake,
-          0,
-          0.066 * cos(phase) - 0.11 * side * wake - 0.64 * shift,
-        )
-        post.scale.setScalar(POND_BUOY_SCALE)
+        const b = poses?.[i]
+        post.position.set(b?.x ?? gate.x + side * gate.half, BUOY_REST_LIFT + (b?.lift ?? 0), -gate.s)
+        post.rotation.set(b?.lift ?? 0, 0, b?.tilt ?? 0)
         post.updateMatrix()
         pair.setMatrixAt(i++, post.matrix)
       }
+    }
     pair.instanceMatrix.needsUpdate = true
   }
 }
@@ -618,7 +607,7 @@ export function createArena(scene, { mobile, tier, reduced, sky }) {
   scene.add(root)
   piste(root)
   finishArch(root, sky)
-  const float = buoys(root, sky)
+  const updateBuoys = buoys(root, sky)
   const { add, finish } = batch(root)
   const cube = new T.BoxGeometry()
   const box = (...args) => add(cube, ...args)
@@ -632,14 +621,15 @@ export function createArena(scene, { mobile, tier, reduced, sky }) {
     wind.value = t
     cheer.value.set(t, reduced?.matches ? 0 : r.s)
     flags(r.s, t)
-    float(r, t)
   }
   function reset() {
+    updateBuoys()
     update({ s: 0 }, 0)
   }
   reset()
   return {
     update,
+    updateBuoys,
     reset,
     dispose() {
       scene.remove(root)

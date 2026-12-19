@@ -147,12 +147,13 @@ function stubUniforms() {
   tex.needsUpdate = true
   const depth = new T.DepthTexture(1, 1, T.UnsignedIntType)
   return {
-    time: uniform(0),
+    sunlight: uniform(1),
+    fieldScale: uniform(new T.Vector2(0.05, -0.008)),
     field: texture(tex),
     size: uniform(new T.Vector2(8, 8)),
     detail: texture(tex),
     sun: uniform(new T.Vector3()),
-    gates: Array.from({ length: 5 }, () => uniform(new T.Vector3())),
+    gates: Array.from({ length: 5 }, () => uniform(new T.Vector4())),
     ski: uniform(new T.Vector4()),
     peaks: texture(tex),
     reflected: texture(tex),

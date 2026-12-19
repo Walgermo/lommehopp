@@ -23,12 +23,11 @@ import {
   normalize,
   smoothstep,
   exp,
-  sin,
   atan,
   clamp,
   select,
-  sqrt,
-  sign,
+  dFdx,
+  dFdy,
   refract,
   reflect,
   vertexStage,
@@ -37,6 +36,7 @@ import {
   lessThan,
   greaterThan,
 } from 'three/tsl'
+import { createPondWake } from './wake.js'
 import { ENTRY, EXIT, HALF_WIDTH, GATES, HZ } from './physics.js'
 import { createWaveFieldCPU, createWaveFieldGPU, pondWaveGrid } from '../gpu/wave-field.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
@@ -61,7 +61,6 @@ function detailMap() {
   const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const points = Array.from({ length: cells ** 2 }, () => [0.1 + rand() * 0.8, 0.1 + rand() * 0.8, rand()])
   const data = new Uint8ClampedArray(n * n * 4)
-  const phases = Array.from({ length: n }, (_, i) => Math.sin((i * 2 * Math.PI) / n))
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
       const u = (x * cells) / n,
@@ -84,14 +83,10 @@ function detailMap() {
       }
       const edge = Math.sqrt(second) - Math.sqrt(first)
       const i = 4 * (x + y * n)
-      const a = phases[(3 * x + 5 * y) & 255],
-        b = phases[(7 * x - 4 * y) & 255]
-      const c = phases[(x + 9 * y) & 255],
-        d = phases[(4 * x - 2 * y) & 255]
-      const e = phases[(13 * x + 8 * y) & 255],
-        f = phases[(5 * x - 17 * y) & 255]
-      data[i] = 128 + 25 * a + 44 * b + 5 * c + 40 * d + 21 * e + 7 * f
-      data[i + 1] = 128 + 41 * a - 25 * b + 45 * c - 20 * d + 13 * e - 24 * f
+      // Independent, mip-filtered bubble noise. Repeated sine waves made
+      // the foam look like a grid as the splash settled.
+      data[i] = 255 * rand()
+      data[i + 1] = 255 * rand()
       data[i + 2] = edge * 255
       data[i + 3] = 255 * shade * (0.48 + 0.52 * Math.min(1, edge * 13))
     }
@@ -156,6 +151,35 @@ export function pondWaterPicturePath({
   return 'overlay'
 }
 
+// Project sunlight onto the bed. Comparing projected area before and after
+// refraction estimates the concentration of light without a caustics pass.
+function wakeLight(field, fieldUV, p, floorXZ, depth, { sun, fieldScale, size }) {
+  const flat = refract(sun.negate(), vec3(0, 1, 0), 0.75)
+  const entry = floorXZ.sub(flat.xz.mul(depth.div(max(0.45, flat.y.negate())))).toVar()
+  // The field's V axis runs downhill (-Z). Its first and last samples lie
+  // on the padded plane edges, half a texel inside the texture.
+  const at = fieldUV.add(entry.sub(p).mul(fieldScale))
+  // A quadratic B-spline keeps the derivative continuous across cells.
+  // Four bilinear taps cover the 3x3 footprint of the solar ray.
+  const f = fract(at.mul(size)).sub(0.5)
+  const center = at.sub(f.div(size))
+  const a = f.sub(0.5), b = f.add(0.5)
+  const lo = center.sub(a.mul(a).div(size))
+  const hi = center.add(b.mul(b).div(size))
+  const slope = field.sample(lo).gb.add(field.sample(hi).gb)
+    .add(field.sample(vec2(lo.x, hi.y)).gb).add(field.sample(vec2(hi.x, lo.y)).gb)
+    .mul(255 / 4).sub(128).div(170)
+  const ray = refract(sun.negate(), normalize(vec3(slope.x.negate(), 1, slope.y.negate())), 0.75)
+  const landing = entry.add(ray.xz.mul(depth.div(max(0.45, ray.y.negate()))))
+  function area(q) {
+    const x = dFdx(q), y = dFdy(q)
+    return abs(x.x.mul(y.y).sub(x.y.mul(y.x)))
+  }
+  const intensity = area(floorXZ).div(max(0.000001, area(landing)))
+  // Clamp folds, fade out the flat field and keep the distant bank stable.
+  return clamp(intensity.sub(1), -0.58, 2.8).mul(smoothstep(0.002, 0.035, tslLength(slope)))
+}
+
 /**
  * @param {object} uniforms
  * @param {{ reflection?: 'ssr' | 'sky' | 'planar' }} [options]
@@ -196,29 +220,40 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const distanceToEye = tslLength(eye)
     const view = eye.div(distanceToEye)
     const wake = fieldMap.sample(fieldUV)
-    const calm = uniforms.calm
-    const disturbed = float(1).sub(calm)
+    const active = float(1).sub(uniforms.calm)
     // Wake slope only after the ski hits. A repeating ripple field reads as a
     // stamped pattern and breaks the start-camera mirror.
-    const slope = wake.gb.mul(255).sub(128).div(170).mul(disturbed).toVar()
+    const slope = wake.gb.mul(255).sub(128).div(170).mul(active).toVar()
+    const agitation = tslLength(slope).add(abs(point.y).mul(1.8)).add(wake.a.mul(0.42))
+    const disturbed = smoothstep(0.001, 0.065, agitation).mul(active).toVar()
+    // As the camera comes down the ramp the bed becomes visible even on
+    // flat water. Only the local disturbance bends the image or creates foam.
+    const calm = max(uniforms.calm, float(1).sub(disturbed).mul(smoothstep(2.8, 4.1, eye.y)))
     const d = float(1e5).toVar()
     const buoy = vec2(1).toVar()
+    const front = float(-2).toVar()
     // Nearest gate — unroll GATES.length in JS for TSL.
     const gateNodes = uniforms.gates
     for (let i = 0; i < GATES.length; i++) {
       const g = gateNodes[i]
-      const delta = p.sub(g.xy).toVar()
-      delta.x.subAssign(sign(delta.x).mul(g.z))
+      const left = p.x.mul(2).lessThan(g.x.add(g.y))
+      const delta = vec2(p.x.sub(select(left, g.x, g.y)), p.y.add(GATES[i].s))
       const r2 = dot(delta, delta)
-      const closer = r2.lessThan(d)
+      const closer = r2.lessThan(d).toVar()
       d.assign(select(closer, r2, d))
       buoy.assign(select(closer, delta, buoy))
+      front.assign(select(closer, select(left, g.z, g.w), front))
     }
-    d.assign(sqrt(d))
-    const radius = d
-    const ring = sin(radius.mul(17).sub(uniforms.time.mul(5.7)))
-    const ripple = float(1).sub(smoothstep(0.48, 1.68, radius)).mul(disturbed)
-    slope.addAssign(buoy.div(max(0.25, d)).mul(ring.mul(ripple).mul(0.054)))
+    // Resolve the narrow leading rim below the coarse wave grid spacing.
+    // Each front travels out from its own moving cone, then dissipates.
+    const radius = tslLength(buoy)
+    const ring = radius.sub(front)
+    // Dissolve the fine rim before it crosses the midpoint between cones.
+    // The simulated swell keeps travelling through and beyond the gate.
+    const fade = float(1).sub(smoothstep(0.52, 1.38, front))
+    const rim = float(1).sub(smoothstep(0.015, 0.14, abs(ring))).mul(fade).mul(active)
+      .mul(mix(float(0.22), float(1), disturbed))
+    slope.addAssign(buoy.mul(rim.mul(0.13).div(max(radius, 0.25))))
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
     const facing = clamp(dot(normal, view), 0, 1)
     const ray = reflect(view.negate(), normal)
@@ -231,12 +266,17 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const edge = min(bank, lip)
     const depth = float(0.67).add(float(1.95).mul(smoothstep(0, 5, min(lip, bank.mul(1.75)))))
     const floorXZ = p.add(transmitted.xz.mul(depth.div(max(0.45, transmitted.y.negate()))))
-    const pebbles = detailTex.sample(floorXZ.mul(0.251)).a
+    const bedDetail = detailTex.sample(floorXZ.mul(0.251))
+    const pebbles = bedDetail.a
     const pools = detailTex.sample(floorXZ.mul(0.024)).a
-    // Quiet bed. Animated caustic webs stamp the same pattern over the pool.
+    // The bed only brightens where the travelling wave focuses the sun.
     const bed = mix(vec3(0.18, 0.42, 0.44), vec3(0.52, 0.7, 0.62), pebbles)
       .mul(float(0.42).add(pools.mul(0.38)))
       .toVar()
+    If(active.mul(uniforms.sunlight).greaterThan(0), () => {
+      const light = wakeLight(fieldMap, fieldUV, p, floorXZ, depth, uniforms)
+      bed.mulAssign(float(1).add(light.mul(uniforms.sunlight)))
+    })
     const path = depth.mul(float(0.83).add(float(1).div(max(0.45, transmitted.y.negate()))))
     // Beer–Lambert RGB extinction along the refracted path (shader-skills water.glsl).
     const transmission = beerTransmittance(vec3(0.94, 0.255, 0.29), path)
@@ -273,7 +313,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       const dist = tslLength(buoy.add(ray.xz.mul(along))).add(hLift.mul(0.44))
       const paint = mix(vec3(0.79, 0.044, 0.003), vec3(0.89, 0.46, 0.01), smoothstep(0.045, 0.21, hLift))
       reflection.assign(
-        mix(skyCol, paint, float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(3, 6, d)))),
+        mix(skyCol, paint, float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(9, 36, d)))),
       )
     })
     // TSL exposes render targets with V=0 at the top on both backends.
@@ -297,7 +337,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
             })
           })
         })
-        const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)).add(uniforms.time.mul(0.13)))
+        const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)))
         const hit = screenReflectionSample({
           colour: uniforms.ssrColour,
           depth: uniforms.ssrDepth,
@@ -336,26 +376,25 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const fresnel = fresnelDielectric(facing, ETA_AIR, ETA_WATER)
     // Still water is a mirror: sky, mountains, and course. Body colour stays
     // in the steep near view; grazing lobby/approach keep the reflection.
-    const mirrorMix = mix(fresnel, max(fresnel, float(1)), calm)
+    const mirrorMix = mix(fresnel, float(1), calm)
     const col = mix(water, reflection, mirrorMix).toVar()
     const sunPath = normalize(uniforms.sun.mul(vec3(1, 0.62, 1)))
-    const slopeRough = mix(float(0.035), float(0.16), disturbed)
+    const slopeRough = mix(float(0.1), float(0.2), disturbed)
     const sunSpec = specularGGX(normal, view, sunPath, slopeRough, float(0.02))
-    col.addAssign(vec3(1, 0.89, 0.68).mul(sunSpec.mul(mix(float(0.42), float(1.35), disturbed)).mul(disturbed)))
+    col.addAssign(vec3(1, 0.89, 0.68).mul(min(0.83, sunSpec).mul(mix(float(0.32), float(1), disturbed)).mul(active).mul(uniforms.sunlight)))
     col.addAssign(vec3(0.03, 0.14, 0.13).mul(max(0, point.y.mul(7.2))))
     col.assign(mix(col, col.mul(vec3(0.78, 0.9, 0.96)), max(0, point.y.negate().mul(5.4))))
 
-    const shore = float(1).sub(smoothstep(0, 0.38, edge))
-    const density = wake.a
-      .mul(1.18)
-      .mul(disturbed)
-      .add(shore.mul(0.22).mul(disturbed))
-      .add(ripple.mul(float(0.1).add(float(0.42).mul(float(1).sub(smoothstep(0.48, 0.62, radius))))))
-      .toVar()
-    const crest = max(point.y, 0).mul(4.4)
-    density.addAssign(crest.add(max(0, ring).mul(ripple).mul(0.28)))
-    const froth = smoothstep(0.08, 0.36, density)
-    col.assign(mix(col, vec3(0.82, 0.94, 1), froth))
+    // Break the foam into fine bubbles. The field keeps a trace of the wake
+    // after a crest has passed. Only the moving lips stay bright white.
+    const bubbles = detailTex.sample(p.mul(0.087).add(slope.mul(0.04))).rg
+    const crest = smoothstep(0.012, 0.088, point.y)
+    const density = wake.a.mul(0.53).add(crest.mul(0.48))
+    const froth = max(
+      smoothstep(0.16, 0.92, density.mul(bubbles.x.add(bubbles.y).add(0.3))).mul(disturbed),
+      rim.mul(float(0.45).add(bubbles.y.mul(0.46))),
+    )
+    col.assign(mix(col, vec3(0.81, 0.94, 1), froth))
     const haze = float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000011)))
     col.assign(mix(col, vec3(0.34, 0.56, 0.7), haze.mul(disturbed.mul(0.65).add(0.04))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
@@ -433,8 +472,9 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
  * @param {number} [options.tier=1]
  * @param {'webgpu'|'webgl'} [options.backend]
  * @param {boolean} [options.mobile]
+ * @param {Function} [options.updateBuoys]
  */
-export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backend, mobile = false }) {
+export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backend, mobile = false, updateBuoys }) {
   const grid = pondWaveGrid(tier)
   const { width, length } = grid
   const useGpu = Boolean(renderer?.backend?.isWebGPUBackend || backend === 'webgpu')
@@ -448,7 +488,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
   }
   field ||= createWaveFieldCPU(grid)
   const detail = detailMap()
-  const gateUniforms = GATES.map((g) => uniform(new T.Vector3(g.x, -g.s, g.half)))
+  const wake = createPondWake(field)
+  const gateUniforms = GATES.map((g) => uniform(new T.Vector4(g.x - g.half, g.x + g.half, -2, -2)))
   const peaksSource =
     sky?.horizon?.children.find((o) => o.material?.uniforms?.mirrored)?.material.uniforms.mirrored ??
     sky?.horizon?.children.find((o) => o.material?.mirrored)?.material?.mirrored
@@ -465,11 +506,12 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
   const reflection = pondWaterReflectionMode(tier)
   const useSsr = reflection === 'ssr'
   const uniforms = {
-    time: uniform(0),
     field: texture(field.map),
     size: uniform(new T.Vector2(field.cols, field.rows)),
+    fieldScale: uniform(new T.Vector2(grid.dx / field.cols, -grid.ds / field.rows)),
     detail: texture(detail),
     sun: uniform(new T.Vector3()),
+    sunlight: uniform(T.MathUtils.smoothstep(sun.intensity, 0.8, 3.8)),
     gates: gateUniforms,
     ski: uniform(new T.Vector4()),
     peaks: texture(peaksTex),
@@ -516,24 +558,23 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     window.__LOMMEHOPP_WATER__ = { reflection, useSsr, tier, compact: Boolean(mobile) }
   }
 
-  let lastTick = 0,
-    lastX = 0,
-    lastS = 0
+  let lastTick = 0
   let lastRun = null
   let lastSimTime = 0
-  const stride = HZ / 60
   function reset() {
     field.reset()
     mirror?.reset()
     scheduled?.reset()
-    lastTick = lastX = lastS = 0
+    wake.clear()
+    updateBuoys?.(wake.buoys)
+    lastRun = null
     uniforms.calm.value = 1
   }
   function update(r, time) {
-    if (r.tick < lastTick) reset()
+    if (lastRun && r.tick < lastTick) reset()
+    lastTick = r.tick
     lastRun = r
     lastSimTime = time
-    uniforms.time.value = time
     uniforms.calm.value = pondWaterCalm(r)
     uniforms.sun.value.subVectors(sun.position, sun.target.position).normalize()
     uniforms.ski.value.set(
@@ -542,31 +583,14 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       r.phase === 'water' || r.crash ? 1 : 0,
       r.crash ? T.MathUtils.smoothstep((r.tick - r.crashAt) / HZ, 0.1, 0.5) : 0,
     )
-    const tick = Math.floor(r.tick / stride) * stride
-    timePass('sim', () => {
-      if (tick > lastTick) {
-        if (r.entryAt) {
-          const start = Math.max(lastTick, tick - HZ * 0.25)
-          for (let t = start + stride; t <= tick; t += stride) {
-            const fraction = (t - lastTick) / (tick - lastTick)
-            const x = lastX + (r.x - lastX) * fraction
-            const s = lastS + (r.s - lastS) * fraction
-            if (r.crashAt && t >= r.crashAt) {
-              const age = (t - r.crashAt) / HZ
-              if (age < 0.22) field.disturb(x, s, 1.3 + age * 2, 0.12 * Math.exp(-age * 16), 0.71)
-            } else if (t >= r.entryAt && (!r.exitAt || t <= r.exitAt)) {
-              const strength = Math.min(1, r.v / 19) * (0.093 + 0.056 * r.danger)
-              field.disturb(x - 0.28 * Math.sin(r.yaw), s - 0.28, 0.81, strength, 0.42)
-            }
-            field.step()
-          }
-          field.upload()
-        }
-        lastTick = tick
-        lastX = r.x
-        lastS = r.s
-      }
-    })
+    timePass('sim', () => wake.update(r))
+    // Keep the mirror, shadow and underwater offsets on the same buoy pose.
+    if (r.entryAt) updateBuoys?.(wake.buoys)
+    for (let i = 0; i < gateUniforms.length; i++) {
+      const left = wake.buoys[2 * i]
+      const right = wake.buoys[2 * i + 1]
+      gateUniforms[i].value.set(left.x, right.x, left.front, right.front)
+    }
     const w = pondReflectionWeights({ tier, cameraY: camera.position.y, calm: uniforms.calm.value })
     uniforms.ssrWeight.value = useSsr ? w.ssr : 0
     if (mirror) timePass('mirror', () => mirror.update(time, w.planar))

@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { edgeLoad } from './wake.js'
 import {
   Fn,
   If,
@@ -407,8 +408,8 @@ export function createSpray(scene, { mobile, tier, reduced }) {
       const base =
         (0.37 + 0.035 * h.v + entry + 0.35 * r.danger) *
         (0.98 + 0.058 * msin(h.s * 1.78) + 0.024 * mcos(h.s * 3.3))
-      h.left = base * mmax(0.46, 1 + 2.63 * h.roll)
-      h.right = base * mmax(0.46, 1 - 2.63 * h.roll)
+      h.left = base * edgeLoad(h.roll, -1)
+      h.right = base * edgeLoad(h.roll, 1)
       emit(r, h, tick)
     }
     if (last !== r.tick) drawSheet(r, history)

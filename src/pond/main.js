@@ -476,7 +476,16 @@ async function load() {
     $('loading').replaceChildren(retry)
   }
 }
-const pondScenes = ['ready', 'approach', 'water', 'skim', 'shore']
+// Tick-locked inputs for comparing the same water interactions on both backends.
+const wakeScenes = {
+  entry: { tick: 430 },
+  buoy: { tick: 499, start: 465, mask: 4 },
+  carveLeft: { tick: 541, start: 485, mask: 4 },
+  carveRight: { tick: 541, start: 485, mask: 8 },
+  splash: { tick: 637, start: 510, mask: 1 },
+  rings: { tick: 696, start: 510, mask: 1 },
+}
+const pondScenes = ['ready', 'approach', 'water', 'skim', 'shore', ...Object.keys(wakeScenes)]
 function setPondScene(name) {
   if (!pondScenes.includes(name)) throw Error(name)
   if (name === 'ready') {
@@ -487,10 +496,13 @@ function setPondScene(name) {
   inputs = []
   reset('play')
   const goal = { approach: 42, water: ENTRY + 10, skim: ENTRY + 26.5, shore: EXIT - 6 }[name]
-  while (!r.done && r.s < goal && r.tick < MAX_TICKS) {
-    step(r, r.phase === 'snow' ? 1 : 0)
+  const shot = wakeScenes[name]
+  while (!r.done && (shot ? r.tick < shot.tick : r.s < goal) && r.tick < MAX_TICKS) {
+    let mask = r.phase === 'snow' ? 1 : 0
+    if (shot?.mask && r.tick >= shot.start) mask = shot.mask
+    step(r, mask)
     // Rebuild the short particle and wave history for a held screenshot.
-    if (name === 'skim' && r.s > ENTRY - 4 && r.s < goal && r.tick % 12 === 0) {
+    if (r.s > ENTRY - 4 && r.tick % 8 === 0 && (shot ? r.tick < shot.tick : r.s < goal)) {
       view.draw(r, r.tick / HZ, phase)
     }
   }
