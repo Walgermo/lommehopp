@@ -25,6 +25,7 @@ import {
   softPointsFromBackend,
 } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
+import { hideSkyDomeAtmosphere, makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
 import { positionReplay } from './replay-camera.js'
 import { powder } from './powder.js'
@@ -327,7 +328,9 @@ export async function makeView(canvas, history = pisteHistory()) {
   uniforms.quality.value = tier
   const sky = horizon(scene, mobile || tier === 0, uniforms, false, true)
   sky.rotation.y = 1.66
-  sky.children[0].renderOrder = 5
+  // Sky dome stays hidden in the depth-bearing scene (Metal LOM-29). Park
+  // composites the same depthless capture as vannsklie.
+  const atmosphere = makeAtmospherePass()
   uniforms.weather.value.set(cloud, dusk, snow)
   if (!evening) {
     uniforms.daylight.value.set(0.76, 0.52, -0.36).normalize()
@@ -476,6 +479,17 @@ export async function makeView(canvas, history = pisteHistory()) {
     sky.userData.seconds.value = t
     sun.target.position.set(0, height(s), -s)
     sun.position.copy(sun.target.position).addScaledVector(direction, 45)
-    renderer.render(scene, cam)
+    atmosphere.capture(renderer, scene, cam)
+    atmosphere.aimSun(cam, uniforms.solar.value, uniforms.night.value, uniforms.weather.value.x)
+    hideSkyDomeAtmosphere(scene)
+    renderer.setRenderTarget(null)
+    atmosphere.blit(renderer, { clear: true })
+    const prevAutoClear = renderer.autoClear
+    try {
+      renderer.autoClear = false
+      renderer.render(scene, cam)
+    } finally {
+      renderer.autoClear = prevAutoClear
+    }
   }
 }

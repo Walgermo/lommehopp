@@ -304,7 +304,7 @@ function shutterFragment(u) {
         () => {
           // Packed view-Z: 0 = sky. Soft corona only when the sun sits on background.
           const sun = select(u.viewZ.sample(u.sunUV.xy).x.lessThan(0.001), float(1), float(0)).mul(
-            float(1).sub(u.weather.x),
+            float(1).sub(smoothstep(float(0.42), float(0.72), u.weather.x)),
           )
           const xy = tex.sub(u.sunUV.xy).mul(ratio)
           const ghost = tex.sub(0.5).add(u.sunUV.xy.sub(0.5).mul(0.64)).mul(ratio)
@@ -354,8 +354,9 @@ function shutterFragment(u) {
       col.addAssign(vec3(0.002, 0.004, 0.007).mul(float(1).sub(smoothstep(0, 0.3, light))))
       col.mulAssign(mix(vec3(0.964, 1, 1.025), vec3(1.009, 0.998, 0.978), smoothstep(0.15, 0.84, light)))
     })
-    // Hard limb+core LAST — after gain/tonemap/vignette so clear-day wash cannot erase it.
+    // Warm aureole LAST — after gain/tonemap/vignette so clear-day wash cannot erase it.
     // Only on sky: an ungated sticker painted the gondola roof and ignored occlusion.
+    // No dark iris: the surround stays brighter and warmer than the nearby sky.
     If(
       u.night
         .lessThan(0.5)
@@ -365,12 +366,10 @@ function shutterFragment(u) {
         .and(u.viewZ.sample(u.sunUV.xy).x.lessThan(0.001))
         .and(u.viewZ.sample(tex).x.lessThan(0.001)),
       () => {
-        const clear = float(1).sub(u.weather.x)
+        const discClear = float(1).sub(smoothstep(float(0.42), float(0.72), u.weather.x))
         const dSun = length(tex.sub(u.sunUV.xy).mul(vec2(u.aspect, 1)))
-        const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
-        const limb = float(1).sub(smoothstep(float(0.017), float(0.032), dSun)).sub(core)
-        col.assign(mix(col, col.mul(vec3(0.42, 0.46, 0.55)), limb.mul(clear).mul(0.45)))
-        col.assign(mix(col, vec3(1.55, 1.32, 0.86), core.mul(clear)))
+        const glow = exp(dSun.mul(-56)).mul(discClear)
+        col.addAssign(vec3(0.34, 0.22, 0.08).mul(glow))
       },
     )
     return vec4(col, 1)
@@ -529,7 +528,7 @@ export function makeLens(renderer, mobile, terrain) {
     // sunUV.z = visibility flag. QuadMesh default UVs have y=0 at the TOP of the
     // film (flipY=false) — NDC y=+1 (top) maps to uv.y≈0. Forcing uv.y=0.8 put the
     // hard disc on downhill snow (Mac 2178089).
-    if (sky.night.value > 0.5) {
+    if (sky.night.value > 0.5 || sky.weather.value.x > 0.72) {
       u.sunUV.value.set(0.5, 0.18, 0)
       return
     }
