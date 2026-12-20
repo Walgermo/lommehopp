@@ -82,6 +82,9 @@ prop('sled', 7, 30)
 row(0, 41, 'chair', 'table', 'chair')
 row(11, 49, 'crate', 'tower', 'barrel')
 prop('sign', -11, 53)
+// Bridge the gap to the market so the outdoor line can sustain a
+// combo like the glass and furniture in the other two lanes.
+row(-11, 66, 'crate', 'tower', 'crate')
 ramp(11, 69)
 house(0, 77, 'lodge', 'FJELLSTUA')
 house(11, 77, 'cafe', 'KAFÉ SOL')
