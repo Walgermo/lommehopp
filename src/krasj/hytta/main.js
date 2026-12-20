@@ -104,6 +104,7 @@ function play(inputs, highlight) {
 const customLoad = new URLSearchParams(location.search).has('debris')
 const testKey = () => (customLoad ? null : benchmarkKey(canvas, reduced))
 function showBest() {
+  ui.resolution(canvas)
   const key = testKey()
   ui.benchmarkBest(key ? benchmarkBest(key) : 0)
 }

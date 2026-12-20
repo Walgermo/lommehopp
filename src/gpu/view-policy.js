@@ -63,35 +63,54 @@ export function rushTierIndex({ requested, stored, mobile, cores }) {
   return index >= 0 ? index : mobile || cores <= 4 ? 0 : 1
 }
 
+// Base the budget on the drawing surface in physical pixels. A 4K Ultra view
+// should look the same at 1920×1080 @2x and 3840×2160 @1x. Ease up from the
+// laptop budgets as the window grows, even when browser chrome takes a row.
+const UHD = 3840 * 2160
+const MAX_NATIVE = 6016 * 3384
+const LAPTOP = 6000000
+export const nativeRequested = new URLSearchParams(globalThis.location?.search).get('opplosning') === 'native'
+
 export function pixelRatio({ dpr, width, height, ratioCap, ceiling, scale = 1 }) {
-  return Math.min(dpr, ratioCap, Math.sqrt(ceiling / (width * height))) * scale
+  return (
+    Math.min(dpr, ratioCap, Math.sqrt(ceiling / (width * height)), 8192 / Math.max(width, height)) * scale
+  )
 }
 
-export function alpinePixelRatio({ dpr, width, height, tier, mobile, scale = 1 }) {
-  return pixelRatio({
-    dpr,
-    width,
-    height,
-    ratioCap: ALPINE_PIXEL.ratio(tier, mobile),
-    ceiling: ALPINE_PIXEL.ceiling(tier, mobile),
-    scale,
-  })
+function displayRatio(
+  { dpr, width, height, tier, mobile, webgpu, split, native = nativeRequested, scale },
+  ratioCap,
+  ceiling,
+) {
+  if (!mobile && !split && tier > 0) {
+    if (native && tier === 2) {
+      // Explicit full-resolution capture. Keep safety guards even at high
+      // browser zoom and on a desktop spanning multiple displays.
+      return pixelRatio({ dpr, width, height, ratioCap: dpr, ceiling: MAX_NATIVE })
+    }
+    const pixels = width * height * dpr * dpr
+    const blend = Math.min(1, Math.max(0, (pixels - LAPTOP) / (UHD - LAPTOP)))
+    const limit = tier === 2 ? (webgpu ? UHD : 5600000) : webgpu ? 5760000 : 4200000
+    ceiling += blend * Math.max(0, limit - ceiling)
+  }
+  return pixelRatio({ dpr, width, height, ratioCap, ceiling, scale })
 }
 
-export function compactPixelRatio({ dpr, width, height, tier, mobile }) {
-  return pixelRatio({
-    dpr,
-    width,
-    height,
-    ratioCap: COMPACT_PIXEL.ratio(tier),
-    ceiling: COMPACT_PIXEL.ceiling(mobile),
-  })
+export function alpinePixelRatio(options) {
+  const { tier, mobile } = options
+  return displayRatio(options, ALPINE_PIXEL.ratio(tier, mobile), ALPINE_PIXEL.ceiling(tier, mobile))
+}
+
+export function compactPixelRatio(options) {
+  const { tier, mobile, metal } = options
+  return displayRatio(options, COMPACT_PIXEL.ratio(tier), metal ? LAPTOP : COMPACT_PIXEL.ceiling(mobile))
 }
 
 // Resize a compact scene atomically. Setting DPR then size separately
 // allocates an intermediate canvas at the old aspect during rotation.
 // Track DPR even when a browser moves between displays without a resize.
 export function compactViewport(renderer, camera, { tier, mobile, metal = false, budget = null }) {
+  const webgpu = renderer.backend?.isWebGPUBackend
   let density, previousBudget
   const viewport = {
     width: 0,
@@ -107,9 +126,7 @@ export function compactViewport(renderer, camera, { tier, mobile, metal = false,
         return
       const ratio = budget
         ? budget.ratio(width, height, dpr)
-        : metal
-          ? pixelRatio({ dpr, width, height, ratioCap: 2, ceiling: 6000000 })
-          : compactPixelRatio({ dpr, width, height, tier, mobile })
+        : compactPixelRatio({ dpr, width, height, tier, mobile, metal, webgpu })
       renderer.setDrawingBufferSize(width, height, ratio)
       camera.aspect = width / height
       viewport.width = width

@@ -1,4 +1,4 @@
-import { focusDetail } from './gpu/focus-detail.js'
+import { displayDetail, focusDetail } from './gpu/focus-detail.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -295,7 +295,7 @@ function shutterFragment(u, freeride) {
 
     // Preserve the toy's painted edges without amplifying motion trails.
     If(u.quality.greaterThan(1.5).and(coc.lessThan(0.47)).and(pixels.lessThan(0.46)), () => {
-      col.assign(col.add(focusDetail(u.frame, tex, scene, u.resolution, 0.18)).max(0))
+      col.assign(col.add(focusDetail(u.frame, tex, scene, u.resolution, u.detail)).max(0))
     })
     If(pixels.greaterThan(0.46).or(coc.greaterThan(0.47)), () => {
       const count = select(u.quality.greaterThan(1.5), int(14), select(u.aperture.greaterThan(0), int(8), int(4)))
@@ -505,6 +505,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     skyFrame: texture(skyTarget.texture),
     viewZ: texture(viewZPlaceholder),
     resolution: uniform(size),
+    detail: uniform(0.18),
     subject: uniform(new T.Vector2()),
     backProject: uniform(new T.Matrix4()),
     exposure: uniform(0),
@@ -641,6 +642,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     }
     renderer.getDrawingBufferSize(size)
     u.resolution.value.copy(size)
+    u.detail.value = 0.18 * displayDetail(innerWidth, innerHeight, devicePixelRatio, size.x)
     if (target.width !== size.x || target.height !== size.y) {
       u.viewZ.value = viewZPlaceholder
       target.setSize(size.x, size.y)

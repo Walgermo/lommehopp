@@ -67,11 +67,16 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     models,
     course,
     rightWidth,
+    density,
     split = false,
     film = storage.getItem('rush-film') !== 'off'
   function resize() {
+    if (innerWidth <= 0 || innerHeight <= 0) return
+    density = devicePixelRatio
     const pixelRatio = alpinePixelRatio({
-      dpr: split ? 1 : devicePixelRatio,
+      dpr: split ? 1 : density,
+      webgpu: renderer.backend.isWebGPUBackend,
+      split,
       width: innerWidth,
       height: innerHeight,
       tier,
@@ -134,6 +139,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       setFilm(film)
       resize()
     }
+    if (!split && density !== devicePixelRatio) resize()
     // Include bank captures and both halves of a split draw in frame stats.
     if (index === 0) renderer.info.reset()
     const { cam, tagNodes, lastId, lastTime, previous } = views[index]

@@ -1,4 +1,4 @@
-import { focusDetail } from './focus-detail.js'
+import { displayDetail, focusDetail } from './focus-detail.js'
 import * as T from 'three/webgpu'
 import { Fn, If, context, float, positionView, smoothstep, texture, uniform, uv, vec2, vec4 } from 'three/tsl'
 import { miniatureDefocus, miniatureRadius } from './miniature.js'
@@ -19,6 +19,7 @@ export function compactLens(renderer, tier, horizon, optics, focusMargin) {
   const subject = uniform(new T.Vector2())
   const depth = uniform(1)
   const aperture = uniform(0)
+  const detail = uniform(1)
   const focus = new T.Vector3()
   // Horizon materials have custom fragment outputs so they bypass getOutput.
   for (const { material } of horizon.children) {
@@ -61,7 +62,7 @@ export function compactLens(renderer, tier, horizon, optics, focusMargin) {
       // Skip all four detail samples behind the narrow focus band.
       if (coating || tier === 2) {
         If(centre.a.greaterThan(0.89), () => {
-          rgb.assign(rgb.add(focusDetail(colour, st, centre, resolution, coating ? 0.26 : 0.18)).max(0))
+          rgb.assign(rgb.add(focusDetail(colour, st, centre, resolution, detail)).max(0))
         })
       }
       return vec4(coating ? coating.finish(rgb, st) : rgb, 1)
@@ -76,6 +77,7 @@ export function compactLens(renderer, tier, horizon, optics, focusMargin) {
     aperture.value = macro
     renderer.getDrawingBufferSize(resolution.value)
     const { x, y } = resolution.value
+    detail.value = (coating ? 0.26 : 0.18) * displayDetail(innerWidth, innerHeight, devicePixelRatio, x)
     if (x !== frame.width || y !== frame.height) {
       frame.setSize(x, y)
       primeDepthAttachment(renderer, frame)

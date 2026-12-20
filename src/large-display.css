@@ -1,0 +1,41 @@
+/* Keep text and vector controls legible at desktop viewing distance.
+   Scale overlays using logical viewport dimensions, never the WebGL canvas,
+   world-space nameplates or cursor coordinates. Retina already scales CSS. */
+@media (min-width: 2400px) and (min-height: 1300px) and (pointer: fine) {
+  :root {
+    --overlay-zoom: 1.25;
+  }
+  body
+    > :is(
+      #cabin,
+      #hud,
+      #splitHud,
+      #live,
+      #intro,
+      #progress,
+      #setup,
+      #gate,
+      #results,
+      #paused,
+      #film,
+      header,
+      dialog
+    ) {
+    zoom: var(--overlay-zoom);
+  }
+}
+@media (min-width: 3000px) and (min-height: 1600px) {
+  :root {
+    --overlay-zoom: 1.5;
+  }
+}
+@media (min-width: 3700px) and (min-height: 2000px) {
+  :root {
+    --overlay-zoom: 2;
+  }
+}
+@media (min-width: 5000px) and (min-height: 2700px) {
+  :root {
+    --overlay-zoom: 2.5;
+  }
+}
