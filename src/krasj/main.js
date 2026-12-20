@@ -1,6 +1,7 @@
 import { bindPause } from '../pause-menu.js'
 import { t, language } from '../i18n.js'
 import { storage, sessionOnly } from '../storage.js'
+import { rendererPreference } from '../gpu/detect.js'
 import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
 import { photoMode } from '../photo.js'
 import { routeX } from './terrain.js'
@@ -29,6 +30,8 @@ const photo = photoMode(
 const audio = createAudio()
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const silent = ['#fortsett-stille', '#toppliste-stille'].includes(location.hash)
+const params = new URLSearchParams(location.search)
+if (params.has('renderer') || params.has('gpu')) $('hytta').search = '?renderer=' + rendererPreference()
 let muted = silent || storage.getItem('sound') === 'off'
 let music = storage.getItem('music') !== 'off'
 bindPause('krasj', () => muted)
@@ -90,6 +93,7 @@ function sound() {
   if (phase !== 'loading' || muted) audio.mute(muted)
   audio.setMusic(music)
   const quiet = muted && (silent || sessionOnly('sound'))
+  $('hytta').hash = quiet ? 'fortsett-stille' : ''
   for (const a of document.querySelectorAll('a[href^="/#modus"]'))
     a.href = quiet ? '/#modus-stille' : '/#modus'
   hud.update(frame(), phase, muted, music)

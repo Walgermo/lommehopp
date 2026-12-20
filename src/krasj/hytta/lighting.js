@@ -1,0 +1,360 @@
+import * as T from 'three/webgpu'
+import {
+  Fn,
+  attribute,
+  cameraProjectionMatrix,
+  float,
+  mix,
+  modelViewMatrix,
+  positionGeometry,
+  sin,
+  smoothstep,
+  texture3D,
+  uniform,
+  varying,
+  vec3,
+  vec4,
+} from 'three/tsl'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { rng } from '../../alpine.js'
+import { applySolarPenumbra } from '../../gpu/architectural-light.js'
+import { billboardGeometry, particleCenter, softDisc } from '../../gpu/billboards.js'
+import { OBJECTS } from './layout.js'
+import { ground, HZ } from './physics.js'
+
+const bulbHeight = 5.35
+
+// A single repeating 32 KiB volume. Both the bark and the turbulent
+// updraft sample it in object space, so the noise stays continuous in depth.
+function noiseField() {
+  const random = rng(82)
+  const bytes = Uint8Array.from({ length: 32 ** 3 }, () => random() * 256)
+  const map = new T.Data3DTexture(bytes, 32, 32, 32)
+  map.format = T.RedFormat
+  map.minFilter = map.magFilter = T.LinearFilter
+  map.wrapS = map.wrapT = map.wrapR = T.RepeatWrapping
+  map.needsUpdate = true
+  return (p) => texture3D(map, p.div(32)).r.sub(0.5)
+}
+
+// Integrate the fire volume from back to front in one draw. Individual
+// slices depth-test against the wood so gaps glow through the log pile.
+function flames({ scene, mobile, tier }, seconds, noise, gust) {
+  const count = mobile || !tier ? 4 : 8
+  const slices = Array.from({ length: count }, (_, i) =>
+    new T.PlaneGeometry(3.04, 2.05).translate(0, 1.025, 0.74 * ((i + 0.5) / count - 0.5)),
+  )
+  const material = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
+  const { x, y, z } = positionGeometry
+  const rolling = noise(vec3(x.mul(1.8), y.mul(2.2).sub(seconds.mul(2.8)), z.mul(2).add(seconds.mul(0.49))))
+  const drift = rolling.mul(y.add(0.15)).mul(0.66)
+  const wind = x.add(drift).add(gust.mul(y).mul(0.34))
+  const flow = vec3(wind.mul(6.4), y.mul(3.8).sub(seconds.mul(5.7)), z.mul(4).sub(seconds.mul(0.58)))
+  const eddy = noise(flow)
+  const detail = noise(flow.mul(2.4).add(rolling.mul(3.1)))
+  // A central plume flanked by two shorter, independently curling tongues.
+  const core = wind.abs().mul(1.18)
+  const left = wind.add(0.77).abs().mul(1.6).add(0.23)
+  const right = wind.sub(0.72).abs().mul(1.9).add(0.32)
+  const radius = core.min(left).min(right).add(z.abs().mul(0.94))
+  const heat = float(0.94)
+    .sub(y.mul(0.57))
+    .sub(radius)
+    .add(eddy.mul(0.87))
+    .add(detail.mul(0.41))
+    .add(rolling.mul(0.3))
+    .add(gust.mul(0.15))
+  const edge = smoothstep(1.19, 1.51, x.abs())
+    .oneMinus()
+    .mul(smoothstep(1.73, 2.04, y).oneMinus())
+  const gold = mix(vec3(0.84, 0.019, 0.001), vec3(3.05, 0.34, 0.011), smoothstep(-0.05, 0.19, heat))
+  material.colorNode = mix(gold, vec3(5.6, 1.95, 0.19), smoothstep(0.17, 0.47, heat))
+  material.opacityNode = edge.mul(smoothstep(-0.13, 0.1, heat)).mul(3.8 / count)
+  const mesh = new T.Mesh(mergeGeometries(slices), material)
+  mesh.name = 'Hytta · peisild'
+  mesh.position.set(0, 0.37, -49.32)
+  scene.add(mesh)
+}
+
+function firewood(scene, noise, flicker) {
+  const parts = []
+  const random = rng(317)
+  function log(length, radius, x, y, z, lean, yaw) {
+    const g = new T.CylinderGeometry(radius, radius, length, 13, 14)
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getY(i)
+      const angle = Math.atan2(p.getX(i), p.getZ(i))
+      const r = 0.97 + 0.09 * Math.cos(angle * 5 + u) + Math.sin(11 * angle + u * 19) * 0.04
+      p.setXYZ(i, p.getX(i) * r, u, p.getZ(i) * r + 0.017 * Math.sin(6 * u))
+    }
+    g.rotateZ(lean - Math.PI / 2)
+      .rotateY(yaw)
+      .translate(x, y, z)
+    parts.push(g)
+  }
+  log(2.41, 0.13, 0, 0.48, -0.17, -0.05, -0.03)
+  log(2.57, 0.114, 0, 0.48, 0.22, 0.02, 0.04)
+  log(1.86, 0.135, -0.26, 0.63, -0.03, 0.095, 0.1)
+  log(1.35, 0.088, 0.43, 0.68, 0.12, -0.24, -0.04)
+  for (let i = 0; i < 80; i++) {
+    const coal = new T.IcosahedronGeometry(0.04 + random() * 0.06)
+    coal.scale(1.5, 0.6, 0.84).rotateY(random() * 3.14)
+    coal.translate(2.55 * (random() - 0.5), 0.349, 0.59 * (random() - 0.23))
+    parts.push(coal)
+  }
+  const geometry = mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))
+  const p = positionGeometry
+  const grain = noise(p.mul(vec3(6, 40, 29)))
+  const crust = noise(p.mul(vec3(13, 18, 21)).add(grain.mul(0.8)))
+  const cracks = smoothstep(0.003, 0.051, crust.abs()).oneMinus()
+  const burning = noise(p.mul(4)).add(grain.mul(0.29)).sub(p.y.mul(0.94)).add(0.62)
+  const material = new T.MeshStandardNodeMaterial({ roughness: 0.92, flatShading: true })
+  material.colorNode = mix(vec3(0.009, 0.005, 0.004), vec3(0.18, 0.14, 0.12), smoothstep(0.1, 0.48, grain))
+  material.emissiveNode = vec3(1.34, 0.12, 0.009)
+    .mul(smoothstep(0.01, 0.4, burning))
+    .mul(cracks.add(smoothstep(0.14, 0.48, crust)))
+    .mul(flicker)
+  const wood = new T.Mesh(geometry, material)
+  wood.position.z = -49.29
+  wood.name = 'Hytta · brennende ved'
+  scene.add(wood)
+}
+
+// One additive batch for hot coals, drifting sparks and halos. The last
+// component of shape is the rise rate. All particles are clock driven.
+function embers(scene, seconds, flicker) {
+  const random = rng(429)
+  const centers = [],
+    shapes = [],
+    colors = []
+  function glow(x, y, s, w, h, r, g, b, rate = 0) {
+    centers.push(x, y, -s)
+    shapes.push(w, h, rate)
+    colors.push(r, g, b)
+  }
+  glow(0, 1.16, 48.52, 5.6, 4.6, 0.19, 0.044, 0.003)
+  glow(0, bulbHeight - 0.08, 23.78, 3.3, 2.8, 0.47, 0.17, 0.035)
+  for (const side of [-1, 1]) {
+    glow(side * 8.5, 3.6, 17.18, 5.6, 6.4, 0.21, 0.07, 0.009)
+  }
+  for (let i = 0; i < 46; i++) {
+    const x = (random() - 0.5) * 2.5
+    glow(
+      x,
+      0.35 + random() * 0.07,
+      48.85 + random() * 0.44,
+      0.09 + random() * 0.18,
+      0.07 + random() * 0.1,
+      1.2,
+      0.02 + random() * 0.13,
+      0.005,
+    )
+    if (i < 28) glow(x, 0.51, 48.71 + random() * 0.45, 0.037, 0.095, 4.8, 1.23, 0.09, 0.52 + random() * 0.75)
+  }
+  const data = (values) => new T.InstancedBufferAttribute(new Float32Array(values), 3)
+  const geometry = billboardGeometry({
+    particleCenter: data(centers),
+    shape: data(shapes),
+    tint: data(colors),
+  })
+  const shape = attribute('shape', 'vec3')
+  const radiance = varying(vec3(), 'emberRadiance')
+  const material = new T.NodeMaterial()
+  material.transparent = true
+  material.blending = T.AdditiveBlending
+  material.depthWrite = false
+  material.vertexNode = Fn(() => {
+    const age = seconds.mul(shape.z).add(particleCenter.x.mul(11)).fract().mul(shape.z.sign())
+    const drift = sin(seconds.mul(6).add(particleCenter.x.mul(17)))
+      .mul(age)
+      .mul(0.18)
+    const rise = vec3(drift, age.mul(2.1), age.mul(0.28))
+    const view = modelViewMatrix.mul(vec4(particleCenter.add(rise), 1))
+    const fade = smoothstep(0.4, 1.85, view.z.negate()).mul(smoothstep(0.5, 1, age).oneMinus())
+    const glow = mix(float(1), flicker, smoothstep(40, 45, particleCenter.z.negate()))
+    radiance.assign(attribute('tint', 'vec3').mul(fade).mul(glow))
+    return cameraProjectionMatrix.mul(view.add(vec4(positionGeometry.xy.mul(shape.xy), 0, 0)))
+  })()
+  material.fragmentNode = vec4(radiance, softDisc().pow(2))
+  const mesh = new T.Mesh(geometry, material)
+  mesh.name = 'Hytta · glør og lampeskinn'
+  mesh.frustumCulled = false
+  mesh.renderOrder = 1
+  scene.add(mesh)
+}
+
+// On a direct hit, a brief puff of air lifts char and incandescent flakes
+// out of the grate. Derive every trajectory from impact age for replay.
+function hearthBurst({ scene, reduced, mobile }) {
+  if (reduced) return () => 0
+  const random = rng(103)
+  const flakes = Array.from({ length: mobile ? 42 : 80 }, () => ({
+    x: random() * 2 - 1,
+    y: random() * 0.35 + 0.38,
+    vx: random() * 4.8 - 2.4,
+    vy: 1.7 + random() * 5.8,
+    vz: 1.4 + random() * 2.8,
+    delay: random() * 0.17,
+    size: 0.006 + random() * 0.012,
+  }))
+  const batch = new T.InstancedMesh(new T.IcosahedronGeometry(), new T.MeshBasicMaterial(), flakes.length)
+  batch.name = 'Hytta · aske'
+  batch.frustumCulled = false
+  batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  const pose = new T.Object3D()
+  const spark = new T.Color(6, 1.52, 0.13),
+    ash = new T.Color(0.31, 0.21, 0.16)
+  for (let i = 0; i < flakes.length; i++) batch.setColorAt(i, i % 3 ? spark : ash)
+  scene.add(batch)
+  return (r) => {
+    const age = (r.tick - r.finishAt) / HZ
+    const proximity = 1 - T.MathUtils.smoothstep(Math.abs(r.x), 1.3, 2.5)
+    batch.visible = !!r.finishAt && age < 1.52 && proximity > 0
+    if (!batch.visible) return 0
+    for (let i = 0; i < flakes.length; i++) {
+      const f = flakes[i]
+      const t = Math.max(0, age - f.delay)
+      const drift = (1 - Math.exp(-1.4 * t)) / 1.4
+      const y = f.y + t * (f.vy - 5.1 * t)
+      const k = y > 0 && t > 0 ? proximity * f.size * (1 - T.MathUtils.smoothstep(t, 0.5, 1.32)) : 0
+      pose.position.set(f.x + drift * f.vx, y, -48.83 + drift * f.vz)
+      pose.rotation.set(9 * t + i, 5 * t, 6 * t)
+      pose.scale.set(k, k * 1.6, k * 0.27)
+      pose.updateMatrix()
+      batch.setMatrixAt(i, pose.matrix)
+    }
+    batch.instanceMatrix.needsUpdate = true
+    return proximity * Math.min(1, age * 10) * Math.exp(-3.7 * age)
+  }
+}
+
+// Keep the shadow map aligned to whole texels in the light's view as the
+// skier moves. This preserves the edges of tableware and small flying parts.
+function keyLight({ scene, mobile, tier }) {
+  const sun = new T.DirectionalLight()
+  sun.castShadow = true
+  const size = mobile || !tier ? 1024 : 2048
+  const span = 18
+  const texel = (2 * span) / size
+  sun.shadow.mapSize.setScalar(size)
+  Object.assign(sun.shadow.camera, { left: -span, right: span, bottom: -span, top: span, near: 1, far: 72 })
+  sun.shadow.camera.updateProjectionMatrix()
+  sun.shadow.normalBias = texel * 0.85
+  sun.shadow.bias = -0.0001
+  applySolarPenumbra(sun, { tier, occluderDistance: 3.4 })
+  const direction = new T.Vector3(-1, 0.86, -0.5).normalize()
+  const right = new T.Vector3().crossVectors(sun.up, direction).normalize()
+  const up = new T.Vector3().crossVectors(direction, right)
+  const target = sun.target.position
+  function snap(axis) {
+    const d = target.dot(axis)
+    target.addScaledVector(axis, Math.round(d / texel) * texel - d)
+  }
+  const hemi = new T.HemisphereLight()
+  scene.add(sun, sun.target, hemi)
+  const dusk = new T.Color(0xffd9cb),
+    amber = new T.Color(0xffd49b)
+  const sky = new T.Color(0x96baff),
+    ceiling = new T.Color(0xd3e3ff)
+  const snow = new T.Color(0xb3caff),
+    timber = new T.Color(0xffb279)
+  return (r) => {
+    target.set(r.x * 0.32, 2, -Math.min(38, r.s + 7))
+    snap(right)
+    snap(up)
+    sun.position.copy(target).addScaledVector(direction, 36)
+    const inside = T.MathUtils.smoothstep(r.s, 13, 23)
+    sun.color.lerpColors(dusk, amber, inside)
+    sun.intensity = 1.54 + 1.18 * inside
+    hemi.color.lerpColors(sky, ceiling, inside)
+    hemi.groundColor.lerpColors(snow, timber, inside)
+    hemi.intensity = 1.8 - 0.83 * inside
+  }
+}
+
+// The diffuse contact patch hugs the curved lip even when the ski turns.
+function skiContact({ scene, rider }) {
+  const material = new T.MeshBasicNodeMaterial({ color: 0x170f21, transparent: true, depthWrite: false })
+  const opacity = uniform(0)
+  material.opacityNode = softDisc().mul(opacity)
+  const mesh = new T.Mesh(new T.PlaneGeometry(0.96, 3.06, 1, 10).rotateX(-Math.PI / 2), material)
+  mesh.name = 'Hytta · skiskygge'
+  const positions = mesh.geometry.attributes.position.setUsage(T.DynamicDrawUsage)
+  // When the toy tumbles, project two separate contact patches onto the
+  // floor. The binding and torso no longer share the same centre or yaw.
+  const torsoOpacity = uniform(0)
+  const shade = new T.MeshBasicNodeMaterial({ color: 0x100717, transparent: true, depthWrite: false })
+  shade.opacityNode = softDisc().mul(torsoOpacity)
+  const body = new T.Mesh(new T.PlaneGeometry(1.14, 2.66).rotateX(-Math.PI / 2), shade)
+  body.name = 'Hytta · kroppsskygge'
+  const axis = new T.Vector3()
+  const binding = new T.Vector3()
+  let flat = true
+  scene.add(mesh, body)
+  return (r) => {
+    const y = ground(r.s, r.x)
+    const onFloor = rider && r.s >= 18
+    if (onFloor) {
+      binding.copy(rider.children[0].position).applyQuaternion(rider.quaternion).add(rider.position)
+      axis.set(0, 1, 0).applyQuaternion(rider.quaternion)
+      body.position.set(rider.position.x, 0.016, rider.position.z)
+      body.rotation.y = Math.atan2(axis.x, axis.z)
+      torsoOpacity.value = 0.81 * (1 - T.MathUtils.smoothstep(rider.position.y, 0.13, 0.87))
+    }
+    body.visible = !!onFloor && torsoOpacity.value > 0.012
+    const contact = Math.max(0, (onFloor ? binding.y : r.y) - y)
+    const lip = T.MathUtils.smoothstep(r.s, 13.3, 14)
+    const floor = T.MathUtils.smoothstep(r.s, 18, 18.8)
+    opacity.value = (0.48 * (1 - lip + floor)) / (1 + 3 * contact)
+    mesh.visible = opacity.value > 0.012
+    if (!mesh.visible) return
+    mesh.position.set(onFloor ? binding.x : r.x, y + 0.018, onFloor ? binding.z : -r.s)
+    if (onFloor) axis.set(0, 0, 1).applyQuaternion(rider.quaternion)
+    mesh.rotation.y = onFloor ? Math.atan2(axis.x, axis.z) : -r.yaw
+    if (r.s >= 14 && flat) return
+    flat = r.s >= 14
+    const sinYaw = Math.sin(mesh.rotation.y),
+      cosYaw = Math.cos(mesh.rotation.y)
+    for (let i = 0; i < positions.count; i++) {
+      const s = r.s + positions.getX(i) * sinYaw - positions.getZ(i) * cosYaw
+      const x = r.x + positions.getX(i) * cosYaw + positions.getZ(i) * sinYaw
+      positions.setY(i, r.s < 14 ? ground(s, x) - y : 0)
+    }
+    positions.needsUpdate = true
+  }
+}
+
+export function lighting(ctx) {
+  const { scene, reduced } = ctx
+  const key = keyLight(ctx)
+  const contact = skiContact(ctx)
+  const seconds = uniform(0)
+  const flicker = uniform(1),
+    gust = uniform(0)
+  const noise = noiseField()
+  const burst = hearthBurst(ctx)
+  flames(ctx, seconds, noise, gust)
+  firewood(scene, noise, flicker)
+  embers(scene, seconds, flicker)
+  const pendant = new T.PointLight(0xffbd76, 43, 10)
+  pendant.position.set(0, bulbHeight - 0.17, -24)
+  const chandelier = OBJECTS.find((o) => o.kind === 'chandelier')
+  const candles = new T.PointLight(0xffbf70, 26, 10)
+  candles.position.set(chandelier.x, chandelier.y + 0.48, -chandelier.s)
+  const fire = new T.PointLight(0xff8429, 17, 8)
+  fire.position.set(0, 1.28, -48.16)
+  scene.add(pendant, candles, fire)
+  return (r, time) => {
+    key(r)
+    contact(r)
+    candles.intensity = r.broken[chandelier.id] ? 0 : 26
+    seconds.value = reduced ? time * 0.3 : time
+    gust.value = burst(r)
+    const pulse = Math.sin(time * 7.7) + 0.62 * Math.sin(time * 13.1) + 0.4 * Math.sin(time * 23.9)
+    flicker.value = reduced ? 1 : 1 + 0.12 * pulse + 0.7 * gust.value
+    fire.position.x = reduced ? 0 : 0.15 * Math.sin(time * 3.4) + 0.08 * Math.sin(time * 7.1)
+    fire.position.y = 1.08 + 0.5 * (flicker.value - 1)
+    fire.intensity = 17 * flicker.value
+  }
+}

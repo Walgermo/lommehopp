@@ -408,6 +408,16 @@ function fir(far, mobile = false, jump = false) {
   g.computeVertexNormals()
   return g
 }
+// Static scenes can share the snowy shoots without the course wind,
+// sightline shader or the streamed forest's rock and terrain materials.
+export function spruceCrown(mobile) {
+  const map = branches(mobile)
+  return {
+    geometry: fir(false, mobile),
+    map,
+    normalMap: mobile ? null : reliefAtlas,
+  }
+}
 function rock(mobile) {
   let g = new T.IcosahedronGeometry(1, mobile ? 4 : 5)
   const a = g.attributes.position
