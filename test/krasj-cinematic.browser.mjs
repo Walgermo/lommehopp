@@ -28,6 +28,12 @@ test('Café chain follows the live frame above the touch controls', async (t) =>
           const game = window.__GAME__
           game.setPaused(true)
           game.setScene('interior')
+          const cafe = game.camera
+          game.setScene('pier')
+          const pier = game.camera
+          game.setScene('interior')
+          if (pier.fov < 70 || cafe.fov < 66) throw Error('Chain did not widen the camera')
+          if (game.camera.fov !== cafe.fov) throw Error('Camera changed after seek')
           await document.fonts.ready
           const num = id => Number(document.getElementById(id).textContent.replace(/\D/g, ''))
           const rect = id => document.getElementById(id).getBoundingClientRect()

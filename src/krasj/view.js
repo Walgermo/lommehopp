@@ -21,6 +21,7 @@ import { props } from './props.js'
 import { gulls } from './gulls.js'
 import { mist } from './mist.js'
 import { illumination } from './illumination.js'
+import { impactField, recentImpacts } from './impact-field.js'
 import { sweep } from './cinematic.js'
 import { impacts } from './impacts.js'
 
@@ -234,6 +235,27 @@ function direction(x, s, preview) {
   return lerp(tangent, (centre - x) / 46, preview * (1 - ease(abs(x - mid), 4, 11)))
 }
 
+const chain = impactField()
+
+function revealChain(cam, target, r, room, canopy, portrait) {
+  const { weight, x, s } = recentImpacts(r, HZ, chain)
+  // Leave a single contact to the close sweep. The skier can still steer,
+  // so keep the lens behind the ski and the next turn in the upper frame.
+  const open = ease(weight, 1, 3.3)
+  if (!open) return
+  const outside = 1 - max(room, canopy)
+  const eye = cam.position
+  const reach = open * outside
+  const side = clamp(x - r.x, -4, 4)
+  const back = clamp(r.s - s, -2, 6)
+  eye.x += reach * (0.9 * (eye.x - r.x) - 0.45 * side)
+  eye.z += open * (1.1 + outside * (2.2 + portrait))
+  eye.y = max(groundHeight(-eye.z, eye.x) + 1.35, eye.y + open * (0.4 + outside * 3.4))
+  target.x += open * side * (0.28 - 0.12 * portrait)
+  target.z += open * back * 0.32
+  cam.fov += open * (13 + room * 4)
+}
+
 function position(cam, target, r, time, phase, angle, reduced, photo, cinematic, lift) {
   const { s, x, vx } = r
   const portrait = 1 - ease(cam.aspect, 0.55, 1.3)
@@ -312,6 +334,7 @@ function position(cam, target, r, time, phase, angle, reduced, photo, cinematic,
     target.set(aimX, base + 1.16 + jump * 0.75 + 0.59 * dip, -s - ahead)
     cam.fov =
       (close ? 58 : high ? 62 : 66) + portrait * 12 + wide * (1.5 + portrait * 7.5) + boost * 6 - impact * 2 - arc * 7
+    if (cinematic && follow && !reduced) revealChain(cam, target, r, room, canopy, portrait)
   }
   cam.lookAt(target)
   if (!photo && !launch) cam.rotateX(-lift)
