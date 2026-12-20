@@ -4,6 +4,7 @@ import {
   float,
   vec2,
   vec3,
+  diffuseColor,
   positionLocal,
   texture,
   uniform,
@@ -27,6 +28,7 @@ import {
   If,
 } from 'three/tsl'
 import { createGameRenderer } from '../gpu/renderer.js'
+import { courseLighting } from '../gi/course-light.js'
 import { compactPixelRatio, compactTierIndex, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { hideSkyDomeAtmosphere, makeAtmospherePass } from '../gpu/atmosphere-pass.js'
@@ -42,7 +44,8 @@ import { makeSky } from '../sky.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { storage } from '../storage.js'
-import { floodlights } from './lighting.js'
+import { floodlights, gates, gateOffset, timingLights } from './lighting.js'
+import { stands } from './crowd.js'
 import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
 import { valueNoise, fb3 } from '../gpu/noise.js'
 import { height, slope, lips, length, HZ } from './physics.js'
@@ -199,7 +202,7 @@ function pisteMaterial(packed, skier, landings) {
   return mat
 }
 
-export function piste(scene, history) {
+export function piste(scene, history, effects) {
   const xs = [
     -145, -100, -70, -53, -42, -33, -26, -20, -16, -13, -11, -10, -9, -8, -7, -6, -5, -4, -3.5, -3, -2.75, -2,
     0, 2, 2.75, 3, 3.5, 4, 5, 6, 7, 10, 16, 26, 42, 70, 100, 145,
@@ -227,6 +230,9 @@ export function piste(scene, history) {
   const track = uniform(new T.Vector2())
   const landings = lips.map(() => uniform(new T.Vector3()))
   const mat = pisteMaterial(texture(packed), track, landings)
+  // Scale by the finished albedo so the paint and packed grooves stay
+  // readable even inside a pool of amber light.
+  effects?.apply(mat, 0.58, diffuseColor.rgb)
   const mesh = new T.Mesh(g, mat)
   mesh.receiveShadow = true
   scene.add(mesh)
@@ -264,7 +270,7 @@ function flagMap() {
   return map
 }
 
-function park(scene, mobile, evening, boughs) {
+function park(scene, mobile, evening, boughs, tier, reduced) {
   const random = rng(116)
   const flow = windDirection(PARK_WIND)
   const { fir, leaves, depth, trunk, distantTrunk, wood, time } = forestKit(mobile, {}, undefined, PARK_WIND)
@@ -272,7 +278,7 @@ function park(scene, mobile, evening, boughs) {
     far = fir(false, true)
   const box = new T.BoxGeometry(),
     post = new T.CylinderGeometry(0.5, 0.5, 1, 10)
-  const paint = new T.MeshPhongMaterial({ specular: 0x252525, shininess: 36 })
+  const paint = new T.MeshPhongNodeMaterial({ specular: 0x252525, shininess: 36 })
   const temp = new T.Object3D(),
     groups = new Map()
   function add(g, color, x, y, s, w, h, d, rx = 0, ry = 0) {
@@ -302,8 +308,8 @@ function park(scene, mobile, evening, boughs) {
   }
   const cloth = [],
     map = flagMap()
-  for (const s of [-2.35, ...lips, length]) {
-    const x = -2.36,
+  for (const s of gates) {
+    const x = -gateOffset,
       y = height(s)
     add(post, navy, x, y + 1.67, s, 0.062, 3.6, 0.062)
     add(post, red, x, y + 0.48, s, 0.16, 1.25, 0.16)
@@ -336,7 +342,32 @@ function park(scene, mobile, evening, boughs) {
         a - 0.49,
       )
   }
-  const illuminate = evening && floodlights(scene, snowLevel, add, box, post, mobile)
+  const sources = timingLights(scene, add, post)
+  const illuminate = evening && floodlights(scene, snowLevel, add, box, post, mobile, sources)
+  // Keep the low spindrift beyond the riding line. The side camera sees
+  // a wisp climbing the approach and a deeper veil below each knuckle.
+  const mist = [
+    [-3.3, -1, 8, 1.4, 0.41, true],
+    [-4, length - 4, 14, 2, 0.49, true],
+  ]
+  for (const [i, s] of lips.entries()) {
+    mist.push([-3.2, s - 6, 10, 1.45, 0.48, true], [-3.3, s + 2, 8, 2.25, 0.65, true])
+    mist.push([-6, s + 14, 16, 2.6, 0.52, true], [-3.5, stands[i] + 9, 12, 1.2, 0.39, true])
+  }
+  const crossing = lips[1] + 12
+  const effects = courseLighting(scene, {
+    sources,
+    mist,
+    height: snowLevel,
+    reduced,
+    mobile,
+    tier,
+    evening,
+    tint: 0xffc57b,
+    strength: evening ? 0.7 : 0.5,
+    birds: { x: -14, s: crossing, y: height(crossing) + 6, spread: 6, count: 5 },
+  })
+  effects.apply(paint, 0.48, diffuseColor.rgb)
   for (const { g, items } of groups.values()) {
     const trees = g === close || g === far
     const mesh = new T.InstancedMesh(
@@ -352,11 +383,12 @@ function park(scene, mobile, evening, boughs) {
     mesh.castShadow = mesh.receiveShadow = g !== far && g !== distantTrunk
     scene.add(mesh)
   }
-  return (t, s) => {
+  function wave(t, s) {
     if (illuminate) illuminate(s)
     time.value = t
     for (const update of cloth) update(t)
   }
+  return { wave, effects }
 }
 
 // Swing both halves of each arm about the same shoulder anchor in the
@@ -365,7 +397,14 @@ function gestures({ parts, joints }) {
   const swing = new T.Quaternion(),
     rotation = new T.Euler(),
     anchor = new T.Vector3()
-  return (air, tuck, fall, time) => {
+  return (air, tuck, fall, time, r, still) => {
+    // The hands trail the pop, then follow the knees into compression.
+    // Use the simulated touchdown time so a backwards seek repeats it.
+    const landing = r.landings.at(-1)
+    const age = time - (landing?.time ?? 0)
+    const rebound =
+      !air && landing && age < 1 ? landingLoad(landing) * sin(age * 18) * Math.exp(-6.4 * age) * 0.66 : 0
+    const flick = r.pop && r.flight < 0.38 ? 0.32 * sin((Math.PI * r.flight) / 0.38) : 0
     for (const side of ['L', 'R']) {
       const dir = side === 'L' ? -1 : 1
       const reach = air * (0.96 - 0.68 * tuck) + fall * 1.25
@@ -380,6 +419,18 @@ function gestures({ parts, joints }) {
         part.position.sub(anchor).applyQuaternion(swing).add(anchor)
         part.quaternion.premultiply(swing)
       }
+      if (still) continue
+      const curl = rebound + flick + air * (0.38 * tuck + dir * 0.19 * r.spinRate)
+      if (!curl) continue
+      const upper = parts['arm' + side]
+      const hand = parts['forearm' + side]
+      anchor
+        .copy(joints['elbow' + side].position)
+        .applyQuaternion(upper.quaternion)
+        .add(upper.position)
+      swing.setFromEuler(rotation.set(curl, 0, 0))
+      hand.position.sub(anchor).applyQuaternion(swing).add(anchor)
+      hand.quaternion.premultiply(swing)
     }
   }
 }
@@ -456,9 +507,12 @@ export async function makeView(canvas, history = pisteHistory()) {
   balanceSunSky({ sun, hemi }, { evening })
   scene.add(sun, sun.target, hemi)
   const direction = uniforms.daylight.value
-  const track = piste(scene, history)
   const boughs = []
-  const wave = park(scene, mobile || tier === 0, evening, boughs)
+  const { wave, effects } = park(scene, mobile || tier === 0, evening, boughs, tier, reduced)
+  const track = piste(scene, history, effects)
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) effects.dispose()
+  })
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
   const spray = powder(scene, mobile || tier === 0, evening, boughs)
   const rider = createJumper(uniforms, { obstacles: [] })
@@ -491,6 +545,7 @@ export async function makeView(canvas, history = pisteHistory()) {
       rider.setType(model, outfit)
       twinTips(rider.parts.ski)
       rider.setColor(color)
+      effects.rider(rider.root)
       outfitChanged = false
     }
     if (width !== innerWidth || heightPx !== innerHeight) {
@@ -521,7 +576,7 @@ export async function makeView(canvas, history = pisteHistory()) {
     const preload = !air && toLip > 0 ? ease(toLip, 0, 2.2) * (1 - ease(toLip, 4, 10)) : 0
     const stroke = min(1, shock + 0.65 * preload)
     rider.pose(soar * 0.24 * sin(yaw), soar * tuck, t, stroke, stroke, stroke, stroke ** 0.75)
-    stretch(soar, tuck, tumble + shock * 0.32, t)
+    stretch(soar, tuck, tumble + shock * 0.32, t, r, reduced.matches)
     pivot.rotation.set(pitch, yaw, 0.67 * tumble * sin(crash * 7), 'XYZ')
     // Centre the somersault at the hips, with exact ski contact at rest.
     const grade = air
@@ -547,6 +602,7 @@ export async function makeView(canvas, history = pisteHistory()) {
     }
     rider.snowContact(r, r.tick / HZ, snowLevel, shock)
     track(r)
+    effects.update(t, s)
     wave(reduced.matches ? 0 : t, s)
     cheer(r, touch, reduced.matches)
     spray(r, canvas.height, reduced.matches ? 0 : t)

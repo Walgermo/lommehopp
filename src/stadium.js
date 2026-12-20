@@ -23,7 +23,7 @@ import { setBakeHemiCut } from './gpu/architectural-light.js'
 
 // A child's snow jump made with an ordinary spade, wood strips, twine
 // and measuring tape. Positions are laid out in the 8 cm model frame.
-export function stadium(scene) {
+export function stadium(scene, lighting) {
   const flags = [],
     pieces = [],
     occluders = [],
@@ -232,6 +232,7 @@ export function stadium(scene) {
     })
     applyIrradiance(kit, field, { strength: 0.2 })
   }
+  lighting?.apply(kit, 0.63, vertexColor().rgb)
   const mesh = new T.Mesh(mergeGeometries(pieces), kit)
   mesh.receiveShadow = mesh.castShadow = true
   scene.add(mesh)

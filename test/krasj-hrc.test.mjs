@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { irradiance } from '../tools/reciprocal-hrc.mjs'
+import { irradiance } from '../src/gi/reciprocal-hrc.js'
 import { composeField, panes, xIndex, rowIndex, WIDTH, HEIGHT } from '../src/krasj/light-field.js'
 
 test('Reciprocal transport across a glass partition, a clear gap and a solid wall', () => {

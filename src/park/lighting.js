@@ -1,18 +1,48 @@
 import * as T from 'three/webgpu'
 import { Fn, float, vec4, uv, max, pow, dot } from 'three/tsl'
-import { height, length as courseLength } from './physics.js'
+import { height, lips, length as courseLength } from './physics.js'
 import { SOLAR_ANGULAR_DIAMETER } from '../gpu/architectural-light.js'
+
+export const gates = [-2.35, ...lips, courseLength]
+export const gateOffset = 2.36
+
+// Amber timing eyes at the line. The far lens sits on the flagpole and
+// the near one stays low enough to see a ski clear the lip in profile.
+export function timingLights(scene, add, post) {
+  const sources = []
+  const lenses = new T.InstancedMesh(
+    new T.CylinderGeometry(0.119, 0.119, 0.124, 12),
+    new T.MeshBasicNodeMaterial({ color: 0xffe391 }),
+    gates.length * 2,
+  )
+  const matrix = new T.Matrix4()
+  for (const s of gates) {
+    for (const x of [-gateOffset, gateOffset]) {
+      const y = height(s) + (x < 0 ? 1.18 : 0.19)
+      if (x > 0) add(post, 0xf4271e, x, y - 0.17, s, 0.21, 0.25, 0.21)
+      add(post, 0x082954, x, y - 0.084, s, 0.27, 0.055, 0.27)
+      add(post, 0x082954, x, y + 0.084, s, 0.27, 0.055, 0.27)
+      lenses.setMatrixAt(sources.length, matrix.makeTranslation(x, y, -s))
+      sources.push([x, s, x < 0 ? 0.8 : 0.5, 1.1, y])
+    }
+  }
+  scene.add(lenses)
+  return sources
+}
 
 // Fixed towers, two overlapping pools of live light. Interpolate by distance
 // to the towers so changing which pair is active never pops at the skier.
 const pitch = 14
-export function floodlights(scene, snowLevel, add, box, post, low) {
+export function floodlights(scene, snowLevel, add, box, post, low, sources) {
   const x = -6.2
   const towers = []
   for (let s = -pitch; s <= courseLength + 2 * pitch; s += pitch) {
     const foot = snowLevel(x, s)
     const top = Math.max(foot, height(s)) + 5.25
     towers.push(new T.Vector3(x + 0.16, top, -s))
+    // Bake a broader return from the bank nearest each gate. Its LED
+    // halo and moving spotlight already cover the direct component.
+    if (gates.some((gate) => Math.abs(gate - s) <= pitch / 2)) sources?.push([x + 0.16, s, 0.48, 2.6])
     add(post, 0x586e86, x, (top + foot) / 2, s, 0.126, top - foot + 0.4, 0.126)
     add(post, 0xe63624, x, foot + 0.5, s, 0.26, 1.28, 0.26)
     add(box, 0x20354f, x, top, s, 0.24, 0.75, 1.52)

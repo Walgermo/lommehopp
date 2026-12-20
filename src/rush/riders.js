@@ -227,7 +227,7 @@ function dress(createJumper, sky) {
   let fall, ski, key
   const points = Object.fromEntries(jointNames.map((key) => [key, new T.Vector3()]))
   function wear(look) {
-    if (look === key) return
+    if (look === key) return false
     key = look
     root.position.set(0, 0, 0)
     root.quaternion.identity()
@@ -237,6 +237,7 @@ function dress(createJumper, sky) {
     ski = rig.parts.ski
     fall = bindFall(rig, fallPose(rig), points)
     root.scale.setScalar(scale)
+    return true
   }
   const inverse = new T.Matrix4()
   root.scale.setScalar(scale)
@@ -254,12 +255,12 @@ function dress(createJumper, sky) {
       points[jointNames[i]].fromArray(r.joints, i * 3).multiplyScalar(0.01 / scale)
     fall.draw()
   }
-  function ride(r, time, racers, first, stroke) {
+  function ride(r, time, racers, first, stroke, lean) {
     show(r, first)
     root.position.copy(temp.position)
     root.quaternion.copy(temp.quaternion)
     if (r.finish == null) {
-      rig.pose(r.lean - (r.snowRoll || 0) * 1.75, r.air * 1.6, time, r.shock ?? 0, stroke, stroke, stroke ** 0.75)
+      rig.pose(lean, r.air * 1.6, time, r.shock ?? 0, stroke, stroke, stroke ** 0.75)
       return
     }
     rig.pose()
@@ -342,7 +343,7 @@ function waterPose(r, time, racers, ski) {
   }
 }
 
-function poseRider(r, time, course, near, add, racers, dressed, first) {
+function poseRider(r, time, course, near, add, racers, dressed, first, still) {
   const { x, y, s, lean, air, vx, v, finish } = r
   const wet = finish != null
   if (!wet && r.joints?.length === jointNames.length * 3) {
@@ -365,8 +366,20 @@ function poseRider(r, time, course, near, add, racers, dressed, first) {
       temp.position.set(x, y + sea.height, -s)
     } else temp.position.set(x, y + 0.03 - sink, -s)
   }
-  const stroke = near && s > 0 ? compression(r) : 0
-  if (dressed) return dressed.ride(r, time, racers, first, stroke)
+  let stroke = near && s > 0 ? compression(r) : 0
+  let balance = lean - (r.snowRoll || 0) * 1.75
+  if (near && !still && s > 0 && !wet && !air && !r.skim && !r.fall && !r.grind) {
+    // Counter the slip across the edge without rotating the running ski.
+    // All inputs are present in the replay, including the gate impulse.
+    const slip = atan2(vx, max(3, v)) - (r.yaw ?? 0)
+    balance -= max(-0.18, min(0.18, slip * 2.4))
+    const event = r.event
+    if (event?.kind === 'gate' || event?.kind === 'glade') {
+      const phase = (time - event.time) / 0.34
+      if (phase > 0 && phase < 1) stroke = min(1, stroke + 0.46 * sin(Math.PI * phase) ** 2)
+    }
+  }
+  if (dressed) return dressed.ride(r, time, racers, first, stroke, balance)
   temp.updateMatrix()
   if (first) {
     add('Lacquer', temp.matrix, undefined, stroke)
@@ -376,7 +389,7 @@ function poseRider(r, time, course, near, add, racers, dressed, first) {
   add(near ? 'boots' : 'bootsFar', temp.matrix)
   if (!wet) {
     const shock = min(1, max(0, r.shock ?? 0))
-    pitch.set(-min(air * 1.6, 1) * 0.107 - shock * 0.125, 0, -(lean - (r.snowRoll || 0) * 1.75) * 0.38, 'ZXY')
+    pitch.set(-min(air * 1.6, 1) * 0.107 - shock * 0.125, 0, -balance * 0.38, 'ZXY')
     pose.makeRotationFromEuler(pitch)
     offset.set(0, ankle, 0).applyMatrix4(pose).negate()
     offset.y += ankle
@@ -394,7 +407,7 @@ function poseRider(r, time, course, near, add, racers, dressed, first) {
   add(near ? 'ski' : 'skiFar', temp.matrix, undefined, stroke)
 }
 
-export function createRiders(scene, course, sky) {
+export function createRiders(scene, course, sky, lighting, reduced) {
   sky.toySky.capture()
   raceSky.value = sky.toySky.value
   const root = new T.Group()
@@ -413,6 +426,9 @@ export function createRiders(scene, course, sky) {
       mesh.receiveShadow = true
       mesh.frustumCulled = false
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      // Standard racers carry vertex paint instead of the wardrobe's
+      // colour node. Preserve their shared lacquer and sky reflection.
+      if (material.isMeshStandardNodeMaterial) lighting.apply(material, 0.29)
       root.add(mesh)
     }
     if (color != null) mesh.setColorAt(mesh.count, paint.set(color))
@@ -455,14 +471,16 @@ export function createRiders(scene, course, sky) {
       if (look && !loading) loadWorkshop().catch(() => {}) // fall back to a colored suit
       if (look && factory) {
         dressed = assigned.get(r.id)
-        if (!dressed) {
+        const acquired = !dressed
+        if (acquired) {
           dressed = pool.pop() ?? dress(factory, sky)
           assigned.set(r.id, dressed)
           root.add(dressed.root)
         }
-        dressed.wear(look)
+        const changed = dressed.wear(look)
+        if (acquired || changed) lighting.rider(dressed.root)
       }
-      poseRider(r, time, course, near, add, visible, dressed, first && r === focus)
+      poseRider(r, time, course, near, add, visible, dressed, first && r === focus, reduced.matches)
       if (dressed) {
         const surface = r.s < course.length && course.surface(r.x, r.s)
         dressed.snowContact(r, time, course.height, r.shock, surface === 'snow' || surface === 'powder')

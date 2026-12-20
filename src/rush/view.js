@@ -100,11 +100,11 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     for (const view of views) view.previous = -100
     course = next
     line ??= cableway(scene, course.height, 44, course.length)
-    world = createWorld(scene, course, renderer, tier)
+    world = createWorld(scene, course, renderer, tier, reduced)
     glass.setSky(world.sky)
     water = createWater(scene, course, world.sky.daylight, tier)
     ice = createIce(scene, course)
-    models = createRiders(scene, course, world.sky)
+    models = createRiders(scene, course, world.sky, world.lighting, reduced)
     void warmCompile(renderer, scene, views[0].cam)
   }
   function drawSplit(state) {

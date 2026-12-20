@@ -20,6 +20,7 @@ import { landingStroke } from '../ski-motion.js'
 import { framePondCamera } from './camera.js'
 import { createArena } from './arena.js'
 import { createWater } from './water.js'
+import { pondPoseAt } from './wake.js'
 import { createSpray } from './spray.js'
 
 const { smoothstep: ease } = T.MathUtils
@@ -91,7 +92,7 @@ export async function makeView(canvas) {
   const poolBounce = new T.HemisphereLight(WATER_BOUNCE_COLOR, 0x1a3a42, waterBounceIntensity(sun.intensity))
   scene.add(sun, sun.target, hemi, poolBounce)
 
-  const options = { renderer, camera, sky, sun, mobile, tier, reduced }
+  const options = { renderer, camera, sky, sun, mobile, tier, reduced, evening }
   const rider = createJumper(uniforms, { obstacles: [] })
   rider.root.name = 'pondRider'
   rider.root.traverse((obj) => {
@@ -99,6 +100,7 @@ export async function makeView(canvas) {
   })
   scene.add(rider.root)
   const arena = createArena(scene, options)
+  arena.light.rider(rider.root)
   const spray = createSpray(scene, options)
   const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys })
   // Sky dome stays off warmCompile; depthStencil format is patched at renderer init.
@@ -117,6 +119,7 @@ export async function makeView(canvas) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)
       rider.setColor(color)
+      arena.light.rider(rider.root)
       rider.root.traverse((obj) => {
         if (obj.isMesh) obj.renderOrder = 2
       })
@@ -152,7 +155,24 @@ export async function makeView(canvas) {
     const age = (r.tick - contact) / HZ
     const peak = contact && !r.crash ? (r.exitAt ? 0.48 : 0.7) : 0
     const stroke = landingStroke(peak, age)
-    rider.pose(0, 0, reduced.matches ? 0 : time, 0, stroke, r.exitAt ? stroke : 0, landingStroke(peak, age - 0.025))
+    // Resist the ski's bank with the upper body. Compress under edge load
+    // and reach forward when planing lift falls away. The trail is also
+    // recorded in replay, so wrists can lag a direction change by 50 ms.
+    const brace = reduced.matches ? 0 : r.crashAt ? 1 - ease((r.tick - r.crashAt) / HZ, 0, 0.21) : 1
+    const bank = brace * roll
+    const delay = r.phase === 'water' ? pondPoseAt(r, r.tick - 6) : null
+    const pressure = brace * r.danger * 0.29
+    const bend = Math.abs(bank) * 0.82 + pressure
+    const reach = Math.abs(delay?.roll ?? roll) * brace * 0.72 + pressure
+    rider.pose(
+      -bank * 0.63,
+      0,
+      reduced.matches ? 0 : time,
+      pressure,
+      Math.min(1, stroke + bend),
+      r.exitAt ? stroke : 0,
+      reach + landingStroke(peak, age - 0.025),
+    )
     rider.root.position.set(x, y, -s)
     rider.root.rotation.set(pitch, -yaw, -roll, 'YXZ')
     arena.update(r, time)

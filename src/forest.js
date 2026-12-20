@@ -576,7 +576,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
   return { clearance, time, leaves, depth, wood, trunk, distantTrunk, granite, rockDepth, map, fir, rock }
 }
 
-export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain)) {
+export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain), lighting) {
   const { height, center, width, obstacles } = terrain
   const list = [],
     far = [],
@@ -640,6 +640,8 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
     tmp = new T.Object3D()
   const { clearance, time, leaves, depth, wood, trunk, distantTrunk, granite, rockDepth, map } =
     forestKit(mobile, terrain, caps)
+  lighting?.apply(granite, 0.58, granite.colorNode)
+  lighting?.apply(wood, 0.45, wood.colorNode)
   function batch(
     arr,
     geo,
@@ -743,11 +745,13 @@ function texture(w, h, draw, willReadFrequently = false) {
   map.anisotropy = 8
   return map
 }
-export function raceKit(scene) {
+export function raceKit(scene, lighting) {
   const paint = (color) => new T.MeshPhongNodeMaterial({ color, specular: 0x252525, shininess: 36 })
   const white = paint(0xfefefe),
     dark = paint(navy),
     vermilion = paint(red)
+  lighting?.apply(white, 0.86)
+  lighting?.apply(vermilion, 0.55, materialColor.rgb)
   function put(geo, mat, x, y, s) {
     const m = new T.Mesh(geo, mat)
     m.position.set(x, y, -s)

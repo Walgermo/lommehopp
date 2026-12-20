@@ -2,6 +2,7 @@ import { looseObjects, scatter } from '../loose.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
+  diffuseColor,
   float,
   vec2,
   vec3,
@@ -107,12 +108,13 @@ function timberMaterial() {
   return mat
 }
 
-export function populate(root, course, mobile, elevation, sky) {
+export function populate(root, course, mobile, elevation, sky, lighting) {
   const random = rng(course.seed)
   const cube = new T.BoxGeometry()
   const boards = new T.BoxGeometry()
   const pane = new T.BoxGeometry()
   const cladding = timberMaterial()
+  lighting.apply(cladding, 0.68, diffuseColor.rgb)
   const glass = cabinGlass(sky)
   const pole = new T.CylinderGeometry(0.44, 0.5, 1, 7)
   const gable = new T.BoxGeometry()
