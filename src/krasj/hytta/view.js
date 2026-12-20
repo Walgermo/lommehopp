@@ -1,4 +1,4 @@
-import { mix, positionGeometry, smoothstep, uniform, vec2, vec3 } from 'three/tsl'
+import { mix, positionGeometry, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl'
 import { calderaReady } from '../../gpu/caldera.js'
 import { fb3 } from '../../gpu/noise.js'
 import { ROOF_CUT, ERUPT, chimneyPosition } from './chimney.js'
@@ -24,13 +24,14 @@ import { casements } from './casements.js'
 import { windows } from './windows.js'
 import { indirect } from './indirect.js'
 import { cabinLens } from './optics.js'
-import { lighting } from './lighting.js'
+import { lighting, TWILIGHT } from './lighting.js'
 import { exterior } from './exterior.js'
 import { television } from './television.js'
 import { interior } from './interior.js'
 import { props } from './props.js'
 import { mobileBudget } from './mobile-budget.js'
 import { particles } from './particles.js'
+import { fireworks } from './fireworks.js'
 
 const { sin, min, max, abs } = Math
 const { smoothstep: ease, lerp } = T.MathUtils
@@ -233,6 +234,14 @@ export async function makeView(canvas, programme) {
   sky.toySky.capture()
   const dome = horizon(scene, true, sky, false, true)
   dome.userData.skyDome.visible = true
+  // Late twilight. Grade the shared blue-hour dome and the far ridges
+  // down and towards indigo, leaving a little warmth on the horizon.
+  for (const layer of dome.children) {
+    const output = layer.material?.fragmentNode
+    if (!output) continue
+    layer.material.fragmentNode = vec4(output.rgb.mul(vec3(...TWILIGHT)), output.a)
+    layer.material.needsUpdate = true
+  }
   if (portable) {
     // Shade the sky last among opaque draws. Most of it is behind the
     // timber walls in the expensive part of the run.
@@ -267,6 +276,8 @@ export async function makeView(canvas, programme) {
     calderaReady('basalt', 'walnut', 'steel', 'celadon'),
   ])
   const tv = television(ctx)
+  const show = await fireworks(ctx)
+  ctx.fireworks = show
   const updates = [
     light,
     exterior(ctx),
@@ -277,6 +288,7 @@ export async function makeView(canvas, programme) {
     furniture,
     casements(ctx),
     chimneyFX(ctx),
+    show,
   ]
   indirect(ctx)
   // Convolve the actual cabin once, before the skier enters. Glossy metal
@@ -294,7 +306,7 @@ export async function makeView(canvas, programme) {
     position: probeOrigin,
   })
   scene.environment = env.texture
-  scene.environmentIntensity = 0.3
+  scene.environmentIntensity = 0.2
   if (metal) bindCabinProbe(scene, probeOrigin, glass)
   pmrem.dispose()
   const nightSky = nordlys(dome, ctx.reduced, tier)
@@ -311,7 +323,8 @@ export async function makeView(canvas, programme) {
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time
     const roof = nightSky(r, time)
-    lens.draw(camera, cut >= 0 ? tv.screen : pivot, roof ? 0.001 : 0.022, (frame) => {
+    const subject = cut >= 0 ? tv.screen : show.weight > 0.5 ? show.focus : pivot
+    lens.draw(camera, subject, roof ? 0.001 : 0.022 - 0.019 * show.weight, (frame) => {
       renderer.setRenderTarget(frame)
       renderer.render(scene, camera)
     })

@@ -16,7 +16,7 @@ const { achievements, bestKey, filmKey } = await import('../src/krasj/hytta/reco
 test('The Metal course has separate records and real cascading crates', () => {
   assert.equal(bestKey, 'hytta.metal.best')
   assert.equal(filmKey, 'hytta.metal.film.1')
-  assert.equal(OBJECTS.length, 597)
+  assert.equal(OBJECTS.length, 598)
   const crates = OBJECTS.filter((o) => o.kind === 'bruskasse')
   assert.equal(crates.length, 6)
   for (const base of crates) {
@@ -43,8 +43,8 @@ test('The automated low carve replays identically at full destruction', () => {
   assert.deepEqual(replay, run)
   assert.ok(run.done)
   assert.equal(run.angle, 7)
-  assert.equal(run.events.length, 533)
-  assert.equal(run.score, 131457)
+  assert.equal(run.events.length, 534)
+  assert.equal(run.score, 134130)
   assert.equal(new Set(run.events.map((e) => e.id)).size, run.events.length)
   assert.equal(
     run.score,

@@ -498,7 +498,7 @@ export async function props(ctx) {
 
   const batches = new Map()
   let count = 0
-  const placed = OBJECTS.filter((o) => o.kind !== 'window').map((o) => {
+  const placed = OBJECTS.filter((o) => o.kind !== 'window' && o.kind !== 'fyrverkeri').map((o) => {
     if (!batches.has(o.kind)) {
       if (!models.has(o.kind)) throw new Error('Missing Hytta model ' + o.kind)
       batches.set(o.kind, { ...fit(models.get(o.kind), o), o, capacity: 0 })

@@ -16,15 +16,15 @@ const { bestKey } = await import('../src/krasj/hytta/records.js')
 
 test('touch Extreme accepts shared Mac links and keeps the full scored course on WebGL', () => {
   assert.ok(portable && expanded && extreme && !metal)
-  assert.equal(OBJECTS.length, 597)
+  assert.equal(OBJECTS.length, 598)
   assert.equal(bestKey, 'hytta.metal.best')
   const normal = new URL(profileUrl(false))
   assert.equal(normal.search, '?renderer=webgl&lang=en')
   const run = freshRun()
   for (const mask of benchmarkTape()) step(run, mask)
   assert.ok(run.done)
-  assert.equal(run.events.length, 533)
-  assert.equal(run.score, 131457)
+  assert.equal(run.events.length, 534)
+  assert.equal(run.score, 134130)
   const canvas = { dataset: { rendererBackend: 'webgpu', graphicsTier: 'portable' }, width: 740, height: 900 }
   const key = benchmarkKey(canvas, false)
   canvas.dataset.graphicsTier = 'extreme'

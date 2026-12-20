@@ -301,7 +301,7 @@ test('The camera slows from takeoff and follows the entire chain without touchin
     cuts.add(shot.kind)
     if (state.events.length) {
       assert.equal(shot.impact, state.events[0].tick)
-      assert.ok(shot.rate > 0 && shot.rate <= 0.3)
+      assert.ok(shot.rate > 0 && shot.rate <= (state.fireworksAt ? 0.85 : 0.3))
     } else if (state.jumpAt >= 0) assert.equal(shot.rate, 0.32)
   })
   assert.deepEqual([...cuts], ['chase', 'impact', 'wide', 'finish'])

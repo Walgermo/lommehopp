@@ -278,6 +278,8 @@ function debug() {
     firebox: 48.23,
     chimney: 48.23,
     nordlys: 48.23,
+    fireworks: 60,
+    barrage: 60,
     result: 51,
   }
   installGameDebug({
@@ -329,7 +331,10 @@ function debug() {
       const left = name === 'games' || name === 'lounge' || name === 'side'
       const right = name === 'kitchen' || name === 'tree'
       const turn = right ? 32 : name === 'lounge' ? 8 : 42
-      while (!run.done && run.s < scenes[name] && run.tick < 60 * HZ) {
+      // The straight line's debris knocks over the fireworks crate.
+      const fuse = { fireworks: 1.1, barrage: 3.2 }[name]
+      const lit = () => fuse && run.fireworksAt && run.tick - run.fireworksAt >= fuse * HZ
+      while (!run.done && run.s < scenes[name] && run.tick < 60 * HZ && !lit()) {
         const ticksLeft = ((LIP - run.s) / run.v) * HZ
         let mask = 0
         if (run.jumpAt < 0) {
