@@ -29,7 +29,8 @@ test('pond droplets paint, expand on impact, and clear on reset', async (t) => {
       const result = await page.evaluate(async (backend) => {
         const T = await import('/node_modules/three/build/three.webgpu.js')
         const { createSpray } = await import('/src/pond/spray.js')
-        const { createRun, DT, step } = await import('/src/pond/physics.js')
+        const { stepWithTrail } = await import('/src/pond/wake.js')
+        const { createRun, DT } = await import('/src/pond/physics.js')
         const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl', antialias: false })
         await renderer.init()
         if (backend === 'webgpu' && !renderer.backend.isWebGPUBackend) return null
@@ -62,12 +63,12 @@ test('pond droplets paint, expand on impact, and clear on reset', async (t) => {
           return { lit, height: lit ? bottom - top + 1 : 0 }
         }
         while (!run.done && run.tick < 564) {
-          step(run, run.phase === 'snow' ? 1 : 0)
+          stepWithTrail(run, run.phase === 'snow' ? 1 : 0)
           if (run.tick % 4 === 0) spray.update(run, run.tick * DT)
         }
         const skim = await sample()
         while (!run.done && (!run.crashAt || run.tick < run.crashAt + 32)) {
-          step(run, 1)
+          stepWithTrail(run, 1)
           if (run.tick % 4 === 0) spray.update(run, run.tick * DT)
         }
         const splash = await sample()

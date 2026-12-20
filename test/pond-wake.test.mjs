@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createPondWake } from '../src/pond/wake.js'
+import { createPondWake, stepWithTrail, TRAIL_TICKS } from '../src/pond/wake.js'
 import { createWaveFieldCPU, pondWaveGrid } from '../src/gpu/wave-field.js'
-import { createRun, step, GATES, ENTRY, HZ } from '../src/pond/physics.js'
+import { createRun, GATES, ENTRY, HZ } from '../src/pond/physics.js'
 
 function probe() {
   const calls = []
@@ -24,6 +24,11 @@ function probe() {
   function advance(s, x = 0) {
     r.tick += 2
     Object.assign(r, { s, x })
+    const gate = GATES[r.results.length]
+    if (gate && s >= gate.s) {
+      r.crossings.push(x)
+      r.results.push({ tick: r.tick, hit: Math.abs(x - gate.x) <= gate.half })
+    }
     wake.update(r)
   }
   return { field, calls, r, wake, advance }
@@ -34,15 +39,18 @@ test('water and all cones are motionless before entry and after a reset', () => 
   const run = createRun()
   const rest = structuredClone(wake.buoys)
   while (!run.entryAt) {
-    step(run, 1)
-    if (!run.entryAt) wake.update(run)
+    stepWithTrail(run, 1)
+    if (!run.entryAt) {
+      wake.update(run)
+      assert.equal(run.trail, undefined)
+    }
   }
   assert.deepEqual(wake.buoys, rest)
   assert.equal(field.steps, 0)
   assert.equal(field.uploads, 0)
   assert.equal(calls.length, 0)
   while (run.s < 70) {
-    step(run, 0)
+    stepWithTrail(run, 0)
     wake.update(run)
   }
   assert.ok(calls.some(([x, s, radius]) => x === 0 && Math.abs(ENTRY - s) < 0.4 && radius > 1))
@@ -74,7 +82,7 @@ test('a direct hit moves one buoy and the rebound starts at its moving center', 
   const { wake, advance, calls } = probe()
   const { x, half, s } = GATES[0]
   const [far, near, next] = wake.buoys
-  for (let i = 0; i <= 5; i++) advance(s - 1 + i / 3, x + half)
+  for (let i = 0; i <= 5; i++) advance(s + i / 3, x + half)
   assert.ok(near.x > near.home + 0.5)
   assert.ok(near.tilt < 0 && near.front > 0)
   const [cx, cs, , force] = calls.at(-1)
@@ -119,16 +127,46 @@ test('a crash sends a spreading crest and foam outside the ski track on every ti
       return radius
     }
     while (!run.crashAt || run.tick < run.crashAt + 8) {
-      step(run, run.phase === 'snow' || run.tick >= 510 ? 1 : 0)
+      stepWithTrail(run, run.phase === 'snow' || run.tick >= 510 ? 1 : 0)
       wake.update(run)
       assert.ok(run.tick < 800)
     }
     const early = extent()
     for (let i = 0; i < HZ / 2; i++) {
-      step(run, 0)
+      stepWithTrail(run, 0)
       wake.update(run)
     }
     assert.ok(extent() > early + 1, 'splash stays localized to the moving wavefront')
     field.map.dispose()
+  }
+})
+
+test('gate feedback follows the scored crossing at every draw rate and on a direct seek', () => {
+  function play(interval, stop) {
+    const { wake, calls } = probe()
+    const r = createRun()
+    while (r.tick < 500) {
+      stepWithTrail(r, r.phase === 'snow' ? 1 : r.tick >= 442 && r.tick < stop ? 4 : 0)
+      if (r.tick >= 396 && r.tick % interval === 0) wake.update(r)
+    }
+    wake.update(r)
+    assert.equal(r.trail.length, TRAIL_TICKS)
+    return { buoy: wake.buoys[1], result: r.results[0], score: r.score, calls }
+  }
+
+  // One extra steering tick takes the ski just inside the same gate.
+  for (const stop of [457, 458]) {
+    const single = play(1, stop)
+    const hit = stop === 458
+    assert.equal(single.result.hit, hit)
+    assert.equal(single.buoy.arrival, single.result.tick)
+    assert.equal(single.buoy.x > single.buoy.home, hit)
+    assert.equal(single.buoy.tilt < 0, hit)
+    if (!hit) {
+      assert.equal(single.result.tick, 493)
+      assert.equal(single.score, 243)
+    }
+    for (const interval of [2, 4, 7, TRAIL_TICKS]) assert.deepEqual(play(interval, stop), single)
+    assert.deepEqual(play(Infinity, stop).buoy, single.buoy)
   }
 })

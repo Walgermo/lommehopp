@@ -1,8 +1,35 @@
-import { GATES, HZ } from './physics.js'
+import { GATES, HZ, step } from './physics.js'
 
 const { abs, cos, exp, max, min, sin } = Math
 const stride = HZ / 60
 const contactRadius = 0.44 + 0.2 // cone radius plus half the ski width
+
+// Capture the render trail only during play and replay. The server uses the
+// same physics step without allocating or filling a history for the renderer.
+export function stepWithTrail(r, mask) {
+  step(r, mask)
+  if (r.entryAt) {
+    const index = r.tick % TRAIL_TICKS
+    const trail = (r.trail ??= [])
+    const pose = (trail[index] ??= {})
+    pose.tick = r.tick
+    pose.x = r.x
+    pose.s = r.s
+    pose.roll = r.roll
+    pose.yaw = r.yaw
+    pose.v = r.v
+    pose.vx = r.vx
+    pose.danger = r.danger
+  }
+}
+
+// Bounded by the longest update accepted by the game loop. Both water and
+// spray sample the actual heading at contact, even after a skipped draw.
+export const TRAIL_TICKS = HZ / 4
+export function pondPoseAt(r, tick) {
+  const pose = r.trail?.[tick % TRAIL_TICKS]
+  return pose?.tick === tick ? pose : null
+}
 
 // Match the two sides of the spray sheet. Positive roll loads the left edge.
 export function edgeLoad(roll, side) {
@@ -12,16 +39,17 @@ export function edgeLoad(roll, side) {
 // Render-only contact history. The wave solver runs at 60 Hz on both backends.
 // Buoys respond to the passing ski or the travelling wave, never to wall time.
 export function createPondWake(field) {
-  const buoys = GATES.flatMap((gate) =>
+  const buoys = GATES.flatMap((gate, index) =>
     [-1, 1].map((side) => ({
+      index,
       side,
       s: gate.s,
       home: gate.x + side * gate.half,
     })),
   )
-  let lastTick, lastX, lastS, lastRoll
+  let lastTick
   function clear() {
-    lastTick = lastX = lastS = lastRoll = 0
+    lastTick = 0
     for (const b of buoys) {
       b.x = b.home
       b.lift = b.tilt = b.push = b.energy = 0
@@ -31,17 +59,22 @@ export function createPondWake(field) {
   }
   clear()
 
-  function respond(b, t, x, s, yaw, crash) {
+  function respond(b, t, r, pose, crash) {
     if (b.arrival === Infinity) {
-      const ahead = b.s - s
-      if (crash ? abs(ahead) > 6 : ahead > 1.1 || ahead < -0.55) return
-      const offset = b.home - x - (crash ? 0 : max(0, ahead) * Math.tan(yaw))
-      const distance = crash ? Math.hypot(offset, ahead) : abs(offset)
-      if (distance > 6 || (!crash && ahead > 0 && distance > contactRadius)) return
+      // Only the scored centre crossing decides which side of the ski a
+      // buoy is on. A projected tip can switch sides as the skier turns.
+      const crossing = r.results[b.index]
+      const passed = crossing && crossing.tick <= t
+      if (!passed && !crash) return
+      const offset = b.home - (passed ? r.crossings[b.index] : pose.x)
+      const distance = passed ? abs(offset) : Math.hypot(offset, b.s - pose.s)
+      if (distance > 6) return
       const contact = max(0, 1 - distance / contactRadius)
-      b.push = (Math.sign(offset) || b.side) * contact
-      b.arrival = t + Math.round((max(0, distance - contactRadius) * HZ) / 6)
-      b.energy = (crash ? 1.25 : 1) * (1 - distance / 6)
+      // A hit opens the gate. A miss pushes the near cone inwards.
+      const direction = passed ? (crossing.hit ? b.side : -b.side) : Math.sign(offset) || b.side
+      b.push = direction * contact
+      b.arrival = (passed ? crossing.tick : t) + Math.round((max(0, distance - contactRadius) * HZ) / 6)
+      b.energy = (passed ? 1 : 1.25) * (1 - distance / 6)
     }
     const age = (t - b.arrival) / HZ
     if (age < 0) return
@@ -67,13 +100,11 @@ export function createPondWake(field) {
     const tick = Math.floor(r.tick / stride) * stride
     if (tick <= lastTick) return
     if (r.entryAt) {
-      const start = max(lastTick, tick - HZ * 0.25)
+      const start = max(lastTick, tick - TRAIL_TICKS)
       for (let t = start + stride; t <= tick; t += stride) {
         if (t < r.entryAt) continue
-        const fraction = (t - lastTick) / (tick - lastTick)
-        const x = lastX + (r.x - lastX) * fraction
-        const s = lastS + (r.s - lastS) * fraction
-        const roll = lastRoll + (r.roll - lastRoll) * fraction
+        const pose = pondPoseAt(r, t) ?? r
+        const { x, s, roll, yaw, v, danger } = pose
         const crash = r.crashAt && t >= r.crashAt
         if (crash) {
           // Displace the surface, then let the cavity rebound. The solver
@@ -85,11 +116,11 @@ export function createPondWake(field) {
             field.disturb(x, s, 1.22 + age * 2.6, 0.14 * impact - 0.032 * rebound, 0.42 * impact)
           }
         } else if (!r.exitAt || t <= r.exitAt) {
-          const c = cos(r.yaw),
-            d = sin(r.yaw)
-          const speed = min(1, r.v / 19)
+          const c = cos(yaw),
+            d = sin(yaw)
+          const speed = min(1, v / 19)
           if (t - r.entryAt < stride) field.disturb(x, s, 1.24, 0.15 * speed, 0.43)
-          const strength = speed * (0.061 + 0.034 * r.danger)
+          const strength = speed * (0.061 + 0.034 * danger)
           for (let side = -1; side <= 1; side += 2) {
             const load = edgeLoad(roll, side)
             const offset = side * 0.21
@@ -102,15 +133,12 @@ export function createPondWake(field) {
             )
           }
         }
-        for (const b of buoys) respond(b, t, x, s, r.yaw, crash)
+        for (const b of buoys) respond(b, t, r, pose, crash)
         field.step()
       }
       field.upload()
     }
     lastTick = tick
-    lastX = r.x
-    lastS = r.s
-    lastRoll = r.roll
   }
   return { buoys, update, clear }
 }

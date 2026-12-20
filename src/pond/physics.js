@@ -61,6 +61,8 @@ export function createRun() {
     hits: 0,
     combo: 1,
     results: [],
+    // Keep contact history out of the public gate results.
+    crossings: [],
     entryAt: 0,
     exitAt: 0,
     crashAt: 0,
@@ -140,6 +142,7 @@ function skim(r, mask) {
   if (gate && r.s >= gate.s) {
     // Judge the ski where its centre actually crossed the buoy line.
     const crossing = x + ((r.x - x) * (gate.s - s)) / (r.s - s)
+    r.crossings.push(crossing)
     passGate(r, abs(crossing - gate.x), gate.half)
   }
   r.score = round(r.distance * 10 + r.perfect * 5) + r.gatePoints
