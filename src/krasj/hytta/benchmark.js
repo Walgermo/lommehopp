@@ -63,8 +63,8 @@ export function crashMeter() {
 export function benchmarkKey(canvas, reduced) {
   const { rendererBackend, graphicsTier } = canvas.dataset
   return [
-    // Keep the previous higher-tessellation workload on its own record.
-    graphicsTier === 'extreme' ? 'hytta.benchmark.2' : 'hytta.benchmark.1',
+    // Separate the new faceted fragment workload from the old sphere meshes.
+    graphicsTier === 'extreme' || graphicsTier === 'metal' ? 'hytta.benchmark.3' : 'hytta.benchmark.1',
     rendererBackend,
     graphicsTier,
     canvas.width,

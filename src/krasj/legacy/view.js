@@ -1,6 +1,6 @@
 import * as T from 'three/webgpu'
 import { createGameRenderer } from '../../gpu/renderer.js'
-import { compactPixelRatio, compactTierIndex, isCompactView } from '../../gpu/view-policy.js'
+import { compactTierIndex, compactViewport, isCompactView } from '../../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../../gpu/architectural-light.js'
 import { hideSkyDomeAtmosphere, makeAtmospherePass } from '../../gpu/atmosphere-pass.js'
 import { resolveWeatherName, skyPreset, tiers } from '../../graphics.js'
@@ -213,17 +213,9 @@ export async function makeView(canvas) {
     impacts(scene, options),
   ])
   const animate = skier(scene, sky)
-  let width, heightPx
+  const viewport = compactViewport(renderer, camera, { tier, mobile })
   function draw(r, time, phase, { angle = 'follow' } = {}, photo) {
-    if (width !== innerWidth || heightPx !== innerHeight) {
-      width = innerWidth
-      heightPx = innerHeight
-      camera.aspect = width / heightPx
-      renderer.setPixelRatio(
-        compactPixelRatio({ dpr: devicePixelRatio, width, height: heightPx, tier, mobile }),
-      )
-      renderer.setSize(width, heightPx, false)
-    }
+    viewport.update()
     animate(r, time)
     position(camera, target, r, time, phase, angle, reduced.matches, photo)
     for (const update of updates) update(r, time, camera)

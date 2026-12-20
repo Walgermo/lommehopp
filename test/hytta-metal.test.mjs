@@ -111,8 +111,8 @@ test('Benchmark records reward steady fps and compare only matching settings', a
   assert.equal(benchmarkBest(benchmarkKey(canvas, false)), 0)
   canvas.dataset.rendererBackend = 'webgpu'
   canvas.dataset.graphicsTier = 'extreme'
-  assert.match(benchmarkKey(canvas, false), /^hytta\.benchmark\.2\./)
-  assert.match(key, /^hytta\.benchmark\.1\./)
+  assert.match(benchmarkKey(canvas, false), /^hytta\.benchmark\.3\./)
+  assert.match(key, /^hytta\.benchmark\.3\./)
   assert.equal(benchmarkBest(benchmarkKey(canvas, false)), 0)
   canvas.dataset.graphicsTier = 'ultra'
   assert.equal(benchmarkBest(benchmarkKey(canvas, false)), 0)

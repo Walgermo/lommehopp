@@ -1,11 +1,14 @@
 import * as T from 'three/webgpu'
 import {
-  Fn, attribute, cameraProjectionMatrix, cameraWorldMatrix, clamp, dot, float, max as tslMax, mix, modelViewMatrix,
-  normalView, positionViewDirection, smoothstep, texture, varying, vec2, vec3, vec4, viewportSize,
+  Fn, attribute, cameraProjectionMatrix, clamp, dot, float, max as tslMax, mix, modelViewMatrix,
+  smoothstep, varying, vec3, vec4, viewportSize,
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
-import { skyReflectionUV } from '../toy-reflection.js'
-import { HOUSES, OBJECTS, creek, slope, crossSlope } from './layout.js'
+import { VILLAGE_WIND } from '../cloth.js'
+import { airborne } from '../gpu/liquid.js'
+import { smokeNoise, smokeAlpha } from '../gpu/plume.js'
+import { glazing } from './glazing.js'
+import { HOUSES, OBJECTS, creek, slope, crossSlope, height as terrainHeight } from './layout.js'
 import { HZ, groundHeight } from './physics.js'
 
 const { min, max, abs, sin, cos } = Math
@@ -97,19 +100,19 @@ function skiPrint(scene, evening) {
 
 // Powder and short specular flares share a single batch. Attenuate near the
 // lens, including in slow-motion cuts where the camera can enter the spray.
-function dust(scene, capacity, evening) {
+function dust(scene, capacity, evening, noise) {
   const buffer = () => new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(T.DynamicDrawUsage)
-  const center = buffer(), params = buffer()
+  const center = buffer(), params = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(T.DynamicDrawUsage)
   const geo = billboardGeometry({ particleCenter: center, dust: params })
-  const data = attribute('dust', 'vec3')
-  const tint = varying(vec2(), 'dustTint')
+  const data = attribute('dust', 'vec4')
+  const tint = varying(vec3(), 'dustTint')
   const mat = new T.NodeMaterial()
   mat.transparent = true
   mat.depthWrite = false
   mat.vertexNode = Fn(() => {
     const depth = modelViewMatrix.mul(vec4(particleCenter, 1)).z.negate()
     const pixels = data.x.mul(viewportSize.y).mul(cameraProjectionMatrix[1].y).div(tslMax(0.1, depth).mul(2))
-    tint.assign(vec2(data.y.mul(smoothstep(0.9, 2.2, depth)), data.z))
+    tint.assign(vec3(data.y.mul(smoothstep(0.9, 2.2, depth)), data.zw))
     return billboardVertex(particleCenter, clamp(pixels, 1, 155))
   })()
   mat.fragmentNode = Fn(() => {
@@ -117,7 +120,14 @@ function dust(scene, capacity, evening) {
     const falloff = tslMax(0, float(1).sub(dot(p, p)))
     const star = float(1).sub(smoothstep(0, 0.056, p.x.mul(p.y).abs()))
     const powder = evening ? vec3(0.52, 0.7, 0.94) : vec3(0.94, 0.975, 1)
-    return vec4(mix(powder, vec3(1), tint.y), tint.x.mul(falloff).mul(mix(falloff, star, tint.y)))
+    // Negative tint marks sawdust. A moving slice through the same
+    // density volume as chimney smoke gives powder its rolling edges.
+    const wood = evening ? vec3(0.48, 0.28, 0.13) : vec3(1, 0.63, 0.33)
+    const fine = mix(powder, wood, tint.y.negate().saturate())
+    const cloud = mix(fine, evening ? vec3(0.22, 0.29, 0.43) : vec3(0.41, 0.48, 0.57), tint.y.negate().sub(1).saturate())
+    const billow = noise ? smokeAlpha(tint.z, noise) : falloff.mul(falloff)
+    const glint = tint.y.max(0)
+    return vec4(mix(cloud, vec3(1), glint), tint.x.mul(mix(billow, star.mul(falloff), glint)))
   })()
   const mesh = new T.Mesh(geo, mat)
   mesh.name = 'powderAndGlints'
@@ -126,10 +136,10 @@ function dust(scene, capacity, evening) {
   scene.add(mesh)
   return {
     reset() { geo.instanceCount = 0 },
-    puff(x, y, s, size, opacity, glint = 0) {
+    puff(x, y, s, size, opacity, tint = 0, phase = 0) {
       if (geo.instanceCount === capacity) return
       center.setXYZ(geo.instanceCount, x, y, -s)
-      params.setXYZ(geo.instanceCount++, size, opacity, glint)
+      params.setXYZW(geo.instanceCount++, size, opacity, tint, phase)
     },
     flush() {
       mesh.visible = geo.instanceCount > 0
@@ -150,28 +160,26 @@ function glassPool(low, evening, sky, light) {
   }
   geometry.computeVertexNormals()
   const material = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
-  const ray = positionViewDirection.negate().reflect(normalView).transformDirection(cameraWorldMatrix)
-  const skyLight = sky ? texture(sky.toySky.value).sample(skyReflectionUV(ray)).level(1).rgb : vec3(1)
-  const sill = (evening ? vec3(0.09, 0.13, 0.21) : vec3(0.54, 0.65, 0.71)).add(light?.glow ?? vec3(0))
-  const reflection = mix(sill, skyLight, smoothstep(-0.22, 0.12, ray.y))
+  const { reflection, fresnel, flash } = glazing(sky, evening, light)
   const rim = float(1).sub(attribute('normal', 'vec3').y.abs())
-  const edge = float(1).sub(dot(positionViewDirection, normalView).abs()).pow(4)
-  const flash = sky ? smoothstep(0.96, 0.999, dot(ray, sky.daylight)).mul(sky.weather.x.mul(-0.8).add(1)) : float(0)
-  material.colorNode = reflection.add(vec3(0.66, 0.9, 1).mul(rim.mul(0.56).add(edge.mul(0.45)))).add(flash)
-  material.opacityNode = clamp(rim.mul(0.45).add(edge.mul(0.55)).add(flash).add(0.33), 0, 0.95)
+  material.colorNode = reflection.add(vec3(0.66, 0.9, 1).mul(rim.mul(0.56).add(fresnel.mul(0.45)))).add(flash)
+  material.opacityNode = clamp(rim.mul(0.45).add(fresnel.mul(0.55)).add(flash).add(0.31), 0, 0.95)
   return new T.InstancedMesh(geometry, material, low ? 76 : 156)
 }
 
 export function impacts(scene, { mobile, tier, evening, reduced, sky, light, silhouette }) {
   const low = mobile || tier === 0
   const print = skiPrint(scene, evening)
-  const haze = dust(scene, low ? 76 : 172, evening)
   const temp = new T.Object3D()
   const paint = new T.Color()
   const flakes = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0), new T.MeshLambertNodeMaterial({
     emissive: evening ? 0x1c2639 : 0x475466,
   }), low ? 128 : 320)
   const shards = glassPool(low, evening, sky, light)
+  const splash = airborne(scene, low ? 24 : 96, !low && tier === 2, 'cocoa splash')
+  const cocoa = new T.Color(0x904321)
+  const cream = new T.Color(0xffebcc)
+  if (silhouette) splash.material.depthNode = silhouette.depthNode
   // The chips turn independently of the large model pieces.
   const wedge = new T.BoxGeometry()
   const pos = wedge.attributes.position
@@ -205,6 +213,7 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
     a: random(), b: random(), c: random(), d: random(), angle: random() * 6.283,
   }))
 
+  const haze = dust(scene, low ? 76 : 172, evening, low ? null : smokeNoise(random))
   const lens = new T.Vector3()
   function piece(pool, x, y, s, angle, spin, w, h, d, color, bank = angle) {
     if (pool.count === pool.instanceMatrix.count) return
@@ -241,7 +250,7 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
       if (!fade) continue
       const size = (0.045 + 0.16 * c * c) * fade
       piece(flakes, x, y, s, angle, t * 8, size * 1.6, size, size, 0xeaf5ff)
-      if (i % 2 === 0) haze.puff(x, y + t, s, 0.38 + t * 2.6, 0.4 * fade)
+      if (i % 2 === 0) haze.puff(x, y + t, s, 0.38 + t * 2.6, 0.36 * fade, 0, angle + t * 4)
     }
   }
 
@@ -289,6 +298,38 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
     }
   }
 
+  // The same two rims as the steam. A pair of coherent liquid sheets
+  // stretches into individual beads. Time is measured from the saved hit,
+  // so a replay can jump straight to the middle of a spill.
+  function spill(o, event, age, energy, deflect) {
+    if (age >= 0.97) return
+    const count = low ? 6 : 14
+    for (let side = -1; side <= 1; side += 2) {
+      const origin = o.x + side * o.w * (0.55 / 1.9)
+      const velocity = deflect + side * energy * 4
+      for (let i = 0; i < count; i++) {
+        const { a, b, c, d } = samples[(o.id * 53 + i + side * 23) & 511]
+        const t = age - a * 0.034
+        if (t <= 0) continue
+        const vx = velocity + (b - 0.5) * 4.6
+        const vs = event.v * (0.22 + d * 0.25) + 0.63
+        const up = energy * (3 + c * 5)
+        const x = origin + vx * t
+        const s = o.s + vs * t
+        const y = o.base + o.h + t * (up - 10 * t)
+        const height = y - groundHeight(s, x)
+        if (height <= 0) continue
+        const sheet = i < 2 ? saturate(1 - t / 0.46) : 0
+        const r = (0.018 + 0.038 * d + 0.04 * sheet) * saturate(height * 6) * saturate((0.97 - t) * 5)
+        const dt = min(t, 0.013 + sheet * 0.21)
+        const dy = dt * (up - 20 * t + 10 * dt)
+        const foam = i % 4 === 2
+        splash.draw(x - vx * dt, y - dy, s - vs * dt, vx * dt, dy, vs * dt, r, 2.5 * dt * dt,
+          foam ? cream : cocoa, foam ? 0.2 : 1.3)
+      }
+    }
+  }
+
   function burst(event, age, quiet) {
     const o = OBJECTS[event.id]
     const colors = o.zone === 'hotel' && o.kind === 'crate' ? pigments.cart : pigments[o.kind] ?? timber
@@ -308,9 +349,8 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
           o.s + age * event.v * 0.42, 0.65 * flash, flash, 1)
       }
     }
+    if (!quiet && o.kind === 'table') spill(o, event, age, energy, deflect)
     if (o.kind === 'glass') return shatter(o, event, age, energy, deflect, quiet)
-    const groundSlope = slope(o.s, o.x)
-    const bank = crossSlope(o.s, o.x)
     for (let i = 0; i < count; i++) {
       const { a, b, c, d, angle } = samples[(event.id * 53 + i) & 511]
       const t = age - (i % 3 ? a * 0.04 : 0)
@@ -319,27 +359,42 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
       const spread = energy * (2.4 + 6 * d)
       const along = event.v * (0.1 + 0.48 * b) + spread * cos(angle)
       const side = deflect + spread * sin(angle)
-      const x = o.x + o.w * (b - 0.5) + side * t
-      const s = o.s + along * t
       const lift = energy * (bell ? 5 + 8 * c : graze ? 0.5 + 3 * c : 0.2 + 8.4 * c)
-      const y = o.base + o.h * (0.1 + 0.82 * a) + (groundSlope * along + bank * side + lift - 10 * t) * t
-      const fade = saturate((life - t) * 4)
+      const height = o.h * (0.1 + 0.82 * a)
+      // Fine wood fragments ricochet against the terrain before settling.
+      // The vertical impulse follows the impact speed. Snow and icing pack
+      // down instead, releasing a last small puff on contact.
+      const hit = Math.sqrt(lift * lift + 40 * height)
+      const flight = (lift + hit) / 20
+      const landed = max(0, t - flight)
+      const rebound = snow ? 0 : hit * (bell ? 0.39 : 0.18 + a * 0.12)
+      const duration = rebound * 0.1
+      if (landed > duration + 0.16) continue
+      const travel = min(t, flight) + min(landed, duration) * 0.43
+      const x = o.x + o.w * (b - 0.5) + side * travel
+      const s = o.s + along * travel
       const floor = groundHeight(s, x)
-      if (y < floor) continue
+      const rise = landed ? max(0, landed * (rebound - 10 * landed)) : height + t * (lift - 10 * t)
+      const y = floor + rise + 0.018
+      const fade = saturate((life - t) * 4) * saturate((duration + 0.16 - landed) / 0.16)
+      if (!quiet && landed > 0 && landed < 0.16 && i % 4 === 0) {
+        haze.puff(x, floor + landed, s, 0.24 + landed * 2.9, 0.26 * (1 - landed / 0.16), 0, angle + landed * 5)
+      }
+      if (snow && landed) continue
       const size = (0.07 + 0.25 * b * b) * fade
       if (event.charged && i % 5 === 1) {
-        piece(chips, x, y, s, angle, t * 18, size * 1.6, size * 0.6, size * 0.18, 0xffbc18)
+        piece(chips, x, y, s, angle, travel * 18, size * 1.6, size * 0.6, size * 0.18, 0xffbc18)
       } else if (snow) {
         const r = size * 0.41
         piece(flakes, x, y, s, angle, t * 15, r, r, r * 1.27, colors[i % 4])
       } else {
         const width = bell ? 0.55 : timberFall ? 0.13 : 0.24
-        piece(chips, x, y, s, angle, (9 + 15 * a) * t, size * (timberFall ? 2.1 : 1.4), size * width, size * 0.12, colors[i % 4])
+        piece(chips, x, y, s, angle, (9 + 15 * a) * travel, size * (timberFall ? 2.1 : 1.4), size * width, size * 0.12, colors[i % 4])
       }
       if (quiet) continue
       if (i % 3 === 0 && t < 0.52) {
         const opacity = (1 - t / 0.52) * (snow ? 0.41 : 0.22)
-        haze.puff(x, y, s, 0.22 + 2.25 * t, opacity)
+        haze.puff(x, y, s, 0.22 + 2.25 * t, opacity, snow ? 0 : timberFall ? -0.86 : -0.45, angle + t * 5)
       }
     }
   }
@@ -389,17 +444,33 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
           // Hard ice throws a short streak of bright crystals in place
           // of the wider cloud of snow. Preserve the same instance caps.
           const flash = quiet ? 0 : ice * saturate(1 - 8 * t)
-          haze.puff(x, y, s, 0.15 + 1.3 * t, (0.38 * force + flash * 0.49) * fade * snow)
+          haze.puff(x, y, s, 0.15 + 1.3 * t, (0.35 * force + flash * 0.49) * fade * snow, 0, angle + t * 4)
         }
       }
     }
   }
 
-  // Table cups sit ±0.55 m from centre on the 1.9 m Blender trestle.
-  // Use only the spare haze slots after spray and impacts. Interior
-  // tables stand level, so the two rims share the same elevation.
+  // Only spare slots after spray and impacts go to the flue and cups.
+  // The two rims sit ±0.55 m from centre on the 1.9 m Blender trestle.
   const tables = OBJECTS.filter(o => o.kind === 'table' && o.house)
+  const lodge = HOUSES.find(h => h.kind === 'lodge')
+  const flue = terrainHeight(lodge.s, lodge.x) + 10.8
   function steam(r, time) {
+    // Keep a narrow column over the brick stack. As it cools, the village
+    // wind bends the plume uphill in the same direction as the pennants.
+    const distance = lodge.s - r.s
+    if (distance > -8 && distance < 66) {
+      const fade = saturate((66 - distance) / 16) * saturate((distance + 8) / 8)
+      const slices = low ? 7 : 14
+      for (let i = 0; i < slices; i++) {
+        const t = (time * 0.35 + i / slices) % 1
+        const drift = t * t * 5
+        const x = lodge.x - 2.65 + drift * VILLAGE_WIND.cross + sin(t * 11 - time * 2) * t * 0.74
+        const s = lodge.s + 3 + drift * VILLAGE_WIND.along
+        const density = fade * saturate(t * 16) * (1 - t) * (low ? 0.42 : 0.32)
+        haze.puff(x, flue + t * 6.6, s, 0.84 + 3.9 * t, density, -2, i + t * 6)
+      }
+    }
     const count = low ? 6 : 10
     for (const table of tables) {
       if (abs(table.s - r.s) > 19 || abs(table.x - r.x) > 10 || r.broken[table.id]) continue
@@ -408,7 +479,7 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
         const t = (time * 0.74 + i / count + table.id * 0.27 + side * 0.11) % 1
         const sway = sin(t * 9 - time * 3 + side) * t * 0.13
         const x = table.x + side * table.w * (0.55 / 1.9) + sway
-        haze.puff(x, table.base + table.h + 0.94 * t, table.s, 0.17 + 0.46 * t, 0.46 * (1 - t))
+        haze.puff(x, table.base + table.h + 0.94 * t, table.s, 0.17 + 0.46 * t, 0.39 * (1 - t), 0, i + t * 2.7)
       }
     }
   }
@@ -417,6 +488,7 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
     lens.copy(camera.position)
     chips.count = flakes.count = shards.count = 0
     haze.reset()
+    splash.reset()
     const quiet = reduced.matches
     print(r.trail, time)
     for (let i = r.events.length - 1; i >= 0; i--) {
@@ -429,6 +501,7 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
     spray(r.trail, time, quiet, r.kickAt)
     if (!quiet && r.broken) steam(r, time)
     haze.flush()
+    splash.flush()
     for (const mesh of pools) {
       mesh.visible = mesh.count > 0
       if (mesh.visible) {

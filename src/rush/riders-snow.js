@@ -21,6 +21,7 @@ import {
   mat3,
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV, softDisc } from '../gpu/billboards.js'
+import { powderLight, powderVeil } from '../gpu/powder-veil.js'
 import { grindEnergy } from './workbench.js'
 import { edgeLoad } from './edge-load.js'
 import { contacts } from './snow-bed.js'
@@ -57,12 +58,25 @@ export function snowCloud(capacity, size, opacity, material) {
     material.depthWrite = false
     material.fog = false
     const tint = new T.Color(0xe9f7ff)
+    const light = varying(vec3())
+    const phase = varying(float())
     material.vertexNode = Fn(() => {
       const depth = tslMax(0.1, modelViewMatrix.mul(vec4(particleCenter, 1)).z.negate())
       const diameter = viewportSize.y.mul(size * 0.5).div(depth)
+      if (size > 0.5) {
+        // Advect the frost at each sample's world position. A second
+        // split-screen camera sees the same eddy at the same instant.
+        light.assign(powderLight(particleCenter))
+        phase.assign(tslDot(particleCenter, vec3(0.64, 0.29, 0.48)))
+      }
       return billboardVertex(particleCenter, clamp(diameter, 1, 256))
     })()
-    material.fragmentNode = Fn(() => vec4(vec3(tint.r, tint.g, tint.b), softDisc().mul(opacity)))()
+    material.fragmentNode = Fn(() => {
+      const color = vec3(tint.r, tint.g, tint.b)
+      if (size <= 0.5) return vec4(color, softDisc().mul(opacity))
+      const veil = powderVeil(phase, light)
+      return vec4(color.mul(veil.rgb), veil.a.mul(opacity))
+    })()
   }
   const cloud = new T.Mesh(geometry, material)
   cloud.frustumCulled = cloud.visible = false

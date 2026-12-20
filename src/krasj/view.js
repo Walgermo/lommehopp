@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { createGameRenderer } from '../gpu/renderer.js'
-import { compactPixelRatio, compactTierIndex, isCompactView } from '../gpu/view-policy.js'
+import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { hideSkyDomeAtmosphere, makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
@@ -373,18 +373,11 @@ export async function makeView(canvas) {
     impacts(scene, options),
   ])
   const animate = skier(scene, sky, light, reduced, silhouette)
-  let width, heightPx, rivals
+  const viewport = compactViewport(renderer, camera, { tier, mobile })
+  let rivals
   function draw(r, time, phase, { angle = 'follow' } = {}, photo, opponents) {
     renderer.info.reset()
-    if (width !== innerWidth || heightPx !== innerHeight) {
-      width = innerWidth
-      heightPx = innerHeight
-      camera.aspect = width / heightPx
-      renderer.setPixelRatio(
-        compactPixelRatio({ dpr: devicePixelRatio, width, height: heightPx, tier, mobile }),
-      )
-      renderer.setSize(width, heightPx, false)
-    }
+    viewport.update()
     if (opponents && !rivals) rivals = rivalBatch(scene, classicMould())
     rivals?.(r, phase === 'run' && !photo ? opponents : null)
     position(camera, target, r, time, phase, angle, reduced.matches, photo)

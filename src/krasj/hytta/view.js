@@ -1,13 +1,14 @@
 import { mix, positionGeometry, smoothstep, uniform, vec2, vec3 } from 'three/tsl'
 import { fb3 } from '../../gpu/noise.js'
 import { ROOF_CUT, ERUPT, chimneyPosition } from './chimney.js'
+import { bindCabinProbe } from './cabin-surface.js'
 import { chimneyFX } from './chimney-fx.js'
 import { nordlys } from './nordlys.js'
 import { metal, extreme, portable, profileUrl } from './profile.js'
 import * as T from 'three/webgpu'
 import { compactLens } from '../../gpu/compact-lens.js'
 import { createGameRenderer } from '../../gpu/renderer.js'
-import { compactPixelRatio, compactTierIndex, isCompactView } from '../../gpu/view-policy.js'
+import { compactTierIndex, compactViewport, isCompactView } from '../../gpu/view-policy.js'
 import { skyPreset, tiers } from '../../graphics.js'
 import { storage } from '../../storage.js'
 import { makeSky } from '../../sky.js'
@@ -278,34 +279,22 @@ export async function makeView(canvas, programme) {
   camera.updateMatrixWorld()
   for (const update of updates) update(probe, 0, 'probe', 0)
   const pmrem = new T.PMREMGenerator(renderer)
+  const probeOrigin = new T.Vector3(0, 2.45, -31)
   const env = pmrem.fromScene(scene, 0, 0.12, 65, {
     size: mobile ? 128 : 256,
-    position: new T.Vector3(0, 2.45, -31),
+    position: probeOrigin,
   })
   scene.environment = env.texture
   scene.environmentIntensity = 0.3
+  if (metal) bindCabinProbe(scene, probeOrigin, glass)
   pmrem.dispose()
   const nightSky = nordlys(dome, ctx.reduced, tier)
   const lens = compactLens(renderer, tier, dome, cabinLens, 1.55 * TOY_SCALE)
-  let width, height, previousBudget
+  const viewport = compactViewport(renderer, camera, { tier, mobile, metal, budget })
   function draw(r, time, phase, dt, shot, rate, benchmark) {
     renderer.info.reset()
     budget?.sample(dt, phase === 'run' || phase === 'replay', benchmark)
-    if (width !== innerWidth || height !== innerHeight || previousBudget !== budget?.current) {
-      previousBudget = budget?.current
-      width = innerWidth
-      height = innerHeight
-      camera.aspect = width / height
-      // Retain native 2x on a 14-inch MacBook, with a guard for external displays.
-      renderer.setPixelRatio(
-        budget
-          ? budget.ratio(width, height, devicePixelRatio)
-          : metal
-            ? Math.min(2, devicePixelRatio, Math.sqrt(6000000 / (width * height)))
-            : compactPixelRatio({ dpr: devicePixelRatio, width, height, tier, mobile }),
-      )
-      renderer.setSize(width, height, false)
-    }
+    viewport.update()
     follow(ctx, r, phase, focus, shot)
     const pivot = animate(r, time)
     for (const update of updates) update(r, time, phase, dt, rate)

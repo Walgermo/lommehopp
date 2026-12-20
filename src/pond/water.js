@@ -36,6 +36,7 @@ import {
   lessThan,
   greaterThan,
 } from 'three/tsl'
+import { aeratedWater } from '../gpu/water-contact.js'
 import { createPondWake } from './wake.js'
 import { skyReflectionUV } from '../toy-reflection.js'
 import { skyPreset } from '../graphics.js'
@@ -256,6 +257,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const rim = float(1).sub(smoothstep(0.015, 0.14, abs(ring))).mul(fade).mul(active)
       .mul(mix(float(0.22), float(1), disturbed))
     slope.addAssign(buoy.mul(rim.mul(0.13).div(max(radius, 0.25))))
+    // Resolve capillary breakup below the simulation grid. The same
+    // mip-filtered sample drives reflected highlights and surface foam.
+    const beads = detailTex.sample(p.mul(0.087).add(slope.mul(0.04))).rg.toVar()
+    const chop = disturbed.mul(smoothstep(0.03, 0.32, agitation)).mul(0.083)
+    slope.addAssign(beads.sub(0.5).mul(chop))
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
     const facing = clamp(dot(normal, view), 0, 1)
     const ray = reflect(view.negate(), normal)
@@ -394,14 +400,13 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
 
     // Break the foam into fine bubbles. The field keeps a trace of the wake
     // after a crest has passed. Only the moving lips stay bright white.
-    const bubbles = detailTex.sample(p.mul(0.087).add(slope.mul(0.04))).rg
     const crest = smoothstep(0.012, 0.088, point.y)
     const density = wake.a.mul(0.53).add(crest.mul(0.48))
     const froth = max(
-      smoothstep(0.16, 0.92, density.mul(bubbles.x.add(bubbles.y).add(0.3))).mul(disturbed),
-      rim.mul(float(0.45).add(bubbles.y.mul(0.46))),
+      smoothstep(0.16, 0.92, density.mul(beads.x.add(beads.y).add(0.3))).mul(disturbed),
+      rim.mul(float(0.45).add(beads.y.mul(0.46))),
     )
-    col.assign(mix(col, vec3(0.81, 0.94, 1).mul(uniforms.fill), froth))
+    col.assign(aeratedWater(col, froth, beads.y, vec3(0.81, 0.94, 1).mul(uniforms.fill)))
     const haze = float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000011)))
     col.assign(mix(col, vec3(0.34, 0.56, 0.7).mul(uniforms.tint), haze.mul(disturbed.mul(0.65).add(0.04))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))

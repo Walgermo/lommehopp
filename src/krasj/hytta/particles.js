@@ -1,3 +1,4 @@
+import { batch, buffer } from '../../gpu/particle-batch.js'
 import { mobileFracture } from './mobile-fracture.js'
 import { spills } from './spills.js'
 import { fracture } from './fracture.js'
@@ -80,27 +81,6 @@ function samples(count = 512) {
       h: next(),
     }
   })
-}
-
-function buffer(n, size = 4) {
-  return new T.InstancedBufferAttribute(new Float32Array(n * size), size).setUsage(T.DynamicDrawUsage)
-}
-
-function batch(scene, name, geometry, material, attributes) {
-  const mesh = new T.Mesh(geometry, material)
-  mesh.name = name
-  mesh.frustumCulled = mesh.visible = false
-  scene.add(mesh)
-  return {
-    material,
-    reset() {
-      geometry.instanceCount = 0
-    },
-    flush() {
-      mesh.visible = geometry.instanceCount > 0
-      if (mesh.visible) for (const attr of attributes) attr.needsUpdate = true
-    },
-  }
 }
 
 // The gold trim and coloured faces twist together. Each strip samples a
@@ -283,7 +263,7 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
   const spray = sprayBatch(scene, cap(384))
   const random = samples(metal ? 16384 : 512)
   const lens = camera.position
-  const { air, wet, pour } = spills({ scene, lens, cap, reduced, random, clear, buffer, batch })
+  const { air, wet, pour } = spills({ scene, lens, cap, reduced, random, clear })
   const batches = [chips, glass, crumbs, morsels, spray, air, wet]
   const cloud =
     budget && !reduced ? mobileFracture({ scene, silhouette, buffer, batch, random, tints, budget }) : null
@@ -366,7 +346,7 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
     }
   }
 
-  function burst(e, t) {
+  function burst(e, t, broken) {
     const o = OBJECTS[e.id]
     const { kind, material } = o
     if (
@@ -394,7 +374,7 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
     const size = min(1, max(o.d, o.w) * 0.7)
     // The bell and chandelier bounds include several metres of suspension.
     const origin = kind === 'bell' || kind === 'chandelier' ? o.y + 0.54 : e.y
-    pour(e, t)
+    pour(e, t, broken)
     // Spend the largest spray on the serving platters. Glass stems and
     // plates often break four at a time along both edges of the table.
     const pieces = roast ? 62 : plate ? 25 : kind === 'julglass' ? 13 : 0
@@ -687,7 +667,7 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
         if (!frustum.intersectsSphere(bounds)) continue
         cloud?.emit(e, age)
       }
-      if (remaining-- > 0) burst(e, age)
+      if (remaining-- > 0) burst(e, age, run.broken)
     }
     shatter?.(run)
     for (const b of batches) b.flush()

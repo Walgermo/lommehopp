@@ -1,6 +1,27 @@
 import * as T from 'three/webgpu'
 import { attribute, materialColor, mix, normalMap, texture, uv, vec2, vec3 } from 'three/tsl'
 import { rng } from '../../alpine.js'
+import { roomProbe } from '../../gpu/room-probe.js'
+
+// Install after the one-time capture so no shader can read back its
+// own render target. All the table batches share one physical material.
+export function bindCabinProbe(scene, origin, glass) {
+  const hall = new T.Box3(new T.Vector3(-10, -0.06, -50), new T.Vector3(10, 8.7, -18))
+  const probe = roomProbe(scene.environment, origin, hall)
+  scene.userData.roomProbe = probe
+  const seen = new Set()
+  for (const mesh of scene.children) {
+    const material = mesh.material
+    if (!material?.isMeshStandardNodeMaterial || seen.has(material)) continue
+    if (!mesh.geometry.hasAttribute('firstPart') && mesh.name !== 'Hytta · floor') continue
+    seen.add(material)
+    // Scene environment intensity is 0.3. A clear bowl needs almost
+    // the full probe in the specular lobe, without whitening its body.
+    material.envNode = probe.environment(material.transparent ? 3.2 : 1.82)
+    material.needsUpdate = true
+  }
+  glass?.bindProbe(probe)
+}
 
 function tile(data, size) {
   const map = new T.DataTexture(new Uint8Array(data.buffer), size, size)

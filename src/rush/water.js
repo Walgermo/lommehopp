@@ -49,7 +49,9 @@ import {
   Discard,
   inversesqrt,
 } from 'three/tsl'
-import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
+import { billboardGeometry, billboardVertex, particleCenter } from '../gpu/billboards.js'
+import { aeratedWater, sprayFootprint, spraySection, waterBead } from '../gpu/water-contact.js'
+import { fresnelDielectric, ETA_AIR, ETA_WATER } from '../gpu/optics.js'
 import { drift, spectrum, strength } from './waves.js'
 import { fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
@@ -94,7 +96,6 @@ function makeUniforms(daylight, course, mirror, fog) {
     lip: uniform(course.length),
     mirrored: texture(mirror ?? (() => { const tex = new T.DataTexture(new Uint8Array([0,0,0,0]), 1, 1); tex.needsUpdate = true; return tex })()),
     hasMirror: uniform(mirror ? 1 : 0),
-    pixels: uniform(0),
     _edge: edge,
     _impacts: impacts.map((u) => u.value),
   }
@@ -295,13 +296,11 @@ function buildSeaMaterial(u) {
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
     const r = reflect(view.negate(), normal)
     const facing = clamp(abs(dot(view, normal)), 0.001, 1)
-    const eta = select(frontFacing, float(1 / 1.333), float(1.333))
-    const ct = sqrt(max(0, float(1).sub(eta.mul(eta).mul(float(1).sub(facing.mul(facing))))))
-    const F = Fn(() => {
-      const rs = eta.mul(facing).sub(ct).div(eta.mul(facing).add(ct))
-      const rp = facing.sub(eta.mul(ct)).div(facing.add(eta.mul(ct)))
-      return select(ct.equal(0), float(1), float(0.5).mul(rs.mul(rs).add(rp.mul(rp))))
-    })()
+    const F = fresnelDielectric(
+      facing,
+      select(frontFacing, float(ETA_AIR), float(ETA_WATER)),
+      select(frontFacing, float(ETA_WATER), float(ETA_AIR)),
+    )
     const sun = u.daylight
     const color = vec3(0).toVar()
 
@@ -350,13 +349,7 @@ function buildSeaMaterial(u) {
         ),
       )
       const halfFacing = max(0.001, dot(view, halfRay))
-      const halfEta = float(1 / 1.333)
-      const halfCt = sqrt(max(0, float(1).sub(halfEta.mul(halfEta).mul(float(1).sub(halfFacing.mul(halfFacing))))))
-      const halfF = Fn(() => {
-        const rs = halfEta.mul(halfFacing).sub(halfCt).div(halfEta.mul(halfFacing).add(halfCt))
-        const rp = halfFacing.sub(halfEta.mul(halfCt)).div(halfFacing.add(halfEta.mul(halfCt)))
-        return float(0.5).mul(rs.mul(rs).add(rp.mul(rp)))
-      })()
+      const halfF = fresnelDielectric(halfFacing, ETA_AIR, ETA_WATER)
       color.addAssign(vec3(1, 0.9, 0.74).mul(1.8).mul(D).mul(smith).mul(nL).mul(halfF))
       // Match the fog on the distant dock at the waterline, easing back to
       // open-water visibility beyond the harbour. Leave close passes clear.
@@ -379,7 +372,7 @@ function buildSeaMaterial(u) {
       const lace = fb3(eddy.mul(vec2(4, 7)).add(streak.xx.mul(0.36)))
       const bubbles = mix(float(0.5), valueNoise(eddy.mul(52)), float(1).sub(smoothstep(0.005, 0.027, foot)))
       const froth = smoothstep(0.28, 0.88, foam.add(lace).sub(0.52).add(float(0.28).mul(bubbles.sub(0.5))))
-      color.assign(mix(color, vec3(0.62, 0.84, 0.9).mul(float(0.65).add(float(0.5).mul(bubbles))), froth))
+      color.assign(aeratedWater(color, froth, bubbles, vec3(0.58, 0.78, 0.84)))
     })
 
     return vec4(color, 1)
@@ -390,7 +383,7 @@ function buildSeaMaterial(u) {
 
 function crownPool(u) {
   const geometry = new T.PlaneGeometry(1, 1, 80, 6)
-  const sheet = varying(vec2(), 'crownSheet')
+  const sheet = varying(vec3(), 'crownSheet')
   const fadeV = varying(float(), 'crownFade')
   const mat = new T.NodeMaterial()
   mat.transparent = true
@@ -424,20 +417,27 @@ function crownPool(u) {
     const pos = hit.xy.add(radius.mul(vec2(cos(a), sin(a).mul(1.12)))).sub(vec2(0, t.mul(1.19)))
     const lift = float(4).mul(t).mul(float(1).sub(t)).mul(hit.w).mul(float(0.64).add(crest.mul(0.76)))
     const h = mix(float(-0.15), lift, rim)
-    sheet.assign(vec2(a, rim))
+    sheet.assign(vec3(cos(a), sin(a), rim))
     fadeV.assign(float(1).sub(smoothstep(0.43, 1, t)).mul(smoothstep(0, 0.09, t)))
     return vec3(pos.x, h, pos.y)
   })()
 
   mat.fragmentNode = Fn(() => {
-    const p = sheet.mul(vec2(11, 6))
-    const lace = valueNoise(p).add(float(0.35).mul(valueNoise(p.mul(3))))
-    const alpha = fadeV.mul(smoothstep(0.24, 0.61, lace.sub(float(0.28).mul(sheet.y))))
-    const foam = smoothstep(0.68, 0.99, sheet.y).add(float(0.35).mul(lace))
+    // Circular coordinates keep the lace seamless across the closing
+    // triangle. As the crown expands the thinning membrane opens holes.
+    const rim = sheet.z
+    const p = sheet.xy.mul(rim.mul(5).add(8))
+    const fold = valueNoiseD(p)
+    const lace = fold.x.add(valueNoise(p.mul(3).add(fold.x)).mul(0.35))
+    const alpha = fadeV.mul(smoothstep(0.24, 0.61, lace.sub(rim.mul(0.28))))
+    const foam = smoothstep(0.68, 0.99, rim).add(lace.mul(0.35)).saturate()
+    const glint = smoothstep(0.36, 1.12, dot(fold.yz, u.daylight.xz))
+    const body = mix(vec3(0.08, 0.31, 0.41), vec3(0.88, 0.97, 1), foam)
+    const film = body.add(vec3(0.55, 0.72, 0.83).mul(glint))
     If(alpha.lessThan(0.001), () => {
       Discard()
     })
-    return vec4(mix(vec3(0.12, 0.38, 0.52), vec3(0.88, 0.97, 1), foam), alpha.mul(float(0.48).add(float(0.34).mul(foam))))
+    return vec4(film, alpha.mul(float(0.48).add(float(0.34).mul(foam))))
   })()
 
   const mesh = new T.InstancedMesh(geometry, mat, maxRiders)
@@ -449,22 +449,28 @@ function sprayPool(u) {
   const velocities = [],
     slots = [],
     delays = []
-  let seed = 7331
+  let seed = 7331, jet = 0, shed = 0
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
   for (let i = 0; i < maxRiders * drops; i++) {
     if (i % drops === 0) seed = 7331
-    const a = random() * Math.PI * 2
+    // Crown beads leave in short ligaments. Their neighbouring launch
+    // angles stay correlated while gravity pulls the leading tips apart.
     const crown = i % 2 !== 0
+    if (i % 8 === 0) {
+      jet = random() * Math.PI * 2
+      shed = random() * 0.19
+    }
+    const a = crown ? jet + (random() - 0.5) * 0.12 : random() * Math.PI * 2
     const v = crown ? 1.5 + 0.35 * random() : 0.37 + random() * 2.9
     const vy =
       i % 4 === 0
         ? -1.6 - 2.3 * random()
         : crown
-          ? 3.2 + 1.4 * random() + 0.65 * Math.cos(7 * a)
+          ? 4.05 + 0.4 * random() - 0.12 * (i % 8) + 0.65 * Math.cos(7 * a)
           : 1.85 + random() * 6.1
     velocities.push(v * Math.cos(a), vy, v * Math.sin(a) - 1.34)
     slots.push(Math.floor(i / drops))
-    delays.push(random() * 0.25)
+    delays.push(crown ? shed + (i % 8) * 0.008 : random() * 0.25)
   }
   const geometry = billboardGeometry({
     particleCenter: new T.InstancedBufferAttribute(new Float32Array(velocities), 3),
@@ -515,34 +521,27 @@ function sprayPool(u) {
     // Project the velocity of the moving droplet over half a frame.
     const drag = hit.w.mul(speed)
     const v = mat3(modelViewMatrix).mul(vec3(velocity.x.mul(drag), vy.sub(age.mul(9.81)), velocity.z.mul(drag)))
-    const motion = v.xy.add(mv.xy.mul(v.z).div(depth)).mul(vec2(1, -1)).mul(float(1).sub(bubble)).div(120)
     const size = float(0.006).add(float(0.033).mul(pow(fract(delayAttr.mul(85)), 2)))
-    const span = min(length(motion), 0.094)
-    streakV.assign(motion.div(max(0.00001, length(motion))).mul(span.div(size.add(span))))
-    const diameter = clamp(size.add(span).mul(u.pixels).div(depth), 1, 48)
-    return billboardVertex(center, diameter.mul(alive))
+    const pixels = sprayFootprint(mv, depth, v, bubble.oneMinus().div(120), size, 0.094, streakV)
+    return billboardVertex(center, clamp(pixels, 1, 48).mul(alive))
   })()
   mat.fragmentNode = Fn(() => {
-    const uv = particleUV().mul(2).sub(1)
-    const extent = length(streakV)
-    const along = clamp(dot(uv, streakV).div(max(0.00001, extent.mul(extent))), -1, 1)
-    const q = uv.sub(streakV.mul(along)).div(max(0.06, float(1).sub(extent)))
-    const d = dot(q, q)
-    const rim = smoothstep(0.15, 0.75, d)
-    const highlight = float(1).sub(smoothstep(0, 0.13, dot(q.add(0.4), q.add(0.4))))
-    const color = mix(vec3(0.31, 0.72, 0.89), vec3(0.92, 0.98, 1), rim.mul(0.4).add(0.6))
-    const alpha = float(0.94).sub(extent.mul(0.34)).mul(opacityV)
-      .mul(float(1).sub(smoothstep(0.46, 1, d)))
-      .mul(mix(float(1), highlight.add(rim).add(0.23), bubbleV))
-    return vec4(color.add(highlight), min(1, alpha))
+    const section = spraySection(streakV)
+    const bead = waterBead(section, {
+      pool: vec3(0.095, 0.35, 0.44),
+      mist: vec3(0.73, 0.9, 1),
+      rim: vec3(0.92, 0.98, 1),
+      glint: vec3(1, 0.96, 0.89),
+    }, float(0.74))
+    const rim = smoothstep(0.15, 0.75, section.r2)
+    const opacity = mix(bead.a, rim.add(0.23), bubbleV)
+    const alpha = float(0.94).sub(section.extent.mul(0.34)).mul(opacityV)
+      .mul(smoothstep(0.46, 1, section.r2).oneMinus()).mul(opacity)
+    return vec4(bead.rgb, min(1, alpha))
   })()
 
   const spray = new T.Mesh(geometry, mat)
   spray.frustumCulled = false
-  const size = new T.Vector2()
-  spray.onBeforeRender = (renderer, scene, camera) => {
-    u.pixels.value = renderer.getDrawingBufferSize(size).y * 0.5 * camera.projectionMatrix.elements[5]
-  }
   return spray
 }
 

@@ -13,13 +13,8 @@ import {
   attribute,
   varying,
   modelViewMatrix,
-  cameraProjectionMatrix,
-  viewportSize,
-  dot,
   mix,
   max,
-  min,
-  length,
   smoothstep,
   exp,
   clamp,
@@ -27,46 +22,13 @@ import {
   Discard,
   positionLocal,
 } from 'three/tsl'
-import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
+import { billboardGeometry, billboardVertex, particleCenter } from '../gpu/billboards.js'
+import { sprayFootprint, spraySection, waterBead } from '../gpu/water-contact.js'
+import { valueNoise, valueNoiseD } from '../gpu/noise.js'
 import { DT, HZ, FINISH, height, slope } from './physics.js'
 
 const { sin: msin, cos: mcos, min: mmin, max: mmax, PI } = Math
 const span = 44 // Samples from each edge retained in the unbroken sheet.
-
-// Compact noise for sheet lace (noise.glsl subset).
-const hash12 = Fn(([p]) => {
-  const n = p.x.add(p.y.mul(57)).mul(12.9898)
-  return float(0).add(n.sin().mul(43758.5453).fract())
-})
-
-const valueNoise = Fn(([p]) => {
-  const i = p.floor()
-  const f = p.fract()
-  const u = f.mul(f).mul(float(3).sub(f.mul(2)))
-  return mix(
-    mix(hash12(i), hash12(i.add(vec2(1, 0))), u.x),
-    mix(hash12(i.add(vec2(0, 1))), hash12(i.add(vec2(1, 1))), u.x),
-    u.y,
-  )
-})
-
-const valueNoiseD = Fn(([p]) => {
-  const i = p.floor()
-  const f = p.fract()
-  const u = f.mul(f).mul(f).mul(f.mul(f.mul(6).sub(15)).add(10))
-  const du = float(30).mul(f).mul(f).mul(f.mul(f.sub(2)).add(1))
-  const a = hash12(i)
-  const b = hash12(i.add(vec2(1, 0)))
-  const c = hash12(i.add(vec2(0, 1)))
-  const d = hash12(i.add(vec2(1, 1)))
-  const k1 = b.sub(a),
-    k2 = c.sub(a),
-    k3 = a.sub(b).sub(c).add(d)
-  return vec3(
-    a.add(k1.mul(u.x)).add(k2.mul(u.y)).add(k3.mul(u.x).mul(u.y)),
-    du.mul(vec2(k1.add(k3.mul(u.y)), k2.add(k3.mul(u.x)))),
-  )
-})
 
 // The pond locks its lighting for the run. Bake linear colours once so mist
 // and individual beads share the bank's light without per-fragment light loops.
@@ -120,26 +82,22 @@ function particles(root, count, light) {
     const vel = speedAttr.mul(float(1).sub(drag.mul(travel))).toVar()
     vel.y.subAssign(g.mul(travel))
     const cam = modelViewMatrix.mul(vec4(vel, 0)).xyz
-    const motion = cam.xy.add(v.xy.mul(cam.z).div(depth)).mul(vec2(1, -1))
-    const tail = select(birthAttr.w.lessThan(0.5), min(0.018, length(motion).mul(0.0015)), float(0))
-    streakV.assign(motion.div(max(0.001, length(motion))).mul(tail).div(d.add(tail)))
+    const exposure = select(birthAttr.w.lessThan(0.5), float(0.0015), float(0))
+    const pixels = sprayFootprint(v, depth, cam, exposure, d, 0.018, streakV)
     // Negative kinds are water in the thin interior of the crash fan.
     const density = select(birthAttr.w.lessThan(0), float(0.42), float(1))
     lightV.assign(vec3(birthAttr.w, opacity.mul(density), smoothstep(0.013, 0.048, d)))
-    const pixels = viewportSize.y.mul(0.5).mul(cameraProjectionMatrix[1].y)
     // Wide chase projects most beads below one pixel. Keep a soft core
     // and a hint of reflected water even against the bright sun path.
-    const diameter = clamp(pixels.mul(d.add(tail)).div(depth), 2.25, 128)
+    const diameter = clamp(pixels, 2.25, 128)
     return select(dead, vec4(2, 2, 2, 1), billboardVertex(p, diameter))
   })()
 
   mat.fragmentNode = Fn(() => {
     // Closest point on a short projected velocity segment. Mist keeps its
     // soft round footprint, while fast droplets stretch along their path.
-    const corner = particleUV().mul(2).sub(1)
-    const along = clamp(dot(corner, streakV).div(max(0.00001, dot(streakV, streakV))), -1, 1)
-    const p = corner.sub(streakV.mul(along)).div(max(0.01, float(1).sub(length(streakV))))
-    const r = dot(p, p)
+    const section = spraySection(streakV)
+    const r = section.r2
     If(r.greaterThan(1), () => {
       Discard()
     })
@@ -149,13 +107,9 @@ function particles(root, count, light) {
       const falloff = float(1).sub(r)
       alpha.assign(falloff.mul(falloff).mul(0.17))
     }).ElseIf(lightV.x.lessThan(0.5), () => {
-      const rim = smoothstep(0.24, 0.77, r)
-      const sky = smoothstep(-0.3, 0.34, p.y)
-      const spark = p.add(vec2(0.34, 0.41))
-      const glint = float(1).sub(smoothstep(0.01, 0.125, dot(spark, spark)))
-      const body = mix(float(0.34), float(1), lightV.z).mul(float(1).sub(rim))
-      tint.assign(mix(light.rim, mix(light.pool, tint, sky), body).add(light.glint.mul(glint)))
-      alpha.mulAssign(float(1).sub(body.mul(float(0.52).sub(glint.mul(0.44)))))
+      const bead = waterBead(section, light, lightV.z)
+      tint.assign(bead.rgb)
+      alpha.mulAssign(bead.a)
     })
     return vec4(tint, alpha.mul(lightV.y))
   })()
@@ -198,6 +152,12 @@ function particles(root, count, light) {
     cloud.visible = false
   }
   return { drop, draw, reset }
+}
+
+// Anchor the scallops to the position where the sheet left the ski.
+// Each crest sheds a short string of beads just above its ballistic path.
+function edgeLip(s, side) {
+  return 1 + 0.13 * msin(3.83 * s + side) + 0.075 * mcos(8.1 * s - side)
 }
 
 function sheet(root, low, light) {
@@ -264,14 +224,14 @@ function sheet(root, low, light) {
       const sign = i < 0 ? -1 : 1
       const h = history[(r.tick - age + history.length) % history.length]
       const travel = (1 - Math.exp(-1.45 * t)) / 1.45
-      const a = (i * PI) / span
+      const strength = sign < 0 ? h.left : h.right
+      const lip = edgeLip(h.s, sign)
       for (let j = 0; j <= rows; j++) {
         const f = j / rows
         const k = span + i + j * (2 * span + 1)
-        const strength = sign < 0 ? h.left : h.right
         const lateral = 0.16 + strength * travel * (5.7 + 1.3 * msin(PI * f) - 0.8 * f)
         const behind = 0.05 + t * h.v * 0.08 + (1 - f) * 0.18
-        const lift = 5.5 * strength * f * travel - (30 * (t - travel)) / 1.45
+        const lift = 5.5 * strength * f * travel * (1 + (lip - 1) * f * f) - (30 * (t - travel)) / 1.45
         pos.setXYZ(
           k,
           h.x + sign * lateral * h.c - behind * h.d + h.vx * travel * 0.21,
@@ -405,6 +365,24 @@ export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
           time - rand() * DT,
           0.24 + rand() * 0.13,
           0.024 + 0.033 * rand() ** 2,
+          0,
+        )
+        continue
+      }
+      if (!snow && (j === 2 || j === 3)) {
+        const lateral = 0.16 * side
+        const spread = side * force * (4.78 + 0.63 * rand())
+        const lift = force * (5.5 * edgeLip(h.s, side) + 0.1 + 0.65 * rand())
+        cloud.drop(
+          h.x + lateral * h.c - 0.05 * h.d,
+          0.01,
+          -h.s + lateral * h.d + 0.05 * h.c,
+          spread * h.c + h.vx * 0.13,
+          lift,
+          spread * h.d - h.v * 0.13,
+          time,
+          0.44 + rand() * 0.16,
+          0.017 + 0.022 * rand(),
           0,
         )
         continue

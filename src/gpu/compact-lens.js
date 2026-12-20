@@ -1,3 +1,4 @@
+import { focusDetail } from './focus-detail.js'
 import * as T from 'three/webgpu'
 import { Fn, If, context, float, positionView, smoothstep, texture, uniform, uv, vec2, vec4 } from 'three/tsl'
 import { miniatureDefocus, miniatureRadius } from './miniature.js'
@@ -57,6 +58,12 @@ export function compactLens(renderer, tier, horizon, optics, focusMargin) {
         }
         rgb.divAssign(weight)
       })
+      // Skip all four detail samples behind the narrow focus band.
+      if (coating || tier === 2) {
+        If(centre.a.greaterThan(0.89), () => {
+          rgb.assign(rgb.add(focusDetail(colour, st, centre, resolution, coating ? 0.26 : 0.18)).max(0))
+        })
+      }
       return vec4(coating ? coating.finish(rgb, st) : rgb, 1)
     })(),
   )

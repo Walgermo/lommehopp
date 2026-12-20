@@ -236,11 +236,14 @@ export async function makeScene(canvas, jump = false, mountain) {
       skyUniforms.weather,
       skyUniforms.quality,
       caps,
+      skyUniforms.daylight,
     ),
     target = new T.Vector3()
   function resize() {
     camera.aspect = innerWidth / innerHeight
-    renderer.setPixelRatio(
+    renderer.setDrawingBufferSize(
+      innerWidth,
+      innerHeight,
       alpinePixelRatio({
         dpr: devicePixelRatio,
         width: innerWidth,
@@ -250,7 +253,6 @@ export async function makeScene(canvas, jump = false, mountain) {
         scale,
       }),
     )
-    renderer.setSize(innerWidth, innerHeight, false)
   }
   addEventListener('resize', resize)
   resize()

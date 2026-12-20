@@ -5,18 +5,17 @@ import {
   cameraProjectionMatrix,
   dot,
   float,
-  mix,
   modelViewMatrix,
   positionGeometry,
   smoothstep,
-  texture3D,
   uv,
   varying,
   vec2,
-  vec3,
   vec4,
 } from 'three/tsl'
 import { billboardGeometry, particleCenter } from '../../gpu/billboards.js'
+import { smokeNoise, smokeShader, volumePlume } from '../../gpu/plume.js'
+import { metal, extreme } from './profile.js'
 import { rng } from '../../alpine.js'
 import { HZ, START } from './physics.js'
 import { chimneyPosition, ROOF_CUT, ERUPT, APEX, FINALE } from './chimney.js'
@@ -24,44 +23,10 @@ import { chimneyPosition, ROOF_CUT, ERUPT, APEX, FINALE } from './chimney.js'
 const { sin, cos, max, exp } = Math
 const { smoothstep: ease } = T.MathUtils
 
-// A slice travelling through a repeating volume. The outer eddies roll
-// together, the finer billows climb independently through their carrier.
-function smokeShader(data) {
-  const rand = rng(820)
-  const noise = new T.Data3DTexture(
-    Uint8Array.from({ length: 32 ** 3 }, () => rand() * 256),
-    32,
-    32,
-    32,
-  )
-  noise.format = T.RedFormat
-  noise.minFilter = noise.magFilter = T.LinearFilter
-  noise.wrapS = noise.wrapT = noise.wrapR = T.RepeatWrapping
-  noise.needsUpdate = true
-  const field = (p) => texture3D(noise, p.div(32)).r.sub(0.5)
-  return Fn(() => {
-    const p = uv().mul(2).sub(1)
-    const a = vec3(p.mul(1.85), data.x)
-    const roll = field(a)
-    const fold = field(a.mul(2.05).add(roll.mul(1.65)))
-    const veil = field(a.mul(4.7).add(fold.mul(2.9)))
-    const cloud = roll.mul(0.47).add(fold.mul(0.25)).add(veil.mul(0.12))
-    const r = dot(p, p)
-    const mass = float(0.63).sub(r).add(cloud)
-    const alpha = smoothstep(0, 0.62, mass).mul(smoothstep(0.72, 1, r).oneMinus())
-    // Warm scattering from below, cold rim from the sky. Use the local
-    // density gradient for self-shadow instead of a constant grey sprite.
-    const rim = field(a.add(vec3(-0.22, 0.34, 0.09))).sub(roll)
-    const light = rim.mul(1.7).add(mass.mul(-0.47)).add(0.44).saturate()
-    const soot = mix(vec3(0.015, 0.012, 0.013), vec3(0.19, 0.27, 0.42), light.mul(data.z))
-    const glow = vec3(1.65, 0.32, 0.033).mul(light.add(0.14)).mul(data.y)
-    return vec4(soot.add(glow), alpha.mul(data.w))
-  })()
-}
-
 // Separate additive glints from the alpha-composited soot. Project
 // each ember's long axis along its actual path across the current lens.
-function batch(scene, count, fire) {
+function batch(scene, count, noise) {
+  const fire = !noise
   const buffer = (n) =>
     new T.InstancedBufferAttribute(new Float32Array(count * n), n).setUsage(T.DynamicDrawUsage)
   const center = buffer(3),
@@ -91,7 +56,7 @@ function batch(scene, count, fire) {
         const alpha = core.pow(3).mul(0.13).add(core.pow(17))
         return vec4(data.rgb, alpha.mul(data.a))
       })()
-    : smokeShader(data)
+    : smokeShader(data, noise)
   const mesh = new T.Mesh(geometry, mat)
   mesh.name = fire ? 'Hytta · pipegnister' : 'Hytta · piperøyk'
   mesh.visible = mesh.frustumCulled = false
@@ -119,12 +84,20 @@ function batch(scene, count, fire) {
 
 export function chimneyFX({ scene, camera, rider, reduced, mobile, tier }) {
   const low = mobile || !tier
-  const count = reduced ? 12 : low ? 88 : 176
+  const detailed = metal && extreme && !reduced
+  const count = reduced ? 12 : low ? 88 : detailed ? 360 : 176
   const clouds = reduced ? 6 : low ? 11 : 18
   const gap = low ? 0.026 : 0.012
   const wake = reduced ? 6 : Math.ceil(0.22 / gap)
-  const soot = batch(scene, clouds + wake, false)
-  const sparks = batch(scene, count + 1, true)
+  const noise = smokeNoise(rng(820))
+  const soot = batch(scene, clouds + wake, noise)
+  const sparks = batch(scene, count + 1)
+  const plume = detailed ? volumePlume(noise) : null
+  if (plume) {
+    plume.mesh.name = 'Hytta · skorsteinstrekk'
+    plume.mesh.renderOrder = 2
+    scene.add(plume.mesh)
+  }
   const vent = chimneyPosition(ERUPT, new T.Vector3())
   const random = rng(7613)
   const motes = Array.from({ length: count }, () => ({
@@ -139,10 +112,19 @@ export function chimneyFX({ scene, camera, rider, reduced, mobile, tier }) {
   return (r) => {
     soot.reset()
     sparks.reset()
+    if (plume) {
+      plume.mesh.visible = false
+      plume.mesh.frustumCulled = true
+    }
     const t = (r.tick - r.chimneyAt) / HZ
     if (!primed && r.s === START) {
       // Compile against the actual lens, never the room reflection probe.
       for (const draw of [soot, sparks]) draw.draw(0, -100, 0, 0, 0, 0, 0, 0, 0, 1)
+      if (plume) {
+        plume.mesh.visible = true
+        plume.mesh.frustumCulled = false
+        plume.mesh.position.set(0, -100, 0)
+      }
       primed = true
     } else if (r.chimneyAt && t >= 0 && t < FINALE) {
       const roof = t >= ROOF_CUT
@@ -154,6 +136,22 @@ export function chimneyFX({ scene, camera, rider, reduced, mobile, tier }) {
       const rise = ease(age, -0.13, 0.04)
       const heat = rise * exp(-max(age, 0) * 5)
       const drift = max(0, age)
+      const wisps = plume && roof ? 0.61 + 0.39 * ease(age, 0.07, 0.46) : 1
+      // The compressed column swells before the skier breaks through.
+      // Keep it behind the toy, with the bottom just inside the pipe.
+      if (plume && roof && age < 0.52) {
+        const pressure = ease(age, -0.17, 0.1)
+        const radius = 0.21 + pressure * 0.17 + drift * 0.54
+        const halfHeight = 0.2 + pressure * 0.06 + drift * 0.65
+        plume.mesh.visible = true
+        plume.mesh.position.set(x + 0.04 + drift * 0.48, y + halfHeight - 0.08, z - 0.045)
+        plume.mesh.scale.set(radius, halfHeight, radius)
+        plume.phase.value = age
+        plume.heat.value = heat + 0.14 * ease(age, -0.31, -0.08)
+        plume.opacity.value = (0.35 + 0.32 * pressure) * (1 - ease(age, 0.05, 0.52))
+        plume.subject.value.copy(rider.position)
+        plume.clearance.value = 0.125 * ease(age, -0.045, -0.012)
+      }
       // The vent breathes before the burst. The first trailing puffs rise
       // with the toy. After the cut, billows split to either side of it.
       for (let i = 0; i < clouds; i++) {
@@ -166,7 +164,7 @@ export function chimneyFX({ scene, camera, rider, reduced, mobile, tier }) {
         const angle = a + lift * 2.3
         const width = (0.18 + lift * (wisp ? 0.49 : 1.46)) * (0.76 + q * 0.66)
         const fade = 1 - ease(life, wisp ? 0.45 : 0.28, wisp ? 1.2 : 1.55)
-        const alpha = fade * ease(life, 0, 0.12) * (wisp ? 0.32 : 0.68) * (low ? 1.15 : 1)
+        const alpha = wisps * fade * ease(life, 0, 0.12) * (wisp ? 0.32 : 0.68) * (low ? 1.15 : 1)
         const high = lift * (wisp ? 1.34 : 0.55 + 1.97 * s)
         const flow = cos(angle) * radius + life * life * 0.32
         soot.draw(
@@ -209,16 +207,20 @@ export function chimneyFX({ scene, camera, rider, reduced, mobile, tier }) {
           const life = age - i * gap
           const alpha = ease(life, 0, 0.027) * (1 - ease(life, 0.046, 0.22)) * (1 - ease(t, ERUPT, APEX))
           const width = 0.076 + life * (0.58 + p)
+          // Shed alternating vortices from the ski edges. Curl the two
+          // streams apart as they cool and drift downwind.
+          const turn = i * gap * 13 + life * 19
+          const shed = detailed ? (i % 2 ? 1 : -1) * life * 0.49 : 0
           chimneyPosition(ERUPT + i * gap, pos)
           soot.draw(
-            pos.x + life * sin(a) * 0.41,
-            pos.y,
-            pos.z,
+            pos.x + life * sin(a) * 0.41 + shed * cos(turn),
+            pos.y + Math.abs(shed) * 0.7,
+            pos.z + shed * sin(turn),
             width,
             width + 0.22,
             q * 0.88 - 0.44,
             a + life * 2,
-            0.32,
+            detailed ? 0.52 * exp(-life * 11) : 0.32,
             1,
             alpha * (low ? 0.52 : 0.31),
           )
@@ -239,27 +241,35 @@ export function chimneyFX({ scene, camera, rider, reduced, mobile, tier }) {
         const vx = cos(a) * velocity
         const vz = sin(a) * velocity
         const vy = (trail ? 0.24 : 2.6 + 4.8 * q) * power
-        const drag = exp(-life * 2.3)
-        const travel = (1 - drag) / 2.3
+        // Small flakes shed speed faster, then drift with the plume.
+        const resistance = reduced ? 2.3 : 3.7 - 2.12 * s
+        const drag = exp(-life * resistance)
+        const travel = (1 - drag) / resistance
+        const wind = roof && !reduced ? 0.45 * (1 - s) : 0
+        const dx = vx * drag + wind * (1 - drag)
         const dy = vy * drag - life * 3.2
-        const across = view[0] * vx * drag + view[4] * dy + view[8] * vz * drag
-        const up = view[1] * vx * drag + view[5] * dy + view[9] * vz * drag
+        const across = view[0] * dx + view[4] * dy + view[8] * vz * drag
+        const up = view[1] * dx + view[5] * dy + view[9] * vz * drag
         const width = (0.011 + 0.024 * s) * (trail ? 1.38 : 1)
         const span = width + Math.hypot(across, up) * 0.037
         const fade = ease(life, 0, 0.07) * (1 - ease(life, 0.14, duration)) * (1 - ease(t, APEX, FINALE))
         const twinkle = reduced ? 1 : 0.8 + 0.2 * sin(a + life * 21)
         // Flecks near the apex pick up the green of the aurora.
         const green = trail ? ease(ERUPT + birth, ERUPT + 0.5, APEX) * u : 0
+        // Incandescent flakes cool from white-yellow to red and finally
+        // become a faint silhouette picking up the sky near the apex.
+        const hot = reduced ? 0 : (1 - ease(life, 0, 0.27)) * (1 - green)
+        const cool = reduced ? 0 : ease(life, duration * 0.22, duration * 0.94)
         sparks.draw(
-          pos.x + vx * travel,
+          pos.x + vx * travel + wind * (life - travel),
           pos.y + vy * travel - 1.6 * life * life,
           pos.z + vz * travel,
           span,
           width,
           Math.atan2(up, across),
-          5.4 - green * 5,
-          0.45 + 2.5 * q * drag + green * 3.3,
-          0.06 + u * 0.35 + green * 2.6,
+          (5.4 - green * 5) * (1 - cool * 0.83),
+          0.45 + 2.5 * q * drag + green * 3.3 + 1.4 * hot - 0.4 * cool,
+          0.06 + u * 0.35 + green * 2.6 + 0.48 * hot,
           fade * twinkle,
         )
       }

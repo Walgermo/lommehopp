@@ -364,6 +364,8 @@ function roof({ w, h, d, kind }, { part, bulb }, stock, compact) {
     part(0x873e29, -2.65, 8.74, -3, 1.02, 3, 0.89, grain)
     part(slate, -2.65, 10.24, -3, 1.24, 0.21, 1.14)
     part(snow, -2.65, 10.42, -3, 1.29, 0.23, 1.18)
+    part(slate, -2.65, 10.64, -3, 0.78, 0.26, 0.78, plain, 0, stock.disc)
+    part(0x121b21, -2.65, 10.78, -3, 0.66, 0.04, 0.66, plain, 0, stock.disc)
   }
 }
 

@@ -224,3 +224,48 @@ test('Metal Max is opt-in, leaves normal saves alone and exits a test without a 
   assert.equal(await page.evaluate(() => __GAME__.state.targets), 277)
   assert.deepEqual(errors, [])
 })
+
+test('Extreme preserves the rider through the plume and keeps the fragment workload bounded', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { host: '127.0.0.1', port: 0, hmr: false },
+  })
+  t.after(() => server.close())
+  await server.listen()
+  const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio', '--enable-unsafe-webgpu'] })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' || /validation error|device lost/i.test(m.text())) errors.push(m.text().slice(0, 240))
+  })
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }))
+  await page.goto(server.resolvedUrls.local[0] + 'hytta.html?renderer=webgpu&grafikk=metal&stress=1&debug=1')
+  await page.waitForFunction(() => window.__GAME__?.ready)
+  assert.equal(await page.locator('#view').getAttribute('data-graphics-tier'), 'extreme')
+  const stats = await page.evaluate(() => {
+    const g = window.__GAME__
+    g.setPaused(true)
+    g.setScene('cascade')
+    const { triangles } = g.perf.render
+    g.setScene('chimney')
+    return { triangles, score: g.state.score, shot: g.state.shot }
+  })
+  assert.equal(stats.shot, 'nordlys')
+  assert.equal(stats.score, 23826)
+  assert.ok(stats.triangles > 3000000 && stats.triangles < 13000000, String(stats.triangles))
+  // At this exact replay tick the red suit must clear the plume's bright core.
+  // Restrict the sample to the flight path, excluding HUD, flue and ember trails.
+  const { data, width } = PNG.sync.read(await page.screenshot())
+  let red = 0
+  for (let y = 196; y < 268; y++) {
+    for (let x = 576; x < 668; x++) {
+      const i = 4 * (y * width + x)
+      if (data[i] > data[i + 1] + 55 && data[i] > data[i + 2] + 38) red++
+    }
+  }
+  assert.ok(red > 180, 'Rider obscured at chimney exit, visible red pixels ' + red)
+  assert.deepEqual(errors, [])
+})

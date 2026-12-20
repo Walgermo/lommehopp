@@ -1,7 +1,9 @@
 import * as T from 'three/webgpu'
 import {
   attribute,
+  dot,
   materialColor,
+  mix,
   normalWorld,
   positionWorld,
   smoothstep,
@@ -208,6 +210,14 @@ export function indirect(ctx) {
   // Carry daylight over tabletops but keep their undersides sheltered.
   const shift = p.y.mul(1 / 0.86)
   const projected = vec2(p.x.add(shift).add(10).clamp(0.1, 19.9), s.sub(shift.mul(0.5)))
+
+  // The atlas already contains the mean light from the hearth. Animate
+  // only its variation on nearby masonry, boards and rugs. The left and
+  // right tongues cast different amounts of bounce as the draft shifts.
+  const offset = p.sub(vec3(0, 1.2, -48.65)).mul(vec3(0.25, 0.33, 0.18))
+  const weight = smoothstep(0, 1, dot(offset, offset)).oneMinus()
+  const pulse = mix(ctx.firelight.x, ctx.firelight.y, smoothstep(-1.5, 1.5, p.x)).sub(1)
+  const spillChange = vec3(0.58, 0.2, 0.04).mul(pulse).mul(weight)
   const visited = new Set()
   for (const mesh of scene.children) {
     const m = mesh.material
@@ -219,7 +229,7 @@ export function indirect(ctx) {
     const bounce = sample.rgb.mul(sample.rgb).mul(4)
     const base = m.colorNode || materialColor
     const paint = m.vertexColors ? base.rgb.mul(attribute('color', 'vec3')) : base.rgb
-    const ambient = moving ? bounce.mul(normalWorld.y.mul(0.27).add(0.46)) : bounce
+    const ambient = moving ? bounce.mul(normalWorld.y.mul(0.27).add(0.46)) : bounce.add(spillChange).max(0)
     const fill = ambient.add(practical).mul(shade)
     const gain = (moving ? sample.a.mul(0.35).add(0.66) : sample.a).mul(shade)
     m.colorNode = base.mul(vec4(vec3(gain).add(fill.mul(0.57)), 1))
