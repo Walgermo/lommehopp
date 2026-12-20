@@ -37,6 +37,46 @@ function chase(camera, r, focus, portrait, end, replay, reduced) {
   camera.fov = (reduced ? 55 : 46 + 12 * speed + 8 * room - 5 * end) + portrait * 11
 }
 
+// Let a wave of breakage pull the lens up and back. The hit log is ordered
+// and shared with the interpolated frame, which can be one tick behind it.
+// Feather both ends of the window so a batch of hits never snaps the lens.
+function revealChain(camera, r, focus, portrait, side, age, end) {
+  const reveal = ease(age, 0.19, 0.68) * (1 - end) * (1 - ease(r.s, 41, 47))
+  if (!reveal) return
+  let weight = 0,
+    x = 0,
+    s = 0
+  for (let i = r.events.length - 1; i >= 0; i--) {
+    const hit = r.events[i]
+    const dt = (r.tick - hit.tick) / HZ
+    if (dt >= 0.94) break
+    const w = ease(dt, 0, 0.22) * (1 - ease(dt, 0.34, 0.94))
+    weight += w
+    x += hit.x * w
+    s += hit.s * w
+  }
+  if (weight <= 2) return
+  const open = reveal * ease(weight, 2, 18)
+  const reach = ease(weight, 7, 66)
+  // Look back along the banquet in portrait and across it in landscape.
+  // Move towards the centre aisle on a side line, clear of the walls.
+  const wide = 1.55 + 2.28 * reach
+  // Turn away from the back wall before closing in on fast hearth approaches.
+  const reverse = ease(age, 0.32, 0.78) * (1 - ease(age, 1.08, 2.12)) * (1 - ease(r.s, 40, 46))
+  const eye = camera.position
+  eye.x = MathUtils.lerp(eye.x, clamp(r.x + side * wide * (1 - 0.45 * portrait * reverse), -9.57, 9.57), open)
+  eye.y = MathUtils.lerp(eye.y, min(5.78, r.y + 0.86 * wide + 0.55), open)
+  eye.z = MathUtils.lerp(eye.z, -r.s - wide * ((0.94 + 0.33 * portrait) * reverse - 0.35), open)
+  const bias = (0.245 - portrait * 0.105) * wide * open
+  const dx = x / weight - r.x
+  const ds = s / weight - r.s
+  const scale = bias / max(wide, hypot(dx, ds))
+  focus.x += dx * scale
+  focus.z -= ds * scale
+  focus.y += open * 0.16
+  camera.fov += open * (12 + 3 * portrait)
+}
+
 // A continuous dolly from the bindings out to the spreading chain and back
 // to the toy. Anchor the arc to the first impact so a ricochet can't flip
 // the camera across the skier. Derive inertia from the fixed-step trail,
@@ -86,6 +126,7 @@ function track(camera, r, focus, portrait, end, { side, age }) {
     max(fov, min(95, MathUtils.radToDeg(2 * Math.atan(horizontal)))),
     blend,
   )
+  revealChain(camera, r, focus, portrait, side, age, end)
 }
 
 function chimneyShot(camera, r, focus, portrait, reduced) {
