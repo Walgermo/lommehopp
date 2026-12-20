@@ -63,8 +63,8 @@ export function crashMeter() {
 export function benchmarkKey(canvas, reduced) {
   const { rendererBackend, graphicsTier } = canvas.dataset
   return [
-    // A continuous slow-motion camera changes the measured workload.
-    'hytta.benchmark.4',
+    // Slowing the entire flight from takeoff changes the measured workload.
+    'hytta.benchmark.5',
     rendererBackend,
     graphicsTier,
     canvas.width,

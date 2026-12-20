@@ -1,0 +1,84 @@
+/* Stay on the centre line below the ski. Reserve the bottom row for
+   controls and replay scrubbing. A new callout grows upwards only. */
+#combo {
+  position: fixed;
+  bottom: max(var(--bottom), 7dvh);
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  line-height: 1;
+  font-size: clamp(32px, min(10vw, 6dvh), 60px);
+  --outline: clamp(3px, 0.12em, 6px);
+}
+body[data-phase=replay]:has(#scrub) #combo {
+  bottom: calc(var(--bottom) + 68px);
+}
+#points {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  column-gap: 0.22em;
+  flex-wrap: wrap;
+  width: min(96vw, 460px);
+}
+#score, #multiplier, #reward {
+  paint-order: stroke fill;
+  -webkit-text-stroke: var(--outline) #091c36;
+  text-shadow: 0 0.07em #091c36, 0 0.1em 0.24em #001227b3;
+}
+#score, #multiplier {
+  font: 400 1em/1 'Racing Sans One', sans-serif;
+}
+#multiplier { color: var(--gold); }
+#reward {
+  font: var(--sport);
+  font-size: clamp(18px, 0.66em, 36px);
+  text-transform: uppercase;
+  margin-bottom: 0.1em;
+  -webkit-text-stroke-width: 0.14em;
+}
+#reward > * { font-weight: inherit; paint-order: stroke fill; }
+#reward > :nth-child(2) { color: var(--gold); margin-left: 0.24em; }
+#reward small:not(:empty) { margin-left: 0.4em; color: #85ffdb; }
+#streak {
+  flex-basis: 100%;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-items: center;
+  margin-top: 0.1em;
+  font-size: clamp(12px, min(3.5vw, 2.2dvh), 19px);
+  font-weight: 700;
+}
+#series, #totals {
+  background: #091c36ea;
+  padding: 0.34em 0.58em;
+}
+#series { color: var(--gold); border-radius: 6px 0 0 0; }
+#totals { display: flex; gap: 0.75em; border-radius: 0 6px 0 0; }
+#liveSecondary { color: #85ffdb; }
+#streak > i {
+  grid-column: 1/-1;
+  height: 4px;
+  background: #364762;
+  border-radius: 0 0 4px 4px;
+  overflow: hidden;
+}
+#chain { display: block; height: 100%; transform-origin: left; background: var(--gold); }
+body[data-cup-leg='2'] #totals { display: none; }
+body[data-cup-leg='2'] #series { border-radius: 6px 6px 0 0; }
+@media (any-pointer: coarse), (max-width: 850px) {
+  body[data-phase=run] #hud:has(#action) #combo {
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + var(--ski-key-height) + 12px);
+  }
+}
+@media (max-height: 500px) {
+  #combo { font-size: 24px; }
+  #reward { font-size: 16px; }
+  #streak { font-size: 11px; }
+}
+@media (max-width: 360px) {
+  #streak { font-size: 11px; }
+}

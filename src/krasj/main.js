@@ -5,6 +5,9 @@ import { rendererPreference } from '../gpu/detect.js'
 import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
 import { photoMode } from '../photo.js'
 import { routeX } from './terrain.js'
+import { crashRate } from './cinematic.js'
+import { interpolator } from './interpolation.js'
+import { OBJECTS } from './layout.js'
 import { HZ } from './physics.js'
 import { freshRun, advance, replay, encodeRun, decodeRun, watchRun, practiceFrom } from './run.js'
 import { createHud } from './hud.js'
@@ -68,6 +71,16 @@ const held = new Map()
 let mask = 0,
   edge = false
 const frame = () => film?.shot.frame ?? run
+const motion = interpolator(OBJECTS.length, 'air')
+let moving = false
+function cinematic() {
+  if (party?.active || frame().legacy) return false
+  return film ? !film.highlights && !film.camera : phase === 'run'
+}
+function pace() {
+  if (film?.manualSpeed) return film.speed
+  return cinematic() ? crashRate(frame(), reduced.matches) : 1
+}
 function control(owner, value) {
   if (value === 16 && !(mask & 16)) edge = true
   if (value) held.set(owner, value)
@@ -88,10 +101,11 @@ function release() {
 }
 function change(next) {
   phase = next
+  moving = false
   release()
   elapsed = 0
   hud.update(frame(), phase, muted, music)
-  audio.update(frame(), phase)
+  audio.update(frame(), phase, pace())
   last = performance.now()
 }
 function sound() {
@@ -105,7 +119,8 @@ function sound() {
 }
 function render() {
   hud.update(frame(), phase, muted, music)
-  view.draw(frame(), film?.shot.time ?? time, phase, film?.shot, photo(), rivals)
+  const image = moving ? motion.sample(run, elapsed * pace()) : frame()
+  view.draw(image, moving ? image.tick / HZ : film?.shot.time ?? time, phase, film?.shot, photo(), rivals, cinematic())
   lines.mark(frame(), goal, phase, view.projectTarget)
 }
 async function start() {
@@ -179,12 +194,12 @@ function seek(at) {
 function filmUI() {
   $('replayPause').textContent = film.paused ? '▶' : 'Ⅱ'
   $('replayPause').setAttribute('aria-pressed', String(film.paused))
-  $('replaySpeed').textContent = film.speed + '×'
+  $('replaySpeed').textContent = cinematic() && !film.manualSpeed ? 'Auto' : film.speed + '×'
   $('replayCamera').textContent = angles[film.camera]
 }
 function play(highlights, shared = false) {
   if (starting || (!shared && phase !== 'result')) return
-  film = { ...replay(run, inputs, highlights), speed: 1, paused: false, shared, camera: 0 }
+  film = { ...replay(run, inputs, highlights), speed: 1, paused: false, shared, highlights, camera: 0 }
   seek(0)
   filmUI()
   change('replay')
@@ -231,7 +246,11 @@ $('timeline').oninput = (event) => {
 $('replayPause').onclick = pauseFilm
 $('replaySpeed').onclick = () => {
   if (!film) return
-  film.speed = film.speed === 1 ? 0.5 : film.speed === 0.5 ? 0.25 : 1
+  if (film.manualSpeed && film.speed === 1 && cinematic()) film.manualSpeed = false
+  else {
+    film.manualSpeed = true
+    film.speed = film.speed === 1 ? 0.5 : film.speed === 0.5 ? 0.25 : 1
+  }
   filmUI()
 }
 $('replayCamera').onclick = () => {
@@ -275,6 +294,7 @@ $('practice').onclick = () => practice()
 $('watchShot').onclick = () => {
   if (!goal?.shotAt || !goal.riskAt || starting || phase !== 'result') return
   play(false)
+  film.manualSpeed = true
   film.speed = 0.5
   seek(goal.shotAt / HZ - 1.25)
   filmUI()
@@ -367,8 +387,9 @@ function loop(now) {
     return
   }
   if (film) {
-    if (film.at + dt * film.speed >= film.duration) return exitReplay()
-    seek(film.at + dt * film.speed)
+    const at = film.at + dt * pace()
+    if (at >= film.duration) return exitReplay()
+    seek(at)
   } else if (phase === 'run' && party?.active) {
     const frame = party.step(now, readAction)
     if (!frame) return
@@ -378,12 +399,14 @@ function loop(now) {
     time = run.tick / HZ
   } else if (phase === 'run') {
     elapsed += dt * HZ
-    while (elapsed >= 1 && !run.done) {
+    while (elapsed >= 1 / pace() && !run.done) {
+      elapsed -= 1 / pace()
+      motion.before(run)
+      moving = true
       const action = readAction()
       if ((inputs.at(-1)?.[1] ?? 0) !== action) inputs.push([run.tick, action])
       advance(run, action)
       if (goal) observe(goal, run)
-      elapsed--
     }
     time = run.tick / HZ
     lines.update(run, goal)
@@ -407,7 +430,7 @@ function loop(now) {
       elapsed = 0
     } else time += dt
   }
-  audio.update(frame(), phase)
+  audio.update(frame(), phase, pace())
   render()
 }
 
@@ -442,6 +465,9 @@ function debug() {
       stars: goal?.stars,
       route: frame().route?.slice(),
       hits: frame().hits,
+      secondary: frame().secondary,
+      rate: pace(),
+      launched: !!frame().launched,
       combo: frame().combo,
       hold,
       tier: $('view').dataset.graphicsTier,

@@ -137,13 +137,18 @@ const menu = `
       <div id="distance"></div>
       <div class="meter"><i id="progress"></i></div>
     </div>
-    <div id="points" hidden>
-      <strong id="score"></strong><b id="multiplier"></b>
-      <div id="totals"><span><b id="broken"></b> ${say('knust', 'broken')}</span>
-        <span><b id="liveSecondary"></b> ${say('følgetreff', 'chain hits')}</span></div>
-      <div id="series"></div><div class="meter"><i id="chain"></i></div>
+    <div id="combo">
+      <div id="reward" hidden><b></b><strong></strong></div>
+      <div id="points" hidden>
+        <strong id="score"></strong><b id="multiplier"></b>
+        <div id="streak">
+          <span id="series"></span>
+          <span id="totals"><span><b id="broken"></b> ${say('knust', 'broken')}</span>
+            <span><b id="liveSecondary"></b> ${say('følgetreff', 'chain hits')}</span></span>
+          <i><i id="chain"></i></i>
+        </div>
+      </div>
     </div>
-    <div id="reward" hidden><b></b><strong></strong></div>
   </section>
   <div id="replaying"></div>
   <div id="paddles" class="ski-pad">

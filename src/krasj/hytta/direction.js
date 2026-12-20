@@ -1,3 +1,4 @@
+import { interpolator } from '../interpolation.js'
 import { ROOF_CUT, ERUPT, APEX } from './chimney.js'
 import { HZ } from './physics.js'
 import { OBJECTS } from './layout.js'
@@ -17,6 +18,8 @@ export function direction() {
 export function direct(shot, r, reduced = false, highlight = -1) {
   if (r.jumpAt < 0) return
   const { tick } = r
+  // Time stretches at the lip, even on a clean flight through the window.
+  shot.rate = reduced ? 0.5 : 0.32
   // A side line can clip the snowman or glass before entering the room.
   // A clean flight can clear the table entirely. Never slow on distance.
   if (!shot.impact && (r.events.length || r.wallAt > 0 || r.landAt > 0 || r.chimneyAt)) {
@@ -36,9 +39,9 @@ export function direct(shot, r, reduced = false, highlight = -1) {
     }
     const burst = ease(((tick - shot.burst) / HZ - 0.038) / 0.14)
     const settle = r.finishAt ? ease((tick - r.finishAt) / HZ / 0.52) : 0
-    const rate = 0.105 + (0.26 + 0.135 * settle) * burst
+    const rate = 0.08 + (0.125 + 0.085 * settle) * burst
     shot.rate = Math.min(reduced ? 0.5 : rate, 0.22 + 0.78 * focus)
-  } else if (highlight >= 0) shot.rate = 0.28 + 0.72 * focus
+  } else if (highlight >= 0) shot.rate = Math.min(shot.rate, 0.28 + 0.72 * focus)
   if (r.chimneyAt) {
     const t = (tick - r.chimneyAt) / HZ
     shot.kind = t < ROOF_CUT ? 'firebox' : 'nordlys'
@@ -57,29 +60,6 @@ export function direct(shot, r, reduced = false, highlight = -1) {
   shot.kind = r.finishAt || r.wallAt >= shot.cut || r.s > 45 ? 'finish' : shot.age < 0.44 ? 'impact' : 'wide'
 }
 
-// At 0.105× a physics tick spans almost five 60 Hz frames. Keep the lens,
-// skier and debris on one fractional clock, one tick behind the simulation.
-// Reuse the presentation objects so instanced props keep their run cache.
 export function motionFrames() {
-  const pose = ['x', 's', 'y', 'pitch', 'yaw', 'roll', 'spin', 'lean', 'shock', 'speed', 'v', 'vx']
-  const previous = {},
-    image = {},
-    shot = {}
-  const broken = new Uint8Array(OBJECTS.length)
-  return {
-    before(run, edit) {
-      Object.assign(previous, run)
-      broken.set(run.broken)
-      previous.broken = broken
-      Object.assign(shot, edit)
-    },
-    sample(run, fraction) {
-      Object.assign(image, previous)
-      for (const key of pose) image[key] += (run[key] - previous[key]) * fraction
-      image.tick += fraction
-      shot.age = (image.tick - shot.cut) / HZ
-      return image
-    },
-    shot,
-  }
+  return interpolator(OBJECTS.length, 'speed')
 }

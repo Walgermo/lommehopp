@@ -189,6 +189,8 @@ export function createHud() {
     scale(progress, r.s / LENGTH)
     if (leg === '2') showPrecision(r, reward, fork)
     else {
+      write($('broken'), number(r.hits))
+      write($('liveSecondary'), number(r.secondary))
       write($('multiplier'), '×' + number(r.multiplier))
       write($('series'), t('{0} på rad', r.combo))
       if ($('chain').hidden) $('chain').hidden = false

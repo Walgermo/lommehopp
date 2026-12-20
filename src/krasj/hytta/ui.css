@@ -1,5 +1,6 @@
 @import '../../large-display.css';
 @import '../../ski-pad.css';
+@import '../combo.css';
 @import '@fontsource/barlow/latin-600.css';
 @import '@fontsource/barlow/latin-700.css';
 @import '@fontsource/barlow-condensed/latin-800-italic.css';
@@ -343,7 +344,7 @@ dd {
   left: var(--left);
   font-variant-numeric: tabular-nums;
 }
-:is(#points, #approach) {
+#approach {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
@@ -354,11 +355,11 @@ dd {
   border-radius: 15px;
   min-width: 168px;
 }
-:is(#score, #speed) {
+#speed {
   font: var(--title);
   font-size: 38px;
 }
-:is(#multiplier, #angle) {
+#angle {
   font: var(--sport);
   background: var(--gold);
   color: var(--ink);
@@ -385,42 +386,18 @@ dd {
   margin-top: 6px;
   color: #def0ff;
 }
-#score {
-  transform-origin: left center;
-}
 #score::after {
   content: ' p';
   font-size: 0.58em;
-}
-#totals {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding-bottom: 5px;
-  border-bottom: 1px solid #ffffff32;
-  font-size: 14px;
-  color: #cde3fb;
-}
-#totals b {
-  color: white;
-}
-#totals #liveSecondary {
-  color: #85ffdb;
-}
-#points.hot #multiplier {
-  background: #d92b10;
-  color: white;
 }
 #points.hot #chain {
   background: linear-gradient(90deg, #ff4d24, var(--gold));
 }
 #distance,
-#series,
 .meter {
   grid-column: 1/-1;
 }
-:is(#series, #distance) {
+#distance {
   font-size: 15px;
 }
 .meter {
@@ -434,22 +411,6 @@ dd {
   height: 100%;
   background: var(--gold);
   transform-origin: left;
-}
-#reward {
-  text-transform: uppercase;
-  font: var(--sport);
-  font-size: 23px;
-  transform: rotate(-3deg);
-  margin: 10px 0 0 5px;
-  paint-order: stroke fill;
-  -webkit-text-stroke: 4px var(--ink);
-  text-shadow: 0 3px var(--ink);
-}
-#reward strong {
-  display: block;
-  font: var(--title);
-  font-size: 36px;
-  color: var(--gold);
 }
 #reward[data-cue='sky'] strong {
   color: #81ffcf;
@@ -631,25 +592,19 @@ body:not([data-phase='ready'], [data-phase='result']) #goals {
   body[data-phase='ready'] #cabin {
     background: linear-gradient(0deg, #031a38f2, #031a389c 28%, transparent 59%, transparent 79%, #031a3866);
   }
-  :is(#points, #approach) {
+  #approach {
     padding: 7px 10px 10px;
     min-width: 120px;
     gap: 3px 8px;
   }
-  :is(#score, #speed) {
+  #speed {
     font-size: 28px;
   }
-  :is(#multiplier, #angle) {
+  #angle {
     font-size: 17px;
   }
-  :is(#series, #distance) {
+  #distance {
     font-size: 13px;
-  }
-  #reward {
-    font-size: 18px;
-  }
-  #reward strong {
-    font-size: 29px;
   }
   body:is([data-phase='run'], [data-phase='replay']) :is(#audio, #music) {
     display: none;
@@ -792,15 +747,6 @@ body:not([data-phase='ready'], [data-phase='result']) #goals {
     padding: 7px 0;
   }
 }
-@media (max-width: 600px), (max-height: 420px) {
-  #totals {
-    gap: 7px;
-    font-size: 12px;
-  }
-  #points #score {
-    font-size: clamp(21px, 6.5vw, 28px);
-  }
-}
 @media (max-height: 420px) {
   header :is(a, button) {
     min-height: 40px;
@@ -831,14 +777,11 @@ body:not([data-phase='ready'], [data-phase='result']) #goals {
   #replaying {
     font-size: 19px;
   }
-  :is(#points, #approach) {
+  #approach {
     padding: 6px 12px 9px;
   }
-  :is(#score, #speed) {
+  #speed {
     font-size: 27px;
-  }
-  #reward {
-    font-size: 18px;
   }
 }
 @media (max-height: 400px) and (max-width: 680px) {

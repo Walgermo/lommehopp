@@ -74,7 +74,7 @@ test('Hytta renders both entries, every room and the hearth without shader error
       assert.equal(states.result.shot, touch ? 'chase' : 'finish')
       if (touch) assert.equal(states.impact.rate, 0.5)
       else assert.ok(states.impact.rate < 0.4)
-      assert.equal(states.window.rate, 1)
+      assert.equal(states.window.rate, touch ? 0.5 : 0.32)
       assert.ok(states.cascade.rate <= 0.5 && states.nordlys.rate <= 0.5)
       assert.equal(states.window.broken, 0)
       assert.equal(states.side.broken, 1)

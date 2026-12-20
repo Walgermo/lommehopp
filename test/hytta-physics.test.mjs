@@ -265,7 +265,7 @@ test('No inputs can change the flight, crash, score or resting pose after takeof
   }
 })
 
-test('The camera slows on contact and follows the entire chain without touching the score', () => {
+test('The camera slows from takeoff and follows the entire chain without touching the score', () => {
   const shot = direction()
   const reduced = direction()
   const film = direction()
@@ -278,15 +278,15 @@ test('The camera slows on contact and follows the entire chain without touching 
     direct(steadyHighlight, state, true, 580)
     assert.equal(steadyHighlight.kind, 'chase')
     if (state.tick === 580) assert.ok(steadyHighlight.rate < 0.3)
-    assert.equal(reduced.rate, state.events.length ? 0.5 : 1)
+    assert.equal(reduced.rate, state.jumpAt >= 0 ? 0.5 : 1)
     assert.equal(reduced.kind, 'chase')
     if (state.jumpAt < 0) assert.equal(shot.rate, 1)
     if (state.tick === 580) assert.ok(film.rate < 0.3)
     cuts.add(shot.kind)
     if (state.events.length) {
       assert.equal(shot.impact, state.events[0].tick)
-      assert.ok(shot.rate > 0 && shot.rate <= 0.5)
-    } else assert.equal(shot.rate, 1)
+      assert.ok(shot.rate > 0 && shot.rate <= 0.3)
+    } else if (state.jumpAt >= 0) assert.equal(shot.rate, 0.32)
   })
   assert.deepEqual([...cuts], ['chase', 'impact', 'wide', 'finish'])
   assert.deepEqual(r, play(line()))

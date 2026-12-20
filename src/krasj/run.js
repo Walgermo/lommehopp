@@ -1,5 +1,6 @@
 import { createRun, step, HZ, MAX_TICKS, groundSlope } from './physics.js'
 import { OBJECTS, crossSlope, creek, HOUSES } from './layout.js'
+import { trackFlight } from './cinematic.js'
 import * as original from './legacy/physics.js'
 
 export function freshRun(legacy = false) {
@@ -14,6 +15,7 @@ export function advance(r, mask) {
   if (trail.length >= 150) trail.shift()
   const point = { x, s, y, air, lean, v, tick }
   if (!r.legacy) {
+    trackFlight(r)
     point.tumbling = r.tumbling
     point.snow = !air && creek(s, x) < 0.55 &&
       !HOUSES.some((h) => s >= h.s && s < h.s + h.d && Math.abs(x - h.x) < h.w / 2)

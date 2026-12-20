@@ -1,3 +1,4 @@
+import { scoreSound } from './score-sound.js'
 import { storage } from '../storage.js'
 import { createSkiMix, filter } from '../ski-sound.js'
 import { parkMusic } from '../park/music.js'
@@ -188,7 +189,7 @@ function breakSounds(ctx, ski) {
 
 export function createAudio() {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  let ctx, master, bus, ski, sounds, music, chime, place
+  let ctx, master, bus, ski, sounds, music, chime, place, counter
   let muted = storage.getItem('sound') === 'off'
   let musicOn = storage.getItem('music') !== 'off'
   let disposed = false,
@@ -222,6 +223,7 @@ export function createAudio() {
     master.connect(ceiling).connect(ctx.destination)
     music = parkMusic(ctx, master)
     ski = createSkiMix(ctx, bus, comp)
+    counter = scoreSound(ski, (buffer, gain, note, delay) => strike(buffer, gain, note, 0, delay))
     place = ski.bed(ski.air, 3.4)
     sounds = breakSounds(ctx, ski)
     chime = ski.modes(0.67, [
@@ -254,6 +256,7 @@ export function createAudio() {
   }
 
   function hush() {
+    counter?.reset()
     lastAward = -HZ
     lastLanding = -1
     if (!ctx) return
@@ -308,7 +311,7 @@ export function createAudio() {
     } else place(0)
   }
 
-  function update(r, next) {
+  function update(r, next, speed = 1) {
     if (disposed) return
     const replay = next === 'replay'
     const ending = next === 'result' && phase === 'run'
@@ -322,7 +325,7 @@ export function createAudio() {
     const cut = tick > r.tick || r.tick - tick > HZ / 4
     if (cut) hush()
     if (ctx && !silent() && (moving || ending)) {
-      const pitch = replay ? 0.81 : 1
+      const pitch = Math.min(replay ? 0.81 : 1, Math.sqrt(max(0.36, speed)))
       const ice = r.legacy ? 0 : creek(r.s, r.x)
       if (!cut && tick < r.tick) {
         if (r.jumpAt > tick && r.jumpAt <= r.tick)
@@ -333,11 +336,13 @@ export function createAudio() {
           lastLanding = ctx.currentTime
         }
         // Events accumulate in tick order. Seek only within this draw's window.
-        let award
+        let award, scored = false, chain = false
         for (let i = r.events.length - 1; i >= 0; i--) {
           const event = r.events[i]
           if (event.tick <= tick) break
           if (event.tick > r.tick) continue
+          scored = true
+          if (event.secondary) chain = true
           const kind = r.legacy ? legacy.OBJECTS[event.id].kind : event.kind
           if (event.secondary && voices.size >= 12 && kind !== 'bell') continue
           const pan = tanh((event.x - r.x) / 4 + event.vx * 0.021) * 0.77
@@ -349,19 +354,13 @@ export function createAudio() {
             strike(sounds[event.reaction], 0.67, pitch, event.side * 0.41, 0.024)
           }
           if (event.charged) strike(ski.rubber, 0.82, pitch * 0.75, pan)
-          if (event.bonus || (!award && event.combo % 4 === 0)) award = event
+          if (event.bonus) award = event
         }
-        // A deliberate bonus wins over a combo note. Keep the award
-        // centred and leave the stereo field for the physical impacts.
+        if (scored) counter.hit(ctx.currentTime, r.combo, chain)
         if (!replay && award && award.tick - lastAward > HZ * 0.24 && voices.size < 16) {
-          if (award.bonus) {
-            const note = award.bonus === 'brake' ? 1 : award.bonus === 'route' ? 1.25 : 1.5
-            strike(chime, 0.26, note, 0, 0.07)
-            strike(chime, 0.24, note * 1.5, 0, 0.159)
-          } else {
-            const note = [1, 1.25, 1.5, 2, 2.5][min(4, award.combo / 4 - 1)]
-            strike(chime, 0.29, note, 0, 0.084)
-          }
+          const note = award.bonus === 'brake' ? 1 : award.bonus === 'route' ? 1.25 : 1.5
+          strike(chime, 0.26, note, 0, 0.07)
+          strike(chime, 0.24, note * 1.5, 0, 0.159)
           lastAward = award.tick
         }
       }

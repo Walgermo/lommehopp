@@ -100,16 +100,23 @@
       </div>
     </main>
     <section id="hud" aria-label="Poeng">
-      <div id="points">
-        <strong id="score"></strong><b id="multiplier"></b>
-        <div id="streak"><span id="series"></span><i><i id="chain"></i></i></div>
+      <div id="combo">
+        <div id="reward" hidden><strong></strong><b></b><small></small></div>
+        <div id="points">
+          <strong id="score"></strong><b id="multiplier"></b>
+          <div id="streak">
+            <span id="series"></span>
+            <span id="totals"><span><b id="broken"></b> <span>knust</span></span>
+              <span><b id="liveSecondary"></b> <span>følgetreff</span></span></span>
+            <i><i id="chain"></i></i>
+          </div>
+        </div>
       </div>
       <div id="route"><i></i></div>
       <div id="fork" hidden>
         <span><svg aria-hidden="true"><use href="#arrow"/></svg><b></b></span>
         <span><b></b><svg aria-hidden="true"><use href="#arrow"/></svg></span>
       </div>
-      <div id="reward" hidden><strong></strong><b></b><small></small></div>
       <div id="shotMarks" hidden aria-hidden="true"><b>1</b><b>2</b></div>
       <div id="shotReview" hidden></div>
       <div id="shot" hidden>
