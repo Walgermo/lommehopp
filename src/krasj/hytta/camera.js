@@ -47,7 +47,7 @@ function track(camera, r, focus, portrait, end, { side, age }) {
   const coast = ease(age, 1.05, 2.65)
   const slide = skid(r)
   // The trail already contains the next tick during sub-frame playback.
-  // Interpolate both ends of the chord so the lens never steps at 0.105×.
+  // Interpolate both ends of the chord so the lens never steps during slow motion.
   const a = r.trail.at(-10)
   const b = r.trail.at(-9)
   const mix = clamp(r.tick - a.tick - 8, 0, 1)

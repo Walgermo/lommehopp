@@ -21,6 +21,7 @@ import { props } from './props.js'
 import { gulls } from './gulls.js'
 import { mist } from './mist.js'
 import { illumination } from './illumination.js'
+import { sweep } from './cinematic.js'
 import { impacts } from './impacts.js'
 
 const { smoothstep: ease, lerp, clamp } = T.MathUtils
@@ -233,7 +234,7 @@ function direction(x, s, preview) {
   return lerp(tangent, (centre - x) / 46, preview * (1 - ease(abs(x - mid), 4, 11)))
 }
 
-function position(cam, target, r, time, phase, angle, reduced, photo) {
+function position(cam, target, r, time, phase, angle, reduced, photo, cinematic, lift) {
   const { s, x, vx } = r
   const portrait = 1 - ease(cam.aspect, 0.55, 1.3)
   const launch = phase === 'ready'
@@ -280,35 +281,40 @@ function position(cam, target, r, time, phase, angle, reduced, photo) {
       ease(s, 257, 281) * (1 - ease(s, 307, 332)),
     )
     const follow = !shoulder && !close && !high
-    const wide = follow ? preview * (1 - room) : 0
+    // Ease toward the debris on impact and unwind before the next turn.
+    // Keep the lens inside the doorway and centre the toy above the HUD.
+    const arc = cinematic && follow && !reduced ? sweep(r) : 0
+    const wide = follow ? preview * (1 - room) * (1 - arc) : 0
     const distance =
       (close ? 4.15 : high ? 7.4 : shoulder ? 4.8 : 6.45) +
       portrait * 0.48 -
-      room * 0.55 +
+      room * 0.55 - arc * 1.7 +
       wide * (1.1 - portrait * 0.75)
     const heading = follow ? direction(x, s, wide) * (1 - room) : 0
     const steer = min(1.6, max(-1.6, vx * 0.085))
-    const side = shoulder * lerp(5.5, 2.45, room) - steer - heading * 2.4
+    const orbit = arc * (r.burstSide || 1) * lerp(3.5, 1.35, room)
+    const side = shoulder * lerp(5.5, 2.45, room) + orbit - steer - heading * 2.4
     // Enter the building with the lens below the lintel, even as the
     // café ramp lifts the ski. Duck under the outdoor market canvas too.
     const canopy = ease(s, 151, 171) * (1 - ease(s, 199, 215))
     const clearance = groundHeight(s - distance, x + side) + 1.35
     const outdoor = lerp((high ? 8.8 : close ? 2.9 : 4.6) + wide * (2.05 - portrait * 0.65), 3.8, canopy)
-    const eye = lerp(outdoor, 2.94, room)
+    const eye = lerp(outdoor - arc * 1.65, 2.94 - arc * 0.85, room)
     const y = max(clearance, base + eye + jump * lerp(0.5, 0.13, max(room, canopy)))
     cam.position.set(
       x + side + impact * 0.095 * sin(time * 64),
       y + impact * 0.155 * sin(time * 50),
       distance - s,
     )
-    const ahead = shoulder || close ? 0.5 : lerp(3.65 + wide * 2.7, 1.55, room)
-    const aimX = x + steer * 0.67 + heading * ahead * 0.6
+    const ahead = shoulder || close ? 0.5 : lerp(lerp(2.3 + wide * 1.85, 1.3, room), 0.2, arc)
+    const aimX = x + (steer * 0.67 + heading * ahead * 0.6) * (1 - arc)
     const dip = height(s + ahead, aimX) - base
     target.set(aimX, base + 1.16 + jump * 0.75 + 0.59 * dip, -s - ahead)
     cam.fov =
-      (close ? 58 : high ? 62 : 66) + portrait * 12 + wide * (1.5 + portrait * 7.5) + boost * 6 - impact * 2
+      (close ? 58 : high ? 62 : 66) + portrait * 12 + wide * (1.5 + portrait * 7.5) + boost * 6 - impact * 2 - arc * 7
   }
   cam.lookAt(target)
+  if (!photo && !launch) cam.rotateX(-lift)
   if (!photo && !launch && !reduced) cam.rotateZ(-0.045 * r.lean + impact * 0.017 * sin(time * 47))
   cam.updateProjectionMatrix()
 }
@@ -374,13 +380,17 @@ export async function makeView(canvas) {
   ])
   const animate = skier(scene, sky, light, reduced, silhouette)
   const viewport = compactViewport(renderer, camera, { tier, mobile })
+  const touch = matchMedia('(any-pointer:coarse), (max-width:850px)')
   let rivals
-  function draw(r, time, phase, { angle = 'follow' } = {}, photo, opponents) {
+  function draw(r, time, phase, { angle = 'follow' } = {}, photo, opponents, cinematic = false) {
     renderer.info.reset()
     viewport.update()
     if (opponents && !rivals) rivals = rivalBatch(scene, classicMould())
     rivals?.(r, phase === 'run' && !photo ? opponents : null)
-    position(camera, target, r, time, phase, angle, reduced.matches, photo)
+    // Make room for both the combo and thumb controls on short screens.
+    const controls = phase === 'replay' || touch.matches
+    const lift = controls ? clamp(158 / innerHeight - 0.245, 0, 0.26) : 0
+    position(camera, target, r, time, phase, angle, reduced.matches, photo, cinematic, lift)
     const pivot = animate(r, time, camera)
     for (const update of updates) update(r, time, camera)
     dome.position.copy(camera.position)

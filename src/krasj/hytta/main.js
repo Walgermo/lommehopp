@@ -174,6 +174,7 @@ function render(dt) {
   const edit = cameraShot()
   const rate = edit.rate
   const image = moving ? motion.sample(frame(), elapsed * rate) : frame()
+  if (moving) motion.shot.age = (image.tick - motion.shot.cut) / HZ
   view.draw(
     image,
     moving ? image.tick / HZ : time,

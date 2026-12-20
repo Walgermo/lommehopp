@@ -1,5 +1,6 @@
 @import '../large-display.css';
 @import '../ski-pad.css';
+@import './combo.css';
 @import '@fontsource/barlow/latin-600.css';
 @import '@fontsource/barlow/latin-700.css';
 @import '@fontsource/barlow-condensed/latin-800-italic.css';
@@ -267,31 +268,18 @@ nav button { width: 46px; padding: 0; }
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
-#points, #action, #replaying {
+#action, #replaying {
   position: absolute;
   background: var(--glass);
   border-radius: 15px;
   box-shadow: inset 0 1px #ffffff50;
 }
-#points {
-  top: var(--top);
-  left: var(--left);
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 5px 10px;
-  align-items: center;
-  padding: 10px 16px 12px;
-  min-width: 188px;
-}
-#score, #multiplier, #reward, #replaying, #action {
+#replaying, #action {
   font: var(--sport);
   text-transform: uppercase;
   white-space: nowrap;
 }
-#multiplier { color: var(--gold); font-size: 27px; text-align: right; }
-#streak { grid-column: span 2; display: flex; align-items: center; gap: 9px; font-size: 15px; }
-#streak > i { flex: 1; height: 6px; border-radius: 3px; background: #49637a; overflow: hidden; }
-#chain, #route i, #action i, #paddles i {
+#route i, #action i, #paddles i {
   display: block;
   background: var(--gold);
   height: 100%;
@@ -348,24 +336,6 @@ nav button { width: 46px; padding: 0; }
 }
 #fork.brake svg { color: currentColor; transform: rotate(-90deg); }
 #fork.brake span:last-child { display: none; }
-#reward {
-  position: absolute;
-  left: var(--left);
-  top: calc(var(--top) + 96px);
-  padding: 3px 8px;
-  font-size: 28px;
-  transform: rotate(-4deg);
-  -webkit-text-stroke: 4px var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 0 4px var(--ink);
-}
-#reward strong, #reward b { font-weight: inherit; display: block; }
-#reward small {
-  display: block;
-  font-size: 0.74em;
-  margin-top: 2px;
-}
-#reward b { color: var(--gold); font-size: 39px; }
 #action, #replaying {
   display: flex;
   gap: 9px;
@@ -504,12 +474,6 @@ body:not([data-phase=replay]) #scrub { display: none; }
   #bindings, #action, kbd { display: none; }
   #intro p { margin-bottom: 16px; }
   #replaying { top: calc(var(--top) + 56px); right: var(--right); font-size: 18px; padding: 8px 11px; }
-  #score { font-size: 29px; }
-  #multiplier { font-size: 22px; }
-  #points { padding: 8px 10px; min-width: 146px; gap: 3px 7px; }
-  #streak { font-size: 14px; }
-  #reward { font-size: 23px; top: calc(var(--top) + 77px); }
-  #reward b { font-size: 30px; }
 }
 @media (max-width: 850px) and (orientation: portrait), (max-width: 520px) {
   body[data-phase=ready]::before {
@@ -523,7 +487,6 @@ body:not([data-phase=replay]) #scrub { display: none; }
 }
 @media (max-width: 559px) {
   #fork { top: calc(var(--top) + 70px); }
-  body[data-phase=run] #fork:not([hidden]) + #reward { top: calc(var(--top) + 115px); }
 }
 @media (max-width: 560px), (max-height: 520px) {
   :root { --edge: 12px; --bottom: max(10px, env(safe-area-inset-bottom)); --top: max(10px, env(safe-area-inset-top)); }
@@ -543,8 +506,6 @@ body:not([data-phase=replay]) #scrub { display: none; }
   #helpDialog h2 { font-size: 34px; }
 }
 @media (max-width: 380px) {
-  #score { font-size: 25px; }
-  #points { min-width: 138px; }
   .film button { gap: 3px; font-size: 14px; }
   body:is([data-phase=ready],[data-phase=run],[data-phase=replay]) #music { display: none; }
 }
@@ -555,10 +516,6 @@ body:not([data-phase=replay]) #scrub { display: none; }
 }
 @media (max-width: 840px) and (orientation: landscape), (max-height: 560px) {
   #intro { width: min(425px, calc(100vw - var(--left) - var(--right))); bottom: var(--bottom); }
-  #reward, body[data-phase=run] #fork:not([hidden]) + #reward { font-size: 18px; }
-  #reward b { font-size: 24px; }
-  #reward b, #reward small { display: inline-block; }
-  #reward small { margin-left: 7px; }
   #headline { font-size: clamp(56px, 17dvh, 90px); }
   #intro p { font-size: 15px; margin: 2px 0 10px; }
   #drop { min-height: 50px; font-size: 24px; }
@@ -579,7 +536,6 @@ body:not([data-phase=replay]) #scrub { display: none; }
   #tracks { position: fixed; right: var(--right); top: calc(var(--top) + 48px); }
 }
 @media (min-width: 560px) and (max-width: 725px) {
-  #score { font-size: 25px; }
   #fork { font-size: 16px; }
   #fork span { gap: 4px; padding-inline: 8px; }
 }
@@ -636,7 +592,6 @@ body[data-practice] :is(#resultBest,#saved,#duelResult,#share,#habitNext,.habitE
 @media (max-width: 559px) {
   #shot { top: calc(var(--top) + 115px); padding: 5px; font-size: 14px; }
   #shotChoice button { padding: 3px 5px; font-size: 14px; }
-  body:has(#shot:not([hidden])) #reward { max-width: 48vw; font-size: clamp(16px, 4.8vw, 23px); }
 }
 @media (max-width: 400px) {
   #lineBook { padding-inline: 6px; font-size: 13px; }

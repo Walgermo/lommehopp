@@ -1,3 +1,4 @@
+import { scoreSound } from '../score-sound.js'
 import { createSkiMix, filter } from '../../ski-sound.js'
 import { storage } from '../../storage.js'
 import { ROOF_CUT, ERUPT, APEX } from './chimney.js'
@@ -299,14 +300,13 @@ export function createAudio(programme) {
   const level = (volume / 0.7) ** 2
   let muted = storage.getItem('sound') === 'off'
   let musicOn = storage.getItem('music') !== 'off'
-  let ctx, master, bus, ski, bank, score, soundtrack, wind, hearth
+  let ctx, master, bus, ski, bank, score, soundtrack, wind, hearth, counter
   let disposed = false,
     phase = 'ready',
     run,
     tick = 0,
     s = 0,
     landed = -1,
-    rewardAt = -HZ,
     chainAt = -HZ,
     crunchAt = -HZ,
     duckUntil = 0
@@ -338,6 +338,7 @@ export function createAudio(programme) {
     score.connect(master)
     soundtrack = music(ctx, score)
     ski = createSkiMix(ctx, bus, comp)
+    counter = scoreSound(ski, cue)
     bank = sounds(ctx, ski)
     wind = ski.bed(ski.air, 0.74)
     if (programme && ctx.createMediaElementSource) {
@@ -460,7 +461,8 @@ export function createAudio(programme) {
 
   function hush() {
     landed = -1
-    rewardAt = chainAt = crunchAt = -HZ
+    counter?.reset()
+    chainAt = crunchAt = -HZ
     duckUntil = 0
     if (!ctx) return
     for (const bed of ski.beds) bed(0)
@@ -533,7 +535,8 @@ export function createAudio(programme) {
     // The nearest jamb whistles past the ear and recedes behind us.
     if (s < 18 && r.s >= 18)
       emit({ x: r.x < 0 ? -4.9 : 4.9, y: 2.5, s: 18 }, bank.window, 1, 0.66, 0.4, t, pitch)
-    let combo = 0,
+    let scored = false,
+      secondary = false,
       hard = r.wallAt > tick,
       chain = false
     for (let i = r.events.length - 1; i >= 0; i--) {
@@ -544,7 +547,8 @@ export function createAudio(programme) {
       if (e.source < 0) duckUntil = max(duckUntil, t + 0.14)
       if (e.charged) hard = true
       if (e.depth >= 2) chain = true
-      if (e.combo > 1 && e.combo % 4 === 1) combo = max(combo, e.combo)
+      scored = true
+      if (e.source >= 0) secondary = true
     }
     // A pile-up can trigger dozens of events on one tick. Give only the
     // leading impact the bass accent, leaving the rest to the spatial pool.
@@ -556,10 +560,7 @@ export function createAudio(programme) {
       cue(bank.thump, 0.52, pitch * 1.2)
       chainAt = r.tick
     }
-    if (phase === 'run' && combo && r.tick - rewardAt > HZ * 0.22) {
-      cue(bank.reward, 0.34, [1, 1.12, 1.26, 1.5, 1.68, 2][min(5, (combo - 5) / 4)], 0.054)
-      rewardAt = r.tick
-    }
+    if (scored) counter.hit(t, r.combo, secondary)
   }
 
   function update(r, next, camera, dt = 0, rate = 1) {

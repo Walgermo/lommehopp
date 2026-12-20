@@ -226,7 +226,6 @@ body[data-multiplayer] :is(#intro,#brand,#help,#leaders,#pause,#results,#shade) 
 }
 @media (max-width: 559px) {
   #partyLive { top: calc(var(--top) + 116px); width: min(132px,38vw); }
-  body[data-multiplayer][data-phase=run] #reward { max-width: 49vw; font-size: clamp(16px,4.6vw,23px); }
 }
 @media (max-width: 380px) {
   #partyCopy svg { display: none; }
