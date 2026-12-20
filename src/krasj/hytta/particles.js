@@ -36,6 +36,11 @@ const tints = {
   fabric: colors(0xde3531, 0x145554, 0xfbcb64, 0xfff4de),
   food: colors(0xffbd3f, 0xf09626, 0xffdc84, 0xbd6025),
   cake: colors(0xc20029, 0xfff7e3, 0xffb458, 0xf45842),
+  gaver: colors(0xaa1824, 0x1d593a, 0xffd486, 0xfff8e0),
+  pakke: colors(0xaa1824, 0x1d593a, 0xffd486, 0xfff8e0),
+  juletre: colors(0x143d28, 0x41733d, 0xd72c25, 0xffce67),
+  julplate: colors(0xfff4d7, 0xb00f1e, 0xfffdf1, 0xe9bc5f),
+  jullys: colors(0xc71217, 0xfcc858, 0x1f6037, 0xffecb4),
   snowman: colors(0xffffff, 0xe4f4ff, 0xf4faff, 0xceedff),
 }
 const flour = new T.Color(0xffeacc),
@@ -45,6 +50,13 @@ const spark = new T.Color(0xff9519).multiplyScalar(3.5)
 const flash = new T.Color(0xffdb7c).multiplyScalar(2.1)
 const glint = new T.Color(0xc6eeff).multiplyScalar(2.2)
 const foil = colors(0xffc13f, 0x10dfcb, 0xff3349, 0xffdf67)
+const potatoes = colors(0xffdb76, 0xe9b544, 0xffe6a1, 0xf2c257)
+const crackling = colors(0x973e11, 0xd66a16, 0xf89325, 0x82360e)
+const cabbage = colors(0x780834, 0xac1d5d, 0x740f51, 0xca3264)
+const coffee = new T.Color(0x532008)
+const gravy = new T.Color(0x783512)
+const soda = new T.Color(0xa9001c)
+const roasts = OBJECTS.filter((o) => o.kind === 'ribbe')
 const targets = OBJECTS.filter((o) => o.kind === 'bell' || o.kind === 'chandelier')
 
 // Rebuild from the most recent contacts each frame. Scrubbing, play speed and
@@ -233,14 +245,16 @@ function solidBatch(scene, n, shape, name, glass = false) {
 
 // Bend a sphere along the stream. The head stays round while the neck
 // stretches and pinches off. Short, unbent instances are the falling beads.
-function coffeeBatch(scene, n) {
+function liquidBatch(scene, n) {
   const start = buffer(n),
-    length = buffer(n)
-  const g = new T.InstancedBufferGeometry().copy(new T.SphereGeometry(1, 7, 12))
+    length = buffer(n),
+    tint = buffer(n, 3)
+  const g = new T.InstancedBufferGeometry().copy(new T.SphereGeometry(1, 6, 9))
   g.setAttribute('pour', start)
   g.setAttribute('jet', length)
+  g.setAttribute('liquidColor', tint)
   const mat = new T.NodeMaterial()
-  const surface = varying(vec3(), 'coffeeSurface')
+  const surface = varying(vec3(), 'liquidSurface')
   mat.positionNode = Fn(() => {
     const p = positionGeometry
     const origin = attribute('pour', 'vec4')
@@ -267,16 +281,17 @@ function coffeeBatch(scene, n) {
     const ray = view.negate().reflect(n)
     const highlight = smoothstep(0.77, 0.97, dot(ray, vec3(-0.54, 0.65, 0.53)))
     const line = smoothstep(0.03, 0.19, ray.y.sub(0.31).abs()).oneMinus()
-    const amber = mix(vec3(0.081, 0.013, 0.003), vec3(0.91, 0.18, 0.013), edge.mul(edge))
-    return vec4(amber.add(vec3(2.4, 1.61, 0.83).mul(highlight.add(line.mul(0.48)))), 1)
+    const liquid = attribute('liquidColor', 'vec3').mul(edge.mul(edge).mul(6).add(1)).min(1.25)
+    return vec4(liquid.add(vec3(2.4, 1.61, 0.83).mul(highlight.add(line.mul(0.48)))), 1)
   })()
   return {
-    ...batch(scene, 'Hytta coffee', g, mat, [start, length]),
-    draw(x, y, s, dx, dy, ds, radius, bend) {
+    ...batch(scene, 'Hytta liquid', g, mat, [start, length, tint]),
+    draw(x, y, s, dx, dy, ds, radius, bend, color) {
       if (g.instanceCount >= n || radius < 0.003) return
       const i = g.instanceCount++
       start.setXYZW(i, x, y, -s, radius)
       length.setXYZW(i, dx, dy, -ds, bend)
+      tint.setXYZ(i, color.r, color.g, color.b)
     },
   }
 }
@@ -287,9 +302,10 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
   const chips = solidBatch(scene, cap(480), splinter(), 'Hytta splinters')
   const glass = solidBatch(scene, cap(100), splinter(), 'Hytta glass', true)
   const crumbs = solidBatch(scene, cap(320), new T.IcosahedronGeometry(0.5), 'Hytta crumbs')
+  const morsels = solidBatch(scene, cap(110), new T.IcosahedronGeometry(0.5, 1), 'Hytta potatoes')
   const spray = sprayBatch(scene, cap(384))
-  const coffee = coffeeBatch(scene, cap(112))
-  const batches = [chips, glass, crumbs, spray, coffee]
+  const liquid = liquidBatch(scene, cap(176))
+  const batches = [chips, glass, crumbs, morsels, spray, liquid]
   const ribbons = reduced ? null : ribbonBatch(scene, cap(18))
   if (ribbons) {
     if (silhouette) ribbons.material.depthNode = silhouette.depthNode
@@ -297,7 +313,7 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
   }
   // The shared rider depth also protects the tips and hands during flips.
   if (silhouette) {
-    for (const b of [chips, glass, crumbs, coffee]) b.material.depthNode = silhouette.depthNode
+    for (const b of [chips, glass, crumbs, morsels, liquid]) b.material.depthNode = silhouette.depthNode
   }
   const random = samples()
   const lens = camera.position
@@ -314,14 +330,16 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
     return sat((k - 0.1) * 4) * sat(max((gap - 0.51 * k) * 3, (k - 0.97) * 15))
   }
 
-  function pour(e, t, scale) {
+  function pour(e, t, scale, color = coffee) {
     const v = e.v * 0.57
     const vx = e.vx * 0.45
     const y0 = e.y + 0.08
-    const sign = e.vx > 0 ? 1 : -1
+    const drink = color === soda
+    const sign = (drink ? e.x : e.vx) > 0 ? 1 : -1
+    const lift = (reduced ? 0.55 : 1) * (0.9 + random[e.id & 511].h * 0.3)
     // Two diverging tongues rise from the vessel, one breaking earlier.
-    for (let i = 0; i < 2; i++) {
-      const rise = i ? 3.6 : 5.9
+    for (let i = 0; i < (drink ? 1 : 2); i++) {
+      const rise = (i ? 3.6 : 5.9) * lift
       const spread = (i ? -3.4 : 4.8) * sign
       const fade = sat(((i ? 0.33 : 0.48) - t) * 8)
       if (!fade) continue
@@ -330,20 +348,31 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
       const s = e.s + v * t
       const radius = scale * fade * (i ? 0.023 : 0.042)
       const size = clear(x + spread * t * 0.5, y + rise * t * 0.4, s)
-      coffee.draw(x, y, s, spread * (t + 0.01), rise * t * 0.52, t * 0.6, radius * size, t * rise * 0.29)
+      liquid.draw(
+        x,
+        y,
+        s,
+        spread * (t + 0.01),
+        rise * t * 0.52,
+        t * 0.6,
+        radius * size,
+        t * rise * 0.29,
+        color,
+      )
     }
-    for (let i = 0; i < cap(34); i++) {
+    for (let i = 0; i < cap(drink ? 13 : 34); i++) {
       const b = random[(e.id * 59 + i) & 511]
       const a = t - b.h * 0.13
       if (a < 0) continue
-      const rise = (i % 3 ? 5.9 : 3.6) + b.z * 1.3
-      const spread = (i % 3 ? 4.8 : -3.4) * sign + b.x * 1.9
+      const main = drink || i % 3
+      const rise = ((main ? 5.9 : 3.6) + b.z * 1.3) * lift
+      const spread = (main ? 4.8 : -3.4) * sign + b.x * 1.9
       const x = e.x + vx * t + a * spread
       const y = y0 + a * (rise - a * 6.5)
       const s = e.s + v * t + a * (b.p * 3 - 0.9)
       if (y < 0.025 || abs(x) > 9.9 || s > 49.9) continue
       const r = scale * (0.012 + b.q ** 2 * 0.04) * sat((1 - t) * 5) * clear(x, y, s)
-      coffee.draw(x, y - r, s, r * 0.23, r * (2 + b.r), 0, r, 0)
+      liquid.draw(x, y - r, s, r * 0.23, r * (2 + b.r), 0, r, 0, color)
       if (!reduced && i % 5 === 1) spray.draw(x, y + r * 0.6, s - r, flash, -0.7, r * 5)
     }
   }
@@ -364,7 +393,7 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
     }
   }
 
-  // Match the two medal triggers. Each destructible target has exactly one
+  // Match the medal triggers. Each destructible target has exactly one
   // recorded contact, including when a replay starts mid-fountain.
   function celebrate(o, t) {
     const bell = o.kind === 'bell'
@@ -400,9 +429,19 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
   function burst(e, t) {
     const o = OBJECTS[e.id]
     const { kind, material } = o
-    if (ribbons && (kind === 'bell' || (kind === 'chandelier' && e.charged))) celebrate(o, t)
+    if (
+      ribbons &&
+      (kind === 'bell' ||
+        e.sweep ||
+        kind === 'juletre' ||
+        kind === 'gaver' ||
+        (kind === 'chandelier' && e.charged))
+    )
+      celebrate(o, t)
     const snow = kind === 'snowman'
     const food = material === 'food'
+    const roast = kind === 'ribbe'
+    const plate = kind === 'julplate'
     const cold = material === 'glass' || kind === 'chandelier'
     const hot = material === 'metal' || material === 'fire' || kind === 'lantern'
     const brittle = cold || material === 'ceramic'
@@ -412,17 +451,24 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
     const size = min(1, max(o.d, o.w) * 0.7)
     // The bell and chandelier bounds include several metres of suspension.
     const origin = kind === 'bell' || kind === 'chandelier' ? o.y + 0.54 : e.y
-    if (t < 1 && (kind === 'kettle' || kind === 'thermos' || kind === 'cupstack')) {
-      pour(e, t, kind === 'kettle' ? 1 : 0.7)
+    if (t < 1) {
+      if (kind === 'julglass') pour(e, t, 0.88, soda)
+      else if (kind === 'saus' || roast) pour(e, t, roast ? 0.83 : 1.34, gravy)
+      else if (kind === 'kettle' || kind === 'thermos' || kind === 'cupstack')
+        pour(e, t, kind === 'kettle' ? 1 : 0.7)
     }
-    const count = cap((snow ? 96 : food ? 39 : brittle ? 35 : 17 + size * 13) * strength)
+    // Spend the largest spray on the serving platters. Glass stems and
+    // plates often break four at a time along both edges of the table.
+    const pieces = roast ? 62 : plate ? 25 : kind === 'julglass' ? 13 : 0
+    const count = cap((pieces || (snow ? 96 : food ? 39 : brittle ? 35 : 17 + size * 13)) * strength)
     for (let i = 0; i < count; i++) {
       const b = random[(e.id * 67 + i) & 511]
       const age = t - b.p * 0.055
       const fade = sat((0.71 + b.h * 0.8 - t) * 4)
       if (age < 0 || !fade) continue
+      const serving = roast || (plate && i % 2 === 0)
       const speed = (1.2 + 5.2 * b.q) * strength
-      const up = (b.r * 7 - 1.5 + e.vy * 0.27) * strength
+      const up = (b.r * 7 + (serving ? 0.24 : -1.5) + e.vy * 0.27) * strength
       const y0 = max(0.05, origin + (b.h - 0.5) * size * 0.55)
       const vy = sqrt(up * up + 26 * y0)
       const bounce = max(0, age - (vy + up) / 13)
@@ -438,7 +484,33 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
       const spin = (reduced ? 4 : 13) * travel
       const color = pigment[i % pigment.length]
       const f = (0.29 + b.p * b.p) * visibility
-      if (food || snow) {
+      if (serving) {
+        // Heavy potatoes keep their shape. Cabbage shreds and the brittle
+        // rind expose their edges as they tumble out of the plate.
+        const part = (plate ? i / 2 : i) % 5
+        if (part === 0) {
+          const d = (0.083 + 0.069 * b.p) * visibility
+          const squash = 1 - 0.34 * sat(1 - y * 12) * sat((0.13 - bounce) * 10)
+          morsels.draw(
+            x,
+            y + 0.5 * d,
+            s,
+            1.18 * d,
+            squash * d,
+            d,
+            spin * 0.8,
+            b.a + spin,
+            potatoes[i % 4],
+            0.16,
+          )
+        } else if (part === 1 || part === 2) {
+          const d = (0.08 + b.q * 0.14) * visibility
+          chips.draw(x, y + 0.03, s, d, d * 0.06, d * 0.24, spin * 2, b.a + spin, cabbage[i % 4], 0.19)
+        } else {
+          const d = (0.05 + 0.075 * b.h) * visibility
+          crumbs.draw(x, y + 0.035, s, d * 1.44, d * 0.48, d, b.a + spin, spin * b.z, crackling[i % 4], 0.21)
+        }
+      } else if (food || snow) {
         const d = (snow ? 0.144 : 0.087) * f
         crumbs.draw(x, y + 0.4 * d, s, d, 0.8 * d, d * 1.3, spin, b.a + spin, color, snow ? 0.22 : 0.04)
       } else {
@@ -471,7 +543,7 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
           )
         }
       }
-      if (i % 4 === 0 && age < 0.59) {
+      if (i % (plate || kind === 'julglass' ? 10 : 4) === 0 && age < 0.59) {
         const r = 0.24 + age * (1 + size + b.r)
         const alpha = (snow ? 0.48 : 0.22) * sat(1 - age / 0.59) * visibility
         spray.draw(x, max(y, r * 0.43), s, snow ? ice : food || brittle ? flour : dust, alpha, r)
@@ -505,6 +577,23 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
         0.025 + 0.048 * fade,
         angle,
       )
+    }
+  }
+
+  // Steam curls off each hot platter until contact. Use the simulation
+  // clock so a replay cut never resets the vapour to a simultaneous puff.
+  function steam(run) {
+    for (const o of roasts) {
+      if (run.broken[o.id] || o.s - run.s > 10 || o.s < run.s - 2) continue
+      for (let i = 0; i < cap(9); i++) {
+        const b = random[(o.id * 31 + i) & 511]
+        const t = ((run.tick / HZ) * 0.8 + b.p) % 1
+        const x = o.x + b.x * 0.23 + t * 0.1 * sin(6 * t + b.a)
+        const y = o.y + o.h * 0.78 + t * 0.65
+        const s = o.s + b.z * 0.16
+        const alpha = 0.125 * sin(t * PI) * clear(x, y, s) * sat((run.s + 10 - o.s) / 3)
+        spray.draw(x, y, s, flour, alpha, 0.12 + t * 0.31, 0.33 + t * 0.36, b.z * 0.39)
+      }
     }
   }
 
@@ -549,6 +638,7 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
     span = max(0.001, dx * dx + ds * ds)
     for (const b of batches) b.reset()
     for (const o of targets) beckon(run, o)
+    if (!reduced) steam(run)
     tracks(run)
     for (let i = run.events.length - 1; i >= 0; i--) {
       const e = run.events[i]

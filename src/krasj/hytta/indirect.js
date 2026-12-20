@@ -118,7 +118,7 @@ export function indirect({ scene, tier, mobile }) {
   const visited = new Set()
   for (const mesh of scene.children) {
     const m = mesh.material
-    if (!m || visited.has(m)) continue
+    if (!m || m.transparent || visited.has(m)) continue
     const moving = mesh.geometry?.hasAttribute('firstPart')
     if (!moving && !/^Hytta · (oak|floor|slate|wool|hardware)$/.test(mesh.name)) continue
     visited.add(m)

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { freshRun, ground, HZ, step } from '../src/krasj/hytta/physics.js'
-import { OBJECTS, SILL, LINTEL } from '../src/krasj/hytta/layout.js'
+import { OBJECTS, TABLE, SILL, LINTEL } from '../src/krasj/hytta/layout.js'
 
 function play(input, watch) {
   const r = freshRun()
@@ -62,11 +62,72 @@ test('Every setting fits on its own surface and all furniture has clear floor sp
     for (const other of OBJECTS.slice(0, o.id)) {
       if (other.id === o.support || o.y >= other.y + other.h || other.y >= o.y + o.h) continue
       const separated = [...axes(o), ...axes(other)].some(
-        (angle) => apart(o, other, angle) >= half(o, angle) + half(other, angle),
+        (angle) => apart(o, other, angle) + 1e-10 >= half(o, angle) + half(other, angle),
       )
       assert.ok(separated, `${o.kind} overlaps ${other.kind} at ${o.s}`)
     }
   }
+})
+
+test('One continuous Christmas table seats 24 with six separate roast platters', () => {
+  assert.equal(TABLE.length, 6)
+  for (const [i, bay] of TABLE.entries()) {
+    assert.equal(bay.x, 0)
+    if (i) {
+      const prior = TABLE[i - 1]
+      assert.ok(Math.abs(prior.s + prior.d / 2 - (bay.s - bay.d / 2)) < 1e-10)
+      assert.equal(bay.h, prior.h)
+      assert.equal(bay.w, prior.w)
+    }
+    const count = (kind) => OBJECTS.filter((o) => o.support === bay.id && o.kind === kind).length
+    assert.equal(count('ribbe'), 1)
+    assert.equal(count('julplate'), 4)
+    assert.equal(count('julglass'), 4)
+    assert.equal(count('saus'), 1)
+  }
+})
+
+test('A centre run catches the first ribbe with the ski, then fractures the table in waves', () => {
+  const r = play(() => 0)
+  const hits = (kind) => r.events.filter((e) => OBJECTS[e.id].kind === kind)
+  const bays = hits('banquet')
+  assert.equal(r.events[0].source, -1)
+  assert.equal(OBJECTS[r.events[0].id].kind, 'ribbe')
+  assert.deepEqual(
+    bays.map((e) => e.id),
+    TABLE.map((bay) => bay.id),
+  )
+  assert.ok(bays.at(-1).tick - bays[0].tick > HZ * 2)
+  assert.equal(r.platters, 6)
+  assert.equal(hits('julplate').length, 24)
+  assert.equal(hits('julglass').length, 24)
+  assert.ok(r.secondary >= 60)
+  assert.deepEqual(
+    r.events.filter((e) => e.sweep),
+    [hits('ribbe').at(-1)],
+  )
+  assert.ok(hits('ribbe').at(-1).points > 2500)
+  const edge = play(line(4.92, 4.92, 4.92, []))
+  assert.ok(edge.platters < 6 && !edge.events.some((e) => e.sweep))
+  assert.ok(edge.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === 'gaver'))
+  assert.ok(edge.events.some((e) => e.source >= 0 && OBJECTS[e.id].kind === 'juletre'))
+  const crossing = play(line(-9.45, 9.45, 0, [29, 44]))
+  assert.ok(crossing.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === 'juletre'))
+})
+
+test('The television faces the sofas, and a left line can hit the screen directly', () => {
+  const tv = OBJECTS.find((o) => o.kind === 'television')
+  const seats = OBJECTS.filter((o) => o.kind === 'sofa' && o.zone === tv.zone)
+  assert.equal(seats.length, 2)
+  for (const seat of seats) {
+    assert.ok((seat.x - tv.x) * Math.sin(tv.angle) + (tv.s - seat.s) * Math.cos(tv.angle) > 0)
+    assert.ok((tv.x - seat.x) * Math.sin(seat.angle) + (seat.s - tv.s) * Math.cos(seat.angle) > 0)
+  }
+  assert.ok(tv.x < 0)
+  for (const kind of ['cookstove', 'sink', 'juletre', 'gaver', 'pakke'])
+    assert.ok(OBJECTS.find((o) => o.kind === kind).x > 0)
+  const r = play(line(-9.45, -4, 0, [20, 26, 40]))
+  assert.ok(r.events.some((e) => e.id === tv.id && e.source < 0))
 })
 
 test('Both sides and all speeds clear the window, with more height from a timed jump', () => {
@@ -116,7 +177,7 @@ test('Only a side entry breaks glass, with a flat bonus and no change to motion 
     )
     const glass = run.events.filter((e) => OBJECTS[e.id].kind === 'window')
     assert.equal(glass.length, direction ? 1 : 0)
-    if (direction) assert.equal(OBJECTS[glass[0].id].zone, direction === 4 ? 'kitchen' : 'games')
+    if (direction) assert.equal(OBJECTS[glass[0].id].zone, direction === 4 ? 'games' : 'kitchen')
     assert.equal(run.score - open.score, direction ? 120 : 0)
   }
 })
@@ -140,15 +201,15 @@ test('The snowman rebounds off the outside wall while the skier clears the openi
   assert.ok(bounced)
 })
 
-test('The dartboard accepts a direct wall hit and the trophy can be knocked down by a flying chair', () => {
+test('The dartboard accepts a direct wall hit and the trophy can be knocked down by flying skis', () => {
   for (const speed of [0, 1, 2]) {
-    const r = play(line(9.45, 9.45, 9.45, [], speed))
+    const r = play(line(-9.45, -9.45, -9.45, [], speed))
     assert.ok(r.events.some((e) => e.source === -1 && OBJECTS[e.id].kind === 'dartboard'))
   }
-  const bank = play(line(-5.5, 1, 0, [20, 26, 40], 2))
+  const bank = play(line(-9.45, -9.45, -9.45, []))
   const trophy = bank.events.find((e) => OBJECTS[e.id].kind === 'trophy')
   assert.ok(trophy && !trophy.fall && trophy.source >= 0)
-  assert.equal(OBJECTS[trophy.source].kind, 'chair')
+  assert.equal(OBJECTS[trophy.source].kind, 'skis')
 })
 
 test('Crossing routes reward steering, and two timed jumps reach the chandelier and bell', () => {
@@ -162,8 +223,8 @@ test('Crossing routes reward steering, and two timed jumps reach the chandelier 
   assert.ok(centre.score > idle.score)
   assert.ok(centre.spin > Math.PI * 4)
   for (const [start, input] of [
-    ['kitchen', line(-3.5, 7, 0, [20, 26, 40], 2)],
-    ['games', line(4, -8, 0, [18.1, 29, 45], 1)],
+    ['kitchen', line(9.45, -9.45, 0, [])],
+    ['games', line(-9.45, 9.45, 0, [18.1, 29, 45])],
   ]) {
     const r = play(input)
     const zones = r.events
@@ -188,7 +249,7 @@ test('The raised hearth stops the centre line before the two side walls', () => 
 
 test('Grazing opposite edges throws the table in opposite directions and the wall kicks the rider back', () => {
   for (const side of [-1, 1]) {
-    const x = side * 0.8
+    const x = side * 1.17
     const { events } = play(line(x, x, x, []))
     assert.equal(OBJECTS[events[0].id].kind, 'banquet')
     assert.ok(events[0].vx * side < -2)
@@ -234,8 +295,8 @@ test('Dishes fall from their own table and each projectile must physically reach
     falling = false,
     deep = false
   const seen = new Set()
-  // Also bank off both walls. Aiming just inside the right wall can
-  // otherwise miss the dartboard after clipping the snowman.
+  // Also bank off both walls. A line just inside the left wall can
+  // miss the dartboard after clipping the skis.
   const lanes = Array.from({ length: 19 }, (_, i) => i - 9)
   for (const x of [-9.45, ...lanes, 9.45]) {
     for (const speed of [0, 1, 2]) {
@@ -311,11 +372,14 @@ test('Ungroomed approach has different left and right profiles and a continuous 
   }
 })
 
-test('All eight medals can be earned and the highest scoring film survives weaker runs', async () => {
-  const { record, bestFilm, goals } = await import('../src/krasj/hytta/records.js')
+test('All ten medals can be earned and the highest scoring film survives weaker runs', async () => {
+  const { record, bestFilm, goals, filmKey } = await import('../src/krasj/hytta/records.js')
   const { storage } = await import('../src/storage.js')
   let best = 0,
     winner
+  // A previous breakfast run has a different layout and scoring scale.
+  storage.setItem('hytta.best', '999999')
+  storage.setItem('hytta.film.1', '[1,2,3]')
   const earned = new Set()
   for (const input of [
     line(0, 0, 0, [29, 44]),
@@ -323,6 +387,10 @@ test('All eight medals can be earned and the highest scoring film survives weake
     line(-4, 0, 0, [29, 44], 1),
     line(-5.5, 1, 0, [20, 26, 40], 2),
     line(2, 0, 0, [13, 20, 28, 44]),
+    line(4.92, 4.92, 4.92, []),
+    line(-9.45, -9.45, -9.45, []),
+    line(9.45, 9.45, 9.45, []),
+    line(-9.45, -9.45, -9.45, [22, 33, 44]),
     line(0, 0, 0, [29, 44]),
   ]) {
     const tape = []
@@ -342,10 +410,12 @@ test('All eight medals can be earned and the highest scoring film survives weake
       earned.add(key)
     }
   }
-  assert.equal(earned.size, 8)
+  assert.equal(storage.getItem('hytta.best'), '999999')
+  assert.equal(storage.getItem('hytta.film.1'), '[1,2,3]')
+  assert.equal(earned.size, 10)
   assert.ok(goals(null).every((medal) => medal.earned && !medal.fresh))
   for (const corrupt of ['bad', '[0,32]', '[]', JSON.stringify(winner.slice(1))]) {
-    storage.setItem('hytta.film.1', corrupt)
+    storage.setItem(filmKey, corrupt)
     assert.equal(bestFilm(), null)
   }
 })

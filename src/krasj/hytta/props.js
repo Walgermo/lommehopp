@@ -7,6 +7,8 @@ import {
   mat3,
   mat4,
   normalLocal,
+  normalView,
+  positionViewDirection,
   positionLocal,
   mix,
   normalMap,
@@ -24,6 +26,8 @@ import { HZ } from './physics.js'
 
 const kits = [
   'feast',
+  'presents',
+  'jul',
   'food',
   'coffee',
   'pottery',
@@ -47,12 +51,18 @@ function finish(kind, part, mat) {
   if (/runner|cushion|pillow|throw|scarf|mitten|blanket/.test(part)) return [0.91, 0, -1]
   if (/chain|clapper|filigree|pendulum|hoop|rod|gooseneck|valve|utensil|^pan\d/.test(part))
     return [0.33, 0.83, 0]
+  if (kind === 'television') {
+    if (/shelf|door/.test(part)) return [0.42, 0, 0.9]
+    return [0.22, 0.58, 0]
+  }
+  if (kind === 'floorlamp') return part === 'glow' ? [0.8, 0, -1] : [0.31, 0.73, 0]
   if (kind === 'sofa' || kind === 'ottoman')
     return /frame|foot|leg|base/.test(part) ? [0.51, 0, 0.86] : [0.89, 0, -1]
   if (kind === 'plant') return /pot|saucer/.test(part) ? [0.24, 0, 0] : [0.57, 0, 0]
   if (part.startsWith('slab')) return [0.32, 0, 0]
   if (kind === 'cookstove') return [0.43, 0.56, 0]
   if (kind === 'chandelier' || kind === 'bell') return [0.28, 0.79, 0]
+  if (kind === 'juletre') return part.startsWith('bauble') || part === 'star' ? [0.21, 0.67, 0] : [0.68, 0, 0]
   if (kind === 'snowman') return [0.88, 0, 0]
   if (kind === 'basket') return [0.77, 0, 0.42]
   if (kind === 'fiddle') return [0.27, 0, 0.47]
@@ -98,8 +108,10 @@ function readKit(scene, models) {
     const surface = new T.BufferAttribute(new Float32Array(position.count * 4), 4)
     const [roughness, metalness, grain] = finish(kind, part, mesh.material)
     const base = mesh.material.color
+    // Negative values in the emission channel describe browned food.
+    const toasted = mesh.material.name === 'Stekeskorpe' ? (/^(cut|svor)/.test(part) ? 1 : 0.47) : 0
     const lamp = part.startsWith('glow')
-    const flame = part.startsWith('flame')
+    const flame = part.startsWith('flame') || part.startsWith('bough')
     for (let i = 0; i < position.count; i++) {
       const r = base.r * (color?.getX(i) ?? 1)
       const g = base.g * (color?.getY(i) ?? 1)
@@ -108,7 +120,7 @@ function readKit(scene, models) {
       const lit = lamp || (flame && r >= 0.99 && g >= 0.7 && b >= 0.06)
       // The upholstered seat and its pine frame share one detachable mesh.
       if (kind === 'chair' && g < b && r > 4 * g) surface.setXYZW(i, 0.89, 0, -1, 0)
-      else surface.setXYZW(i, roughness, lit ? 0 : metalness, grain, lit ? 1 : 0)
+      else surface.setXYZW(i, roughness, lit ? 0 : metalness, grain, lit ? 1 : -toasted)
     }
     g.setAttribute('color', paint)
     g.setAttribute('surface', surface)
@@ -123,7 +135,7 @@ function grainUV(g, half, index) {
   const coords = new T.BufferAttribute(new Float32Array(position.count * 2), 2)
   const axis = half.x > max(half.y, half.z) ? 0 : half.y > half.z ? 1 : 2
   for (let i = 0; i < position.count; i++) {
-    const scale = surface.getZ(i) < 0 ? 1 / 0.27 : 1 / 1.89
+    const scale = surface.getW(i) < 0 ? 1 / 0.12 : surface.getZ(i) < 0 ? 1 / 0.27 : 1 / 1.89
     const a = position.getComponent(i, axis)
     const b = position.getComponent(i, (axis + 1) % 3)
     const c = position.getComponent(i, (axis + 2) % 3)
@@ -153,7 +165,9 @@ function simplifyPart(g) {
   const positions = g.attributes.position.array
   const vertices = new Map()
   const ids = new Uint32Array(positions.length / 3)
-  const edge = 1 / 0.028
+  // Distant, densely tessellated pieces are below a few pixels per
+  // cell. Keep slender handles and stems on the finer grid.
+  const edge = 1 / (full.length > 2000 ? 0.052 : full.length > 600 ? 0.04 : 0.028)
   for (let i = 0, j = 0; i < positions.length; i += 3, j++) {
     const x = Math.round(positions[i] * edge)
     const y = Math.round(positions[i + 1] * edge)
@@ -213,13 +227,15 @@ function fit(parts, object) {
     g.scale(object.w / size.x, object.h / size.y, object.d / size.z)
     p.origin = g.boundingBox.getCenter(new T.Vector3())
     p.half = g.boundingBox.getSize(new T.Vector3()).multiplyScalar(0.5)
+    p.liquid = p.name === 'saft' || p.name === 'sjy'
     p.chain = p.name.startsWith('chain')
     g.translate(-p.origin.x, -p.origin.y, -p.origin.z)
   }
   // Launch the most substantial piece along the scoring projectile's path.
   geometries.sort(
     (a, b) =>
-      Number(a.chain || a.name === 'runner') - Number(b.chain || b.name === 'runner') ||
+      Number(a.liquid) - Number(b.liquid) ||
+      Number(a.chain || a.name.startsWith('runner')) - Number(b.chain || b.name.startsWith('runner')) ||
       b.half.x * b.half.y * b.half.z - a.half.x * a.half.y * a.half.z,
   )
   const merged = mergeGeometries(
@@ -233,22 +249,42 @@ function fit(parts, object) {
     }),
   )
   const geometry = new T.InstancedBufferGeometry()
-  geometry.index = distantIndices(geometries, merged)
+  // The drink and the bowl share a transform palette, but only the bowl
+  // transmits light. The distant grid would weld its thin walls.
+  let crystal
+  if (object.kind === 'julglass') {
+    const liquid = [],
+      shell = []
+    for (const i of merged.index.array) {
+      const part = geometries[merged.attributes.partIndex.getX(i)]
+      const indices = part.name === 'saft' ? liquid : shell
+      indices.push(i)
+    }
+    geometry.setIndex(liquid)
+    crystal = new T.InstancedBufferGeometry().setIndex(shell)
+    crystal.attributes = merged.attributes
+  } else geometry.index = distantIndices(geometries, merged)
   geometry.attributes = merged.attributes
   return {
     geometry,
-    near: merged.index.count,
-    parts: geometries.map(({ origin, half, chain }) => ({ origin, half, chain })),
+    crystal,
+    near: crystal ? geometry.index.count : merged.index.count,
+    parts: geometries.map(({ origin, half, chain, liquid }) => ({
+      liquid,
+      origin,
+      half,
+      chain,
+    })),
   }
 }
 
 function surfaceMaps(low) {
   const loader = new T.TextureLoader()
   const names = ['wood_diff', 'wool_diff']
-  if (!low) names.push('wood_nor_gl', 'wool_nor_gl')
+  if (!low) names.push('wood_nor_gl', 'wool_nor_gl', 'svor')
   return Promise.all(
     names.map(async (name) => {
-      const map = await loader.loadAsync('/hytta/textures/' + name + '.webp')
+      const map = await loader.loadAsync('/hytta/textures/' + name + (name === 'svor' ? '.png' : '.webp'))
       map.wrapS = map.wrapT = T.RepeatWrapping
       if (name.endsWith('_diff')) map.colorSpace = T.SRGBColorSpace
       map.anisotropy = low ? 1 : 4
@@ -258,7 +294,7 @@ function surfaceMaps(low) {
 }
 
 // Each instance selects its first matrix. The vertex selects a part within it.
-function paint(matrices, silhouette, [wood, wool, woodNormal, woolNormal]) {
+function paint(matrices, silhouette, [wood, wool, woodNormal, woolNormal, rind]) {
   const material = new T.MeshStandardNodeMaterial()
   material.positionNode = Fn(() => {
     const row = attribute('firstPart', 'float').add(attribute('partIndex', 'float')).toInt()
@@ -287,14 +323,42 @@ function paint(matrices, silhouette, [wood, wool, woodNormal, woolNormal]) {
   material.metalnessNode = surface.y
   if (woodNormal) {
     const relief = mix(texture(woodNormal).xyz, texture(woolNormal).xyz, cloth)
-    material.normalNode = normalMap(relief, vec2(timber.mul(0.46).add(cloth.mul(0.57))))
+    const food = surface.w.negate().max(0)
+    const crust = texture(rind)
+    const toast = crust.b.sub(0.5).mul(food)
+    material.colorNode = material.colorNode.mul(toast.mul(1.53).add(1))
+    material.roughnessNode = material.roughnessNode.sub(toast.mul(0.39)).sub(food.mul(0.085)).max(0.14)
+    const bump = mix(relief, vec3(crust.rg, 1), food)
+    material.normalNode = normalMap(bump, vec2(timber.mul(0.59).add(cloth.mul(0.7)).add(food)))
   }
-  material.emissiveNode = pigment.mul(surface.w).mul(vec3(2.9, 2.2, 1.3))
+  material.emissiveNode = pigment.mul(surface.w.max(0)).mul(vec3(2.9, 2.2, 1.3))
   if (silhouette) material.depthNode = silhouette.depthNode
   return material
 }
 
-function fragment(o, { origin, half, chain }, i) {
+function glassware(opaque, low) {
+  const glass = new T.MeshPhysicalNodeMaterial({
+    color: 0xf3fbff,
+    roughness: 0.065,
+    ior: 1.51,
+    transparent: true,
+    depthWrite: false,
+    envMapIntensity: 1.6,
+  })
+  glass.positionNode = opaque.positionNode
+  glass.depthNode = opaque.depthNode
+  if (low) {
+    // Skip the full-frame refraction copy on compact devices.
+    const grazing = normalView.dot(positionViewDirection).abs().oneMinus()
+    glass.opacityNode = grazing.pow(3).mul(0.78).add(0.11)
+  } else {
+    glass.transmission = 1
+    glass.thickness = 0.012
+  }
+  return glass
+}
+
+function fragment(o, { origin, half, chain, liquid }, i) {
   const start = origin.clone().applyAxisAngle(new T.Vector3(0, 1, 0), o.angle)
   const seed = o.id * 77.3 + i * 9.82
   const side = abs(start.x) > 0.08 ? Math.sign(start.x) : (i + o.id) % 2 ? 1 : -1
@@ -308,6 +372,7 @@ function fragment(o, { origin, half, chain }, i) {
     ),
   )
   return {
+    liquid,
     start: start.add(new T.Vector3(o.x, o.y, -o.s)),
     half,
     chain,
@@ -330,7 +395,8 @@ function submit(batch, first, distance) {
   const distant = batch.far && distance > batch.detail
   const g = distant ? batch.far.geometry : batch.geometry
   g.attributes.firstPart.setX(g.instanceCount++, first)
-  if (!distant) batch.closest = min(batch.closest, distance)
+  if (distant) batch.farClosest = min(batch.farClosest, distance)
+  else batch.closest = min(batch.closest, distance)
 }
 
 export async function props({ scene, camera, reduced, mobile, tier, silhouette }) {
@@ -367,6 +433,17 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
         new T.Vector3(o.w * 1.86, 1, o.d * 1.86),
       ),
     ]
+    // Oblique, soft penumbra beneath the china. Shadow maps cannot
+    // resolve the small gap below the lip of a plate across the hall.
+    if (o.kind === 'ribbe' || o.kind === 'julplate' || o.kind === 'saus') {
+      contacts.push(
+        new T.Matrix4().compose(
+          new T.Vector3(o.x + 0.09 * o.w, shadowY, -o.s + 0.04 * o.d),
+          upright,
+          new T.Vector3(o.w * 1.56, 1, o.d * 1.54),
+        ),
+      )
+    }
     // Individual legs and runners darken their actual contact patches.
     if (o.support < 0) {
       for (const { start, half } of pieces) {
@@ -395,10 +472,17 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
     b.mesh.receiveShadow = true
     b.large = max(o.w, o.h, o.d) >= 0.8
     b.detail = b.large ? (low ? 7 : 11) : low ? 5 : 8.5
+    if (o.kind === 'ribbe' || o.kind === 'julplate') b.detail = low ? 4.5 : 7
     scene.add(b.mesh)
     // One nearby saucer should not promote every dish across the room.
     // Split only expensive repeated models, sharing both vertex and index buffers.
-    if (b.capacity > 1 && b.near * b.capacity > 60000) {
+    if (b.crystal) {
+      b.detail = Infinity
+      b.shell = new T.Mesh(b.crystal, glassware(material, low))
+      b.shell.name = 'hytta-crystal'
+      b.shell.frustumCulled = false
+      scene.add(b.shell)
+    } else if (b.capacity > 1 && b.near * b.capacity > 60000) {
       const far = new T.InstancedBufferGeometry()
       far.index = geometry.index
       far.attributes = { ...geometry.attributes, firstPart: first.clone() }
@@ -407,12 +491,15 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
       b.far.name = b.mesh.name + '-far'
       b.far.frustumCulled = false
       b.far.receiveShadow = true
-      b.far.castShadow = !low && b.large
       scene.add(b.far)
     }
   }
 
-  const shade = new T.MeshBasicNodeMaterial({ color: 0x150c0b, transparent: true, depthWrite: false })
+  const shade = new T.MeshBasicNodeMaterial({
+    color: 0x150c0b,
+    transparent: true,
+    depthWrite: false,
+  })
   const strength = new T.InstancedBufferAttribute(new Float32Array(placed.length + count), 1)
   const patch = new T.PlaneGeometry().rotateX(-PI / 2)
   patch.setAttribute('contactStrength', strength.setUsage(T.DynamicDrawUsage))
@@ -441,7 +528,7 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
   let previousRun
   matrices.needsUpdate = true
 
-  return (run) => {
+  return (run, time, phase) => {
     if (previousRun !== run || run.tick < previousTick) {
       transforms.set(intact)
       matrices.needsUpdate = true
@@ -458,7 +545,7 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
     for (const b of batches.values()) {
       b.geometry.instanceCount = 0
       if (b.far) b.far.geometry.instanceCount = 0
-      b.closest = Infinity
+      b.closest = b.farClosest = Infinity
     }
     shadows.count = 0
 
@@ -483,6 +570,12 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
         const p = pieces[i]
         const { start, half } = p
         const at = (first + i) * 16
+        if (p.liquid) {
+          // pour() in particles.js takes over the drink and gravy on
+          // impact. Withdraw the resting fill from the shared batch.
+          matrix.makeTranslation(0, -100, 0).toArray(transforms, at)
+          continue
+        }
         if (p.chain) {
           // The hook stays in the rafter as the unloaded chain swings.
           const swing = 0.27 * energy * sin(age * sqrt(13 / half.y)) * exp(-0.8 * age)
@@ -545,12 +638,19 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
       }
       if (distance < Infinity) submit(batch, first, distance)
     }
-    for (const { geometry, mesh, closest, near, large, far, detail } of batches.values()) {
+    for (const { geometry, mesh, closest, near, large, far, farClosest, detail, shell } of batches.values()) {
       if (far) {
+        // Only objects near the moving directional shadow coverage
+        // need a second submission into the depth map.
+        far.castShadow = !low && large && farClosest < 19
         far.visible = far.geometry.instanceCount > 0
         if (far.visible) far.geometry.attributes.firstPart.needsUpdate = true
       }
       mesh.visible = geometry.instanceCount > 0
+      if (shell) {
+        shell.visible = mesh.visible && phase !== 'probe'
+        shell.geometry.instanceCount = geometry.instanceCount
+      }
       if (!mesh.visible) continue
       mesh.castShadow = !low && (large ? closest < 22 : tier === 2 && closest < 9)
       geometry.attributes.firstPart.needsUpdate = true

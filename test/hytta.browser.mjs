@@ -51,9 +51,13 @@ test('Hytta renders both entries, every room and the hearth without shader error
       for (const r of Object.values(states)) assert.ok(r.triangles > 10000)
       assert.equal(states.window.broken, 0)
       assert.equal(states.side.broken, 1)
-      assert.ok(states.feast.secondary > 0)
+      assert.equal(states.impact.platters, 1)
+      assert.ok(states.feast.secondary > 10)
+      assert.ok(states.cascade.broken > states.feast.broken)
+      assert.equal(states.result.platters, 6)
+      assert.ok(states.result.secondary >= 60)
       assert.ok(states.result.done)
-      assert.equal(await page.evaluate(() => localStorage.getItem('hytta.best')), null)
+      assert.equal(await page.evaluate(() => localStorage.getItem('hytta.jul.best')), null)
       const press = (id) => (touch ? page.tap(id) : page.click(id))
       await press('#drop')
       await page.waitForFunction(() => window.__GAME__.state.s > 2)
@@ -63,6 +67,22 @@ test('Hytta renders both entries, every room and the hearth without shader error
       assert.equal(await page.evaluate(() => window.__GAME__.state.tick), tick)
       await press('#resume')
       await page.waitForFunction((t) => window.__GAME__.state.tick > t, tick)
+      // Bring the left sofa into frame, then leave the set behind.
+      await page.evaluate(() => window.__GAME__.setScene('lounge'))
+      await page.waitForFunction(
+        () => {
+          const { tvPlaying, tvTime, s } = window.__GAME__.state
+          return tvPlaying && tvTime > 0 && s < 32
+        },
+        null,
+        { timeout: 5000 },
+      )
+      await press('#pause')
+      assert.equal(await page.evaluate(() => window.__GAME__.state.tvPlaying), false)
+      await press('#resume')
+      await page.waitForFunction(() => window.__GAME__.state.tvPlaying)
+      await page.evaluate(() => window.__GAME__.setScene('finale'))
+      assert.equal(await page.evaluate(() => window.__GAME__.state.tvPlaying), false)
       assert.deepEqual(errors, [])
     })
   }

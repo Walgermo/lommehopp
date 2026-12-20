@@ -4,6 +4,8 @@ from pathlib import Path
 from random import Random
 
 import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 rng = Random(1952)
@@ -18,12 +20,11 @@ def tint(color, light):
     return tuple(min(1, v * light) for v in color)
 
 
-pine, oak, dark, bark, wax = map(rgb, ("dc9859", "bb6e35", "844124", "5e301f", "f2b96f"))
+pine, oak, dark, bark, wax = map(rgb, ("bd8455", "92562f", "66391e", "5e301f", "f2b96f"))
 oxide, lake, straw, brass = map(rgb, ("8d2426", "235358", "ffe8b5", "e6a540"))
 red, wine, coral, ink = map(rgb, ("b81e30", "711529", "f46949", "173447"))
 
 mat = bpy.data.materials.new("Linseed and wool")
-mat.use_nodes = True
 shader = mat.node_tree.nodes.get("Principled BSDF")
 shader.inputs["Roughness"].default_value = .73
 attr = mat.node_tree.nodes.new("ShaderNodeVertexColor")
@@ -52,9 +53,24 @@ class Part:
     def build(self):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.points, [], self.faces)
-        dye = mesh.color_attributes.new(name="Dye", type="BYTE_COLOR", domain="CORNER")
-        for entry, color in zip(dye.data, self.colors):
-            entry.color = color
+        if self.name.startswith(("juletre__bough", "juletre__bauble")):
+            # Share vertices in a spray. Bake the root-to-tip colour ramp
+            # on the points to avoid splitting every needle at every edge.
+            dye = mesh.color_attributes.new(name="Dye", type="BYTE_COLOR", domain="POINT")
+            values = [Vector((0, 0, 0)) for _ in mesh.vertices]
+            count = [0 for _ in mesh.vertices]
+            for loop, color in zip(mesh.loops, self.colors):
+                k = loop.vertex_index
+                values[k] += Vector(color[:3])
+                count[k] += 1
+            for k, entry in enumerate(dye.data):
+                entry.color = (*(values[k] / count[k]), 1)
+            for face in mesh.polygons:
+                face.use_smooth = True
+        else:
+            dye = mesh.color_attributes.new(name="Dye", type="BYTE_COLOR", domain="CORNER")
+            for entry, color in zip(dye.data, self.colors):
+                entry.color = color
         mesh.materials.append(mat)
         mesh.update()
         assert not mesh.validate(), self.name
@@ -86,27 +102,7 @@ class Part:
 
     def plank(self, x, y, w, h, d, color):
         self.beam(x, y-h/2, 0, w, h, d, color, .012)
-        # Long flame-shaped grain follows the saw cuts, swelling around a knot.
-        k = rng.uniform(-d*.29, d*.29)
-        for line in range(10):
-            cx = x + w * (.078 * line - .35)
-            first = rng.uniform(-d*.46, d*.14)
-            length = min(rng.uniform(d*.15, d*.46), d*.48-first)
-            width = rng.uniform(.002, .008)
-            dye = tint(color, rng.choice((.70, .84, 1.22)))
-            for i in range(8):
-                t = i / 7
-                z = first + t*length
-                bend = .021 / (1 + ((z-k)*9)**2)
-                dx = cx + sin(z*7+line)*.004 + (bend if line > 4 else -bend)
-                half = width*(.08+sin(t*tau/2))
-                pair = ((dx-half, y+.001, z), (dx+half, y+.001, z))
-                if i:
-                    self.face(dye, prev[0], *pair, prev[1])
-                prev = pair
-        for j, (sx, sz, light) in enumerate(((.018, .052, .55), (.013, .044, .9), (.01, .022, .42))):
-            self.face(tint(color, light), *((x+sx*cos(i*tau/10), y+.001+j*.0005,
-                                             k-sz*sin(i*tau/10)) for i in range(10)))
+        # End pegs are flush with the oak. The scanned grain wraps the bevels.
         for sign in signs:
             self.lathe(x, sign*(d/2-.092), [(y-.003, .015, bark), (y+.001, .015, bark),
                                              (y+.003, .011, dark)], 8)
@@ -164,49 +160,19 @@ def weave(part, surface, width, length, count):
 
 
 def runner():
-    p = Part("banquet__runner")
-    weave(p, lambda u, v, t: (u, .856+t, -v), .66, 3.504, 8)
-    # The reverse is visible as the cloth flies off the table.
-    p.face(wine, (-.33, .852, -1.752), (.33, .852, -1.752),
-           (.33, .852, 1.752), (-.33, .852, 1.752))
-    for s in signs:
-        x = -.33*s
-        p.face(oxide, (x, .852, -s*1.752), (x, .852, s*1.752),
-               (x, .856, s*1.752), (x, .856, -s*1.752))
-
-        def fall(u, v, t):
-            return s*u, .633+v, s*(1.787+t)
-
-        weave(p, fall, .66, .376, 1)
-        p.face(wine, fall(-.33, -.188, -.004), fall(-.33, .188, -.004),
-               fall(.33, .188, -.004), fall(.33, -.188, -.004))
-        p.face(oxide, fall(-.33, -.188, -.004), fall(.33, -.188, -.004),
-               fall(.33, -.188, 0), fall(-.33, -.188, 0))
-        for side in signs:
-            x = .33*side
-            v = .188*side
-            p.face(oxide, fall(x, -v, -.004), fall(x, v, -.004),
-                   fall(x, v, 0), fall(x, -v, 0))
-        for i in range(4):
-            def turn(x, j, radius=.035):
-                return s*x, .821+radius*sin(j*tau/16), s*(1.752+radius*cos(j*tau/16))
-            p.face(red, turn(-.33, i), turn(.33, i), turn(.33, i+1), turn(-.33, i+1))
-            p.face(wine, turn(-.33, i, .031), turn(-.33, i+1, .031),
-                   turn(.33, i+1, .031), turn(.33, i, .031))
-            for side in signs:
-                x = side*.33
-                j, k = (i, i+1) if side == 1 else (i+1, i)
-                p.face(oxide, turn(x, j, .031), turn(x, k, .031), turn(x, k), turn(x, j))
-        for i in range(31):
-            x = (i-15)*.021
-            y = rng.uniform(.379, .399)
-            p.beam(x, (y+.449)/2, s*1.787, .013, .449-y, .012, wax if i%3 else straw, .003)
-    p.build()
+    # Ends meet across fracture joints. No dangling fringe at a joint.
+    for i in range(5):
+        p = Part(f"banquet__runner{i}")
+        z = (i-2)*.71
+        weave(p, lambda u, v, t: (u, .856+t, z-v), .78, .71, 1)
+        p.face(wine, (-.39, .852, z-.355), (.39, .852, z-.355),
+               (.39, .852, z+.355), (-.39, .852, z+.355))
+        p.build()
 
 
 def trestles(bench):
     kind = "bench" if bench else "banquet"
-    depth, reach, top = (.90, .215, .412) if bench else (1.417, .689, .751)
+    depth, reach, top = (.90, .215, .412) if bench else (.88, .89, .751)
     scale = .60 if bench else 1
     for s in signs:
         z = s*depth
@@ -239,11 +205,11 @@ def trestles(bench):
 
 def longboards(bench):
     kind = "bench" if bench else "banquet"
-    w, h, d, n = (.48, .477, 2.42, 2) if bench else (1.66, .85, 3.55, 6)
+    w, h, d, n = (.48, .477, 2.42, 2) if bench else (2.16, .85, 3.55, 8)
     for i in range(n):
         board = Part(f"{kind}__board{i}")
         board.plank(w*((i+.5)/n-.5), h, w/n-.002, .066 if bench else .10, d,
-                    tint(pine, (1, .86, .98, .87, 1.05, .91)[i]))
+                    tint(rgb("a36543"), (1, .86, .98, .87, 1.05, .91, .98, .86)[i]))
         board.build()
     trestles(bench)
     if not bench:
@@ -299,9 +265,232 @@ def chair():
     crown.build()
 
 
+def frond(part, base, tip, radius, color):
+    """Split fan of flattened spruce sprays with a drooping underside."""
+    u = Vector(tip) - Vector(base)
+    side = Vector((-u.z, 0, u.x)).normalized() * radius
+    lift = Vector((0, radius, 0))
+    start = Vector(base)
+
+    def pos(t, w, h):
+        return tuple(start + u * t + side * w + lift * h)
+
+    a = pos(0, 0, -0.03)
+    c = pos(0.51, 0, 0.34)
+    d = pos(0.45, 0, -0.39)
+    b = pos(1.07, 0, 0.18)
+    # The upward faces catch skylight while the underside stays dark
+    # against other boughs. Reverse the winding for the left comb.
+    for sign in signs:
+
+        def face(rgb, x, y, z):
+            part.face(rgb, x, y if sign < 0 else z, z if sign < 0 else y)
+
+        root = pos(0.3, sign * 0.67, -0.2)
+        edge = pos(0.65, sign * 0.58, -0.38)
+        face(tint(color, 0.62), a, c, root)
+        face(tint(color, 1.18), edge, c, b)
+        face(tint(color, 0.32), a, root, d)
+        face(tint(color, 0.49), root, edge, d)
+        face(tint(color, 0.65), edge, b, d)
+        # A tapered needle clump at each shoulder breaks
+        # the silhouette up into slender tapering tips instead of a cone.
+        end = pos(rng.uniform(0.77, 0.95), sign * rng.uniform(1.08, 1.85), rng.uniform(-1.22, 0.48))
+        face(tint(color, 0.81), edge, root, end)
+        face(tint(color, 1.23), c, edge, end)
+        face(tint(color, 0.53), root, c, end)
+
+
+def spruce():
+    greens = list(map(rgb, ("224934", "285638", "38643d", "19402e", "37664c", "3a5d35")))
+    ornaments = [red, brass, straw, rgb("980a14"), rgb("ed5329"), rgb("8d111a")]
+    trunk = Part("juletre__trunk")
+    trunk.lathe(
+        0,
+        0,
+        [
+            (0, 0.305, wine),
+            (0.035, 0.34, wine),
+            (0.08, 0.34, red),
+            (0.094, 0.342, brass),
+            (0.11, 0.34, red),
+            (0.33, 0.29, wine),
+            (0.345, 0.295, brass),
+            (0.365, 0.294, brass),
+            (0.382, 0.265, wine),
+            (0.392, 0.109, bark),
+            (0.49, 0.10, dark),
+            (2.1, 0.061, bark),
+            (3.71, 0.038, bark),
+            (4, 0.019, brass),
+        ],
+        16,
+    )
+    trunk.build()
+    # Stagger each whorl by the golden angle. Freshest boughs stand up
+    # near the crown. Older ones bend down under the baubles.
+    for j in range(13):
+        height = 0.96 + j * 0.234
+        t = j / 12
+        reach = 1.205 * (1 - 0.909 * t**1.29)
+        count = 13 - j // 2
+        for k in range(count):
+            segment = k * 3 // count
+            if k == 0 or (k - 1) * 3 // count != segment:
+                p = Part(f"juletre__bough{j}_{segment}")
+            a = (k + rng.uniform(-0.23, 0.23)) * tau / count + j * 2.39996
+            dx, dz = cos(a), sin(a)
+            span = reach * rng.uniform(0.86, 1.05)
+            start = height + rng.uniform(-0.067, 0.067)
+            weight = 0.31 - 0.234 * t + rng.uniform(-0.09, 0.06)
+            curl = 0.036 + 0.039 * t + rng.uniform(-0.035, 0.032)
+            arc = rng.uniform(-0.106, 0.106)
+
+            def on(u, side=0, y=0):
+                s = u * span
+                r = side + sin(u * 2.3) * arc * span
+                drop = weight * sin(u * 1.56) + 0.029 * sin(u * 4.3)
+                return (dx * s - dz * r, start - drop + curl * u**3 + y, dz * s + dx * r)
+
+            # Thick, tapered twigs continue the trunk into each spray.
+            twig = [
+                [
+                    (on(u, 0.018 * r * cos(a), 0.018 * r * sin(a)))
+                    for a in [-n * tau / 4 for n in range(4)]
+                ]
+                for u, r in [(0, 1.46), (0.29, 1.04), (0.63, 0.74), (0.91, 0.24)]
+            ]
+            p.loft(twig, [bark, tint(dark, 0.6), tint(lake, 0.6)])
+            n = 8 - j // 4
+            for i in range(n):
+                u = i / n * 0.91
+                for side in signs:
+                    q = u + rng.uniform(-0.03, 0.035)
+                    u1 = min(1, q + (0.15 + 0.13 * (1 - u)) * rng.uniform(0.78, 1.13))
+                    reach_side = (0.22 - 0.127 * q) * span * side * rng.uniform(0.66, 1.24)
+                    dip = rng.uniform(-0.118, 0.065) + t * 0.055 + 0.043 * q
+                    base = on(q)
+                    tip = on(u1, reach_side, dip)
+                    shade = tint(rng.choice(greens), 0.41 + 0.65 * q + 0.15 * t)
+                    frond(p, base, tip, rng.uniform(0.046, 0.071) * (1 - 0.48 * t), shade)
+                if i % 2 == 0:
+                    frond(
+                        p,
+                        on(u),
+                        on(min(1.01, u + 0.29), rng.uniform(-0.04, 0.04), 0.09 + 0.055 * t),
+                        0.072 * (1 - 0.45 * t),
+                        tint(rng.choice(greens), 0.66 + 0.55 * u),
+                    )
+            # A terminal bud cups each bulb and gives the baubles a twig
+            # to hang from instead of a gap between neighbouring sprays.
+            frond(p, on(0.74), on(1.036, 0.026, 0.054), 0.054 * (1 - 0.35 * t), rng.choice(greens))
+            x, y, z = on(0.926, 0.014)
+            if (j + k) % 3 == 0 and j < 11:
+                bauble = Part(f"juletre__bauble{j}_{k}")
+                r = rng.uniform(0.058, 0.09)
+                col = rng.choice(ornaments)
+                y -= r + 0.052
+                bauble.lathe(
+                    x,
+                    z,
+                    [
+                        (y + r * sin(a), max(0.003, r * cos(a)), tint(col, 0.87 + 0.12 * sin(a)))
+                        for a in [(v - 4) * tau / 16 for v in range(9)]
+                    ],
+                    14,
+                )
+                bauble.lathe(
+                    x,
+                    z,
+                    [
+                        (y + r * 0.9, 0.018, brass),
+                        (y + r + 0.022, 0.015, brass),
+                        (y + r + 0.025, 0.004, brass),
+                        (y + r + 0.092, 0.003, brass),
+                    ],
+                    6,
+                )
+                if (j + 2 * k) % 4 == 0:
+                    # Gold trim follows the sphere on a narrow equatorial band.
+                    band = [
+                        (x + (r + 0.001) * cos(i * tau / 14), y, z - (r + 0.001) * sin(i * tau / 14))
+                        for i in range(14)
+                    ]
+                    for i in range(14):
+                        a, b = band[i - 1], band[i]
+                        bauble.face(
+                            straw,
+                            (a[0], y - 0.007, a[2]),
+                            (b[0], y - 0.007, b[2]),
+                            (b[0], y + 0.007, b[2]),
+                            (a[0], y + 0.007, a[2]),
+                        )
+                bauble.build()
+            # The warm bulbs stay on their bough during a crash. Their
+            # unshaded straw colour is also the game's emission mask.
+            x, y, z = on(0.958, 0.019, 0.032)
+            p.lathe(
+                x,
+                z,
+                [
+                    (y - 0.033, 0.009, lake),
+                    (y - 0.015, 0.014, lake),
+                    (y, 0.021, straw),
+                    (y + 0.028, 0.02, straw),
+                    (y + 0.041, 0.009, straw),
+                ],
+                5,
+            )
+            if k == count - 1 or (k + 1) * 3 // count != segment:
+                p.build()
+    star = Part("juletre__star")
+
+    def tip(i):
+        a = i * tau / 10
+        r = 0.27 if i % 2 == 0 else 0.108
+        return (sin(a) * r, 3.97 + cos(a) * r, 0)
+
+    for i in range(10):
+        star.face(brass if i % 2 else straw, tip(i), tip(i + 1), (0, 3.97, -0.08))
+        star.face(straw if i % 2 else brass, tip(i + 1), tip(i), (0, 3.97, 0.08))
+    star.build()
+
+
+def joint_shade(kind):
+    """Bake the short-range shadows between rails, stretchers and feet."""
+    meshes = [o.data for o in bpy.data.objects if o.name.startswith(kind + "__")]
+    points, faces = [], []
+    for m in meshes:
+        faces.extend(tuple(j + len(points) for j in face.vertices) for face in m.loop_triangles)
+        points.extend(v.co.copy() for v in m.vertices)
+    tree = BVHTree.FromPolygons(points, faces, all_triangles=True)
+    rays = []
+    for i in range(20):
+        t = (i + .5) / 20
+        rays.append(Vector((t**.5*cos(2.4*i), t**.5*sin(2.4*i), (1-t)**.5)))
+    for mesh in meshes:
+        if "runner" in mesh.name:
+            continue
+        dye = mesh.color_attributes["Dye"].data
+        for poly in mesh.polygons:
+            orient = poly.normal.to_track_quat("Z", "Y")
+            for j in poly.loop_indices:
+                pos = mesh.vertices[mesh.loops[j].vertex_index].co
+                origin = pos.lerp(poly.center, .036) + poly.normal*.002
+                gain = 1
+                for ray in rays:
+                    distance = tree.ray_cast(origin, orient @ ray, .19)[3]
+                    if distance is not None:
+                        gain -= .039*(1-distance/.19)
+                dye[j].color = (*tint(dye[j].color[:3], gain), 1)
+
+
+spruce()
 longboards(False)
 longboards(True)
 chair()
+for name in ("banquet", "chair", "bench"):
+    joint_shade(name)
 path = Path(__file__).resolve().parents[2] / "public" / "hytta" / "feast.glb"
 path.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB",

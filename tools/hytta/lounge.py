@@ -23,7 +23,7 @@ def blend(a, b):
     return tuple((x + y) / 2 for x, y in zip(a, b))
 
 
-wool, welt, shadow, thread = map(dye, ("bcb7b0", "d3cfc6", "89827b", "e8deca"))
+wool, welt, shadow, thread = map(dye, ("778579", "b6b79f", "48594d", "e8deca"))
 umber, oak, heart, split = map(dye, ("543427", "865938", "65412a", "35221b"))
 steel, stud, brass = map(dye, ("3f3833", "c2ad92", "ad7c44"))
 madder, wine, spruce, ink = map(dye, ("94332d", "60212D", "325450", "273034"))
@@ -382,6 +382,71 @@ def coffee_table():
         p.finish()
 
 
+def television():
+    # Oiled walnut cabinet, inset sliding doors and blackened steel feet.
+    walnut = dye("76412d")
+    black, grey = dye("161717"), dye("404449")
+    for s in signs:
+        shelf = Part(f"television__shelf{s}")
+        shelf.timber((0,.385+s*.223,0), (2.96,.048,.66), walnut, .012)
+        shelf.finish()
+        door = Part(f"television__door{s}")
+        door.timber((s*1.45,.385,0),(.048,.404,.633), walnut)
+        door.timber((s*.965,.385,.286),(.924,.395,.035), umber)
+        door.timber((s*.478,.385,0),(.032,.40,.61), oak)
+        for i in range(22):
+            door.timber((s*(.531+i*.0415),.385,.31),(.032,.39,.032), shade(oak,.85+.15*cos(i*8)),.005)
+        door.timber((s*.555,.385,.327),(.022,.142,.006), brass)
+        for z in [-.25,.25]:
+            door.timber((s*1.29,.07,z),(.062,.14,.067),steel,.007,.6)
+        door.finish()
+        stand = Part(f"television__stand{s}")
+        stand.timber((s*.985,.676,0),(.048,.1,.065),black)
+        stand.timber((s*.985,.646,0),(.077,.025,.43),grey)
+        stand.finish()
+    stereo = Part("television__receiver")
+    stereo.timber((0,.24,.06),(.85,.1,.449),black)
+    stereo.timber((0,.319,.016),(.916,.026,.557),walnut)
+    stereo.timber((0,.39,.02),(.714,.106,.465),steel)
+    for x in (-.31,.31):
+        stereo.button((x,.394,.259),(0,0,1),.031,stud,14)
+    for i in range(20):
+        stereo.timber(((i-9.5)*.023,.394,.255),(.014,.006+.029*cos(i*7)**2,.006),brass,.001)
+    stereo.finish()
+    screen = Part("television__panel")
+    screen.timber((0,1.5,0),(2.76,1.56,.078),black,.016)
+    screen.timber((0,1.5,-.053),(2.59,1.4,.043),grey,.015)
+    screen.timber((0,.735,.04),(2.728,.014,.008),grey,.002)
+    screen.button((1.324,.736,.046),(0,0,1),.005,madder)
+    screen.finish()
+
+
+def standing_lamp():
+    def surface(p, rows, segments, pleat=0):
+        last = None
+        for y, r, color in rows:
+            ring = []
+            for i in range(segments):
+                a = tau*i/segments
+                radius = r-(i%2)*pleat
+                ring.append((radius*cos(a), y, -radius*sin(a)))
+            if last:
+                p.bridge(last, ring, color, not pleat)
+            last = ring
+        p.finish()
+    surface(Part("floorlamp__base"), [(0,.205,steel),(.018,.23,steel),
+             (.042,.224,brass),(.052,.197,steel),(.064,.057,steel),(.085,.036,brass)],24)
+    surface(Part("floorlamp__pole"), [(.074,.032,brass),(.12,.032,brass),(.15,.016,steel),
+             (1.58,.016,steel),(1.62,.037,brass),(1.74,.04,brass)],12)
+    surface(Part("floorlamp__glow"), [(1.61,.317,oak),(1.624,.325,brass),
+             (1.65,.322,dye("d78e51")),(1.88,.252,dye("ffd89e")),(2.099,.197,dye("eba65f")),
+             (2.115,.194,brass),(2.13,.191,oak)],72,.016)
+    surface(Part("floorlamp__bulb"), [(1.692,.001,thread),(1.713,.09,thread),
+             (1.794,.12,thread),(1.86,.072,thread),(1.89,.005,thread)],12)
+
+
+television()
+standing_lamp()
 sofa()
 ottoman()
 coffee_table()

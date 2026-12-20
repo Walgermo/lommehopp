@@ -1,13 +1,13 @@
 import './ui.css'
 import { language } from '../../i18n.js'
 import { storage, sessionOnly } from '../../storage.js'
-import { OBJECTS } from './layout.js'
+import { bestKey } from './records.js'
+import { OBJECTS, TABLE } from './layout.js'
 import { HZ } from './physics.js'
 
 const say = (no, en) => (language === 'en' ? en : no)
 const number = new Intl.NumberFormat(language).format
 const factor = new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format
-const bestKey = 'hytta.best'
 const keys = {
   ArrowUp: 1,
   KeyW: 1,
@@ -86,7 +86,7 @@ const menu = `
   </section>
   <section id="paused" class="panel">
     <h2>Pause</h2>
-    <p>${say('Velg kjøkkenet til venstre, langbordet i midten eller spillene til høyre. Spark i lufta for å stupe, eller fra gulvet for å hoppe opp.', 'Aim left for the kitchen, straight for the feast or right for the games. Kick in the air to slam down or on the floor to leap up.')}</p>
+    <p>${say('Sikt mot TV-stua til venstre, ribba på langbordet eller kjøkkenet og juletreet til høyre. Spark i lufta for å stupe, eller fra gulvet for å hoppe opp.', 'Aim left for the TV lounge, straight for the roast or right for the kitchen and Christmas tree. Kick in the air to slam down or on the floor to leap up.')}</p>
     ${controls}
     <button id="resume" class="primary">${icon('play')}${say('Fortsett', 'Resume')}<kbd>Esc</kbd></button>
     <button id="restart">${icon('reset')}${say('Start på nytt', 'Restart')}<kbd>R</kbd></button>
@@ -135,7 +135,16 @@ const callouts = {
   snowman: say('Slaps!', 'Slush!'),
   dartboard: say('Blink!', 'Bullseye!'),
   clock: say('Tida er ute!', 'Time’s up!'),
-  banquet: say('Bordet ryddet!', 'Table cleared!'),
+  banquet: say('Bordknekken!', 'Table smash!'),
+  ribbe: say('Sprø svor!', 'Crackling!'),
+  julglass: say('Julebrus!', 'Soda shower!'),
+  julplate: say('Tallerkenknus!', 'Plate smash!'),
+  jullys: say('Lysene slukket!', 'Candles out!'),
+  saus: say('Saus overalt!', 'Gravy splash!'),
+  television: say('Sendeslutt!', 'Off the air!'),
+  gaver: say('Gavedryss!', 'Present shower!'),
+  pakke: say('God jul!', 'Merry Christmas!'),
+  juletre: say('Trevelt!', 'Timber!'),
   cupstack: say('Kaffepause!', 'Coffee break!'),
 }
 
@@ -153,17 +162,22 @@ function impact(reward, events) {
     points += event.points
     if (event.points > hit.points) hit = event
   }
-  const label = callouts[OBJECTS[hit.id].kind]
+  const label = hit.sweep ? say('Alle seks fat!', 'All six platters!') : callouts[OBJECTS[hit.id].kind]
   reward.firstElementChild.textContent =
     label ?? (hit.source >= 0 ? say('Kjedereaksjon!', 'Chain reaction!') : say('Krasj!', 'Crash!'))
   reward.lastElementChild.textContent = '+' + number(points)
 }
 
 function hint(run) {
+  if (run.platters < TABLE.length)
+    return say(
+      'Knus alle seks ribbefatene for 2 500 ekstra poeng!',
+      'Smash all six ribbe platters for 2,500 extra points!',
+    )
   if (!run.kicks)
     return say(
-      'Prøv venstresiden og send tønna inn på kjøkkenet.',
-      'Go left and send the barrel flying into the kitchen.',
+      'Prøv høyresiden og send tønna inn på kjøkkenet.',
+      'Go right and send the barrel flying into the kitchen.',
     )
   if (!run.events.some((hit) => OBJECTS[hit.id].kind === 'bell'))
     return say(
@@ -171,8 +185,8 @@ function hint(run) {
       'Aim for the bell. Kick off the floor just before you reach it!',
     )
   return say(
-    'Sving mot høyre og treff instrumentene i én kjede.',
-    'Head right and hit the instruments in one combo.',
+    'Sving mot venstre og treff instrumentene i én kjede.',
+    'Head left and hit the instruments in one combo.',
   )
 }
 
@@ -390,7 +404,11 @@ export function createUI(actions) {
     }
     if (lastCombo !== run.combo) {
       lastCombo = run.combo
-      series.textContent = say('Kjede', 'Combo') + ' ' + lastCombo
+      series.textContent =
+        say('Kjede', 'Combo') +
+        ' ' +
+        lastCombo +
+        (run.platters ? '  ·  Ribbe ' + run.platters + '/' + TABLE.length : '')
     }
     const level = Math.round(run.chain * 100)
     if (lastChain !== level) {

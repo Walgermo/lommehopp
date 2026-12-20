@@ -1,6 +1,6 @@
 // Play and replay share this fixed clock. All scored motion, including the
 // largest flying piece of each prop, lives here, independent of the renderer.
-import { OBJECTS, SILL, LINTEL } from './layout.js'
+import { OBJECTS, TABLE, SILL, LINTEL } from './layout.js'
 
 export const HZ = 120
 const DT = 1 / HZ
@@ -67,6 +67,7 @@ export function freshRun() {
     done: false,
     score: 0,
     secondary: 0,
+    platters: 0,
     combo: 0,
     bestCombo: 0,
     multiplier: 1,
@@ -90,7 +91,7 @@ for (const o of OBJECTS) {
   const cos = Math.cos(o.angle)
   const sin = Math.sin(o.angle)
   const box = { o, cos, sin, halfX: (abs(cos) * o.w + abs(sin) * o.d) / 2 }
-  const range = (abs(sin) * o.w + abs(cos) * o.d) / 2 + 0.55
+  const range = (abs(sin) * o.w + abs(cos) * o.d) / 2 + (o.kind === 'ribbe' ? 1.1 : 0.55)
   for (let i = 0; i < bins.length; i++) {
     if (abs(i * 2 + 1 - o.s) <= 1 + range) bins[i].push(box)
   }
@@ -115,15 +116,32 @@ function strike(r, o, p, offset, fall = false) {
   const charged = direct && r.tick - r.kickAt < HZ * 0.55
   const source = direct ? -1 : p.id
   const depth = direct ? 0 : p.depth + 1
-  const big = max(o.w, o.h, o.d) >= 0.9
+  const roast = o.kind === 'ribbe'
+  const table = o.kind === 'banquet'
+  const big = !roast && max(o.w, o.h, o.d) >= 0.9
   const speed = hypot(p.vx, p.v)
   const power = direct ? min(16, speed + (charged ? 7 : 4.5)) : speed * (fall ? 0.7 : 0.83)
   const push = p.vx / max(1, speed) - offset * 0.86
   const forward = p.v / max(1, speed)
   const scale = power / max(0.5, hypot(push, forward))
-  const vx = push * scale
-  const v = forward * scale
-  const vy = charged ? 5.6 : fall ? 3.9 : direct ? 3.3 : 2.6
+  // The trestles buckle outwards. A charged slam launches a plank
+  // down the runner instead. The plates fan out towards the chairs.
+  const fan = fall && OBJECTS[source].kind === 'banquet'
+  const vx = push * scale + (fan ? o.x * 3.2 : 0)
+  const v = forward * scale * (table && !charged ? 0.54 : 1)
+  const vy = roast
+    ? charged
+      ? 7.6
+      : 5.3
+    : charged
+      ? 5.6
+      : fan
+        ? 3.1 + 1.8 * abs(o.x)
+        : fall
+          ? 3.9
+          : direct
+            ? 3.3
+            : 2.6
 
   r.broken[o.id] = 1
   if (!direct) r.secondary++
@@ -138,9 +156,11 @@ function strike(r, o, p, offset, fall = false) {
   // from its easy dishes and tackling the kitchen or games directly.
   const side = o.zone === 'kitchen' || o.zone === 'games'
   const bonus = direct ? (charged ? 1.75 : 1) * (side ? 1.4 : 1) : fall ? 0.46 : 0.74 + min(4, depth) * 0.12
+  if (roast) r.platters++
+  const sweep = roast && r.platters === TABLE.length
   const points = pane
     ? o.points
-    : round(o.points * r.multiplier * bonus * clamp(0.65 + speed * 0.065, 0.85, 1.3))
+    : round(o.points * r.multiplier * bonus * clamp(0.65 + speed * 0.065, 0.85, 1.3)) + (sweep ? 2500 : 0)
   r.score += points
   // The suspension chains reach the rafters. The heavy fragment starts
   // at the bottom of the chandelier or bell.
@@ -152,6 +172,7 @@ function strike(r, o, p, offset, fall = false) {
     depth,
     fall,
     charged,
+    sweep,
     x: pane ? p.x : o.x,
     y: pane ? p.y + (direct ? 0.85 : 0) : o.y + (suspended ? 0.8 : o.h / 2),
     s: o.s,
@@ -173,16 +194,22 @@ function strike(r, o, p, offset, fall = false) {
   r.projectiles.push(piece)
   for (const child of supported[o.id]) {
     if (!r.broken[child.id]) {
-      r.falling.push({ o: child, source: event, tick: r.tick + 5 + round(6 * abs(child.s - o.s)) })
+      // The shock reaches the far end last. A crosswise strike reverses
+      // the order on the two sides of the board.
+      const travel = table
+        ? (child.s - o.s) * sign(v) + o.d / 2 + abs(child.x - offset) * 0.48
+        : abs(child.s - o.s)
+      r.falling.push({ o: child, source: event, tick: r.tick + 5 + round(6 * travel) })
     }
   }
   if (!direct) return
 
   r.shock = max(r.shock, charged ? 1 : big ? 0.87 : 0.45)
   if (r.finishAt) return
+  if (roast) return
   r.v = max(2.65, r.v * (charged ? 0.96 : big ? 0.76 : 0.93))
   r.vx += offset * (big ? 2.7 : 1)
-  if (big && r.y < 0.6 && r.vy < 1 && !(charged && r.slam)) {
+  if (big && r.y < (table ? o.h : 0.6) && r.vy < 1 && !(charged && r.slam)) {
     r.vy = 4.8
     r.air = true
     if (!r.tumbling) r.spinTo += TURN
@@ -233,7 +260,13 @@ function scatter(r) {
     if (p.depth < 5 && momentum > 2.5) {
       for (const box of bins[Math.floor(p.s / 2)]) {
         const { o } = box
-        if (r.broken[o.id] || o.support === p.id || !touches(box, p, p.y, p.y, rad)) continue
+        if (
+          r.broken[o.id] ||
+          o.support === p.id ||
+          OBJECTS[p.id].support === o.id ||
+          !touches(box, p, p.y, p.y, rad)
+        )
+          continue
         // A saucer can shatter another cup. To topple a cabinet or
         // another table takes a solid piece, or a high-speed kick.
         if (momentum < 5 && max(o.w, o.h, o.d) > 1.25) {
@@ -346,7 +379,18 @@ export function step(r, mask) {
     r.multiplier = 1
   }
   move(r, mask)
-  for (const box of bins[Math.floor(r.s / 2)]) {
+  const nearby = bins[Math.floor(r.s / 2)]
+  // The mono ski projects ahead of the boots. A descending tip can
+  // clip the serving platter before the body takes out the trestle.
+  if (r.vy <= 0 && r.s >= 18) {
+    for (const box of nearby) {
+      const { o } = box
+      if (o.kind !== 'ribbe' || r.broken[o.id]) continue
+      const tip = { x: r.x + r.yaw * 0.92, s: r.s + 0.92 }
+      if (touches(box, tip, r.y + 0.12, r.y + 0.48, 0.14)) strike(r, o, r, (tip.x - o.x) / (box.halfX + 0.14))
+    }
+  }
+  for (const box of nearby) {
     const { o } = box
     if (r.broken[o.id]) continue
     if (o.kind === 'window') {

@@ -20,3 +20,9 @@ Last ned JPG-kartene i 1K fra kildene over, unntatt gulvets fargekart som bruker
 | `_diff.webp` | 1024 × 1024, gulv 2048 × 2048 | 82, 79, 82, 82 | `-resize 1024 1024` på ull |
 | `_nor_gl.webp` | 1024 × 1024 | 88, 88, 80, 81 | `-sharp_yuv` på alle og `-resize 1024 1024` på ull |
 | `_rough.webp` | 512 × 512 | 80 på alle | `-resize 512 512` |
+
+## Julemiddagen
+
+`svor.png` er et egenprodusert detaljkart for 12 cm svor. R og G lagrer normalens X- og Y-komponenter, mens B styrer brunfarge og ruhet. Alle tre leses lineært. Lag kartet på nytt med `blender -b --factory-startup -P tools/hytta/rind.py`. Ytelsesmodus hopper over dette kartet.
+
+Blender-skriptene `jul.py`, `feast.py` og `fireplace.py` baker kontaktskygger i hjørne- eller punktfarger før glTF-eksport. Behold navnene på delene ved ny eksport. Glasset og drikken deler bevegelsesdata, men bare skallet bryter lyset. `fittings.py` lager beslag, gardiner og lamper i lokale koordinater slik at alle vinduer kan dele samme geometri.

@@ -207,11 +207,23 @@ function hearthBurst({ scene, reduced, mobile }) {
     ash = new T.Color(0.31, 0.21, 0.16)
   for (let i = 0; i < flakes.length; i++) batch.setColorAt(i, i % 3 ? spark : ash)
   scene.add(batch)
+  let prepared = false
   return (r) => {
+    // Compile the instanced ash in the real camera's first render pass.
+    // Submit one offscreen flake, skipping the reflection probe at s=32.
+    if (!prepared && r.s === 0) {
+      prepared = true
+      batch.visible = true
+      batch.count = 1
+      batch.setMatrixAt(0, pose.matrix.makeTranslation(0, -100, 0))
+      batch.instanceMatrix.needsUpdate = true
+      return 0
+    }
     const age = (r.tick - r.finishAt) / HZ
     const proximity = 1 - T.MathUtils.smoothstep(Math.abs(r.x), 1.3, 2.5)
     batch.visible = !!r.finishAt && age < 1.52 && proximity > 0
     if (!batch.visible) return 0
+    batch.count = flakes.length
     for (let i = 0; i < flakes.length; i++) {
       const f = flakes[i]
       const t = Math.max(0, age - f.delay)

@@ -16,6 +16,7 @@ import { indirect } from './indirect.js'
 import { cabinLens } from './optics.js'
 import { lighting } from './lighting.js'
 import { exterior } from './exterior.js'
+import { television } from './television.js'
 import { interior } from './interior.js'
 import { props } from './props.js'
 import { particles } from './particles.js'
@@ -111,13 +112,15 @@ function toy(ctx) {
 
 // Keep the downhill axis centred. As the camera passes the jamb it must
 // fit through the opening even when the player is steering hard sideways.
-function follow({ camera, reduced }, r, phase, focus, time) {
+function follow({ camera, reduced }, r, phase, focus, time, insert) {
   const small = 1 - ease(camera.aspect, 0.55, 1.4)
   const crest = 1 - ease(r.s, 0, 6.5)
   const room = ease(r.s, 15, 25)
   const lip = ease(r.s, 3, 13) * (1 - room)
   const end = r.finishAt ? ease((r.tick - r.finishAt) / HZ, 0.2, 1.55) : 0
   const kick = reduced ? 0 : 1 - ease((r.tick - r.kickAt) / HZ, 0, 0.55)
+  // Look down over the helmet so the next platter stays in view.
+  const table = ease(r.s, 15, 19) * (1 - ease(r.s, 37, 42)) * (1 - ease(abs(r.x), 1, 3.8))
   const distance = 5.2 + 1.45 * small - 1.18 * lip - 0.48 * room - 0.35 * end
   const s = r.s - distance
   const span = 4.2 + 4.9 * ease(s, 18.8, 23)
@@ -125,24 +128,39 @@ function follow({ camera, reduced }, r, phase, focus, time) {
   const impact = reduced ? 0 : r.shock
   const h = max(
     ground(s, x) + 1.1,
-    ground(r.s, r.x) + 3.05 + 0.67 * max(0, r.y - ground(r.s, r.x)) - 0.24 * room - 0.55 * end,
+    ground(r.s, r.x) + 3.05 + 1.38 * table + 0.67 * max(0, r.y - ground(r.s, r.x)) - 0.24 * room - 0.55 * end,
   )
   camera.position.set(x, lerp(min(h, max(5.1, ground(s, x) + 1.75)), ground(s, x) + 0.78, crest), -s)
   camera.fov = 49 + small * 16 + 9 * room + kick * 4 - end * 6
   focus.set(
     r.x - 0.76 * end * (1 - small),
     r.y + 1.34 + 0.14 * small - 0.33 * crest - 0.12 * room - 0.68 * end,
-    -r.s - 0.65,
+    -r.s - 0.65 - 0.79 * table,
   )
-  if (phase === 'replay' && !reduced) replayCamera(camera, r, focus, small, end)
+  const closeUp = insert && !reduced
+  if (closeUp) {
+    // Looking across the platter. Rack focus from the crackling to
+    // the skier at impact, while backing away from the first spill.
+    const approach = ease(r.s, 16.6, 20.65)
+    const burst = ease(r.s, 19.3, 21.14)
+    const side = insert
+    camera.position.set(
+      side * (1.16 + 0.82 * approach + small * 0.33),
+      1.72 + 0.85 * approach,
+      -19.83 + 0.4 * burst,
+    )
+    focus.set(0.3 * r.x, 1.1 + burst * 0.42, -20.86 + approach * 0.46)
+    camera.fov = 41 + 14 * approach + small * 23
+  } else if (phase === 'replay' && !reduced) replayCamera(camera, r, focus, small, end)
   camera.lookAt(focus)
   camera.rotateZ(0.016 * impact * sin(66 * time) - (reduced ? 0 : 0.032 * r.lean))
   camera.rotateX(0.009 * impact * cos(71 * time))
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
+  return closeUp
 }
 
-// Four replay shots cut on landmarks, independent of speed, pause or
+// The other four replay shots cut on landmarks, independent of speed, pause or
 // slow motion. The live chase always stays on the skier’s centre line.
 function replayCamera(camera, r, focus, portrait, end) {
   const { s, x, y } = r
@@ -186,7 +204,7 @@ function replayCamera(camera, r, focus, portrait, end) {
   }
 }
 
-export async function makeView(canvas) {
+export async function makeView(canvas, programme) {
   const mobile = isCompactView({ coarse: matchMedia('(pointer:coarse)').matches, width: innerWidth })
   const tier = compactTierIndex({
     requested: new URLSearchParams(location.search).get('grafikk'),
@@ -208,6 +226,7 @@ export async function makeView(canvas) {
   dome.userData.skyDome.visible = true
 
   const ctx = {
+    programme,
     scene,
     camera,
     sky,
@@ -221,7 +240,16 @@ export async function makeView(canvas) {
   const animate = toy(ctx)
   const light = lighting(ctx)
   const [architecture, furniture, glass] = await Promise.all([interior(ctx), kit, windows(ctx)])
-  const updates = [light, exterior(ctx), architecture, glass, particles(ctx), furniture, casements(ctx)]
+  const updates = [
+    light,
+    exterior(ctx),
+    architecture,
+    glass,
+    television(ctx),
+    particles(ctx),
+    furniture,
+    casements(ctx),
+  ]
   indirect(ctx)
   // Convolve the actual cabin once, before the skier enters. Glossy metal
   // and lacquer now reflect the windows and lamps without per-frame probes.
@@ -230,7 +258,7 @@ export async function makeView(canvas) {
   probe.y = 0
   camera.position.set(0, 3, -16)
   camera.updateMatrixWorld()
-  for (const update of updates) update(probe, 0, 'ready', 0)
+  for (const update of updates) update(probe, 0, 'probe', 0)
   const pmrem = new T.PMREMGenerator(renderer)
   const env = pmrem.fromScene(scene, 0, 0.12, 65, {
     size: mobile ? 128 : 256,
@@ -241,7 +269,7 @@ export async function makeView(canvas) {
   pmrem.dispose()
   const lens = compactLens(renderer, tier, dome, cabinLens)
   let width, height
-  function draw(r, time, phase, dt) {
+  function draw(r, time, phase, dt, insert, rate) {
     renderer.info.reset()
     if (width !== innerWidth || height !== innerHeight) {
       width = innerWidth
@@ -250,12 +278,12 @@ export async function makeView(canvas) {
       renderer.setPixelRatio(compactPixelRatio({ dpr: devicePixelRatio, width, height, tier, mobile }))
       renderer.setSize(width, height, false)
     }
-    follow(ctx, r, phase, focus, time)
+    const closeUp = follow(ctx, r, phase, focus, time, insert)
     const pivot = animate(r, time)
-    for (const update of updates) update(r, time, phase, dt)
+    for (const update of updates) update(r, time, phase, dt, rate)
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time
-    lens.draw(camera, pivot, 0.022, (frame) => {
+    lens.draw(camera, closeUp ? focus : pivot, 0.022, (frame) => {
       renderer.setRenderTarget(frame)
       renderer.render(scene, camera)
     })
