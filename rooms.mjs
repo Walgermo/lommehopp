@@ -1,21 +1,18 @@
 import { rushGuard } from './rush-guard.mjs'
 import { raceStats } from './rush-stats.mjs'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { WebSocket, WebSocketServer } from 'ws'
+import { WebSocketServer } from 'ws'
 import { verifyRush } from './rush-auth.mjs'
-import { nickname } from './src/nickname.js'
+import { Room, open } from './src/multiplayer/room.js'
+import { KrasjRoom } from './src/krasj/room.js'
 import { dailySeed } from './src/freeride.js'
 import { createCourse } from './src/rush/course.js'
 import { createRace, stepRace } from './src/rush/race.js'
 
 const CAPACITY = 12
-const GRACE = 15000
-const HOST_IDLE = 20000
-const LOBBY_IDLE = 300000
 const axis = (n) => Number.isFinite(n) && Math.abs(n) <= 1
 const seed = () => randomInt(100000, 1000000)
 const code = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('')
-const open = (peer) => peer?.readyState === WebSocket.OPEN
 
 // Only the room sees connections, reconnect credentials and raw inputs.
 function publicPlayer({ id, name, color, start, ready, spectator, peer, wins, streak, vote, rematch }) {
@@ -85,67 +82,37 @@ function publicRider(r) {
   }
 }
 
-class Room {
+class RushRoom extends Room {
   constructor(key, isPublic, today) {
-    this.key = key
-    this.isPublic = isPublic
-    this.players = new Map()
+    super(key, isPublic, 'rush', CAPACITY)
+    this.hosted = isPublic
     this.inputs = new Map()
-    this.phase = 'lobby'
-    this.round = 1
     this.today = today
     this.seed = isPublic ? today() : seed()
     this.choices = []
-    this.nextUpdate = 0
+  }
+
+  newSeat(data, profile) {
+    return {
+      color: data.color ?? '#ef3720',
+      look: profile.look,
+      start: axis(data.start) ? data.start : 0,
+      ready: this.isPublic && (this.phase === 'results' || this.phase === 'lobby'),
+      spectator: this.phase === 'race',
+      streak: 0,
+      vote: null,
+    }
+  }
+
+  detach(player, leaving, now) {
+    super.detach(player, leaving, now)
+    this.inputs.delete(player.id)
   }
 
   join(peer, data, now, profile, token) {
-    let player = data.resume && [...this.players.values()].find((p) => p.token === data.token)
-    if (player && player.until <= now) player = null
-    if (data.resume && !player) return 'Tiden for å koble til igjen er ute. Bli med på nytt.'
-    if (player) {
-      const previous = player.peer
-      player.peer = peer
-      player.until = Infinity
-      previous?.close(1000, 'Ny tilkobling')
-    } else {
-      if (!profile) return 'Fjordrush krever spillerprofil.'
-      if (this.players.size >= CAPACITY) return 'Rommet er fullt.'
-      const base = nickname(profile.name)
-      if (!base) return 'Velg et navn på 1–16 tegn med minst én bokstav eller ett tall.'
-      let name = base
-      for (
-        let i = 2;
-        [...this.players.values()].some((p) => p.name.toLowerCase() === name.toLowerCase());
-        i++
-      ) {
-        name = base.slice(0, 13) + '-' + i
-      }
-      const color =
-        typeof data.color === 'string' && /^#[a-f\d]{6}$/i.test(data.color) ? data.color : '#ef3720'
-      player = {
-        id: randomBytes(8).toString('hex'),
-        profile: profile.id,
-        lastAction: now,
-        look: profile.look,
-        name,
-        color,
-        start: axis(data.start) ? data.start : 0,
-        peer,
-        until: Infinity,
-        ready: this.isPublic && (this.phase === 'results' || this.phase === 'lobby'),
-        spectator: this.phase === 'race',
-        streak: 0,
-        wins: 0,
-        vote: null,
-      }
-      this.players.set(player.id, player)
-    }
-    if (this.isPublic && !this.hostId) this.hostId = player.id
+    const player = super.join(peer, data, now, profile, token)
+    if (typeof player === 'string') return player
     this.inputs.delete(player.id)
-    // Each successful handoff invalidates the previous tab credential.
-    player.token = token?.(this.key) ?? randomBytes(24).toString('base64url')
-    peer.send(JSON.stringify({ type: 'welcome', room: this.key, id: player.id, token: player.token }))
     if (this.phase === 'results') sendRivals(player, this.starters)
     // Designs change only on entry. Never repeat wardrobe data on each physics tick.
     const looks = {}
@@ -154,28 +121,6 @@ class Room {
     for (const p of this.players.values()) if (open(p.peer)) p.peer.send(packet)
     this.nextUpdate = 0
     return player
-  }
-
-  beginCountdown(now) {
-    this.hostDeadline = null
-    this.phase = 'countdown'
-    this.end = now + 3000
-    this.nextUpdate = 0
-  }
-
-  // A solo host can wait indefinitely. Only rotate while a connected rival
-  // is ready, and leave the start decision with the newly selected host.
-  rotateHost(ready, now) {
-    const index = ready.findIndex(p => p.id === this.hostId)
-    if (!ready.length || (index >= 0 && ready.length === 1)) {
-      this.hostDeadline = null
-      return
-    }
-    this.hostDeadline ??= now + HOST_IDLE
-    if (now < this.hostDeadline) return
-    this.hostId = ready[(index + 1) % ready.length].id
-    this.hostDeadline = ready.length > 1 ? now + HOST_IDLE : null
-    this.nextUpdate = 0
   }
 
   receive(player, msg, now) {
@@ -241,21 +186,7 @@ class Room {
     this.nextUpdate = 0
   }
 
-  advance(now) {
-    for (const p of this.players.values()) {
-      if (p.until <= now) this.remove(p)
-      else if (this.phase === 'lobby' && open(p.peer) && now - p.lastAction >= LOBBY_IDLE) {
-        p.peer.send(JSON.stringify({ type: 'error', message: 'Du ble koblet fra etter fem minutter uten aktivitet.' }))
-        p.peer.close(1000)
-        this.remove(p)
-        if (p.id === this.hostId) {
-          this.hostId = [...this.players.values()].find(other => open(other.peer))?.id
-          this.hostDeadline = null
-        }
-      }
-    }
-    if (!this.players.size) return
-    const players = [...this.players.values()]
+  update(now, players) {
     // A unanimous rematch shortens only the podium. The public host still
     // starts the next race and private rooms still count course votes.
     if (this.phase === 'results' && now < this.end) {
@@ -324,32 +255,17 @@ class Room {
         }
       }
     }
-    if (this.nextUpdate > now) return
-    // Results repeat the full finish state. Update the ballot twice per
-    // second, and keep the higher frame rate for active skiing only.
-    const interval = this.phase === 'race' ? 1000 / 15
-      : this.phase === 'countdown' ? 100
-      : this.phase === 'results' ? 500
-      : players.length === 1 ? 1000 : 250
-    this.nextUpdate = (this.nextUpdate < now - interval ? now : this.nextUpdate) + interval
-    const frame = JSON.stringify({
-      type: 'state',
-      phase: this.phase,
+  }
+
+  snapshot(now, players) {
+    return {
       seed: this.seed,
-      daily: this.isPublic,
-      hostId: this.hostId,
-      hostRemaining: this.hostDeadline ? Math.ceil((this.hostDeadline - now) / 1000) : undefined,
-      round: this.round,
       time: this.race?.time ?? 0,
-      remaining: this.phase === 'lobby' ? 0 : Math.max(0, (this.end - now) / 1000),
       choices: this.choices,
       players: players.map(publicPlayer),
       riders: this.race?.riders.map(publicRider) ?? [],
       spill: this.race?.spill,
       slides: this.race?.slides.map(({ x, s, r }) => ({ x, s, r })) ?? [],
-    })
-    for (const { peer } of players) {
-      if (open(peer) && peer.bufferedAmount < 65536) peer.send(frame)
     }
   }
 }
@@ -374,6 +290,7 @@ export function attachRush(
   function population() {
     let online = 0, racing = 0
     for (const room of rooms.values()) {
+      if (room.mode !== 'rush') continue
       for (const player of room.players.values()) {
         if (!open(player.peer)) continue
         online++
@@ -426,14 +343,20 @@ export function attachRush(
     }
     return mountain
   }
-  function choose(key) {
+  function choose(key, mode) {
     if (key === 'public') {
       // Explicit invitations can spectate. Quick play always gets a starting slot.
       // A cancelled countdown can leave an older lobby with only parked
       // seats. Prefer a ready opponent, then someone practising there.
       let practising, parked
       for (const room of rooms.values()) {
-        if (!room.isPublic || room.phase !== 'lobby' || room.players.size >= CAPACITY) continue
+        if (room.mode !== mode || !room.isPublic || room.phase !== 'lobby' || room.players.size >= room.capacity) continue
+        // A Krasj heat needs every seat. A player waiting to reconnect or
+        // taking a break should not block a group looking for quick play.
+        if (room.mode === 'krasj') {
+          if (room.players.size && room.canMatch()) return room
+          continue
+        }
         for (const p of room.players.values()) {
           if (!open(p.peer)) continue
           if (p.ready) return room
@@ -442,11 +365,16 @@ export function attachRush(
         parked ??= room
       }
       if (practising || parked) return practising ?? parked
-    } else if (key !== 'new') return rooms.get(key.toUpperCase())
+    } else if (key !== 'new') {
+      const room = rooms.get(key)
+      return room?.mode === mode ? room : undefined
+    }
     if (rooms.size >= 64) return
     let id = code()
     while (rooms.has(id)) id = code()
-    const room = new Room(id, key === 'public', today)
+    const room = mode === 'krasj'
+      ? new KrasjRoom(id, key === 'public')
+      : new RushRoom(id, key === 'public', today)
     rooms.set(id, room)
     return room
   }
@@ -488,9 +416,9 @@ export function attachRush(
         const byCode = /^[A-Z0-9]{6}$/i.test(msg.room) && msg.room !== 'public'
         if (!byCode && (msg.resume || !['new', 'public'].includes(msg.room))) return peer.close(1008)
         if (byCode) msg.room = msg.room.toUpperCase()
-        if (!router && byCode && !rooms.has(msg.room)) return missing(peer)
+        if (!router && byCode && rooms.get(msg.room)?.mode !== (msg.mode ?? 'rush')) return missing(peer)
         if (!msg.resume) {
-          if (!rushKey) return reject(peer, 'Fjordrush krever spillerprofil.')
+          if (!rushKey) return reject(peer, msg.mode === 'krasj' ? 'Krasj krever spillerprofil.' : 'Fjordrush krever spillerprofil.')
           pendingJoin = msg
           challenge = randomBytes(24).toString('hex')
           return peer.send(JSON.stringify({ type: 'profile', challenge }))
@@ -500,6 +428,9 @@ export function attachRush(
         peer.off('message', handshake)
       }
       try {
+        // A previous deployment may still own the shared lease. Namespace
+        // the key too so an old host cannot route this to its Rush queue.
+        if (msg.mode === 'krasj') msg.room = 'krasj/' + msg.room
         if (router) await router.route(peer, msg, profile, admit, population, () => rooms.size)
         else admit(peer, msg, profile)
       } catch {
@@ -527,23 +458,14 @@ export function attachRush(
         }
       }
     }
-    const room = choose(msg.room)
-    if (!room && msg.room !== 'public' && msg.room !== 'new') return missing(peer)
+    const key = msg.mode === 'krasj' ? msg.room.slice('krasj/'.length) : msg.room
+    const room = choose(key, msg.mode ?? 'rush')
+    if (!room && key !== 'public' && key !== 'new') return missing(peer)
     const player = room?.join(peer, msg, now(), profile, router?.token) ?? 'Fant ikke ledig rom. Kontroller romkoden.'
     if (typeof player === 'string') return reject(peer, player)
     function detach(leaving) {
       if (player.peer !== peer) return
-      player.peer = null
-      if (leaving) room.remove(player)
-      else player.until = now() + GRACE
-      if (room.hostId === player.id) {
-        const connected = [...room.players.values()].filter(p => open(p.peer))
-        room.hostId = (connected.find(p => p.ready) ?? connected[0])?.id
-        room.hostDeadline = null
-        if (room.phase === 'countdown') room.phase = 'lobby'
-      }
-      room.inputs.delete(player.id)
-      room.nextUpdate = 0
+      room.detach(player, leaving, now())
     }
     peer.once('close', () => detach(false))
     peer.on('message', (raw, binary) => {
@@ -557,7 +479,7 @@ export function attachRush(
       }
       room.receive(player, packet, now())
     })
-    if (room.phase === 'lobby') report([...room.players.values()].map(p => p.peer))
+    if (room.mode === 'rush' && room.phase === 'lobby') report([...room.players.values()].map(p => p.peer))
   }
   server.on('upgrade', upgrade)
   const loop = setInterval(() => {
@@ -565,7 +487,7 @@ export function attachRush(
     for (const room of rooms.values()) {
       const before = room.phase
       room.advance(time)
-      if (before !== 'race' && room.phase === 'race') {
+      if (room.mode === 'rush' && before !== 'race' && room.phase === 'race') {
         const ids = room.race.riders.map(r => room.players.get(r.id).profile)
         activity.start(ids).catch(() => console.warn('Fjordrush stats write failed'))
       }
@@ -575,7 +497,7 @@ export function attachRush(
   const statsTimer = setInterval(() => {
     const peers = []
     for (const room of rooms.values()) {
-      if (room.phase === 'lobby') for (const p of room.players.values()) if (open(p.peer)) peers.push(p.peer)
+      if (room.mode === 'rush' && room.phase === 'lobby') for (const p of room.players.values()) if (open(p.peer)) peers.push(p.peer)
     }
     if (peers.length) report(peers)
   }, 4000).unref()

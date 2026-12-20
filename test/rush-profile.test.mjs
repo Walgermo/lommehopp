@@ -114,3 +114,18 @@ test('The Vercel WebSocket stays closed in production even with the preview flag
   const [error] = await once(new WebSocket('ws://' + host + '/api/rush'), 'error')
   assert.match(error.message, /404/)
 })
+
+test('Only multiplayer pages may connect directly to a configured standalone host', async t => {
+  const rush = 'wss://rooms.example.org'
+  const game = createApp({ dbPath: ':memory:', rush })
+  game.listen(0, '127.0.0.1')
+  await once(game, 'listening')
+  t.after(() => game.close())
+  const origin = 'http://127.0.0.1:' + game.address().port
+  for (const path of ['/krasj.html?room=ABCDEF', '/fjordrush.html', '/krasj.html.extra', '/vannsklie.html']) {
+    const res = await fetch(origin + path)
+    const policy = res.headers.get('content-security-policy')
+    assert.equal(policy.includes(rush), path === '/fjordrush.html' || path.startsWith('/krasj.html?'), path)
+    await res.body?.cancel()
+  }
+})

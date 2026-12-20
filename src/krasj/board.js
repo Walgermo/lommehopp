@@ -84,8 +84,9 @@ export function bindBoard() {
     nick.setCustomValidity('')
     $('nameError').hidden = true
   }
-  function edit(launch, error = '') {
+  function edit(launch, error = '', online = false) {
     identity.returnValue = ''
+    $('nameInfo').textContent = t(online ? 'Logg inn eller opprett en profil for å spille på nett.' : 'Navnet vises på topplisten.')
     nick.value = name
     nick.setCustomValidity('')
     $('nameError').textContent = error
@@ -93,17 +94,18 @@ export function bindBoard() {
     $('login').hidden = !!currentProfile()
     $('login').textContent = t('Logg inn')
     $('login').onclick = login
-    $('confirm').textContent = t(launch ? 'Kjør!' : 'Lagre navn')
+    $('confirm').textContent = t(online ? 'Opprett profil' : launch ? 'Kjør!' : 'Lagre navn')
+    $('identity').onsubmit = (event) => {
+      event.preventDefault()
+      if (online) return register()
+      const value = validName()
+      if (value) choose(value)
+    }
     identity.showModal()
     nick.select()
     return new Promise((resolve) => {
       identity.onclose = () => resolve(identity.returnValue === 'ok')
     })
-  }
-  $('identity').onsubmit = (event) => {
-    event.preventDefault()
-    const value = validName()
-    if (value) choose(value)
   }
   async function login() {
     const profile = await signIn()
@@ -202,5 +204,5 @@ export function bindBoard() {
   }
   refresh()
   if (location.hash === '#toppliste' || location.hash === '#toppliste-stille') open()
-  return { start, finish, open, refresh }
+  return { start, finish, open, refresh, joinProfile: () => edit(false, '', true) }
 }
