@@ -5,6 +5,7 @@
  */
 import {
   Fn,
+  texture,
   float,
   vec2,
   vec3,
@@ -26,6 +27,7 @@ import {
   reflect,
 } from 'three/tsl'
 import { fb3, valueNoise, valueNoiseD, hash12 } from './noise.js'
+import { calderaMap } from './caldera.js'
 import { specularGGX } from './optics.js'
 
 const rotXZ = (p) => vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8)))
@@ -42,14 +44,17 @@ export const snowWindGradient = Fn(([p, glass, fluff, footprint]) => {
   const warped = p.mul(vec2(0.79, 1.72)).add(wind.mul(0.14))
   const ripples = valueNoiseD(warped.mul(vec2(1.6, 5.3)))
   const lumps = valueNoiseD(rotXZ(p.mul(16)).add(wind))
-  const grain = valueNoiseD(rotXZ(p.mul(50)))
+  // Use the fine granular relief from the limewash, without its sienna dye.
+  // The OpenGL normal points uphill in V (-Z), while terrainNormalView
+  // expects signed height derivatives in world X and Z.
+  const grain = texture(calderaMap('plaster'), p.mul(vec2(0.34, -0.34)).add(wind.mul(0.025)))
   const blades = fb3(p.mul(vec2(5, 0.38)))
   const rough = float(1).sub(glass.mul(0.76))
   // Amplitudes tuned for WebGPU Lambert + emissive path (reference wind ridges).
   let gradient = ripples.yz
     .mul(0.048)
     .add(lumps.yz.mul(0.078).mul(detail))
-    .add(grain.yz.mul(0.095).mul(fine))
+    .add(grain.rg.sub(0.5).mul(vec2(-3.4, 3.4)).mul(fine))
     .mul(rough)
   // Sastrugi: packed windward face + steeper lee lip (near field).
   const q = vec2(p.x.mul(0.38), p.y.mul(1.7)).add(vec2(0.1, 0.82).mul(wind)).add(vec2(0, blades.mul(0.29)))
@@ -76,6 +81,7 @@ export const snowWindGradient = Fn(([p, glass, fluff, footprint]) => {
   gradient = gradient.add(chip.mul(pearl).mul(float(1.15).add(crust.mul(0.9))))
   // Soft albedo dust — keep subtle so wind ridges don't read as a hatch grid.
   const dust = float(1)
+    .add(grain.a.sub(0.5).mul(0.68).mul(detail).mul(rough))
     .add(nearMask.mul(float(0.07).mul(edge.sub(0.36)).sub(wave.z.mul(0.03))))
     .add(pearl.mul(float(0.12).sub(r2.mul(0.4))))
   return vec3(gradient.x, gradient.y, dust)

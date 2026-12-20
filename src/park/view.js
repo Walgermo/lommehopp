@@ -1,16 +1,20 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
+import { calderaMap, calderaReady } from '../gpu/caldera.js'
 import {
   Fn,
+  attribute,
   float,
   vec2,
   vec3,
   diffuseColor,
   normalView,
+  normalMap,
   positionViewDirection,
   dot,
   positionLocal,
   texture,
+  uv,
   uniform,
   mix,
   abs as tslAbs,
@@ -84,6 +88,9 @@ function pisteMaterial(packed, skier, landings) {
   const grain = valueNoiseD(p.mul(vec2(10, 6)))
   const crust = grain.x
   const dx = fwidth(p.x)
+  // Use the decoloured relief as crushed frost. Warp it by the existing
+  // drifts to keep the repeat out of the side-on camera.
+  const frost = texture(calderaMap('plaster'), p.mul(vec2(0.64, 0.42)).add(soft.mul(0.21)))
   const comb = p.x.mul(88).add(crust.mul(0.22))
   const powder = smoothstep(2.25, 3.8, d.add(soft.mul(0.32)))
   const near = smoothstep(0.018, 0.06, dx).oneMinus()
@@ -133,9 +140,11 @@ function pisteMaterial(packed, skier, landings) {
     const px = tslMax(dx, fwidth(p.y))
     const rotated = vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8)))
     const grit = valueNoise(rotated.mul(73))
-    const shade = float(0.83)
+    // Leave headroom for the brightest grains on the sun-facing takeoff.
+    const shade = float(0.806)
       .add(soft.mul(0.12))
       .add(crust.mul(0.056))
+      .add(frost.a.sub(0.5).mul(0.28).mul(bed.oneMinus()))
       .add(
         grit
           .sub(0.5)
@@ -218,16 +227,18 @@ function pisteMaterial(packed, skier, landings) {
   // Reuse the analytic derivatives of the crust already used for albedo.
   // Powder catches broken grazing highlights. The packed bed stays smooth.
   const relief = near.mul(powder.mul(0.085).add(0.032)).mul(bed.mul(0.75).oneMinus())
+  const ice = frost.rg.sub(0.5).mul(relief.mul(52))
   mat.normalNode = normalize(
     normalViewGeometry
-      .add(cameraViewMatrix.element(0).xyz.mul(flank.sub(grain.y.mul(relief))))
-      .add(cameraViewMatrix.element(2).xyz.mul(grain.z.mul(relief).mul(0.6))),
+      .add(cameraViewMatrix.element(0).xyz.mul(flank.sub(grain.y.mul(relief)).add(ice.x)))
+      .add(cameraViewMatrix.element(2).xyz.mul(grain.z.mul(relief).sub(ice.y).mul(0.6))),
   )
   const polish = powder
     .oneMinus()
     .mul(0.23)
     .add(bed.mul(grooves.mul(0.23).add(0.35).add(dent.mul(0.18))))
     .sub(bank.mul(0.4))
+    .add(float(0.67).sub(frost.b).mul(near))
     .saturate()
   mat.shininessNode = polish.mul(65).add(9)
   mat.specularNode = vec3(polish.mul(0.017).add(0.008))
@@ -305,16 +316,27 @@ function park(scene, mobile, evening, boughs, tier, reduced) {
   const box = new T.BoxGeometry(),
     post = new T.CylinderGeometry(0.5, 0.5, 1, 10)
   const paint = new T.MeshPhongNodeMaterial({ specular: 0x252525, shininess: 36 })
+  const steel = new T.MeshPhongNodeMaterial({ specular: 0x333943 })
+  const finish = texture(calderaMap('steel'), uv().mul(vec2(1, 1.8)))
+  steel.colorNode = vec3(finish.a.sub(0.5).mul(0.94).add(1))
+  steel.shininessNode = finish.b.oneMinus().pow2().mul(96).add(9)
+  // Only the padded fence is woven. Keep the snow caps, reflectors and
+  // floodlights in the box batch with their own smooth response.
+  const padding = attribute('padding', 'float')
+  const fabric = texture(calderaMap('linen'), uv().mul(vec2(1.6, 0.31)))
+  paint.colorNode = vec3(fabric.a.sub(0.5).mul(padding).mul(1.4).add(1))
+  paint.normalNode = normalMap(vec3(fabric.rg, 1), vec2(padding.mul(0.42)))
+  paint.shininessNode = mix(float(36), fabric.b.oneMinus().mul(42), padding)
   const temp = new T.Object3D(),
     groups = new Map()
-  function add(g, color, x, y, s, w, h, d, rx = 0, ry = 0) {
+  function add(g, color, x, y, s, w, h, d, rx = 0, ry = 0, padded = 0) {
     temp.position.set(x, y, -s)
     temp.scale.set(w, h, d)
     temp.rotation.set(rx, ry, 0)
     temp.updateMatrix()
     const key = g.id + '-' + Math.floor(s / 36)
     if (!groups.has(key)) groups.set(key, { g, items: [] })
-    groups.get(key).items.push([temp.matrix.clone(), new T.Color(color)])
+    groups.get(key).items.push([temp.matrix.clone(), new T.Color(color), padded])
   }
   for (let i = 0; i < 840; i++) {
     const s = random() * (length + 100) - 50
@@ -353,7 +375,7 @@ function park(scene, mobile, evening, boughs, tier, reduced) {
       span = Math.hypot(dy, 3)
     add(post, navy, x, y + 0.43, s, 0.079, 1.3, 0.079)
     add(post, red, x, y + 1.06, s, 0.089, 0.15, 0.089)
-    add(box, s % 12 === 0 ? red : navy, x, y + dy / 2 + 0.53, s + 1.5, 0.072, 0.59, span, a)
+    add(box, s % 12 === 0 ? red : navy, x, y + dy / 2 + 0.53, s + 1.5, 0.072, 0.59, span, a, 0, 1)
     // Wind-cut powder on the padded barrier. Follow the panel slope and
     // keep the cap, tie-downs and reflectors in the existing box batch.
     const cuts = mobile ? 1 : 5
@@ -409,16 +431,18 @@ function park(scene, mobile, evening, boughs, tier, reduced) {
     birds: { x: -14, s: crossing, y: height(crossing) + 6, spread: 6, count: 5 },
   })
   effects.apply(paint, 0.48, diffuseColor.rgb)
+  effects.apply(steel, 0.48, diffuseColor.rgb)
   for (const { g, items } of groups.values()) {
     const trees = g === close || g === far
-    const mesh = new T.InstancedMesh(
-      g,
-      trees ? leaves : g === trunk || g === distantTrunk ? wood : paint,
-      items.length,
-    )
+    const material = trees ? leaves : g === box ? paint : g === post ? steel : wood
+    const mesh = new T.InstancedMesh(g === box ? g.clone() : g, material, items.length)
+    if (g === box) {
+      const mask = Float32Array.from(items, (item) => item[2])
+      mesh.geometry.setAttribute('padding', new T.InstancedBufferAttribute(mask, 1))
+    }
     items.forEach(([m, c], i) => {
       mesh.setMatrixAt(i, m)
-      if (mesh.material === paint) mesh.setColorAt(i, c)
+      if (g === box || g === post) mesh.setColorAt(i, c)
     })
     if (trees) mesh.customDepthMaterial = depth
     mesh.castShadow = mesh.receiveShadow = g !== far && g !== distantTrunk
@@ -539,6 +563,7 @@ function twinTips(ski, evening) {
 }
 
 export async function makeView(canvas, history = pisteHistory()) {
+  const finishes = calderaReady('basalt', 'plaster', 'linen', 'steel')
   const mobile = isCompactView({
     coarse: matchMedia('(pointer:coarse)').matches,
     width: innerWidth,
@@ -591,6 +616,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   const flakes = snowfall(scene, { snow: preset.snow, mobile, tier, reduced, wind: PARK_WIND })
   const { wave, effects } = park(scene, mobile || tier === 0, evening, boughs, tier, reduced)
   const track = piste(scene, history, effects)
+  await finishes
   window.addEventListener('pagehide', (event) => {
     if (!event.persisted) {
       lens.dispose()

@@ -6,10 +6,15 @@ import {
   vec3,
   positionLocal,
   positionGeometry,
+  diffuseColor,
   instanceColor,
   instanceIndex,
   materialColor,
   normalLocal,
+  normalMap,
+  normalViewGeometry,
+  cameraViewMatrix,
+  normalize,
   normalView,
   positionViewDirection,
   dot,
@@ -26,7 +31,10 @@ import {
   step as tslStep,
   If,
   uniform,
+  texture,
+  uv,
 } from 'three/tsl'
+import { calderaMap, calderaFinish } from '../gpu/caldera.js'
 import { rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
 import { courseLighting } from '../gi/course-light.js'
@@ -45,6 +53,14 @@ const navy = 0x112c56,
 const timber = 0x915130,
   rail = 0xba7c4b,
   W = HALF_WIDTH
+const cabinsByBank = [
+  [-19, 65, 0xab3521],
+  [19, 82, 0x8f3022],
+  [-19, 130, 0xb04429],
+  [20, 158, 0xad6326],
+  [-18, 203, 0xaa3726],
+]
+const woodPaint = new Set([timber, rail, 0x63321e, ...cabinsByBank.map(([, , wall]) => wall)])
 const sides = [-1, 1]
 const stands = [
   [-1, 89],
@@ -187,24 +203,25 @@ function piste(root, light) {
     return and(a.lessThan(lim), d.lessThan(lane))
   }
   const snow = new T.MeshPhongNodeMaterial({ shininess: 25, specular: 0x23272e })
+  const p = vec2(positionLocal.x, positionLocal.z.negate())
+  const frost = fb3(p.mul(vec2(0.6, 0.29)))
+  const grain = texture(calderaMap('plaster'), p.mul(vec2(0.64, 0.42)).add(frost.mul(0.21)))
+  const dampness = attribute('damp', 'float')
   snow.colorNode = Fn(() => {
-    const p = vec2(positionLocal.x, positionLocal.z.negate())
     const s = p.y
     const d = tslAbs(p.x)
     const aa = fwidth(p.x)
-    const frost = fb3(p.mul(vec2(0.6, 0.29)))
     const grit = valueNoise(p.mul(vec2(7, 5)))
-    const Rp = vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8)))
-    const grain = valueNoise(Rp.mul(65)).sub(0.5)
     const loose = tslSmoothstep(W - 1, W + 1, d.add(frost.mul(0.48)))
     const ridges = tslSin(p.x.mul(81).add(grit.mul(0.36)))
     const comb = float(1).sub(tslSmoothstep(0.01, 0.042, aa)).mul(float(1).sub(loose))
     const value = float(0.78)
       .add(frost.mul(0.18))
       .add(grit.mul(0.08))
-      .add(ridges.mul(0.07).add(grain.mul(0.14)).mul(comb))
+      .add(ridges.mul(0.07).mul(comb))
+      .add(grain.a.sub(0.5).mul(0.28))
     const col = mix(vec3(0.83, 0.919, 1), vec3(0.65, 0.79, 0.96), loose).mul(value).toVar()
-    col.mulAssign(vec3(1).sub(vec3(0.53, 0.29, 0.16).mul(attribute('damp', 'float')).mul(grit.mul(0.33).add(0.78))))
+    col.mulAssign(vec3(1).sub(vec3(0.53, 0.29, 0.16).mul(dampness).mul(grit.mul(0.33).add(0.78))))
     let lane = mix(float(3.2), float(W - 1), tslSmoothstep(3, ENTRY, s))
     lane = lane.add(float(0.82).mul(tslStep(EXIT, s)))
     const dye = float(1).sub(tslSmoothstep(0.065, float(0.105).add(aa), tslAbs(d.sub(lane))))
@@ -230,6 +247,13 @@ function piste(root, light) {
     )
     return col
   })()
+  // Wet shore ice smooths the frost and catches a tighter highlight. The
+  // same local coordinates drive colour and relief, even in the mirror.
+  const ice = grain.rg.sub(0.5).mul(float(2.6).sub(dampness.mul(1.9)))
+  snow.normalNode = normalize(
+    normalViewGeometry.add(cameraViewMatrix.element(0).xyz.mul(ice.x)).sub(cameraViewMatrix.element(2).xyz.mul(ice.y)),
+  )
+  snow.shininessNode = grain.b.oneMinus().mul(52).add(8).add(dampness.mul(46))
   light.apply(snow, 1, snow.colorNode)
   const mound = new T.Mesh(g, snow)
   mound.name = 'pondSnow'
@@ -257,6 +281,8 @@ function canvasMap(w, h, draw) {
 function vinyl(sky, options = {}) {
   const { wet, ...materialOptions } = options
   const material = new T.MeshStandardNodeMaterial({ roughness: 0.25, ...materialOptions })
+  // The inflatable arch is coated fabric. The moulded buoys stay smooth.
+  if (material.map) calderaFinish(material, 'linen', { repeat: [4, 1], strength: 0.24, contrast: 0.39, roughness: 0.17 })
   applyToyReflection(material, sky.uniforms.toySky, null, wet == null ? {} : { wet })
   return material
 }
@@ -382,7 +408,16 @@ function batch(root) {
   const groups = new Map(),
     part = new T.Object3D()
   const paint = new T.MeshPhongNodeMaterial({ shininess: 24, specular: 0x1b1b1b })
+  // Preserve the colour of the painted lodges. Carry cedar scale and
+  // offset in the existing batches so the trim and snow stay clean.
+  const timberUV = attribute('timberUV', 'vec4')
+  const grain = texture(calderaMap('cedar'), uv().mul(timberUV.xy).add(timberUV.z))
+  paint.colorNode = vec3(grain.a.sub(0.5).mul(1.76).mul(timberUV.w).add(1))
+  paint.normalNode = normalMap(vec3(grain.rg, 1), vec2(timberUV.w.mul(0.71)))
+  paint.shininessNode = mix(float(24), grain.b.oneMinus().mul(46), timberUV.w)
   const glass = new T.MeshBasicNodeMaterial()
+  const edge = uv().mul(2).sub(1)
+  glass.colorNode = vec3(float(1.1).sub(dot(edge, edge).mul(0.25)).add(edge.y.mul(0.11)))
   function add(
     g,
     color,
@@ -406,18 +441,22 @@ function batch(root) {
     part.updateMatrix()
     // All the illuminated panes together fit in a single unshadowed draw.
     const key = g.id + '-' + material.id + '-' + (material === glass ? 0 : Math.floor((s + 10) / 76))
-    if (!groups.has(key)) groups.set(key, { g, material, depth, shadow, items: [], seats: seat ? [] : null })
+    if (!groups.has(key)) groups.set(key, {
+      g, material, depth, shadow, items: [], seats: seat ? [] : null, wood: material === paint ? [] : null,
+    })
     const group = groups.get(key)
     group.items.push([part.matrix.clone(), color])
     if (seat) group.seats.push(...seat)
+    if (group.wood) group.wood.push(max(w, d) / 3.6, h / 3.6, s * 0.13, woodPaint.has(color) ? 1 : 0)
   }
   function finish() {
     const rgb = new T.Color()
-    for (const { g, material, items, depth, shadow, seats } of groups.values()) {
+    for (const { g, material, items, depth, shadow, seats, wood } of groups.values()) {
       // Each spectator section needs its own instance attributes, but
       // sleeves, mittens and the rest of each fan still share one draw.
-      const mesh = new T.InstancedMesh(seats ? g.clone() : g, material, items.length)
+      const mesh = new T.InstancedMesh(seats || wood ? g.clone() : g, material, items.length)
       if (seats) mesh.geometry.setAttribute('fanSeat', new T.InstancedBufferAttribute(new Float32Array(seats), 4))
+      if (wood) mesh.geometry.setAttribute('timberUV', new T.InstancedBufferAttribute(new Float32Array(wood), 4))
       items.forEach(([matrix, color], i) => {
         mesh.setMatrixAt(i, matrix)
         if (color != null) mesh.setColorAt(i, rgb.set(color))
@@ -451,13 +490,7 @@ function trees(add, low) {
 
 function cabins(box, pane) {
   // Gables face the inrun. White verge boards, sash windows, chimney pots.
-  for (const [x, s, wall] of [
-    [-19, 65, 0xab3521],
-    [19, 82, 0x8f3022],
-    [-19, 130, 0xb04429],
-    [20, 158, 0xad6326],
-    [-18, 203, 0xaa3726],
-  ]) {
+  for (const [x, s, wall] of cabinsByBank) {
     const y = height(s)
     box(wall, x, y + 1.9, s, 7, 6.1, 8)
     box(timber, x, y + 5.6, s - 1.6, 6.5, 1.3, 4.8)
@@ -718,8 +751,11 @@ function festival(root, add, box, low, light) {
   const pole = new T.CylinderGeometry(0.5, 0.5, 1, 8)
   const triangle = new T.BufferGeometry()
   triangle.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0.5, 0, 0, -0.5, 0.17, -1, 0], 3))
+  triangle.setAttribute('uv', new T.Float32BufferAttribute([0, 1, 1, 1, 0.5, 0], 2))
   triangle.computeVertexNormals()
   const cloth = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
+  const fabric = texture(calderaMap('linen'), uv().mul(0.37))
+  cloth.colorNode = vec3(fabric.a.sub(0.5).mul(1.37).add(1))
   // Pin the rope edge and let only the free point lift in the crosswind.
   const clock = uniform(0)
   cloth.positionNode = Fn(() => {
@@ -733,7 +769,7 @@ function festival(root, add, box, low, light) {
     return positionLocal.add(vec3(tslSin(swing).sub(0.17), tslCos(swing).oneMinus(), 0).mul(drop.mul(0.56)))
   })()
   cloth.castShadowPositionNode = cloth.positionNode
-  light.apply(cloth, 0.67, instanceColor)
+  light.apply(cloth, 0.67, diffuseColor.rgb)
   const flags = []
   function garland(x, s, length, h, steps, size, sag) {
     const span = length / steps
@@ -822,7 +858,7 @@ export function createArena(scene, options) {
   const box = (...args) => add(cube, ...args)
   const pane = (...args) => box(...args, 0, 0, 0, glass, null, false)
   const light = festivalLights(root, box, pane, options)
-  light.apply(paint, 0.71, instanceColor)
+  light.apply(paint, 0.71, diffuseColor.rgb)
   piste(root, light)
   finishArch(root, sky, light)
   const updateBuoys = buoys(root, sky)

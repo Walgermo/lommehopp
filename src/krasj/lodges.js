@@ -1,7 +1,8 @@
 import * as T from 'three/webgpu'
-import { attribute, cameraViewMatrix, positionView, texture, uniform, vec4, smoothstep, max, length } from 'three/tsl'
+import { attribute, cameraViewMatrix, positionView, texture, uniform, uv, vec4, smoothstep, max, length } from 'three/tsl'
 import { rng } from '../alpine.js'
 import { keepSightline } from '../forest.js'
+import { joinery, surfaceUV } from './joinery.js'
 import { HOUSES, OBJECTS, height } from './layout.js'
 import { HZ } from './physics.js'
 
@@ -14,6 +15,7 @@ const brass = 0xe89536,
   snow = 0xf5faff
 const paint = { lodge: 0xb12317, cafe: 0x00665d, hotel: 0x173956 }
 const plain = [990, 990, 4, 4]
+const canvasTile = [...plain]
 const grain = [2, 2, 1020, 186]
 const menu = [522, 804, 486, 156]
 const fan = [8, 904, 436, 112]
@@ -269,6 +271,7 @@ function batch(stock, evening) {
     normals = [],
     colors = [],
     uvs = [],
+    weights = [],
     light = [],
     indices = []
   const transform = new T.Object3D(),
@@ -280,6 +283,8 @@ function batch(stock, evening) {
     const base = positions.length / 3
     // Low amber spill from the lamps, baked into the same surface batch.
     const floor = tile === floors.cafe || tile === floors.hotel || tile === floors.lodge
+    const timber = tile === grain || color === oak || color === pine || color === paint.lodge || color === paint.cafe
+    const weight = floor ? (tile === floors.lodge ? 1 : -1) : tile === canvasTile ? 2 : timber ? 0.9 : 0
     if (evening && !glow) glow = floor ? 0.23 : 0.053
     transform.position.set(x, y, z)
     transform.rotation.set(0, 0, angle)
@@ -293,6 +298,7 @@ function batch(stock, evening) {
       p.fromBufferAttribute(n, i).applyNormalMatrix(normal)
       normals.push(p.x, p.y, p.z)
       colors.push(tint.r, tint.g, tint.b)
+      weights.push(weight)
       light.push(tint.r * glow, tint.g * glow * 0.78, tint.b * glow * 0.45, +floor)
       uvs.push((tile[0] + tile[2] * uv.getX(i)) / 1024, 1 - (tile[1] + tile[3] * (1 - uv.getY(i))) / 1024)
     }
@@ -310,6 +316,7 @@ function batch(stock, evening) {
       uv: uvs,
     }))
       geo.setAttribute(name, new T.Float32BufferAttribute(data, name === 'uv' ? 2 : name === 'glow' ? 4 : 3))
+    surfaceUV(geo, weights)
     return geo
   }
   return { part, bulb, finish }
@@ -467,7 +474,7 @@ function shell(house, index, stock, compact, evening) {
         for (const edge of sides) part(oak, x + edge * 0.2, 3.61, z + 0.2, 0.046, 0.72, 0.046)
       } else if (kind === 'cafe') {
         for (let j = -2; j <= 2; j++) {
-          part(j % 2 ? cream : 0xef4521, x, 3.79, z + j * 0.52, 0.61, 0.43, 0.52)
+          part(j % 2 ? cream : 0xef4521, x, 3.79, z + j * 0.52, 0.61, 0.43, 0.52, canvasTile)
         }
         bulb(x, 3.5, z)
       } else {
@@ -520,8 +527,8 @@ function awning(stock, evening) {
   for (let i = 0; i < 18; i++) {
     const x = -0.52 * (i + 0.5)
     const canvas = i % 2 ? cream : 0xef582f
-    part(canvas, x, 0.02, 0.68, 0.52, 0.16, 1.32)
-    part(canvas, x, -0.13, 1.31, 0.52, 0.4, 0.12)
+    part(canvas, x, 0.02, 0.68, 0.52, 0.16, 1.32, canvasTile)
+    part(canvas, x, -0.13, 1.31, 0.52, 0.4, 0.12, canvasTile)
   }
   part(brass, -4.68, 0.07, 1.35, 9.42, 0.09, 0.11)
   return finish()
@@ -544,6 +551,10 @@ export function lodges(scene, { mobile, tier, evening, reduced, light }) {
     vertexColors: true,
   })
   const glow = attribute('glow', 'vec4')
+  // Only the centre runner of the lodge floor is woven.
+  const acrossRunner = uv(1).x.mul(1024).sub(floors.lodge[0] + 167).abs()
+  const runner = smoothstep(71, 73, acrossRunner).oneMinus().mul(glow.a)
+  joinery(material, tier > 0, runner)
   material.emissiveNode = texture(material.map).rgb.mul(glow.rgb)
   light.tint(material, 1.32, true)
   // Cut only architecture between the lens and the skier. This works in

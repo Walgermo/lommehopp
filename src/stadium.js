@@ -5,19 +5,8 @@ import * as T from 'three/webgpu'
 import { profile, grade, EDGE, hill, jumpWind } from './jump.js'
 import { venue } from './jump-hills.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import {
-  Fn,
-  float,
-  vec2,
-  vec3,
-  uv,
-  vertexColor,
-  mix,
-  fwidth,
-  smoothstep,
-  If,
-} from 'three/tsl'
-import { valueNoise } from './gpu/noise.js'
+import { float, vec2, vec3, uv, vertexColor, mix, normalMap, texture, smoothstep } from 'three/tsl'
+import { calderaMap } from './gpu/caldera.js'
 import { METRE } from './physics.js'
 import { bakeIrradianceProbes, giEnabled, hexToRadiance } from './gi/index.js'
 import { applyIrradiance } from './gi/apply-irradiance.js'
@@ -214,19 +203,13 @@ export function stadium(scene, lighting) {
   for (const offset of [-0.38, 0.38]) pin(x + offset, y + 3, s - 0.27, 0.061, 0.11, white)
   // colorNode already samples vertexColor(); avoid NodeMaterial's extra multiply.
   const kit = new T.MeshPhongNodeMaterial({ side: T.DoubleSide, shininess: 36 })
-  kit.colorNode = Fn(() => {
-    const timber = uv()
-    const base = vertexColor().rgb.toVar()
-    If(timber.y.greaterThan(0), () => {
-      const visibleGrain = float(1).sub(smoothstep(0.012, 0.06, fwidth(timber.y)))
-      const p = timber.mul(vec2(1.7, 32)).toVar()
-      p.y.addAssign(float(1.3).mul(valueNoise(p.mul(vec2(0.61, 0.14)))))
-      const grain = valueNoise(p)
-      base.mulAssign(float(1).add(float(0.36).mul(grain.sub(0.5)).mul(visibleGrain)))
-    })
-    return base
-  })()
-  kit.shininessNode = Fn(() => mix(float(36), float(10), smoothstep(0, 0.001, uv().y)))()
+  // One 12 cm length of walnut per tile. The mip chain removes fine
+  // fibres in the distance without losing the knots. Paint has a zero UV.
+  const woodMask = smoothstep(0, 0.001, uv().y)
+  const grain = texture(calderaMap('walnut'), uv().mul(vec2(0.67, 0.92)))
+  kit.colorNode = vertexColor().rgb.mul(grain.a.sub(0.5).mul(1.38).mul(woodMask).add(1))
+  kit.normalNode = normalMap(vec3(grain.rg, 1), vec2(woodMask.mul(0.6)))
+  kit.shininessNode = mix(float(36), mix(float(16), float(4), grain.b), woodMask)
   // Multi-bounce SH irradiance: on by default for kvalitet/ultra; ytelse stays lighter.
   // Temporary debug escape: ?gi=0. Force-on: ?gi=1.
   // Uses shader-skills diffusePatchWeight + hemisphere fill; snow albedo from glsl-studies ice/snow.
@@ -252,7 +235,7 @@ export function stadium(scene, lighting) {
     })
     applyIrradiance(kit, field, { strength: 0.2 })
   }
-  lighting?.apply(kit, 0.63, vertexColor().rgb)
+  lighting?.apply(kit, 0.63, kit.colorNode)
   const mesh = new T.Mesh(mergeGeometries(pieces), kit)
   mesh.receiveShadow = mesh.castShadow = true
   scene.add(mesh)

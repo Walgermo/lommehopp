@@ -3,6 +3,7 @@ import { length, smoothstep, uv } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { glazing } from './glazing.js'
+import { joinery, surfaceUV } from './joinery.js'
 import { OBJECTS, crossSlope, slope } from './layout.js'
 import { HZ, groundHeight } from './physics.js'
 
@@ -25,6 +26,22 @@ function rank(kind, part) {
 // trolley's three strapped cases, each free to tumble on its own.
 const model = o => o.zone === 'hotel' && o.kind === 'crate' ? 'luggage' : o.kind
 
+// Blender's timber parts share a mesh with painted emblems, iron hoops
+// and table linen. Match the wood pigments from tools/krasj.py, only on
+// timber assemblies (the cakes and cocoa share some of those colours).
+const timber = new Set([0xae5725, 0x6c3324, 0xe7a95e, 0x8b4721, 0xb06635, 0xc58049, 0xffcf84])
+function fitGrain(kind, g) {
+  const color = g.attributes.color
+  const weights = new Float32Array(color.count)
+  if (/^(barrel|chair|crate|log|rack|sign|sled|support|table|tower)$/.test(kind) && !g.name.startsWith('cup')) {
+    const pigment = new T.Color()
+    for (let i = 0; i < color.count; i++) {
+      if (timber.has(pigment.fromBufferAttribute(color, i).getHex())) weights[i] = 1
+    }
+  }
+  surfaceUV(g, weights, g.name === 'cask' || kind === 'sled' || kind === 'support' || g.name === 'post')
+}
+
 // The Blender kit uses one named mesh for each detachable part. Join the
 // intact assemblies once. An untouched row of tables costs a single draw.
 export async function props(scene, options) {
@@ -39,6 +56,8 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
   // Keep flying surfaces off the skier's silhouette, including in close
   // replay angles. The fragments still cast their full moving shadows.
   const debris = material.clone()
+  joinery(material, tier > 0)
+  joinery(debris, tier > 0)
   if (silhouette) debris.depthNode = silhouette.depthNode
   const pane = new T.MeshPhongNodeMaterial({
     vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false,
@@ -112,6 +131,7 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
     for (const g of glazing ? [...parts, glazing] : parts) {
       g.translate(-center.x, -bounds.min.y, -center.z)
       g.scale(w / size.x, h / size.y, d / size.z)
+      if (g !== glazing) fitGrain(kind, g)
     }
     const body = batch(kind, mergeGeometries(parts))
     const pieces = parts.map((g, i) => {

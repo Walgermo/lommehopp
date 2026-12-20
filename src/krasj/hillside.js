@@ -2,12 +2,15 @@ import * as T from 'three/webgpu'
 import {
   Fn, positionView, length, attribute, vec2, vec3, float, positionLocal, normalViewGeometry, cameraViewMatrix,
   normalize, fwidth, abs, mix, smoothstep, step, floor, mod, sin, cos, max, uniform,
+  texture, uv, vertexColor,
 } from 'three/tsl'
 import { rng } from '../alpine.js'
 import { MODEL_TREE_FAR, MODEL_TREE_NEAR, modelTreeHeight } from '../diorama-scale.js'
 import { forestKit, keepSightline } from '../forest.js'
 import { flutter, VILLAGE_WIND } from '../cloth.js'
 import { fb3, valueNoise } from '../gpu/noise.js'
+import { calderaMap } from '../gpu/caldera.js'
+import { surfaceFinish } from './joinery.js'
 import { ISLANDS } from './islands.js'
 import { RAMPS } from './layout.js'
 import { LENGTH, SEA_LEVEL, height, bounds, creek, routeX } from './terrain.js'
@@ -273,6 +276,10 @@ function scenery(scene, low, evening, lamps) {
   const box = new T.BoxGeometry()
   const spire = new T.ConeGeometry(0.5, 1, 4).rotateY(Math.PI / 4)
   const paint = new T.MeshPhongNodeMaterial({ shininess: 15, specular: 0x171717 })
+  if (!low) {
+    const siding = texture(calderaMap('cedar'), uv().mul(vec2(2.7, 1.6)))
+    surfaceFinish(paint, siding, attribute('siding', 'float'), true)
+  }
   const glow = new T.MeshBasicNodeMaterial()
   const part = new T.Object3D()
   const groups = new Map()
@@ -386,6 +393,8 @@ function scenery(scene, low, evening, lamps) {
   tor.setAttribute('color', new T.Float32BufferAttribute(stone, 3))
   tor.computeVertexNormals()
   const slate = new T.MeshLambertNodeMaterial({ vertexColors: true })
+  const exposed = smoothstep(0.23, 0.76, vertexColor().b).oneMinus()
+  surfaceFinish(slate, texture(calderaMap('basalt'), uv().mul(vec2(3, 1.6))), exposed, !low)
   // Each rib follows the same tapered footprint as the skier deflection.
   // Overlap the slabs and keep the young spruces rooted inside the ridge.
   keepSightline(slate, max(
@@ -509,7 +518,13 @@ function scenery(scene, low, evening, lamps) {
   const color = new T.Color()
   const sections = []
   for (const { geometry, material, instances, start } of groups.values()) {
-    const batch = new T.InstancedMesh(geometry, material, instances.length)
+    // Keep cedar off the snow, glass and metal sharing the cabin draw.
+    const siding = !low && material === paint
+    const batch = new T.InstancedMesh(siding ? geometry.clone() : geometry, material, instances.length)
+    if (siding) {
+      const weights = Float32Array.from(instances, ([, tint]) => palette.includes(tint) ? 0.83 : 0)
+      batch.geometry.setAttribute('siding', new T.InstancedBufferAttribute(weights, 1))
+    }
     instances.forEach(([matrix, tint], i) => {
       batch.setMatrixAt(i, matrix)
       if (tint != null) batch.setColorAt(i, color.set(tint))

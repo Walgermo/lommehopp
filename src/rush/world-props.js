@@ -13,6 +13,7 @@ import {
   fract,
   floor,
   smoothstep,
+  texture,
   fwidth,
   step,
   materialColor,
@@ -38,6 +39,7 @@ import { miniatures } from './miniatures.js'
 import { ferry } from './ferry.js'
 import { flutter } from '../cloth.js'
 import { hash12, valueNoise } from '../gpu/noise.js'
+import { calderaMap } from '../gpu/caldera.js'
 import {
   RUSH_BACKDROP_TREE,
   RUSH_DISTANT_TREE,
@@ -80,6 +82,9 @@ function timberMaterial() {
     )
     return positionLocal
   })()
+  // Caldera fibres run along U. Offset each board along its length to
+  // break up repeating knots while leaving the seams and frost intact.
+  const walnut = calderaMap('walnut')
   mat.colorNode = Fn(() => {
     const pixel = fwidth(timber.x)
     const detail = float(1).sub(smoothstep(0.018, 0.14, pixel))
@@ -88,10 +93,10 @@ function timberMaterial() {
     const seam = abs(fract(u).sub(0.5))
     const board = hash12(vec2(floor(u), 0))
     const rough = valueNoise(timber.xy.mul(vec2(9, 1.7)))
-    const grain = valueNoise(timber.xy.mul(vec2(57, 4)).add(rough.mul(1.6)))
+    const grain = texture(walnut, vec2(timber.y.mul(0.23).add(board), timber.x.mul(0.68))).a
     let wood = float(0.75)
       .add(float(0.26).mul(board))
-      .add(float(0.35).mul(grain.sub(0.5)))
+      .add(float(1.22).mul(grain.sub(0.5)))
       .add(float(0.22).mul(rough))
     wood = wood.mul(float(1).sub(float(0.33).mul(smoothstep(0.416, 0.488, seam))))
     const col = materialColor.mul(mix(float(0.92), wood, detail)).toVar()

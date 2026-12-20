@@ -1,5 +1,6 @@
 import { MeshBasicMaterial, MeshStandardNodeMaterial } from 'three/webgpu'
 import { positionWorld, vec3 } from 'three/tsl'
+import { calderaFinish } from '../../gpu/caldera.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 // Fixed wall fittings only. The stove, sink, worktop and cabinet remain
@@ -11,6 +12,14 @@ export async function kitchenWall() {
       ceramics: new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.29 }),
       bulbs: new MeshBasicMaterial({ color: 0xffd098, vertexColors: true }),
     }
+    // The imported splashback unwrap is in three-metre sheets. Resolve
+    // several cells of crazing per tile, without painting in the lamp light.
+    calderaFinish(finishes.ceramics, 'celadon', {
+      repeat: [8, 8],
+      strength: 1.55,
+      contrast: 0.5,
+      roughness: 0.36,
+    })
     finishes.bulbs.color.multiplyScalar(3.4)
     // Keep the warm spill on the glazed backsplash. All three practical
     // lights share one draw and need no extra shadow or light passes.

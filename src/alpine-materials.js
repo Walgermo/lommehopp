@@ -73,6 +73,7 @@ import {
   horizonSnowAccent,
 } from './gpu/snow-surface.js'
 import { aurora } from './gpu/aurora.js'
+import { calderaMap } from './gpu/caldera.js'
 import { terrainNormalView } from './gpu/terrain-normal.js'
 import { LENGTH, METRE } from './physics.js'
 import { EDGE } from './jump.js'
@@ -204,6 +205,7 @@ function horizonWeather(col, weather, fog) {
 }
 
 function summitFragment(sky, seconds, layer) {
+  const basalt = texture(calderaMap('basalt'))
   return Fn(() => {
     const p = positionLocal
     const nv = normalLocal
@@ -219,7 +221,9 @@ function summitFragment(sky, seconds, layer) {
     // R rotation
     const Rp = vec2(planes.x.mul(0.8).add(planes.y.mul(0.6)), planes.x.mul(-0.6).add(planes.y.mul(0.8)))
     const n = valueNoiseD(Rp.add(cut))
-    const seams = smoothstep(0.22, 0.73, n.x.mul(0.71).add(valueNoise(uv.mul(5)).mul(0.29)))
+    // Let the mip chain soften the small fissures on the distant ridges.
+    const cleft = basalt.sample(uv.mul(vec2(0.115, 0.069)).add(cut.mul(0.038))).a
+    const seams = smoothstep(0.22, 0.73, n.x.mul(0.71).add(cleft.mul(0.29)))
     const slope = normal.y
       .add(grit.sub(0.5).mul(0.58))
       .add(cut.sub(0.69).mul(0.34))
@@ -230,6 +234,7 @@ function summitFragment(sky, seconds, layer) {
     const side = smoothstep(-0.18, 0.35, beam.add(grit.mul(0.36)).sub(0.16))
     const skyAmt = clamp(float(0.39).add(nrm.y.mul(0.55)).add(float(0.68).mul(grit.sub(0.47))), 0.21, 1)
     const stone = mix(vec3(0.06, 0.126, 0.211), vec3(0.572, 0.51, 0.46), float(0.11).add(side.mul(0.63)).add(seams.mul(0.26)))
+      .mul(cleft.sub(0.5).mul(0.95).add(1))
     const frost = mix(vec3(0.39, 0.542, 0.746).add(grit.mul(0.12)), vec3(1.08, 1.006, 0.91), side)
     // Stronger crevice AO on rock/snow contact (reference cliffs).
     const crevice = float(1).sub(snow).mul(float(0.18).add(seams.mul(0.22))).mul(float(1).sub(side.mul(0.35)))
@@ -265,6 +270,7 @@ function summitFragment(sky, seconds, layer) {
 
 function coastFragment(sky, seconds, strata) {
   const strataMap = texture(strata)
+  const basalt = texture(calderaMap('basalt'))
   const reliefAttr = attribute('shelter', 'vec2')
   return Fn(() => {
     const p = positionLocal
@@ -285,7 +291,9 @@ function coastFragment(sky, seconds, strata) {
     const m3 = mat2(6, -3, 1.1, 11)
     const m4 = mat2(4.6, 1.5, -0.73, 1.5)
     const shelf = strataMap.sample(m1.mul(fault))
-    const cleft = strataMap.sample(m2.mul(fault))
+    // Keep the large folded shelves but take the fractures and their
+    // slopes from one mineral sample, replacing the second granite octave.
+    const cleft = basalt.sample(m2.mul(fault))
     let strataUV = m3.mul(fault)
     strataUV = vec2(
       strataUV.x,
@@ -293,7 +301,7 @@ function coastFragment(sky, seconds, strata) {
     )
     const beds = strataMap.sample(strataUV)
     const fine = shelf.x
-    const crag = cleft.x
+    const crag = cleft.a
     const grit = float(0.17).mul(seam).add(fine.mul(0.32)).add(crag.mul(0.29)).add(beds.x.mul(0.22))
     const basin = relief.x.sub(0.5)
     const height = p.y.add(394)
@@ -319,7 +327,7 @@ function coastFragment(sky, seconds, strata) {
       .sub(smoothstep(0.008, 0.054, relief.y.add(float(0.019).mul(warp.sub(0.5)))))
       .mul(smoothstep(195, 370, height))
     snow = max(snow, cap)
-    const reliefSlope = shelf.yz.add(cleft.yz).add(beds.yz.mul(0.8)).sub(1.4)
+    const reliefSlope = shelf.yz.add(cleft.rg).add(beds.yz.mul(0.8)).sub(1.4)
     const tangent = normalize(vec3(view.z.negate(), 0, view.x))
     const facets = tangent.mul(reliefSlope.x).add(vec3(0, reliefSlope.y, 0)).mul(float(1.48).sub(snow.mul(1.07)))
     const n = normalize(normal.add(facets))

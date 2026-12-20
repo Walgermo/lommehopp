@@ -1,3 +1,4 @@
+import { calderaFinish } from './gpu/caldera.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -55,6 +56,7 @@ export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff, 
     map: map || null,
     vertexColors: true,
   })
+  calderaFinish(mat, 'linen', { repeat: [width / height, 1], strength: 0.34, contrast: 0.46 })
   // Back-lit thread colour is strongest in the thin single layer. Rim fill
   // approximates the previous onBeforeCompile silk membrane.
   mat.emissiveNode = Fn(() => {

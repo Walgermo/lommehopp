@@ -1,6 +1,6 @@
 import * as T from 'three/webgpu'
 import { attribute, materialColor, mix, normalMap, texture, uv, vec2, vec3 } from 'three/tsl'
-import { rng } from '../../alpine.js'
+import { calderaMap } from '../../gpu/caldera.js'
 import { roomProbe } from '../../gpu/room-probe.js'
 
 // Install after the one-time capture so no shader can read back its
@@ -34,61 +34,25 @@ function tile(data, size) {
   return map
 }
 
-// The timber scans resolve knots but the toy can be only centimetres from
-// the floor. Bake the finer pores, fibres and marks in the oil finish into
-// one repeating tile. RG holds slopes, B roughness variation, A absorption.
-function oiledGrain() {
-  const size = 256
-  const random = rng(4270)
-  const height = new Float32Array(size * size)
-  const at = (x, y) => (x & 255) + size * (y & 255)
-  const data = new Uint8ClampedArray(size * size * 4)
-  const wave = Array.from({ length: size }, (_, i) => Math.sin((i * Math.PI) / 128))
-  for (let y = 0; y < size; y++) {
-    const fibre = (random() - 0.5) * 0.45
-    const phase = Math.floor(random() * size)
-    for (let x = 0; x < size; x++) {
-      const curl = Math.round(1.6 * wave[x] + wave[(2 * x + y) & 255])
-      const i = at(x, y + curl)
-      height[i] = fibre * (1 + wave[(x + phase) & 255]) + (random() - 0.5) * 0.11
-    }
-  }
-  // Short open pores usually follow the grain. A few longer scuffs cut
-  // across it. Wrap them over the boundary so the mip chain stays clean.
-  for (let i = 0; i < 1400; i++) {
-    const scuff = i < 15
-    const x = random() * size,
-      y = random() * size
-    const slope = (random() - 0.5) * (scuff ? 2.3 : 0.09)
-    const length = 2 + Math.floor(random() * (scuff ? 72 : 11))
-    for (let j = 0; j < length; j++) {
-      const k = at(Math.floor(x + j), Math.floor(y + j * slope))
-      height[k] -= Math.sin((Math.PI * j) / length) * (scuff ? 0.43 : 0.28)
-    }
-  }
-  for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      const i = at(x, y)
-      data[i * 4] = 128 + 28 * (height[at(x - 1, y)] - height[at(x + 1, y)])
-      data[i * 4 + 1] = 128 + 28 * (height[at(x, y - 1)] - height[at(x, y + 1)])
-      data[i * 4 + 2] = 128 - 158 * height[i]
-      data[i * 4 + 3] = 128 + 210 * height[i]
-    }
-  return tile(data, size)
-}
-
+// Retain the photographed boards and layer a finer, oil-darkened grain
+// along each plank. Both UV layouts resolve a repeat around half a metre.
 export function oilFinish(oak, floor) {
-  const detail = oiledGrain()
+  const detail = calderaMap('walnut')
   for (const wood of [oak, floor]) {
     const boards = wood === floor
-    const grain = texture(detail, uv().mul(boards ? vec2(8.7, 6.4) : vec2(7.4, 8.7)))
+    const grain = texture(detail, uv().mul(boards ? vec2(7.6, 6.4) : vec2(5.9, 8.7)))
     const relief = texture(wood.normalMap)
-    const micro = grain.rg.sub(0.5).mul(boards ? 0.64 : 0.48)
+    const micro = grain.rg.sub(0.5).mul(boards ? 0.89 : 0.72)
     wood.normalNode = normalMap(vec3(relief.xy.add(micro), relief.z), vec2(wood.normalScale.x))
-    wood.colorNode = materialColor.rgb.mul(grain.a.mul(0.42).add(0.79))
+    wood.colorNode = materialColor.rgb.mul(
+      grain.a
+        .sub(0.5)
+        .mul(boards ? 0.58 : 0.79)
+        .add(1),
+    )
     wood.roughnessNode = texture(wood.roughnessMap)
       .g.mul(wood.roughness)
-      .add(grain.b.sub(0.5).mul(0.58))
+      .add(grain.b.sub(0.355).mul(0.9))
       .clamp(0.28, 0.91)
   }
 }

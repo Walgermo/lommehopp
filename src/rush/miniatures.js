@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { Fn, float, sin as tslSin, positionGeometry, vec4, referenceAttribute } from 'three/tsl'
+import { calderaFinish } from '../gpu/caldera.js'
 import { kit } from './banks.js'
 import { metalFinish } from './craft.js'
 
@@ -21,7 +22,8 @@ export function miniatures(course, add, box, materials, sightline, time, sky) {
   pennant.rotateZ(PI)
   pennant.scale(0.12, 1, 1)
   // Pin the bunting to the thread, with gusts travelling down the run.
-  const cloth = new T.MeshLambertNodeMaterial()
+  const cloth = new T.MeshStandardNodeMaterial({ roughness: 0.88 })
+  calderaFinish(cloth, 'linen', { repeat: [3, 1], strength: 0.28, contrast: 0.47 })
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     cloth.positionNode = Fn(() => {
       // Bend in the pennant's own coordinates, then transform once per instance.

@@ -36,6 +36,7 @@ import {
   lessThan,
   greaterThan,
 } from 'three/tsl'
+import { calderaMap } from '../gpu/caldera.js'
 import { aeratedWater } from '../gpu/water-contact.js'
 import { createPondWake } from './wake.js'
 import { skyReflectionUV } from '../toy-reflection.js'
@@ -57,44 +58,17 @@ import {
 } from '../gpu/optics.js'
 import { timePass } from '../gpu/pass-timing.js'
 
+// Keep the bubble field independent of the stones. The bed is sampled in
+// refracted coordinates and never perturbs the mirror or the wake solver.
 function detailMap() {
-  const n = 256,
-    cells = 12
+  const n = 256
   let seed = 3728
-  const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  const points = Array.from({ length: cells ** 2 }, () => [0.1 + rand() * 0.8, 0.1 + rand() * 0.8, rand()])
-  const data = new Uint8ClampedArray(n * n * 4)
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const u = (x * cells) / n,
-        v = (y * cells) / n
-      let first = 10,
-        second = 10,
-        shade = 0
-      for (let b = Math.floor(v) - 1; b <= Math.floor(v) + 1; b++) {
-        for (let a = Math.floor(u) - 1; a <= Math.floor(u) + 1; a++) {
-          const p = points[((b + cells) % cells) * cells + ((a + cells) % cells)]
-          const dx = u - a - p[0],
-            dy = v - b - p[1],
-            d = dx * dx + dy * dy
-          if (d < first) {
-            second = first
-            first = d
-            shade = 0.36 + 0.42 * p[2] + 0.29 * (dx - dy) - 0.22 * d
-          } else second = Math.min(second, d)
-        }
-      }
-      const edge = Math.sqrt(second) - Math.sqrt(first)
-      const i = 4 * (x + y * n)
-      // Independent, mip-filtered bubble noise. Repeated sine waves made
-      // the foam look like a grid as the splash settled.
-      data[i] = 255 * rand()
-      data[i + 1] = 255 * rand()
-      data[i + 2] = edge * 255
-      data[i + 3] = 255 * shade * (0.48 + 0.52 * Math.min(1, edge * 13))
-    }
+  const data = new Uint8Array(n * n * 2)
+  for (let i = 0; i < data.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    data[i] = seed >>> 24
   }
-  const map = new T.DataTexture(new Uint8Array(data.buffer), n, n)
+  const map = new T.DataTexture(data, n, n, T.RGFormat)
   map.wrapS = map.wrapT = T.RepeatWrapping
   map.generateMipmaps = true
   map.minFilter = T.LinearMipmapLinearFilter
@@ -191,6 +165,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
   // uniforms.field/detail/peaks/reflected are already TSL texture() nodes.
   const fieldMap = uniforms.field
   const detailTex = uniforms.detail
+  const shingle = texture(calderaMap('pebbles'))
   const peaksMap = uniforms.peaks
   const reflectedMap = uniforms.reflected
   const mode = reflection === 'planar' || reflection === 'sky' ? reflection : 'ssr'
@@ -274,12 +249,14 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const edge = min(bank, lip)
     const depth = float(0.67).add(float(1.95).mul(smoothstep(0, 5, min(lip, bank.mul(1.75)))))
     const floorXZ = p.add(transmitted.xz.mul(depth.div(max(0.45, transmitted.y.negate()))))
-    const bedDetail = detailTex.sample(floorXZ.mul(0.251))
-    const pebbles = bedDetail.a
-    const pools = detailTex.sample(floorXZ.mul(0.024)).a
-    // The bed only brightens where the travelling wave focuses the sun.
-    const bed = mix(vec3(0.18, 0.42, 0.44), vec3(0.52, 0.7, 0.62), pebbles)
-      .mul(float(0.42).add(pools.mul(0.38)))
+    // Caldera's river shingle has seven by ten stones per tile. Stretch the
+    // tile along the course, then light each pebble from the same sun that
+    // drives the wake caustics. The broad sample breaks up the repeat.
+    const pools = shingle.sample(floorXZ.mul(0.024)).a
+    const stone = shingle.sample(floorXZ.mul(vec2(0.39, 0.28)).add(pools.mul(0.037)))
+    const relief = dot(stone.rg.mul(2).sub(1), uniforms.sun.xz).mul(uniforms.sunlight)
+    const bed = mix(vec3(0.18, 0.42, 0.44), vec3(0.52, 0.7, 0.62), stone.a)
+      .mul(float(0.42).add(pools.mul(0.38)).add(relief.mul(0.085)))
       .toVar()
     If(active.mul(uniforms.sunlight).greaterThan(0), () => {
       const light = wakeLight(fieldMap, fieldUV, p, floorXZ, depth, uniforms)
