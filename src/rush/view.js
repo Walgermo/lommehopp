@@ -13,7 +13,7 @@ import { drift } from './waves.js'
 import { createIce } from './ice.js'
 import { createWater } from './water.js'
 import { villageLift } from '../crossing.js'
-import { boardingX, cableway, crossingLift, createDrop, dropFrame } from '../drop.js'
+import { boardingX, gondolaGlass, cableway, crossingLift, createDrop, dropFrame } from '../drop.js'
 
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -54,8 +54,9 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
   const shutter = storage.getItem('shutter')
   const blur = shutter === 'yes' || (!mobile && shutter !== 'no')
   // The lens owns render targets. Reuse them when voting in a new mountain.
-  const drops = [createDrop(scene)]
-  const crossing = crossingLift(scene, villageLift)
+  const glass = gondolaGlass()
+  const drops = [createDrop(scene, glass)]
+  const crossing = crossingLift(scene, villageLift, glass)
   const subject = new T.Vector3()
   const lens = makeLens(renderer, mobile, { height: (x, s) => course.height(x, s) })
   const lamp = { visible: false }
@@ -100,6 +101,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     course = next
     line ??= cableway(scene, course.height, 44, course.length)
     world = createWorld(scene, course, renderer, tier)
+    glass.setSky(world.sky)
     water = createWater(scene, course, world.sky.daylight, tier)
     ice = createIce(scene, course)
     models = createRiders(scene, course, world.sky)
@@ -353,7 +355,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       cam.position.lerp(subject.set(carX + side, eye, -s + back), shot)
       target.lerp(subject.set(carX, station + (preview ? (portrait ? 4.65 : 4.26) : 3.85), -s), shot)
       visible = riders.map((other) => {
-        const car = (drops[cars++] ??= createDrop(scene))
+        const car = (drops[cars++] ??= createDrop(scene, glass))
         const lift = car.update(launch, other.x, other.y, line)
         return {
           ...other,

@@ -15,7 +15,8 @@ import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
 import { storage } from '../storage.js'
-import { EXIT, FINISH, height, slope } from './physics.js'
+import { EXIT, FINISH, HZ, height, slope } from './physics.js'
+import { landingStroke } from '../ski-motion.js'
 import { framePondCamera } from './camera.js'
 import { createArena } from './arena.js'
 import { createWater } from './water.js'
@@ -145,8 +146,13 @@ export async function makeView(canvas) {
     sun.target.position.set(0.6 * x, height(s), -s - 6 + 5 * ease(s, EXIT, FINISH))
     sun.position.copy(sun.target.position).addScaledVector(direction, 46)
     uniforms.toySky.snowNormal.value.set(0, 1, slope(s)).normalize()
-    // Keep the skistua mould and ski locked together, including underwater.
-    rider.pose(0, 0, reduced.matches ? 0 : time, 0)
+    // Flex on contact with the pond and the exit ramp. Keep the ski flat
+    // on water and reset the pose on seeks before entry or into a splash.
+    const contact = r.exitAt || r.entryAt
+    const age = (r.tick - contact) / HZ
+    const peak = contact && !r.crash ? (r.exitAt ? 0.48 : 0.7) : 0
+    const stroke = landingStroke(peak, age)
+    rider.pose(0, 0, reduced.matches ? 0 : time, 0, stroke, r.exitAt ? stroke : 0, landingStroke(peak, age - 0.025))
     rider.root.position.set(x, y, -s)
     rider.root.rotation.set(pitch, -yaw, -roll, 'YXZ')
     arena.update(r, time)

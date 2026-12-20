@@ -27,6 +27,8 @@ import { loadWorkshop, ridersReady } from './riders.js'
 import { makeView } from './view.js'
 import { bindControls } from './controls.js'
 import { createRecap } from './recap.js'
+import { startTrial, trialBest } from './trial.js'
+import { trialClock, trialResults, trialTarget } from './trial-ui.js'
 import { bindSplit } from './split.js'
 import { dropFrame } from '../drop.js'
 import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
@@ -42,6 +44,7 @@ const useWardrobe = Boolean(storage.getItem(wardrobeKey))
 let color = useWardrobe ? playableWardrobe().color : storage.getItem('rush-color') || colors[0]
 let muted = storage.getItem('sound') === 'off'
 let previewId, split, state, previous, link, myId, focus, view, course, preview, training
+let trial, trialAfter
 let received = 0,
   last = 0,
   resultStart = 0,
@@ -55,7 +58,7 @@ const playback = createPlayback()
 const director = createSpectator()
 let coverage
 const map = createMap($('atlas'), (id) => {
-  if (training || !watching()) {
+  if (trial || training || !watching()) {
     toast(t('Du kan følge andre etter din egen målgang.'))
     return
   }
@@ -73,7 +76,7 @@ const podium = createPodium($('podium'), {
 })
 const controls = bindControls(
   input,
-  () => !$('settings').open && (training || (state?.phase === 'countdown' && me()?.ready) ||
+  () => !$('settings').open && ((trial && !trial.result) || training || (state?.phase === 'countdown' && me()?.ready) ||
     (state?.phase === 'race' && !watching())),
 )
 const me = () => state?.players.find((p) => p.id === myId)
@@ -91,6 +94,10 @@ function makeCourse(seed) {
   if (seed !== course?.seed) {
     course = createCourse(seed)
     view.setCourse(course)
+    refreshCabin = true
+    for (let i = 1; i <= 2; i++) {
+      $('progress').children[i].style.left = (100 * i * course.length) / (3 * (course.length + 36)) + '%'
+    }
   }
 }
 function lineup() {
@@ -103,7 +110,7 @@ function showMap(open) {
   $('atlas').hidden = !open
   $('showMap').setAttribute('aria-expanded', open)
   $('showMap').setAttribute('aria-label', open ? t('Lukk kart') : t('Vis kart'))
-  if (open) map.update(course, state, focus, watching() && !training && !reduced.matches)
+  if (open) map.update(course, trial?.frame ?? training?.race ?? state, trial ? myId : focus, !trial && watching() && !training && !reduced.matches, trial)
 }
 function mode(name) {
   recap.close()
@@ -127,7 +134,7 @@ function mode(name) {
   $('joinNow').hidden = true
   $('hud').hidden = $('showMap').hidden = !racing
   $('endPractice').hidden = !training
-  $('controls').hidden = !training && watching()
+  $('controls').hidden = !trial && !training && watching()
   $('podium').hidden = name !== 'results'
   showMap(false)
 }
@@ -195,7 +202,8 @@ function showLobby() {
   }
 }
 function input(action) {
-  if (training) training.input = { ...action, jump: action.jump || training.input.jump }
+  if (trial) trial.control(action)
+  else if (training) training.input = { ...action, jump: action.jump || training.input.jump }
   else if (state?.phase === 'race' && !watching()) link.send({ type: 'input', ...action })
 }
 let laneTimer
@@ -214,6 +222,72 @@ function practice(on) {
     showLobby()
   }
 }
+function beginTrial() {
+  $('settings').close()
+  sound.pause(false)
+  $('trialBoard').hidden = true
+  if (!trial) makeCourse(dailySeed())
+  document.body.classList.add('trial')
+  myId = 'solo'
+  const name = nickname($('nick').value) || t('Gjest')
+  trial = startTrial(course, { id: myId, color, name, start: 0 }, storage, currentProfile()?.id)
+  trialAfter = 0
+  controls.reset()
+  mode('race')
+  $('copyRoom').hidden = true
+  $('restartTrial').hidden = false
+  $('settings').querySelector('p b').textContent = t('Temporennet er satt på pause.')
+  $('leave').textContent = t('Tilbake til Fjordrush')
+  sound.unlock()
+  last = performance.now()
+}
+
+function exitTrial() {
+  $('settings').close()
+  sound.pause(false)
+  $('trialBoard').hidden = $('restartTrial').hidden = true
+  $('copyRoom').hidden = false
+  $('settings').querySelector('p b').textContent = t('Klokka fortsetter mens menyen er åpen.')
+  $('leave').textContent = t('Forlat rommet')
+  trial = myId = null
+  document.body.classList.remove('trial')
+  controls.reset()
+  makeCourse(dailySeed())
+  lineup()
+  mode('entry')
+  sound.update({ phase: 'entry', riders: [], round: 0, time: 0 }, null)
+  profileHint()
+  $('trial').focus()
+}
+
+function drawTrial(dt) {
+  if ($('settings').open || !$('trialBoard').hidden) return
+  const frame = trial.frame
+  if (!trial.result) {
+    trial.advance(dt)
+    sound.update(frame, myId, course)
+    map.update(course, frame, myId, false, trial)
+    hud(frame, myId)
+    if (frame.phase === 'countdown') {
+      $('cue').textContent = touchInput.matches ? t('Hold pilene for å styre') : t('← → Styr · Mellomrom for hopp')
+    }
+    if (trial.result) {
+      showMap(false)
+      $('controls').hidden = $('showMap').hidden = true
+    }
+  } else {
+    // Let the splash play out without advancing the recorded trial clock.
+    trialAfter += dt
+    if (trialAfter >= (trial.result.splits[2] == null ? 0 : 1.8)) {
+      $('hud').hidden = $('menu').hidden = true
+      trialResults(trial)
+      return
+    }
+  }
+  const shot = launchFrame(frame, frame.phase, frame.remaining)
+  view.draw(trialAfter ? { ...shot, time: frame.time + trialAfter } : shot, myId, frame.phase)
+}
+
 function archive(shots) {
   if (!shots.length) return
   const panel = $('lastClips')
@@ -241,7 +315,7 @@ function play(clip) {
   $('replay').hidden = !clip
 }
 function canFilm() {
-  return !training && !split.active && (!state || state.phase === 'results' || state.phase === 'lobby')
+  return !trial && !training && !split.active && (!state || state.phase === 'results' || state.phase === 'lobby')
 }
 async function save(clip) {
   if (saving) return toast(t('Et klipp lagres allerede.'))
@@ -375,10 +449,10 @@ const touchInput = matchMedia('(pointer: coarse)')
 function raceCue(frame, r, rim, leading, watchingOther) {
   if (r.finish != null) {
     if (watchingOther) return t('I mål')
-    return !training && leading ? t('Først i fjorden!') : t('I fjorden!')
+    return !trial && !training && leading ? t('Først i fjorden!') : t('I fjorden!')
   }
   if (!watchingOther && !r.fall && (r.skim || r.s > course.length - 45)) {
-    const touch = !split.active && touchInput.matches
+    const touch = touchInput.matches
     const left = split.active && r.id === 'left'
     return t('{0} for mål · {1} for å gli', touch ? t('Senk') : left ? 'W' : '↑', touch ? t('Løft') : left ? 'S' : '↓')
   }
@@ -418,7 +492,7 @@ function raceCue(frame, r, rim, leading, watchingOther) {
   if (r.draft) return t('Dragsug')
   if (r.air > 1) return t('I lufta · ') + (r.air * METRE).toFixed(1).replace('.', decimal) + ' m'
   if (r.s > course.length - 135) return t('Sikt mellom bøyene!')
-  if (frame.remaining < 20) return Math.ceil(frame.remaining) + t(' s igjen')
+  if (!split.active && frame.remaining < 20) return Math.ceil(frame.remaining) + t(' s igjen')
   return ''
 }
 
@@ -430,10 +504,11 @@ function hud(frame, id) {
     .sort((a, b) => (a.finish ?? Infinity) - (b.finish ?? Infinity) || b.s - a.s)
   const pos = order.indexOf(r)
   const watchingOther = id !== myId
-  $('place').textContent = training ? t('Øving') : watchingOther ? r.name : pos + 1 + ' / ' + order.length
-  const streak = !training && frame.players.find((p) => p.id === id)?.streak
+  if (trial) trialClock(trial)
+  else $('place').textContent = training ? t('Øving') : watchingOther ? r.name : pos + 1 + ' / ' + order.length
+  const streak = !trial && !training && frame.players.find((p) => p.id === id)?.streak
   $('place').classList.toggle('champion', !!streak)
-  $('gap').textContent =
+  if (!trial) $('gap').textContent =
     r.finish != null
       ? (r.finish / 1000).toFixed(3).replace('.', decimal) + ' s'
       : streak
@@ -445,7 +520,7 @@ function hud(frame, id) {
   rival('behind', r, order[pos + 1])
   $('bonus').hidden = !r.closeBonus || !!r.fall || r.finish != null
   if (!$('bonus').hidden) $('bonus').textContent = (r.closeBonus.carve ? t('Rent skjær! +') : t('Hårfint! +')) + r.closeBonus.points + t(' stilpoeng')
-  $('km').textContent = r.finish != null ? '0' : Math.round(Math.hypot(r.v, r.vx, r.vy) * KPH)
+  $('km').textContent = r.finish != null || frame.phase === 'countdown' ? '0' : Math.round(Math.hypot(r.v, r.vx, r.vy) * KPH)
   const rim = course.iceEdge(r.x)
   $('left').textContent =
     r.finish != null
@@ -459,6 +534,11 @@ function hud(frame, id) {
         : Math.ceil((course.length - r.s) * METRE) + t(' m til fjorden')
   $('progress').firstElementChild.style.width =
     (r.finish != null ? 100 : Math.min(99, (100 * r.s) / (course.length + 36))) + '%'
+  for (let i = 1; i <= 2; i++) {
+    const mark = $('progress').children[i]
+    const line = i * course.length / 3
+    mark.classList.toggle('passed', trial ? trial.splits[i - 1] != null : r.s >= line)
+  }
   $('cue').classList.toggle('railBonus', !!grindBonus(r, frame.time))
   $('cue').textContent = raceCue(frame, r, rim, pos === 0, watchingOther)
 }
@@ -488,7 +568,7 @@ function launchFrame(frame, phase, left) {
 const camera = lobbyPreview($('view'), invalidateEntry)
 const refreshActivity = activityPreview()
 reduced.addEventListener('change', invalidateEntry)
-let drawnEntry, rendererLost = false
+let drawnEntry, refreshCabin = true, rendererLost = false
 function invalidateEntry() { drawnEntry = null }
 window.addEventListener('resize', invalidateEntry)
 document.addEventListener('visibilitychange', invalidateEntry)
@@ -509,11 +589,15 @@ function draw(now) {
     }
     play(null)
   }
+  if (trial) return drawTrial(dt)
   if (split.active) return split.draw(dt)
   if (!training && (!state || state.phase === 'lobby')) {
     const shot = camera.sample(now, reduced.matches, drawnEntry === preview)
     if (!shot) return
-    drawnEntry = preview
+    // The WebGL backend can finish preparing the glass after its first draw.
+    // Paint the same static shot once more before the reduced-motion idle.
+    drawnEntry = reduced.matches && refreshCabin ? null : preview
+    refreshCabin = false
     view.draw({ ...preview, ...shot }, previewId ?? myId, state?.phase ?? 'entry')
     return
   }
@@ -570,9 +654,10 @@ function formDisabled(value) {
 let registerRoom
 function profileHint() {
   const profile = currentProfile()
+  trialTarget(trialBest(storage, profile?.id, course.seed))
   $('profileHint').textContent = profile
     ? ''
-    : t('Nettspill krever bekreftet e-post. Delt skjerm kan starte med bare et navn; spiller 2 kan være gjest.')
+    : t('Nettspill krever bekreftet e-post. For delt skjerm holder det med et navn.')
   $('nick').readOnly = !!profile
   if (profile) $('nick').value = profile.name
   $('rushLogin').hidden = !!profile
@@ -766,6 +851,11 @@ function setup() {
     enter($('code').value.trim().toUpperCase() || 'public')
   }
   $('private').onclick = () => enter('new')
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && trial && !trial.result && !$('settings').open) $('menu').click()
+  })
+  $('trial').onclick = $('trialAgain').onclick = $('restartTrial').onclick = beginTrial
+  $('trialBack').onclick = exitTrial
   $('split').onclick = () => enter('split')
   $('enter').onclick = () => {
     if ($('code').value) {
@@ -815,7 +905,13 @@ function setup() {
   $('menu').onclick = () => {
     controls.reset()
     split.pause()
+    if (trial || split.active) sound.pause(true)
     $('settings').showModal()
+  }
+  $('settings').onclose = () => {
+    if ($('settings').open) return
+    last = performance.now()
+    sound.pause(false)
   }
   function cameraUI() {
     $('rushCamera').textContent = t('Kamera · ') + t(cameraLabels[view.camera])
@@ -837,6 +933,7 @@ function setup() {
   }
   $('resume').onclick = () => $('settings').close()
   $('leave').onclick = () => {
+    if (trial) return exitTrial()
     link?.stop()
     location.replace('/fjordrush.html')
   }
@@ -858,7 +955,11 @@ function setup() {
     if (lastClips[0].frames[0].looks) loadWorkshop().catch(() => {})
   }
   window.addEventListener('keydown', (e) => {
-    if ((!state && !split.active && !replay) || e.repeat || $('settings').open) return
+    if ((!state && !trial && !split.active && !replay) || e.repeat || $('settings').open) return
+    if (trial && !$('trialBoard').hidden) {
+      if (e.code === 'Escape') exitTrial()
+      return
+    }
     if ($('recap').open) {
       if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault()
@@ -873,7 +974,7 @@ function setup() {
       else $('menu').click()
     }
     if (e.code === 'KeyC' && !replay && !e.altKey && !e.metaKey && !e.ctrlKey &&
-        (split.active || training || (state?.phase === 'race' && !watching()))) {
+        (split.active || trial || training || (state?.phase === 'race' && !watching()))) {
       $('rushCamera').click()
     }
     if (e.code === 'KeyM' && !$('showMap').hidden) $('showMap').click()
@@ -895,15 +996,16 @@ try {
     mode: 'rush',
     ready: () => Boolean(view),
     state: () => ({
-      playMode: state?.phase ?? 'entry',
+      playMode: trial?.frame.phase ?? state?.phase ?? 'entry',
+      trial: Boolean(trial),
       training: Boolean(training),
       split: Boolean(split?.active),
-      rider: snapshotRun(racer()),
+      rider: snapshotRun(trial?.frame.riders[0] ?? racer()),
       tier: view.tier,
     }),
     camera: () => ({
       follow: view.camera ?? null,
-      shot: state?.phase ?? 'entry',
+      shot: trial?.frame.phase ?? state?.phase ?? 'entry',
       available: Boolean(view.pose),
       ...cameraSnapshot(view.pose),
     }),

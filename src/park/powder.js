@@ -10,13 +10,15 @@ import {
   max,
   cameraProjectionMatrix,
 } from 'three/tsl'
+import { GUST_RATE, PARK_WIND, windDirection } from '../cloth.js'
 import { rng } from '../alpine.js'
 import { grain } from './snow.js'
 import { billboardGeometry, billboardVertex, particleCenter, softDisc } from '../gpu/billboards.js'
 
 // Coarse chips catch the scene lights. A smaller set of translucent soft
 // billboards follows the same trajectories, expanding as the fines disperse.
-export function powder(scene, low, evening) {
+export function powder(scene, low, evening, boughs = []) {
+  const flow = windDirection(PARK_WIND)
   const random = rng(380)
   const count = low ? 240 : 450
   const cloud = new T.InstancedMesh(
@@ -25,7 +27,7 @@ export function powder(scene, low, evening) {
     count,
   )
   cloud.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  const spots = Math.ceil(count / 4)
+  const spots = Math.ceil(count / 4) + (low ? 0 : 16)
   const position = new T.InstancedBufferAttribute(new Float32Array(spots * 3), 3).setUsage(T.DynamicDrawUsage)
   const mist = new T.InstancedBufferAttribute(new Float32Array(spots * 2), 2).setUsage(T.DynamicDrawUsage)
   const haze = billboardGeometry({ particleCenter: position, mist })
@@ -51,7 +53,7 @@ export function powder(scene, low, evening) {
   const temp = new T.Object3D()
   const specs = Array.from({ length: count }, () => [random(), random(), random(), random()])
   const p = {}
-  return (r, pixelCount) => {
+  return (r, pixelCount, time) => {
     let n = 0,
       m = 0
     for (let i = 0; i < count; i++) {
@@ -65,6 +67,28 @@ export function powder(scene, low, evening) {
       if (i % 4 === 0) {
         position.setXYZ(m, p.x, p.y, p.z)
         mist.setXY(m++, 0.08 + p.age * (0.58 + b), 0.31 * p.mist)
+      }
+    }
+    // Four wisps per tree, in the existing powder draw. Peak flex trails
+    // the flag by the bending and spring lag. Age wraps on the replay clock.
+    if (!low && time) {
+      for (const b of boughs) {
+        if (Math.abs(b.s - r.s) > 24) continue
+        if (m + 4 > spots) break
+        const phase = time * GUST_RATE + b.phase - Math.PI - 0.56
+        const age = T.MathUtils.euclideanModulo(phase, 2 * Math.PI) / GUST_RATE
+        if (age > 1) continue
+        const fade = Math.sin(age * Math.PI)
+        for (let j = 0; j < 4; j++) {
+          const drift = age * (0.72 + j * 0.18)
+          position.setXYZ(
+            m,
+            b.x + flow.x * drift + (j - 1.5) * age * 0.18,
+            b.y - age * age * (1.1 + j * 0.36),
+            -b.s + flow.z * drift,
+          )
+          mist.setXY(m++, 0.14 + age * (0.78 + j * 0.19), fade * 0.36)
+        }
       }
     }
     cloud.count = n

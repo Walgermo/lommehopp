@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createDuel, createSplit } from '../src/rush/split.js'
+import { createDuel, createSplit, splitCue } from '../src/rush/split.js'
 import { createCourse } from '../src/rush/course.js'
 import { createRace, stepRace } from '../src/rush/race.js'
 
@@ -9,6 +9,55 @@ const players = [
   { id: 'left', start: -0.125 },
   { id: 'right', start: 0.125 },
 ]
+
+test('Touch, jump and physical keys on each half stay independent through cancellation and pause', () => {
+  const game = createSplit(course, players)
+  const ref = createSplit(course, players)
+  for (const g of [game, ref]) g.advance(3)
+  game.key('KeyA', true, 11)
+  game.key('KeyA', true)
+  game.key('Numpad6', true, 17)
+  game.key('Space', true, 12)
+  game.key('Space', false, 12)
+  game.key('KeyA', false, 11)
+  game.key('Numpad0', true, 19)
+  ref.key('KeyA', true)
+  ref.key('ArrowRight', true)
+  ref.key('Space', true)
+  ref.key('Enter', true)
+  for (const g of [game, ref]) g.advance(0.15)
+  assert.deepEqual(game.frame.riders, ref.frame.riders)
+  for (const g of [game, ref]) g.reset()
+  game.key('Numpad6', false, 17)
+  for (const g of [game, ref]) g.advance(0.15)
+  assert.deepEqual(game.frame.riders, ref.frame.riders)
+})
+
+test('Local duel splits match across draw rates, reset for each heat and expose the same timed gap to both', () => {
+  const duel = createDuel(course, players)
+  const game = duel.start()
+  const fast = createSplit(course, players)
+  game.advance(33)
+  for (let i = 0; i < 33 * 144; i++) fast.advance(1 / 144)
+  assert.ok(game.times[0][0] > 0)
+  assert.deepEqual(game.times, fast.times)
+  assert.deepEqual(duel.start().times, [[null, null, null], [null, null, null]])
+  const frame = { riders: [{}, {}], phase: 'race', remaining: 60 }
+  const times = [[12400, null, null], [null, null, null]]
+  const cue = (i) => splitCue({ frame, times }, i)
+  frame.time = 12.7
+  assert.match(cue(0), /12,400 s/)
+  assert.equal(cue(1), '')
+  times[1][0] = 12700
+  assert.match(cue(0), /−0,300 s/)
+  assert.match(cue(1), /\+0,300 s/)
+  frame.time = 17
+  assert.equal(cue(1), '')
+  frame.remaining = 9.1
+  frame.riders[0].finish = 16999
+  assert.equal(cue(0), '')
+  assert.match(cue(1), /10 s/)
+})
 
 test('Delt skjerm har felles nedtelling og uavhengige svinger fra første tick', () => {
   const game = createSplit(course, players)

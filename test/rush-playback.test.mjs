@@ -68,3 +68,38 @@ test('Water contact cannot appear before the server timestamp during playback', 
   assert.equal(playback.sample(1129).riders[0].finish, null)
   assert.equal(playback.sample(1131).riders[0].finish, 1050)
 })
+
+test('A stalled socket delivering a burst recovers live pace in one cut, including HUD and sound', () => {
+  for (const pause of [450, 1000]) {
+    const playback = createPlayback()
+    let packet = 0, last = 0, presented = -1, latest
+    for (let tick = 0; tick <= 60 * 5; tick++) {
+      const now = tick * 1000 / 60
+      // Three racers, 15 Hz over an ordered socket. Delayed frames arrive together.
+      const resume = 1000 + pause
+      if (now < 1000 || now >= resume) {
+        while (packet * 1000 / 15 <= now) {
+          latest = frame(packet++ / 15)
+          playback.push(latest, now)
+        }
+      }
+      let calls = 0
+      const shot = playback.sample(now, (cue) => {
+        assert.ok(cue.time > presented)
+        presented = cue.time
+        calls++
+      })
+      assert.ok(calls <= 1)
+      assert.ok(last <= shot.time && shot.time <= latest.time)
+      assert.ok(presented <= shot.time && shot.time - presented <= 1 / 15 + 1e-6)
+      if (now >= resume) {
+        assert.ok(now - shot.time * 1000 < 140, 'stuck playing expired frames')
+        if (now > resume) {
+          const delta = (shot.time - last) * 1000
+          assert.ok(delta > 14 && delta < 20, 'playback continued to stutter')
+        }
+      }
+      last = shot.time
+    }
+  }
+})

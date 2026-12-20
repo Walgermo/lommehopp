@@ -40,7 +40,52 @@ export function makeRig(template) {
       q: body.quaternion.clone().normalize(),
     }))
   const boots = [root.getObjectByName('bootL'), root.getObjectByName('bootR')]
-  function pose(lean, air, time, impact) {
+  // Work in the tilted rig frame. Carry each joint displacement down the
+  // chain so the moulds stay connected even in the pre-tucked Alpine pose.
+  const axis = new T.Vector3()
+  const anchor = new T.Vector3()
+  const hip = new T.Vector3()
+  const kneeShift = new T.Vector3()
+  const hipShift = new T.Vector3()
+  const bend = new T.Quaternion()
+  const range = parts.thighL.quaternion.x > 0.4 ? 0.2 : 1
+  function swing(part) {
+    part.position.sub(anchor).applyQuaternion(bend).add(anchor)
+    part.quaternion.premultiply(bend)
+  }
+  function absorb(stroke, reach) {
+    axis.set(1, 0, 0).applyQuaternion(delta)
+    const shin = parts.shinL
+    kneeShift.copy(joints.kneeL.position).applyQuaternion(shin.quaternion).add(shin.position)
+    anchor.copy(pivot)
+    bend.setFromAxisAngle(axis, -0.39 * stroke * range)
+    swing(shin)
+    swing(parts.shinR)
+    anchor.copy(kneeShift)
+    kneeShift.copy(joints.kneeL.position).applyQuaternion(shin.quaternion).add(shin.position).sub(anchor)
+
+    bend.setFromAxisAngle(axis, 0.52 * stroke * range)
+    hip.copy(joints.hipL.position).applyQuaternion(torso.quaternion).add(torso.position)
+    hipShift.copy(hip).sub(anchor).applyQuaternion(bend).add(anchor).add(kneeShift).sub(hip)
+    swing(parts.thighL)
+    swing(parts.thighR)
+    parts.thighL.position.add(kneeShift)
+    parts.thighR.position.add(kneeShift)
+    torso.position.add(hipShift)
+    head.position.add(hipShift)
+    bend.setFromAxisAngle(axis, 0.31 * reach * range)
+    for (const side of ['L', 'R']) {
+      anchor.copy(joints['shoulder' + side].position).applyQuaternion(torso.quaternion).add(torso.position)
+      const arm = parts['arm' + side]
+      const forearm = parts['forearm' + side]
+      arm.position.add(hipShift)
+      forearm.position.add(hipShift)
+      swing(arm)
+      swing(forearm)
+    }
+  }
+
+  function pose(lean, air, time, impact, stroke = 0, reach = stroke) {
     air = T.MathUtils.clamp(air, 0, 1)
     impact = T.MathUtils.clamp(impact, 0, 1)
     // Decomposing the ragdoll matrices can introduce minute scale drift.
@@ -54,6 +99,8 @@ export function makeRig(template) {
       body.position.copy(offset).applyQuaternion(delta).add(pivot)
       body.quaternion.multiplyQuaternions(delta, q)
     }
+    // The server and ragdoll handoff use the unchanged four-argument pose.
+    if (stroke || reach) absorb(stroke, reach)
     for (const boot of boots) {
       boot.quaternion.copy(boot.parent.quaternion).invert()
       boot.position.copy(boot.parent.position).negate().applyQuaternion(boot.quaternion)

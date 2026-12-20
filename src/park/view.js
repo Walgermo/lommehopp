@@ -37,7 +37,7 @@ import { spectators } from './spectators.js'
 import { MODEL_TREE_FAR, MODEL_TREE_NEAR, modelTreeHeight } from '../diorama-scale.js'
 import { horizon, rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
-import { flutter } from '../cloth.js'
+import { flutter, PARK_WIND, gustPhase, windDirection } from '../cloth.js'
 import { makeSky } from '../sky.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
@@ -264,9 +264,10 @@ function flagMap() {
   return map
 }
 
-function park(scene, mobile, evening) {
+function park(scene, mobile, evening, boughs) {
   const random = rng(116)
-  const { fir, leaves, depth, trunk, distantTrunk, wood, time } = forestKit(mobile, {})
+  const flow = windDirection(PARK_WIND)
+  const { fir, leaves, depth, trunk, distantTrunk, wood, time } = forestKit(mobile, {}, undefined, PARK_WIND)
   const close = fir(false, mobile),
     far = fir(false, true)
   const box = new T.BoxGeometry(),
@@ -293,6 +294,11 @@ function park(scene, mobile, evening) {
     const w = h * (0.63 + random() * 0.28)
     add(distant ? far : close, white, x, y, s, w, h, w, 0, random() * 6)
     add(distant ? distantTrunk : trunk, white, x, y, s, h, h, h)
+    // Choose a few near, camera-facing branches once. Keep shed powder
+    // deterministic and sparse, even where several ranks of trees overlap.
+    if (!mobile && x > -16 && x < 0 && boughs.every((b) => abs(b.s - s) > 14)) {
+      boughs.push({ x: x + w * 0.15, y: y + h * 0.51, s, phase: gustPhase(flow, x, s) })
+    }
   }
   const cloth = [],
     map = flagMap()
@@ -303,7 +309,7 @@ function park(scene, mobile, evening) {
     add(post, red, x, y + 0.48, s, 0.16, 1.25, 0.16)
     add(post, white, x, y + 0.83, s, 0.165, 0.11, 0.165)
     add(post, red, x, y + 3.5, s, 0.105, 0.13, 0.105)
-    cloth.push(flutter(scene, x, y + 2.94, s, 1.33, 0.97, { map, wind: { along: -1, cross: 0 } }))
+    cloth.push(flutter(scene, x, y + 2.94, s, 1.33, 0.97, { map, wind: PARK_WIND }))
   }
   // Course fencing in short panels, with contrasting end markers.
   for (let s = -12; s <= length + 12; s += 3) {
@@ -451,9 +457,10 @@ export async function makeView(canvas, history = pisteHistory()) {
   scene.add(sun, sun.target, hemi)
   const direction = uniforms.daylight.value
   const track = piste(scene, history)
-  const wave = park(scene, mobile || tier === 0, evening)
+  const boughs = []
+  const wave = park(scene, mobile || tier === 0, evening, boughs)
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
-  const spray = powder(scene, mobile || tier === 0, evening)
+  const spray = powder(scene, mobile || tier === 0, evening, boughs)
   const rider = createJumper(uniforms, { obstacles: [] })
   let outfitChanged = true
   window.addEventListener('wardrobechange', () => {
@@ -512,7 +519,8 @@ export async function makeView(canvas, history = pisteHistory()) {
     // unload at the lip. Preserve full control of the rotation in the air.
     const toLip = lips[r.results.length] - s
     const preload = !air && toLip > 0 ? ease(toLip, 0, 2.2) * (1 - ease(toLip, 4, 10)) : 0
-    rider.pose(soar * 0.24 * sin(yaw), soar * tuck, t, shock + 0.65 * preload)
+    const stroke = min(1, shock + 0.65 * preload)
+    rider.pose(soar * 0.24 * sin(yaw), soar * tuck, t, stroke, stroke, stroke, stroke ** 0.75)
     stretch(soar, tuck, tumble + shock * 0.32, t)
     pivot.rotation.set(pitch, yaw, 0.67 * tumble * sin(crash * 7), 'XYZ')
     // Centre the somersault at the hips, with exact ski contact at rest.
@@ -539,9 +547,9 @@ export async function makeView(canvas, history = pisteHistory()) {
     }
     rider.snowContact(r, r.tick / HZ, snowLevel, shock)
     track(r)
-    wave(t, s)
+    wave(reduced.matches ? 0 : t, s)
     cheer(r, touch, reduced.matches)
-    spray(r, canvas.height)
+    spray(r, canvas.height, reduced.matches ? 0 : t)
     if (camera) positionReplay(cam, target, r, camera, shock, reduced.matches)
     else {
       const start = 1 - ease(s, 0, 20)

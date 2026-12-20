@@ -233,6 +233,26 @@ test('Public rooms wait for their host, hand off on disconnect and open another 
   assert.equal((await join('Eli', 'public')).room, d.room)
 })
 
+test('Quick play prioritises ready rivals over abandoned and practice-only lobbies', async t => {
+  const { join } = await fixture(t)
+  const a = await join('Ada', 'public')
+  const b = await join('Bo', 'public')
+  a.send({ type: 'start' })
+  await b.state(m => m.phase === 'countdown')
+  const c = await join('Liv', 'public')
+  assert.notEqual(c.room, a.room)
+  a.peer.close()
+  await b.state(m => m.phase === 'lobby')
+  b.send({ type: 'ready', ready: false })
+  await b.state(m => m.players.every(p => !p.connected || !p.ready))
+  assert.equal((await join('Ida', 'public')).room, c.room)
+  b.peer.close()
+  await once(b.peer, 'close')
+  assert.equal((await join('Per', 'public')).room, c.room)
+  const back = await join('Bo', a.room, b.token, true)
+  assert.equal(back.id, b.id)
+})
+
 test('A full public lobby spills into a second waiting room', async (t) => {
   const { join } = await fixture(t)
   const group = await Promise.all(Array.from({ length: 12 }, (_, i) => join('P' + i, 'public')))
@@ -349,6 +369,33 @@ test('Private rival aliases and unanimous rematch preserve public host start', a
   assert.equal(lobby.round, 2)
   assert.equal(lobby.hostId, a.id)
   assert.ok(lobby.players.every((p) => !p.rematch))
+})
+
+test('Cancelling a private rematch restores the next-heat choice without an automatic start', async t => {
+  const { join, advance } = await fixture(t)
+  const a = await join('Ada')
+  const b = await join('Bo', a.room)
+  const optIn = { type: 'ready', ready: true }
+  for (const p of [a, b]) p.send(optIn)
+  await a.state(m => m.phase === 'countdown')
+  advance(3100)
+  await a.state(m => m.phase === 'race')
+  advance(121000)
+  await b.state(m => m.phase === 'results')
+  const vote = { type: 'rematch', round: 1, accept: true }
+  a.send(vote)
+  await a.state(m => m.players[0].rematch && m.players[0].ready)
+  a.send({ ...vote, accept: false })
+  b.send(optIn)
+  const decision = await b.state(m => m.players[0].rematch === false && m.players[1].ready)
+  assert.equal(decision.players[0].ready, false)
+  b.send(vote)
+  b.send({ ...vote, accept: false })
+  await b.state(m => m.players[1].rematch === false)
+  advance(15100)
+  const next = await a.state(m => m.round === 2)
+  assert.equal(next.phase, 'lobby')
+  assert.deepEqual(next.players.map(p => p.ready), [false, true])
 })
 
 test('An unattended lobby releases its seat and does not auto-reconnect', async t => {

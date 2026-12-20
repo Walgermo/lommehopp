@@ -1,3 +1,4 @@
+import { bubbles } from '../water-sound.js'
 import { storage } from '../storage.js'
 import { createSkiMix, filter } from '../ski-sound.js'
 import { makeApplause } from '../park/crowd.js'
@@ -6,28 +7,6 @@ import { GATES, SAFE } from './physics.js'
 
 const { abs, hypot, min, max, random, sin, tanh } = Math
 const clamp = (v) => max(0, min(1, v))
-
-// Small air pockets ring as they collapse in the wake. Bake a stereo layer
-// once, so a hard carve doesn't need a separate audio node for every drop.
-function bubbles(ctx) {
-  const rate = 24000
-  const loop = ctx.createBuffer(2, rate * 3, rate)
-  for (let c = 0; c < 2; c++) {
-    const samples = loop.getChannelData(c)
-    for (let i = 0; i < 1200; i++) {
-      const start = Math.floor(random() * samples.length)
-      const hz = 320 * 10 ** random()
-      const pitch = (Math.PI * 2 * hz) / rate
-      const length = Math.ceil((22 * rate) / hz)
-      const volume = 0.22 * random() ** 2
-      for (let j = 0; j < length; j++) {
-        const age = j / length
-        samples[(start + j) % samples.length] += volume * (1 - age) ** 5 * sin(pitch * j * (1 + age * 0.16))
-      }
-    }
-  }
-  return loop
-}
 
 export function createAudio() {
   let ctx, master, bus, ski, wake, spray, foam, bell, applause, music

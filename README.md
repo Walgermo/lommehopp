@@ -13,9 +13,9 @@
 
 Remember packing snow into a ramp, lining up the little Norwegian ski jumper and letting go? In Lommehopp you can steer it, stick a backwards landing or send it cartwheeling into the trees. There's even a leaderboard for the best crashes.
 
-**Play solo** on a keyboard or touchscreen with no account. **Race friends** online with 2–12 players or share one keyboard in split screen. Online racers need a verified email. On a shared screen, the second player can join as a guest.
+**Play solo** on a keyboard or touchscreen with no account. **Race friends** online with 2–12 players or share a keyboard or touchscreen in split screen. Online racers need a verified email. On a shared screen, the second player can join as a guest.
 
-## Fjordrush · multiplayer
+## Fjordrush · 1.0 beta
 
 [Join a race](https://lommehopp.com/fjordrush.html) and chase the pack down 84 metres of miniature Norwegian mountainside. The first skier to touch open water wins, even upside down. A loose ski crossing first doesn't count.
 
@@ -24,9 +24,10 @@ Remember packing snow into a ramp, lining up the little Norwegian ski jumper and
 | ![A red skier throwing sparks from a steel ruler](docs/grind.jpg) | ![Clementines rolling through the snow in front of the skier](docs/clementines.jpg) | ![Four skiers racing off a wooden ramp towards the ice](docs/shore.jpg) |
 | Launch off a cheese slicer. Stay on the rail for 64 cm to earn 160 style points. | Watch for the mitten that knocks over the fruit. A close pass earns 75 points. | Draft behind a rival, cut across the ice and beat them to the water. |
 
+- **Time trial** — Try the daily course without signing in. Reach open water in 31, 37 or 45 seconds for gold, silver or bronze. Chase your own pace at the same distance, check the splits at 28 and 56 metres and open the map to see your best line. The browser keeps the three most recent course records per local profile or guest. These runs never enter the online standings.
 - **Public race** — Join the day's course. The first player can start when two are ready. Practise while you wait.
 - **Private room** — Send the invite link to friends. The countdown starts when two players are ready.
-- **Split screen** — Pick a single race or best of three. Steer with **A / D** and **← / →**. Jump with **Space** and **Enter**.
+- **Split screen** — Pick a single race or best of three. Steer with **A / D** and **← / →**. Jump with **Space** and **Enter**. On touchscreens each player has their own controls. Compare split times, replay the highlights or swap start lanes for a rematch.
 
 <details>
 <summary>Course shortcuts, rail lengths and water physics</summary>

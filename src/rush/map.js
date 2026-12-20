@@ -237,7 +237,13 @@ export function createMap(container, onSelect) {
   auto.className = 'autoCamera'
   auto.textContent = t('Automatisk kamera')
   auto.onclick = () => onSelect(null)
-  wrap.querySelector('section').append(auto)
+  const section = wrap.querySelector('section')
+  const heading = section.querySelector('strong')
+  const guide = document.createElement('div')
+  guide.className = 'trialGuide'
+  guide.innerHTML = '<p>Gul port gir fart</p><p>Snarvei</p><p>Hinder</p><p>Beste spor</p>'
+  translatePage(guide)
+  section.append(guide, auto)
   container.append(wrap)
   const canvas = wrap.querySelector('canvas'),
     list = wrap.querySelector('[role=group]')
@@ -252,6 +258,7 @@ export function createMap(container, onSelect) {
     terrain,
     targets = []
   canvas.onclick = (e) => {
+    if (!guide.hidden) return
     const box = canvas.getBoundingClientRect()
     let id,
       best = 24
@@ -291,7 +298,7 @@ export function createMap(container, onSelect) {
     }
     if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true })
   }
-  function update(course, state, focusId, canDirect = false) {
+  function update(course, state, focusId, canDirect = false, trial = null) {
     auto.hidden = !canDirect
     if (seed !== course.seed) image = terrain = null
     if (
@@ -332,7 +339,24 @@ export function createMap(container, onSelect) {
     c.drawImage(terrain, 0, 0, w, h)
     const sorted = [...riders].sort(rank)
     if (sorted.length && !list.children.length) list.textContent = ''
-    standings(sorted, focusId)
+    const title = trial ? t('Løypekart') : t('Følg løper')
+    if (heading.textContent !== title) heading.textContent = title
+    list.hidden = !!trial
+    guide.hidden = !trial
+    if (trial) {
+      guide.lastElementChild.hidden = !trial.best
+      if (trial.best) {
+        const line = trial.best.line
+        c.save()
+        c.strokeStyle = '#6628b8'
+        c.lineWidth = 2
+        c.setLineDash([5, 3])
+        c.beginPath()
+        for (let i = 0; i < line.length; i++) c.lineTo(x(line[i] / 100), y(course.length * i / (line.length - 1)))
+        c.stroke()
+        c.restore()
+      }
+    } else standings(sorted, focusId)
     if (!sorted.length) {
       targets = []
       list.textContent = t('Venter på start')

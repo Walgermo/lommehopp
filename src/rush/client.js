@@ -14,6 +14,8 @@ export function checkActivity(show) {
   let received = false
   ws.onopen = () => ws.send(JSON.stringify({ type: 'stats' }))
   ws.onmessage = ({ data }) => {
+    // An entry preview reply may already be queued when a room takes over.
+    if (received) return
     const stats = JSON.parse(data)
     if (stats.type === 'stats') {
       received = true
@@ -158,12 +160,15 @@ export function connect(join, { welcome, update, retry, error, authorize, activi
   return { send, stop, park }
 }
 
+const maxGap = 0.24
+const playbackDelay = 0.08
+
 // Advance through two consecutive server snapshots. Never slide a fallen
 // player backwards across the course on respawn or interpolate past contact.
 export function between(previous, current, dt) {
   if (!previous || previous.round !== current.round || previous.phase !== 'race') return current
   const span = current.time - previous.time
-  if (span <= 0 || span > 0.24) return current
+  if (span <= 0 || span > maxGap) return current
   const t = Math.max(0, Math.min(1, dt / span))
   const time = previous.time + span * t
   const riders = current.riders.map((r, i) => {
@@ -185,7 +190,7 @@ export function between(previous, current, dt) {
 // without assuming that client and server clocks share an epoch.
 export function createPlayback() {
   const queue = []
-  let offset, jitter, cursor, last, presented
+  let offset, jitter, cursor, last, presented, newestStamp
   function reset() {
     queue.length = 0
     presented = undefined
@@ -194,11 +199,11 @@ export function createPlayback() {
     const prev = queue.at(-1)
     const stamp = now / 1000
     const observed = frame.time - stamp
-    if (!prev || frame.round !== prev.round || frame.seed !== prev.seed || frame.time - prev.time > 0.24) {
+    if (!prev || frame.round !== prev.round || frame.seed !== prev.seed || frame.time - prev.time > maxGap) {
       reset()
       offset = observed
       jitter = 0
-      cursor = frame.time - 0.08
+      cursor = frame.time - playbackDelay
       last = stamp
     } else {
       if (frame.time <= prev.time) return
@@ -206,18 +211,30 @@ export function createPlayback() {
       offset += delta * 0.1
       jitter += (Math.abs(delta) - jitter) * 0.1
     }
+    newestStamp = stamp
     queue.push(frame)
     if (queue.length > 6) queue.shift()
   }
   function sample(now, onPresent) {
+    // An ordered socket can deliver a whole backlog after a stall. Once
+    // the cursor falls beyond the interpolation window, slewing it at
+    // 6% would leave us stuck on the oldest packet for seconds. Re-anchor
+    // once per burst, leaving enough history for interpolation.
+    const newest = queue.at(-1).time
+    if (newest - cursor > maxGap + playbackDelay) {
+      cursor = newest - playbackDelay
+      offset = newest - newestStamp
+      jitter = 0
+      last = newestStamp
+    }
     const stamp = Math.max(last, now / 1000)
     const dt = stamp - last
     last = stamp
     // Leave one packet plus a small margin. Under jitter allow up to
     // 50 ms more. Slew gently, never predict a collision or water contact.
-    const target = stamp + offset - 0.08 - Math.min(0.05, jitter * 1.5)
+    const target = stamp + offset - playbackDelay - Math.min(0.05, jitter * 1.5)
     const correction = Math.max(-0.06, Math.min(0.06, (target - cursor - dt) * 3))
-    cursor = Math.min(queue.at(-1).time, cursor + dt * (1 + correction))
+    cursor = Math.min(newest, cursor + dt * (1 + correction))
     while (queue.length > 1 && queue[1].time <= cursor) queue.shift()
     const [a, b] = queue
     // Keep cues and sound on the same clock. A burst of packets needs

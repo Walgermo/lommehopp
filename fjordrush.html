@@ -48,7 +48,7 @@
       </div>
     </header>
     <section id="intro">
-      <b>2–12 spillere</b>
+      <b>1–12 spillere</b>
       <h1>Fjord<span>rush</span></h1>
       <p>Førstemann i fjorden. Uansett hvordan.</p>
       <div id="scout" role="group" aria-label="Se løypa">
@@ -84,6 +84,10 @@
         <button class="primary" id="public">
           <svg><use href="#go" /></svg><span>Dagens fjord · Åpent løp</span>
         </button>
+        <button type="button" id="trial">
+          <svg viewBox="0 0 24 24"><path d="M9 2h6m-3 0v3m6 2 2-2m-8 4v5l3 2"/><circle cx="12" cy="14" r="8"/></svg>
+          <span>Temporenn</span><small id="trialTarget"></small>
+        </button>
         <div class="line roomOptions">
           <button type="button" id="private">
             <svg><use href="#people" /></svg>Lag privat rom
@@ -115,13 +119,14 @@
       </form>
       <form id="splitSetup" hidden>
         <h2>Delt skjerm</h2>
-        <p>To spillere på ett tastatur. Først i fjorden vinner!</p>
+        <p class="splitKeys">To spillere på ett tastatur. Først i fjorden vinner!</p>
+        <p class="splitTouch">Én spiller på hver side. Hold pilene for å styre, trykk for å hoppe eller vippe skien. Først i fjorden vinner!</p>
         <label for="leftName">Venstre · Spiller 1</label>
         <input id="leftName" readonly placeholder="Spiller 1" maxlength="16" autocomplete="off" />
-        <small>Styr med A / D, vipp med W / S og hopp med mellomrom.</small>
+        <small class="splitKeys">Styr med A / D, vipp med W / S og hopp med mellomrom.</small>
         <label for="rightName">Høyre · Spiller 2 (valgfritt navn)</label>
         <input id="rightName" placeholder="Gjest" maxlength="16" autocomplete="off" />
-        <small>Styr med 4 / 6, vipp med 8 / 2 og hopp med 0 på talltastaturet. Du kan også bruke piltastene og Enter.</small>
+        <small class="splitKeys">Styr med 4 / 6, vipp med 8 / 2 og hopp med 0 på talltastaturet. Du kan også bruke piltastene og Enter.</small>
         <div id="guestSkier" hidden>
           <label for="guestDesign">Spiller 2 · Skiløper fra Skistua</label>
           <select id="guestDesign"></select>
@@ -169,7 +174,7 @@
       <div id="pace"><b id="km"></b> km/t <span id="left"></span></div>
       <div id="cue"></div>
       <div id="bonus" hidden></div>
-      <div id="progress"><i></i></div>
+      <div id="progress"><i></i><em></em><em></em></div>
       <div id="controls">
         <button data-key="ArrowLeft" aria-label="Venstre">
           <svg><use href="#back" /></svg>
@@ -183,20 +188,39 @@
       </div>
       <button id="endPractice" hidden>Til rommet</button>
     </div>
+    <section id="trialBoard" class="panel" hidden aria-labelledby="trialTime">
+      <b id="trialMountain"></b>
+      <div class="trialHeadline">
+        <svg aria-hidden="true" viewBox="0 0 64 80">
+          <path fill="#155599" d="M4 1h22l17 33H21z"/><path fill="#f53720" d="M60 1H38L21 34h22z"/>
+          <circle cx="32" cy="49" r="29" fill="currentColor" stroke="#102843" stroke-width="2"/>
+          <circle cx="32" cy="49" r="24" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="2"/>
+          <path fill="#102843" d="M10 59 28 34l8 11 5-6 13 20zm12-9 6-3 5 3-5-9z" fill-rule="evenodd"/>
+        </svg>
+        <div><b id="trialRating"></b><h2 id="trialTime"></h2></div>
+      </div>
+      <table>
+        <thead><tr><th>Passering</th><th>Tid</th><th>Mot beste</th></tr></thead>
+        <tbody id="trialTimes"></tbody>
+      </table>
+      <p id="trialStats"></p>
+      <button type="button" class="primary" id="trialAgain">Prøv igjen</button>
+      <button type="button" id="trialBack">Tilbake til Fjordrush</button>
+    </section>
     <div id="splitHud" hidden>
-      <div id="leftHud"><strong></strong><b></b><span></span><i></i></div>
-      <div id="rightHud"><strong></strong><b></b><span></span><i></i></div>
+      <div id="leftHud"><strong></strong><b></b><span></span><i></i><output></output></div>
+      <div id="rightHud"><strong></strong><b></b><span></span><i></i><output></output></div>
     </div>
     <section id="splitResults" class="panel" hidden aria-live="polite">
       <b id="splitRound" class="cap"></b>
       <h2 id="winner"></h2>
       <p id="splitGap"></p>
       <ol id="standings"></ol>
-      <div id="splitScores"></div>
       <div class="line">
         <button class="primary" id="rematch">Revansj</button>
         <button id="splitReplay" hidden>Reprise</button>
       </div>
+      <div id="splitScores"></div>
       <a class="back" href="/fjordrush.html">Tilbake til Fjordrush</a>
     </section>
     <div id="count" class="start-count" role="status" hidden></div>
@@ -230,6 +254,7 @@
       <p>Et fall koster to sekunder. Når én er i vannet, får resten inntil 20 sekunder på å fullføre.</p>
       <p><b>Klokka fortsetter mens menyen er åpen.</b></p>
       <button class="primary" id="resume">Fortsett</button>
+      <button id="restartTrial" hidden>Start på nytt</button>
       <button id="restartSplit" hidden>Start på nytt</button>
       <button id="rushCamera" aria-keyshortcuts="c"></button>
       <button id="film" aria-pressed="true">Filmatisk farge</button>

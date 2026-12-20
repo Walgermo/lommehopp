@@ -1,7 +1,8 @@
 import { t as tr } from './i18n.js'
+import { finishBeam, reinforceCorners } from './finish-beam.js'
 import { rockSnow } from './rock-snow.js'
 import { PATCH } from './wild.js'
-import { flutter } from './cloth.js'
+import { flutter, windDirection, GUST_RATE, GUST_SPACING } from './cloth.js'
 import { undergrowth } from './undergrowth.js'
 import * as meadow from './physics.js'
 import * as T from 'three/webgpu'
@@ -17,6 +18,7 @@ import {
   vec4,
   varying,
   positionLocal,
+  property,
   positionWorld,
   normalViewGeometry,
   normalWorldGeometry,
@@ -245,7 +247,9 @@ function spring(phase, harmonic) {
     .div(elastic * elastic + loss * loss)
 }
 
-function bough(clearance, time, mobile) {
+function bough(clearance, time, mobile, wind) {
+  const direction = windDirection(wind)
+  const flow = vec2(direction.x, direction.z)
   const mat = new T.MeshLambertNodeMaterial({
     map: branches(mobile),
     normalMap: mobile ? null : reliefAtlas,
@@ -266,17 +270,18 @@ function bough(clearance, time, mobile) {
     const variety = dot(base.xz, vec2(0.81, 0.34))
     const branch = variety.add(dot(center, vec3(14, 25, 6)))
     const side = normalize(matrix.mul(vec4(center.x, 0, center.z, 0)).xz)
+    const windward = dot(side, flow).negate()
     const broad = float(1).add(tslCos(branch).mul(0.15)).add(tslSin(variety).mul(0.085))
     const scale = broad.mul(
       float(1)
         .add(smoothstep(1.35, 2.2, height.div(breadth)).mul(0.24))
-        .sub(side.x.mul(0.105)),
+        .sub(windward.mul(0.105)),
     )
     tint.assign(float(0.95).add(tslSin(variety).mul(0.09)).add(tslCos(branch).mul(0.09)))
 
     const phase = time
-      .mul(0.82)
-      .add(dot(base.xz, vec2(0.036, -0.013)))
+      .mul(GUST_RATE)
+      .sub(dot(base.xz, flow).mul(GUST_SPACING))
       .sub(flex.x.mul(0.21))
       .sub(crown.mul(0.28))
     const gust = float(35)
@@ -298,10 +303,10 @@ function bough(clearance, time, mobile) {
       .mul(crown)
       .mul(gust)
       .add(tip.mul(load.add(ripple)))
-    const xz = base.xz.add(positionLocal.xz.sub(base.xz).mul(scale)).add(vec2(-0.94, 0.34).mul(sway))
+    const xz = base.xz.add(positionLocal.xz.sub(base.xz).mul(scale)).add(flow.mul(sway))
     const y = positionLocal.y
       .add(height.mul(0.015).mul(tslSin(branch)).mul(flex.x))
-      .add(tip.mul(load.mul(side.x).add(gust.mul(0.26)).add(ripple.mul(0.3))))
+      .add(tip.mul(load.mul(windward).add(gust.mul(0.26)).add(ripple.mul(0.3))))
     return vec3(xz.x, y, xz.y)
   })()
   // WebGPURenderer builds its shadow pass from the live material.
@@ -438,11 +443,11 @@ function rock(mobile) {
 }
 // Shared by the solo terrain streamer and the fixed multiplayer course.
 // One set of materials per world, including the matching shadow passes.
-export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
+export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
   const clearance = uniform(0)
   const time = uniform(0)
   const alpine = terrain.endless && terrain.treeline === Infinity
-  const { leaves, depth } = alpine ? {} : bough(clearance, time, mobile)
+  const { leaves, depth } = alpine ? {} : bough(clearance, time, mobile, wind)
   const wood = new T.MeshLambertNodeMaterial()
   const distance = positionView.z.negate()
   const trunkRadius = distance.mul(0.14).add(0.48)
@@ -522,6 +527,9 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     return pos
   })()
   granite.positionNode = displaceCap
+  // The hit mask is interpolated from the same vertices as the displaced
+  // crown. A broken fringe follows the veins, while intact snow stays matte.
+  const wet = property('float', 'wetGranite')
   granite.colorNode = Fn(() => {
     const local = localPos
     const mineralOffset = positionWorld.xz.mul(0.79)
@@ -541,6 +549,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     const fleck = float(0.35).mul(fold.sub(0.5)).add(float(0.18).mul(veins.sub(0.5))).add(float(0.1).mul(grain.sub(0.5)))
     let coat = smoothstep(float(0.08), float(0.72), up.add(fleck.mul(0.22)))
     const scrape = smoothstep(0.52, 0.82, capCut.x.add(veins.sub(0.48).mul(0.82)))
+    wet.assign(smoothstep(0.32, 0.73, capCut.x).mul(scrape))
     coat = coat.mul(float(1).sub(scrape))
     cliff = cliff.mul(float(0.72).add(float(0.28).mul(float(1).sub(coat))))
     cliff = cliff.mul(float(1).sub(scrape.mul(0.28)))
@@ -557,8 +566,8 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain)) {
     const smooth = mix(normalViewGeometry, normalize(capView), max(coat.mul(0.95), float(0.4)))
     return negateOnBackSide(normalize(smooth))
   })()
-  granite.shininess = 18
-  granite.specular = new T.Color(0x141414)
+  granite.shininessNode = mix(float(18), float(68), wet)
+  granite.specularNode = mix(vec3(0.007), vec3(0.035, 0.039, 0.044), wet)
 
   const rockDepth = new T.MeshLambertNodeMaterial()
   rockDepth.positionNode = displaceCap
@@ -803,9 +812,10 @@ export function raceKit(scene) {
         c.fillRect(i * 64, j * 64, 64, 64)
         c.fillRect(w - (i + 1) * 64, j * 64, 64, 64)
       }
+    reinforceCorners(c, w, h)
   })
   put(
-    new T.BoxGeometry(beam.width, beam.height, beam.depth),
+    finishBeam(beam),
     new T.MeshPhongNodeMaterial({
       map: arch,
       emissiveMap: arch,

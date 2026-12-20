@@ -16,6 +16,21 @@ import {
 } from 'three/tsl'
 const { sin, cos, sqrt } = Math
 
+// Positive "along" blows down the course (world -Z), "cross" to skier right.
+export const PARK_WIND = { along: -1, cross: 0 }
+export const POND_WIND = { along: -0.6, cross: 0.96 }
+export const GUST_RATE = 0.82
+export const GUST_SPACING = 0.038
+export function windDirection(wind) {
+  const { cross, along } = wind ?? { cross: -0.94, along: -0.34 }
+  const speed = Math.hypot(cross, along)
+  return speed ? { x: cross / speed, z: -along / speed } : { x: -1, z: 0 }
+}
+
+export function gustPhase(direction, x, s) {
+  return (direction.z * s - direction.x * x) * GUST_SPACING
+}
+
 // Numerically integrate the local fabric tangent along each warp yarn.
 // Pole edge pinned, equal arc length in every row. A travelling bend, gravity
 // and tip flutter vary orientation without stretching the printed cross.
@@ -49,13 +64,14 @@ export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff, 
   })()
   const mesh = new T.Mesh(cloth, mat)
   mesh.position.set(x, y, -s)
-  if (wind) mesh.rotation.y = Math.atan2(-wind.along, -wind.cross) - 0.24
+  const direction = windDirection(wind)
+  mesh.rotation.y = Math.atan2(direction.z, -direction.x) - 0.24
   mesh.castShadow = mesh.receiveShadow = true
   scene.add(mesh)
-  const phase = x * 0.036 + s * 0.013
+  const phase = gustPhase(direction, x, s)
   const dx = width / cols
   const update = (time) => {
-    const gust = (0.5 - 0.5 * cos(0.82 * time + phase)) ** 4
+    const gust = (0.5 - 0.5 * cos(GUST_RATE * time + phase)) ** 4
     const billow = 0.48 + 0.42 * gust + 0.13 * sin(1.12 * time + 0.28 * x)
     const travel =
       time * (wind ? 0.52 + Math.hypot(wind.along, wind.cross) : 1) * (pennant ? 5.4 : 4.3) + phase

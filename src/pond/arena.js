@@ -5,13 +5,14 @@ import {
   vec2,
   vec3,
   positionLocal,
-  vec4,
-  referenceAttribute,
+  normalLocal,
+  attribute,
   mix,
   abs as tslAbs,
   mod,
   floor,
   sin as tslSin,
+  cos as tslCos,
   max as tslMax,
   smoothstep as tslSmoothstep,
   fwidth,
@@ -21,10 +22,10 @@ import {
 } from 'three/tsl'
 import { rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
-import { flutter } from '../cloth.js'
+import { flutter, POND_WIND } from '../cloth.js'
 import { applyToyReflection } from '../toy-reflection.js'
 import { valueNoise, fb3 } from '../gpu/noise.js'
-import { ENTRY, EXIT, FINISH, HALF_WIDTH, GATES, height } from './physics.js'
+import { DT, ENTRY, EXIT, FINISH, HALF_WIDTH, GATES, height } from './physics.js'
 
 const { sin, cos, PI, abs, min, max } = Math
 const { smoothstep } = T.MathUtils
@@ -333,19 +334,25 @@ function batch(root) {
     material = paint,
     depth = null,
     shadow = true,
+    seat = null,
   ) {
     part.position.set(x, y, -s)
     part.scale.set(w, h, d)
     part.rotation.set(rx, ry, rz)
     part.updateMatrix()
     const key = g.id + '-' + material.id + '-' + Math.floor((s + 10) / 76)
-    if (!groups.has(key)) groups.set(key, { g, material, depth, shadow, items: [] })
-    groups.get(key).items.push([part.matrix.clone(), color])
+    if (!groups.has(key)) groups.set(key, { g, material, depth, shadow, items: [], seats: seat ? [] : null })
+    const group = groups.get(key)
+    group.items.push([part.matrix.clone(), color])
+    if (seat) group.seats.push(...seat)
   }
   function finish() {
     const rgb = new T.Color()
-    for (const { g, material, items, depth, shadow } of groups.values()) {
-      const mesh = new T.InstancedMesh(g, material, items.length)
+    for (const { g, material, items, depth, shadow, seats } of groups.values()) {
+      // Each spectator section needs its own instance attributes, but
+      // sleeves, mittens and the rest of each fan still share one draw.
+      const mesh = new T.InstancedMesh(seats ? g.clone() : g, material, items.length)
+      if (seats) mesh.geometry.setAttribute('fanSeat', new T.InstancedBufferAttribute(new Float32Array(seats), 4))
       items.forEach(([matrix, color], i) => {
         mesh.setMatrixAt(i, matrix)
         if (color != null) mesh.setColorAt(i, rgb.set(color))
@@ -361,7 +368,7 @@ function batch(root) {
 
 function trees(add, low) {
   const random = rng(414)
-  const { fir, leaves, depth, wood, trunk, distantTrunk, time } = forestKit(low, {})
+  const { fir, leaves, depth, wood, trunk, distantTrunk, time } = forestKit(low, {}, undefined, POND_WIND)
   const near = fir(false, low),
     far = fir(true, true)
   for (let i = 0; i < (low ? 360 : 710); i++) {
@@ -424,15 +431,31 @@ function crowd(add, box, low) {
   const sphere = new T.SphereGeometry(1, low ? 7 : 12, low ? 5 : 8)
   const cloth = new T.MeshStandardNodeMaterial({ roughness: 0.72, metalness: 0 })
   const cheer = uniform(new T.Vector2())
-  // Spectators jump in a travelling wave as the skier passes.
+  const gate = uniform(new T.Vector4())
+  // The seat coordinate stays the same across every part of a fan.
+  // Rotate each sleeve and its mitten around their shared shoulder.
   cloth.positionNode = Fn(() => {
-    const origin = referenceAttribute('instanceMatrix', 'mat4').mul(vec4(0, 0, 0, 1))
-    const wave = float(1).sub(tslSmoothstep(0, 18, tslAbs(origin.z.add(cheer.y))))
-    const phase = cheer.x.mul(8.4).add(floor(tslAbs(origin.x)).mul(3.7)).add(origin.z.mul(0.32))
+    const seat = attribute('fanSeat', 'vec4')
+    const wave = float(1).sub(tslSmoothstep(0, 18, tslAbs(seat.x.sub(cheer.y))))
+    const phase = cheer.x.mul(8.4).add(seat.y.mul(3.7)).sub(seat.x.mul(0.32))
     const rise = wave.mul(0.16).mul(tslMax(0, tslSin(phase)))
-    // Instancing already rotated the sleeves, so lift every part vertically.
-    return positionLocal.add(vec3(0, rise, 0))
+    const p = positionLocal.toVar()
+    If(gate.w.greaterThan(0).and(seat.w.notEqual(0)), () => {
+      const distance = tslAbs(seat.x.sub(gate.x))
+      const delay = floor(distance.mul(0.5)).mul(0.028).add(seat.y.mul(0.016))
+      const age = gate.y.sub(delay)
+      const pulse = tslSmoothstep(0, 0.16, age).mul(float(1).sub(tslSmoothstep(0.34, 0.64, age)))
+      const strength = float(1).sub(tslSmoothstep(gate.z.sub(6), gate.z, distance))
+      const angle = seat.w.mul(gate.w).mul(pulse).mul(strength)
+      const c = tslCos(angle),
+        s = tslSin(angle)
+      const rotate = (v) => vec2(v.x.mul(c).sub(v.y.mul(s)), v.x.mul(s).add(v.y.mul(c)))
+      p.yz.assign(rotate(p.yz.sub(seat.yz)).add(seat.yz))
+      normalLocal.yz.assign(rotate(normalLocal.yz))
+    })
+    return p.add(vec3(0, rise, 0))
   })()
+  cloth.castShadowPositionNode = cloth.positionNode
   function fan(side, dist, y, s) {
     const x = side * (dist + rnd() * 0.21),
       k = 0.79 + 0.29 * rnd()
@@ -440,7 +463,8 @@ function crowd(add, box, low) {
       hat = pick(coats),
       face = pick(faces),
       scarf = pick([white, navy, red])
-    function ball(color, h, z, w, b, d, angle = 0, front = 0) {
+    const seat = [s, y + 1.14 * k, -s, 0]
+    function ball(color, h, z, w, b, d, angle = 0, front = 0, joint = seat) {
       add(
         sphere,
         color,
@@ -456,12 +480,14 @@ function crowd(add, box, low) {
         cloth,
         null,
         !low,
+        joint,
       )
     }
     for (const arm of sides) {
       ball(navy, 0.35, arm * 0.127, 0.134, 0.419, 0.121)
       if (!low) ball(0x182335, 0.113, arm * 0.127, 0.19, 0.111, 0.12, 0, 0.046)
-      const lift = rnd() < 0.34 ? -1.34 : 1.02 + rnd() * 0.44
+      const lift = rnd() < 0.34 ? 1.02 : -1.34 + rnd() * 0.44
+      const shoulder = [s, seat[1], -s - arm * 0.24 * k, arm * (1.43 - lift)]
       ball(
         coat,
         1.14 + 0.345 * sin(lift),
@@ -471,8 +497,9 @@ function crowd(add, box, low) {
         0.122,
         -arm * (PI / 2 - lift),
         0.055,
+        shoulder,
       )
-      ball(scarf, 1.14 + 0.71 * sin(lift), arm * (0.24 + 0.71 * cos(lift)), 0.121, 0.131, 0.122, 0, 0.077)
+      ball(scarf, 1.14 + 0.71 * sin(lift), arm * (0.24 + 0.71 * cos(lift)), 0.121, 0.131, 0.122, 0, 0.077, shoulder)
     }
     ball(coat, 0.97, 0, 0.279, 0.535, 0.33)
     ball(scarf, 1.37, 0, 0.263, 0.11, 0.27)
@@ -504,7 +531,14 @@ function crowd(add, box, low) {
       box(white, side * (W + 5.7), 6.29, mid, 5.77, 0.18, 18.16, 0, 0, -side * 0.11)
     }
   }
-  return cheer
+  return (r, time, reduced) => {
+    cheer.value.set(time, reduced ? 0 : r.s)
+    // Recorded ticks make replay, muted play and skipped draws agree.
+    const result = r.results?.at(-1)
+    const age = result ? (r.tick - result.tick) * DT : -1
+    if (reduced || !result?.hit || age < 0 || age >= 1.1) gate.value.set(0, 0, 0, 0)
+    else gate.value.set(GATES[r.results.length - 1].s, age, result.center ? 25 : 17, result.center ? 1 : 0.82)
+  }
 }
 
 function festival(root, add, box, low) {
@@ -584,7 +618,7 @@ function festival(root, add, box, low) {
       add(pole, yellow, x, y + 6.52, s, 0.185, 0.17, 0.185)
       flags.push({
         s,
-        update: flutter(root, x, y + 5.8, s, 1.96, 1.43, { map: flag, wind: { along: -0.6, cross: 0.96 } }),
+        update: flutter(root, x, y + 5.8, s, 1.96, 1.43, { map: flag, wind: POND_WIND }),
       })
       if (s + 20 <= FINISH) garland(x, s, 20, 4.81, 25, 0.68, 0.77)
     }
@@ -619,7 +653,7 @@ export function createArena(scene, { mobile, tier, reduced, sky }) {
   function update(r, t) {
     if (reduced?.matches) t = 0
     wind.value = t
-    cheer.value.set(t, reduced?.matches ? 0 : r.s)
+    cheer(r, t, reduced?.matches)
     flags(r.s, t)
   }
   function reset() {

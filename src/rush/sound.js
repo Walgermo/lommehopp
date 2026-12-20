@@ -3,10 +3,13 @@ import { shelterAt } from './bridge.js'
 import { grindEnergy } from './workbench.js'
 import { createSkiMix, filter, skiPressure } from '../ski-sound.js'
 import { makeRockImpact } from '../impact-sound.js'
+import { bubbles } from '../water-sound.js'
+import { makeApplause } from '../park/crowd.js'
 import { storage } from '../storage.js'
 import { slideMusicLevel, snowMixer } from '../sluff-sound.js'
 import { rockGlideAt } from './joints.js'
 import { createSlipstream } from './slipstream.js'
+import { raceBoat } from './shore.js'
 
 const { abs, hypot, sin, min, max, random } = Math
 const clamp = (x) => min(1, max(0, x))
@@ -15,6 +18,7 @@ const clamp = (x) => min(1, max(0, x))
 export function createSound() {
   let ctx, master, bus, music, track, noise, wind, ski, rival, slide, drag, startTone, courseNoise
   let muted = storage.getItem('sound') === 'off'
+  let paused = false
   let disposed = false
   let phase,
     round,
@@ -31,7 +35,8 @@ export function createSound() {
   const voices = storage.getItem('voices') !== 'off'
   const samples = {}
   const rivals = new Map()
-  let slipstream, rockImpact
+  let slipstream, rockImpact, foam, wake, applause
+  let lastFlyby = -1
   const loading = new AbortController()
 
   async function load(name) {
@@ -53,7 +58,7 @@ export function createSound() {
   // decoding full tracks into memory. Only approaching snow ducks the ride mix.
   function soundtrack() {
     if (!track) return
-    if (muted || document.hidden || disposed) return track.pause()
+    if (muted || paused || document.hidden || disposed) return track.pause()
     const racing = phase === 'race' || phase === 'countdown'
     const next = racing ? 'fjord-dash' : 'fjorden-at-dusk'
     if (song !== next) {
@@ -107,6 +112,9 @@ export function createSound() {
     courseNoise = ski.bed(noise, 1.24)
     startTone = ski.startTone()
     slide = snowMixer(ctx, bus, noise, ski.snow, () => ski.snowLoop)
+    // Prepare both buffers once while unlocking, outside the finish frame.
+    wake = bubbles(ctx)
+    applause = makeApplause(ctx)(0.92, 21, 0)
     load('field')
     load('contacts')
     load('splash')
@@ -115,7 +123,7 @@ export function createSound() {
   }
 
   function unlock() {
-    if (disposed || muted || document.hidden || !window.AudioContext) return
+    if (disposed || muted || paused || document.hidden || !window.AudioContext) return
     if (!ctx) init()
     if (ctx.state !== 'running') ctx.resume().catch(() => {})
     soundtrack()
@@ -132,7 +140,7 @@ export function createSound() {
 
   function visibility() {
     if (!ctx || disposed) return
-    if (muted || document.hidden) return silence()
+    if (muted || paused || document.hidden) return silence()
     master.gain.setTargetAtTime(0.82, ctx.currentTime, 0.03)
     if (ctx.state !== 'running') ctx.resume().catch(() => {})
     soundtrack()
@@ -142,6 +150,15 @@ export function createSound() {
   function mute(value) {
     muted = value
     storage.setItem('sound', muted ? 'off' : 'on')
+    if (ctx) visibility()
+    else if (!value) unlock()
+  }
+
+  // The local race can stop while the menu is open. Never persist that
+  // temporary silence or let visibility changes bypass the pause.
+  function pause(value) {
+    if (paused === value) return
+    paused = value
     if (ctx) visibility()
     else if (!value) unlock()
   }
@@ -210,6 +227,30 @@ export function createSound() {
     hit(0, 0, level, sample.duration / rate, side, delay, sample, 0, rate)
   }
 
+  function finishContacts(state, listener, course, split) {
+    if (!split && listener.s < course.length - 36) return
+    let winner
+    for (const r of state.riders) {
+      if (r.finish == null || r.dnf) continue
+      if (!winner || r.finish < winner.finish) winner = r
+      const prev = rivals.get(r.id)
+      if (!prev || prev.finish != null || state.time - r.finish / 1000 > 0.5) continue
+      const dx = r.x - listener.x
+      const dist = hypot(dx, r.s - listener.s, r.y - listener.y)
+      if (!split && dist >= 36) continue
+      const force = clamp(r.stats.splash / 200)
+      // In a local duel both players have a camera, however far apart they finish.
+      const level = split ? 0.86 : r === listener ? 1 : 0.45 * (1 - dist / 36)
+      const pan = split ? (r === state.riders[0] ? -0.53 : 0.53) : 0.82 * Math.tanh(dx / 3)
+      splash(pan, (0.71 + 0.45 * force) * level, force)
+    }
+    // The ferry reacts to the first arrival only, even for a photo finish.
+    if (winner && rivals.get(winner.id)?.finish === null && state.time - winner.finish / 1000 <= 0.5) {
+      const side = 0.74 * Math.tanh((raceBoat.x - winner.x) / 52)
+      strike(applause, 0.31 + clamp(winner.stats.splash / 200) * 0.17, side, 0.22)
+    }
+  }
+
   // Use the same contact pressure as solo, interpolated between snapshots.
   function motion(state, me, course) {
     const moving = me.finish == null && !me.dnf
@@ -243,9 +284,16 @@ export function createSound() {
       hit(810, 215, 0.43 * speed, 0.35, -0.3 * cue.side, 0.055, noise)
       chime([659, 988, 1318], 0.09, 0.36 * cue.side)
     }
+    // Reuse Vannsklie's bubble texture. Build a single voice only for a
+    // listener who actually skims. The edge throws spray away from the turn.
+    if (me.skim && moving) {
+      foam ??= ski.bed(wake, -0.5, 'lowpass')
+      const wash = speed * (0.61 + 0.49 * abs(me.lean)) * (1 + 0.11 * sin(3.8 * me.s))
+      foam(wash, 1550 + speed * 2200, 0.58 + 0.57 * speed, -0.5 * me.lean)
+    } else foam?.(0)
     const scrape = moving && grindEnergy(me)
     if (scrape) drag(0.41 * scrape, 930 + 1540 * scrape, 0.95 + 0.5 * scrape, -0.32 * me.lean, 0.014)
-    else if (me.skim) drag(0.61 * speed, 1900 + 1800 * speed, 0.6, -0.32 * me.lean)
+    else if (me.skim) drag((0.61 + 0.7 * abs(me.lean)) * speed, 1900 + 1800 * speed, 0.6, -0.62 * me.lean)
     else drag(me.fall && contact ? 0.95 * speed : 0, 720 + 960 * speed, 0.7 + 0.34 * speed, -0.48 * me.lean)
     if (
       contact &&
@@ -339,6 +387,23 @@ export function createSound() {
           near = amount
           side = pan
         }
+        // A ski overtaking us should sound different from earning a
+        // pass. Sweep down on its side, at most once per passing pack.
+        if (
+          behindAt === state.time &&
+          state.time > lastTime &&
+          state.time - lastTime <= 0.25 &&
+          state.time - lastFlyby > 0.65 &&
+          state.time > 3 &&
+          dist < 6 &&
+          !me.fall && !prev.fall &&
+          r.v > me.v + 1
+        ) {
+          const force = (1 - dist / 6) * clamp((r.v - me.v) / 10)
+          hit(3150, 1140, 0.52 * force, 0.23, pan, 0, noise)
+          hit(920, 260, 0.64 * force, 0.37, pan, 0.035, noise)
+          lastFlyby = state.time
+        }
         if (
           prev?.ahead &&
           ahead === false &&
@@ -404,12 +469,8 @@ export function createSound() {
         for (let j = 0; j < boards; j++)
           strike(ski.wood, 0.08 * speed, me.lean * 0.33, j * period, 0.87 + 0.16 * random())
       }
-      if (r.finish != null) {
-        if (prev.finish == null && dist < 36) {
-          const force = clamp(r.stats.splash / 200)
-          splash(pan, (0.71 + 0.45 * force) * (isMe ? 1 : 0.45 * (1 - dist / 36)), force)
-        }
-      } else if (r.fall && !prev.fall && dist < 12) {
+      if (r.finish != null) continue
+      if (r.fall && !prev.fall && dist < 12) {
         const force = clamp(hypot(r.v, r.vx, r.vy) / 21)
         const level = (0.47 + 0.53 * force) * (isMe ? 1 : 0.46 * (1 - dist / 12))
         if (r.stats.rocks > prev.rocks) {
@@ -465,14 +526,18 @@ export function createSound() {
     rival(0.27 * near, 1250 + 1300 * near, 0.82 + near * 0.33, side)
   }
 
-  function update(state, focusId, course) {
-    if (!ctx || disposed || muted || document.hidden || !state) return
+  function update(state, focusId, course, split = false) {
+    if (!ctx || disposed || muted || paused || document.hidden || !state) return
     const me = state.riders.find((r) => r.id === focusId)
+    // Split view hands off to the other rider on the exact frame of the
+    // splash. Resolve contacts before either focus or podium clears history.
+    if (phase === 'race' && round === state.round && (state.phase === 'race' || state.phase === 'results')) {
+      const listener = focus === focusId ? me : state.riders.find((r) => r.id === focus)
+      if (listener && focusId != null && state.time >= lastTime) finishContacts(state, listener, course, split)
+    }
     if (state.phase !== phase || state.round !== round) {
       if (state.phase === 'race' && phase === 'countdown') strike(startTone, 0.15, 0)
       if (state.phase === 'results' && phase === 'race') {
-        // The final contact may arrive in the same snapshot as the podium.
-        if (me && focusId === focus) motion(state, me, course)
         const won = me?.finish != null && !state.riders.some((r) => r.finish != null && r.finish < me.finish)
         chime(won ? [523, 659, 784, 1047, 1318] : [523, 659, 784], 1.05)
       }
@@ -490,7 +555,7 @@ export function createSound() {
     if (focus !== focusId || state.time < lastTime || !rivals.size) {
       focus = focusId
       slipstream = createSlipstream()
-      lastPass = lastImpact = lastLanding = lastRoll = -1
+      lastFlyby = lastPass = lastImpact = lastLanding = lastRoll = -1
       rivals.clear()
     }
     if (me && phase === 'race') motion(state, me, course)
@@ -515,5 +580,5 @@ export function createSound() {
     }
     ctx?.close().catch(() => {})
   }
-  return { unlock, mute, update, dispose }
+  return { unlock, mute, pause, update, dispose }
 }

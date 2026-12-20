@@ -1,4 +1,5 @@
 import { clamp, HZ } from './physics.js'
+import { skiCurvature } from './ski-motion.js'
 
 const duration = 0.32
 const speedFactor = (v) => clamp((v - 8) / 12)
@@ -17,7 +18,8 @@ export function recordSnowFrame(r, previous, windTime) {
   const snowEdge = loadedEdge(r, held)
   const landing = previous?.air > 0 && r.air === 0
   const snowContact = landing ? 'landing' : snowEdge && snowEdge !== held ? 'carve' : null
-  return { ...r, support: null, windTime, snowEdge, snowContact }
+  const curvature = skiCurvature(r.support?.gaps)
+  return { ...r, support: null, curvature, windTime, snowEdge, snowContact }
 }
 
 function sample(burst, age, firstPerson, left, right, seed) {
