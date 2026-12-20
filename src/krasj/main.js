@@ -142,9 +142,15 @@ function exitReplay() {
 function pauseFilm() {
   if (!film) return
   film.paused = !film.paused
+  if (!film.paused && film.shared) audio.unlock()
   audio.update(frame(), film.paused ? 'paused' : 'replay')
   filmUI()
 }
+// A shared link can start before the browser allows sound. A tap on
+// the replay or resuming playback supplies the required user gesture.
+$('view').addEventListener('click', () => {
+  if (film?.shared && !film.paused) audio.unlock()
+})
 $('timeline').oninput = (event) => {
   if (!film) return
   seek((film.duration * Number(event.target.value)) / 1000)

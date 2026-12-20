@@ -29,7 +29,7 @@ export function assembleProps(scene, { mobile, tier, reduced }, kit) {
   const radius = length(positionView.xy.sub(eye.xy.mul(depth.div(distance))))
   const along = smoothstep(distance.sub(0.53), distance.add(0.17), depth)
   const across = smoothstep(0.53, 1.04, radius.mul(distance.div(high(depth, 0.01))))
-  keepSightline(debris, high(along, across))
+  keepSightline(debris, high(along, across).mul(smoothstep(0.65, 2.7, depth)))
   const pane = new T.MeshPhongNodeMaterial({
     vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false,
     side: T.DoubleSide, shininess: 88, specular: 0xadbcc4,
@@ -105,7 +105,9 @@ export function assembleProps(scene, { mobile, tier, reduced }, kit) {
       const side = abs(origin.x) > 0.12 ? Math.sign(origin.x) : (index + o.id) % 2 ? -1 : 1
       const slow = !!glass || half.y > 2
       const launch = slow ? 3 : 6 + 2 * sin(seed * 1.3)
-      const scatter = side * (slow ? 7.3 : 6.6 + 2.5 * cos(seed))
+      // Split the oversized frame and bell to opposite sides of the
+      // finish. A slow roll straight back fills the chase camera.
+      const scatter = side * (o.kind === 'bell' ? 13.5 : slow ? 7.3 : 6.6 + 2.5 * cos(seed))
       const forward = slow ? 0.22 : 0.49 + 0.17 * sin(seed)
       const spin = (slow ? 0.55 : 1) * (9 + 5 * cos(seed * 2.7))
       return { mesh, start, half, launch, scatter, forward, spin, side }
