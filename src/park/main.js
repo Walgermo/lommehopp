@@ -1,4 +1,4 @@
-import { bindPause } from '../pause-menu.js'
+import { bindPause, quickRetry } from '../pause-menu.js'
 import { language, translatePage, trickLabel, t as tr } from '../i18n.js'
 import '../profile.css'
 import { currentProfile } from '../rewards.js'
@@ -241,6 +241,11 @@ document.querySelector('.closeGuide').onclick = () => $('guide').close()
 for (const b of document.querySelectorAll('.close')) b.onclick = () => b.closest('dialog').close()
 let music = storage.getItem('music') !== 'off'
 bindPause('park', () => muted)
+quickRetry(() => {
+  if (practice) return startPractice(practice.run, practice.index)
+  ready()
+  begin()
+})
 function updateMusic() {
   audio.music(music)
   $('music').setAttribute('aria-pressed', String(music))

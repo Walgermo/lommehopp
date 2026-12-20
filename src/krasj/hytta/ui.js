@@ -139,16 +139,18 @@ const menu = `
     </div>
     <div id="points" hidden>
       <strong id="score"></strong><b id="multiplier"></b>
+      <div id="totals"><span><b id="broken"></b> ${say('knust', 'broken')}</span>
+        <span><b id="liveSecondary"></b> ${say('følgetreff', 'chain hits')}</span></div>
       <div id="series"></div><div class="meter"><i id="chain"></i></div>
     </div>
     <div id="reward" hidden><b></b><strong></strong></div>
   </section>
   <div id="replaying"></div>
-  <div id="paddles">
-    <button data-bit="4" aria-label="${say('Venstre', 'Left')}">${icon('arrow')}</button>
-    <button data-bit="8" aria-label="${say('Høyre', 'Right')}">${icon('arrow')}</button>
-    <button data-bit="2">${icon('arrow')}${say('Lavt', 'Low')}</button>
-    <button data-bit="1">${icon('arrow')}${say('Høyt', 'High')}</button>
+  <div id="paddles" class="ski-pad">
+    <button data-bit="4" class="pad-left" aria-label="${say('Venstre', 'Left')}">${icon('arrow')}</button>
+    <button data-bit="8" class="pad-right" aria-label="${say('Høyre', 'Right')}">${icon('arrow')}</button>
+    <button data-bit="2" class="pad-extra">${icon('arrow')}${say('Lavt', 'Low')}</button>
+    <button data-bit="1" class="pad-extra">${icon('arrow')}${say('Høyt', 'High')}</button>
   </div>`
 
 const callouts = {
@@ -178,19 +180,18 @@ const callouts = {
 }
 
 // Group simultaneous table settings and the first flying fragments into one readable payoff.
-function impact(reward, events) {
-  let hit = events[0],
-    start = hit.tick,
-    points = 0
-  for (const event of events) {
-    if (event.tick - start > HZ * 0.4) {
-      start = event.tick
-      hit = event
-      points = 0
+function impact(reward, events, from, group) {
+  for (let i = from; i < events.length; i++) {
+    const event = events[i]
+    if (!i || event.tick - group.start > HZ * 0.25) {
+      group.start = event.tick
+      group.hit = event
+      group.points = 0
     }
-    points += event.points
-    if (event.points > hit.points) hit = event
+    group.points += event.points
+    if (event.points > group.hit.points) group.hit = event
   }
+  const { hit, points } = group
   const label = hit.sweep ? say('Alle seks fat!', 'All six platters!') : callouts[OBJECTS[hit.id].kind]
   reward.firstElementChild.textContent =
     label ?? (hit.source >= 0 ? say('Kjedereaksjon!', 'Chain reaction!') : say('Krasj!', 'Crash!'))
@@ -252,6 +253,8 @@ export function createUI(actions) {
   const score = $('score'),
     multiplier = $('multiplier'),
     series = $('series'),
+    broken = $('broken'),
+    secondary = $('liveSecondary'),
     chain = $('chain')
   const reward = $('reward'),
     points = $('points'),
@@ -268,6 +271,9 @@ export function createUI(actions) {
   let muted = silent || storage.getItem('sound') === 'off'
   let music = storage.getItem('music') !== 'off'
   let phase, replayFrom, slowMotion, previousRun, previousResult
+  const group = {}
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  let flash
   let lastScore, lastCombo, lastMultiplier, lastCount, lastChain
   let lastSpeed, lastAngle, lastDistance
   let bestScore = Number(storage.getItem(bestKey)) || 0
@@ -557,6 +563,7 @@ export function createUI(actions) {
     if (phase !== 'run' && phase !== 'replay') return
     if (changed || run !== previousRun) {
       delete reward.dataset.cue
+      flash?.cancel()
       previousRun = run
       if (!changed && held.size) releasePointers()
       lastScore = lastCombo = lastMultiplier = lastCount = lastChain = undefined
@@ -570,7 +577,7 @@ export function createUI(actions) {
       releasePointers()
     }
     const count = run.events.length
-    const scoring = count > 0 || (launched && run.tick - run.jumpAt >= HZ * 0.7)
+    const scoring = count > 0 || run.wallAt > 0 || run.landAt > 0 || run.chimneyAt > 0
     if (approach.hidden !== scoring) {
       approach.hidden = scoring
       points.hidden = !scoring
@@ -600,6 +607,18 @@ export function createUI(actions) {
     if (lastScore !== run.score) {
       lastScore = run.score
       score.textContent = number(lastScore)
+      if (!reduced && lastScore && flash?.playState !== 'running') {
+        flash = score.animate(
+          [{ transform: 'scale(1.06)', color: '#ffda56' }, { transform: 'scale(1)', color: 'white' }],
+          { duration: 185, easing: 'ease-out' },
+        )
+      }
+    }
+    if (lastCount !== count) {
+      broken.textContent = number(count)
+      secondary.textContent = number(run.secondary)
+      if (count && !run.chimneyAt) impact(reward, run.events, lastCount ?? 0, group)
+      lastCount = count
     }
     if (lastMultiplier !== run.multiplier) {
       lastMultiplier = run.multiplier
@@ -612,7 +631,7 @@ export function createUI(actions) {
         say('Kjede', 'Combo') +
         ' ' +
         lastCombo +
-        (run.platters ? '  ·  Ribbe ' + run.platters + '/' + TABLE.length : '')
+        (run.platters ? say('  ·  Ribbe ', '  ·  Roasts ') + run.platters + '/' + TABLE.length : '')
     }
     const level = Math.round(run.chain * 100)
     if (lastChain !== level) {
@@ -633,11 +652,7 @@ export function createUI(actions) {
       }
       return
     }
-    if (lastCount !== count) {
-      if (count) impact(reward, run.events)
-      lastCount = count
-    }
-    const visible = count > 0 && run.tick - run.events[count - 1].tick < HZ
+    const visible = count > 0 && run.tick - run.events[count - 1].tick < HZ * 0.55
     if (reward.hidden === visible) reward.hidden = !visible
   }
   update(null, 'loading')

@@ -1,4 +1,5 @@
 @import '../large-display.css';
+@import '../ski-pad.css';
 @import '@fontsource/barlow/latin-600.css';
 @import '@fontsource/barlow/latin-700.css';
 @import '@fontsource/barlow-condensed/latin-800-italic.css';
@@ -495,33 +496,11 @@ body:not([data-phase=replay]) #scrub { display: none; }
     gap: clamp(5px, 1.1vw, 10px);
     pointer-events: none;
   }
-  #paddles button {
-    position: relative;
-    padding: 0;
-    flex: 1;
-    min-width: 44px;
-    max-width: 80px;
-    height: clamp(52px, 11dvh, 72px);
-    overflow: hidden;
-    touch-action: none;
-    pointer-events: auto;
-  }
-  #paddles [data-bit='2'] { margin-left: auto; }
   #paddles [data-bit='8'] svg { transform: rotate(180deg); }
   #paddles [data-bit='1'] svg { transform: rotate(90deg); }
   #paddles [data-bit='2'] svg { transform: rotate(-90deg); }
-  #paddles [data-bit='16'] {
-    background: #ef321c;
-    flex: 1.65;
-    gap: 4px;
-    max-width: 123px;
-    min-width: 76px;
-    font: var(--sport);
-    font-size: 20px;
-    text-transform: uppercase;
-    padding-bottom: 4px;
-  }
-  #paddles button.held { background: white !important; color: var(--ink); }
+  #paddles .pad-action { overflow: hidden; }
+  #paddles.ski-pad .pad-action.hot { color: var(--ink); }
   #bindings, #action, kbd { display: none; }
   #intro p { margin-bottom: 16px; }
   #replaying { top: calc(var(--top) + 56px); right: var(--right); font-size: 18px; padding: 8px 11px; }
@@ -552,7 +531,6 @@ body:not([data-phase=replay]) #scrub { display: none; }
   #brand { gap: 2px; font-size: clamp(16px, 4.5vw, 22px); }
   nav button { min-height: 44px; width: 44px; }
 
-  #paddles [data-bit='16'] svg { display: none; }
   #scrub { font-size: 14px; gap: 4px; }
   #scrub button { min-width: 44px; padding-inline: 6px; }
   .sheet, #helpDialog { padding: 15px; border-radius: 17px; }

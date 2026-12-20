@@ -265,14 +265,12 @@ test('No inputs can change the flight, crash, score or resting pose after takeof
   }
 })
 
-test('The camera cuts on simulation ticks and restores real time without touching the score', () => {
+test('The camera slows on contact and follows the entire chain without touching the score', () => {
   const shot = direction()
   const reduced = direction()
   const film = direction()
   const steadyHighlight = direction()
   const cuts = new Set()
-  const beats = []
-  let slow = false
   const r = play(line(), (state) => {
     direct(shot, state)
     direct(film, state, false, 580)
@@ -280,19 +278,17 @@ test('The camera cuts on simulation ticks and restores real time without touchin
     direct(steadyHighlight, state, true, 580)
     assert.equal(steadyHighlight.kind, 'chase')
     if (state.tick === 580) assert.ok(steadyHighlight.rate < 0.3)
-    assert.equal(reduced.rate, 1)
+    assert.equal(reduced.rate, state.events.length ? 0.5 : 1)
     assert.equal(reduced.kind, 'chase')
     if (state.jumpAt < 0) assert.equal(shot.rate, 1)
     if (state.tick === 580) assert.ok(film.rate < 0.3)
     cuts.add(shot.kind)
-    if (!slow && shot.rate < 0.35) {
-      beats.push(state.tick)
-      slow = true
-    } else if (shot.rate === 1) slow = false
+    if (state.events.length) {
+      assert.equal(shot.impact, state.events[0].tick)
+      assert.ok(shot.rate > 0 && shot.rate <= 0.5)
+    } else assert.equal(shot.rate, 1)
   })
   assert.deepEqual([...cuts], ['chase', 'impact', 'wide', 'finish'])
-  assert.ok(beats.length >= 2)
-  assert.equal(shot.rate, 1)
   assert.deepEqual(r, play(line()))
 })
 
@@ -481,7 +477,7 @@ test('a straight high launch earns a single chimney bonus and a complete rooftop
   for (const input of tape) {
     step(replay, input)
     direct(steady, replay, true)
-    if (replay.chimneyAt) assert.equal(steady.rate, 1)
+    if (replay.chimneyAt) assert.equal(steady.rate, 0.5)
   }
   assert.deepEqual(replay, live)
   assert.equal(steady.kind, 'nordlys')

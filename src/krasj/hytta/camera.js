@@ -1,5 +1,4 @@
 import { ROOF_CUT, ERUPT, APEX, chimneyPosition } from './chimney.js'
-import { expanded } from './profile.js'
 import { MathUtils } from 'three/webgpu'
 import { HZ, LIP, ground } from './physics.js'
 import { BODY_HEIGHT, SKI_LENGTH } from './scale.js'
@@ -38,38 +37,55 @@ function chase(camera, r, focus, portrait, end, replay, reduced) {
   camera.fov = (reduced ? 55 : 46 + 12 * speed + 8 * room - 5 * end) + portrait * 11
 }
 
-// Track from the side at place-setting height. Pull out to see the
-// spreading chain, then settle at floor level beside the fallen toy.
-function track(camera, r, focus, portrait, end, { kind, side, age }) {
-  const wide = kind === 'wide'
-  const impact = kind === 'impact'
-  const u = ease(age, 0, impact ? 0.52 : 1.16)
-  // The toy is faster than the tumbling platters. Cross the line on a
-  // cut, then track backwards so the wreckage stays behind the helmet.
-  if (expanded && wide) {
-    const radius = SKI_LENGTH * (5.5 + 1.8 * u)
-    const arc = 0.79 - 0.55 * u
-    const x = clamp(r.x + side * radius * sin(arc), -9.57, 9.57)
-    camera.position.set(x, min(5.7, r.y + 0.65 + 0.42 * u), -min(47.85, r.s + radius * cos(arc)))
-    focus.set(r.x, r.y + BODY_HEIGHT * 0.68, -r.s + 0.18)
-    camera.fov = 48 + portrait * 16
-    return
-  }
-  const arm = impact ? 2.73 + 1.28 * u : wide ? 5.7 : 3.95 - 1.52 * end
-  const angle = impact ? 1.21 - 0.54 * u : wide ? 0.67 - 0.45 * u : 0.43 + 0.59 * u
-  const radius = SKI_LENGTH * (arm + portrait * 0.52)
-  const x = clamp(r.x + side * radius * sin(angle), -9.57, 9.57)
-  // Spend any lateral distance lost at a wall behind the toy instead.
-  const back = Math.sqrt(max(0, radius ** 2 - (x - r.x) ** 2))
-  const station = max(18.33, r.s - back)
-  const height = impact ? 1.34 + 1.26 * u : wide ? 5.4 : 2.44 - 1.58 * end
-  camera.position.set(x, min(5.78, r.y + SKI_LENGTH * height), -station)
-  const lead = SKI_LENGTH * (1 - end) * (1 - portrait * 0.87) * (wide ? 0.97 : 0.37)
-  focus.set(r.x, r.y + BODY_HEIGHT * (0.54 - 0.29 * skid(r)), -r.s - lead)
-  camera.fov = (impact ? 44 + 5 * u : wide ? 47 : 47 - 7 * end) + portrait * 12
+// A continuous dolly from the bindings out to the spreading chain and back
+// to the toy. Anchor the arc to the first impact so a ricochet can't flip
+// the camera across the skier. Derive inertia from the fixed-step trail,
+// keeping the same composition at any refresh rate and when seeking.
+function track(camera, r, focus, portrait, end, { side, age }) {
+  const arc = ease(age, 0, 0.24)
+  const reveal = ease(age, 0.16, 0.76)
+  const coast = ease(age, 1.05, 2.65)
+  const slide = skid(r)
+  // The trail already contains the next tick during sub-frame playback.
+  // Interpolate both ends of the chord so the lens never steps at 0.105×.
+  const a = r.trail.at(-10)
+  const b = r.trail.at(-9)
+  const mix = clamp(r.tick - a.tick - 8, 0, 1)
+  const speed = ease(hypot(r.v, r.vx), 0, 14)
+  const lateral = clamp((r.x - MathUtils.lerp(a.x, b.x, mix)) * 0.75, -0.55, 0.55)
+  const lag = clamp((MathUtils.lerp(a.y, b.y, mix) - r.y) * 0.25, -0.07, 0.085)
+  // Sweep alongside the skier to see the chain spreading behind them.
+  // Ease back to the rear quarter before reaching the hearth.
+  const crane = reveal * (1 - coast) * (1 - ease(r.s, 42, 47))
+  const angle = (side * (0.86 + 1.29 * crane) - lateral * 0.42) * arc
+  const distance =
+    SKI_LENGTH * (2.99 - 0.57 * arc + 2.95 * crane + 1.04 * coast - 1.05 * end + portrait * 0.28)
+  const x = clamp(r.x + distance * sin(angle), -9.57, 9.57)
+  const back = distance * cos(angle)
+  const height = BODY_HEIGHT * (3 - 0.95 * arc + 4.35 * crane + 0.74 * coast - 1.61 * end)
+  // Start at the exact chase pose, even when a hit happens in the sill.
+  const blend = ease(age, 0, 0.095)
+  if (blend < 1) chase(camera, r, focus, portrait, end, false, false)
+  const eye = camera.position
+  eye.set(
+    MathUtils.lerp(eye.x, x, blend),
+    MathUtils.lerp(eye.y, min(5.78, r.y + height + lag * arc), blend),
+    MathUtils.lerp(eye.z, -max(18.03, r.s - back), blend),
+  )
+  const lead = SKI_LENGTH * (0.22 - 0.55 * crane) * speed * (1 - portrait * 0.72)
+  focus.set(
+    MathUtils.lerp(focus.x, r.x + lateral * 0.055 * speed, blend),
+    MathUtils.lerp(focus.y, r.y + BODY_HEIGHT * (0.81 - 0.24 * arc - 0.31 * slide), blend),
+    MathUtils.lerp(focus.z, -r.s - lead, blend),
+  )
+  const fov = 54 - 11 * arc + 6 * reveal - 7 * end + 12 * portrait
   // Preserve horizontal space for the spinning ski on tall screens.
   const horizontal = Math.tan(MathUtils.degToRad(17)) / camera.aspect
-  camera.fov = max(camera.fov, min(95, MathUtils.radToDeg(2 * Math.atan(horizontal))))
+  camera.fov = MathUtils.lerp(
+    camera.fov,
+    max(fov, min(95, MathUtils.radToDeg(2 * Math.atan(horizontal)))),
+    blend,
+  )
 }
 
 function chimneyShot(camera, r, focus, portrait, reduced) {

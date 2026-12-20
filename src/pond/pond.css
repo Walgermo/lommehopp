@@ -695,3 +695,9 @@ dialog {
   #paceControls:has(#ghostToggle[hidden]) { display:none; }
   #lodge #paceControls { margin: 0; }
 }
+
+@media (pointer: coarse), (max-width: 850px) {
+  #paddles .pad-pair { display: contents; }
+  #paddles.ski-pad :is(button, .pad-extra) { font-size: 23px; }
+  #paddles.ski-pad span { font-size: 13px; }
+}

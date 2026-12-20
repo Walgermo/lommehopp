@@ -1,4 +1,5 @@
 @import '../../large-display.css';
+@import '../../ski-pad.css';
 @import '@fontsource/barlow/latin-600.css';
 @import '@fontsource/barlow/latin-700.css';
 @import '@fontsource/barlow-condensed/latin-800-italic.css';
@@ -384,6 +385,29 @@ dd {
   margin-top: 6px;
   color: #def0ff;
 }
+#score {
+  transform-origin: left center;
+}
+#score::after {
+  content: ' p';
+  font-size: 0.58em;
+}
+#totals {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid #ffffff32;
+  font-size: 14px;
+  color: #cde3fb;
+}
+#totals b {
+  color: white;
+}
+#totals #liveSecondary {
+  color: #85ffdb;
+}
 #points.hot #multiplier {
   background: #d92b10;
   color: white;
@@ -481,29 +505,9 @@ dd {
   }
   #paddles {
     display: flex;
-    --size: clamp(54px, 16vw, 80px);
-    gap: clamp(5px, 1.4vw, 12px);
-  }
-  #paddles button {
-    display: flex;
-    padding: 0;
-    width: var(--size);
-    height: var(--size);
-    border-radius: 24%;
-    flex-direction: column;
-    gap: 1px;
-    font-size: clamp(14px, 4vw, 18px);
-  }
-  #paddles button svg {
-    width: 55%;
-    height: 55%;
-    stroke-width: 3;
   }
   [data-bit='8'] svg {
     transform: rotate(180deg);
-  }
-  [data-bit='2'] {
-    margin-left: auto;
   }
   [data-bit='2'] svg {
     transform: rotate(-90deg);
@@ -760,12 +764,6 @@ body:not([data-phase='ready'], [data-phase='result']) #goals {
   #watchBest {
     min-height: 34px;
   }
-  #paddles {
-    --size: clamp(52px, 16dvh, 65px);
-  }
-  #paddles button {
-    font-size: 14px;
-  }
   .panel {
     padding: 15px;
   }
@@ -792,6 +790,15 @@ body:not([data-phase='ready'], [data-phase='result']) #goals {
   dl {
     margin: 8px 0;
     padding: 7px 0;
+  }
+}
+@media (max-width: 600px), (max-height: 420px) {
+  #totals {
+    gap: 7px;
+    font-size: 12px;
+  }
+  #points #score {
+    font-size: clamp(21px, 6.5vw, 28px);
   }
 }
 @media (max-height: 420px) {

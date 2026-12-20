@@ -11,79 +11,57 @@ const ease = (x) => {
 // Physics never reads this clock. Slow motion only changes how much real
 // time we spend showing a tick, so films and live scores stay identical.
 export function direction() {
-  return { kind: 'chase', side: 1, age: 0, cut: 0, pulse: -HZ, burst: -HZ, rate: 1 }
+  return { kind: 'chase', side: 1, age: 0, cut: 0, impact: 0, burst: 0, rate: 1 }
 }
 
 export function direct(shot, r, reduced = false, highlight = -1) {
   if (r.jumpAt < 0) return
   const { tick } = r
+  // A side line can clip the snowman or glass before entering the room.
+  // A clean flight can clear the table entirely. Never slow on distance.
+  if (!shot.impact && (r.events.length || r.wallAt > 0 || r.landAt > 0 || r.chimneyAt)) {
+    shot.impact = shot.burst = tick
+    shot.side = r.x > 0 ? -1 : 1
+  }
+  const focus = highlight < 0 ? 1 : ease((Math.abs(tick - highlight) / HZ - 0.34) / 0.38)
+  if (shot.impact) {
+    // Ease out of the first macro beat into sustained slow motion. Hold the
+    // rate steady for reduced motion, with no shake, orbit or speed ramps.
+    if (!reduced && tick - shot.burst > 0.65 * HZ) {
+      if (tick === r.wallAt && r.shock >= 0.8) shot.burst = tick
+      for (let i = r.events.length - 1; i >= 0 && r.events[i].tick === tick; i--) {
+        const hit = r.events[i]
+        if (hit.sweep || (hit.source < 0 && hit.charged && OBJECTS[hit.id].points >= 240)) shot.burst = tick
+      }
+    }
+    const burst = ease(((tick - shot.burst) / HZ - 0.038) / 0.14)
+    const settle = r.finishAt ? ease((tick - r.finishAt) / HZ / 0.52) : 0
+    const rate = 0.105 + (0.26 + 0.135 * settle) * burst
+    shot.rate = Math.min(reduced ? 0.5 : rate, 0.22 + 0.78 * focus)
+  } else if (highlight >= 0) shot.rate = 0.28 + 0.72 * focus
   if (r.chimneyAt) {
     const t = (tick - r.chimneyAt) / HZ
     shot.kind = t < ROOF_CUT ? 'firebox' : 'nordlys'
     shot.cut = r.chimneyAt
     shot.age = t
-    const eruption = 0.49 + 0.51 * ease((Math.abs(t - ERUPT) - 0.1) / 0.4)
-    const drift = 1 - 0.41 * ease((t - APEX + 0.48) / 0.46)
-    shot.rate = reduced ? 1 : Math.min(eruption, drift)
-    return
-  }
-  const focus = highlight < 0 ? 1 : (Math.abs(tick - highlight) / HZ - 0.34) / 0.38
-  if (reduced) {
-    // A requested slow replay still plays slowly with a steady rear lens.
-    shot.rate = 0.28 + 0.72 * ease(focus)
-    return
-  }
-  const age = (tick - shot.cut) / HZ
-  function cut(kind) {
-    shot.kind = kind
-    shot.cut = tick
-    shot.side = r.x > 0 ? -1 : 1
-  }
-  if (shot.kind === 'chase' && r.s >= 19) cut('impact')
-  else if (shot.kind === 'impact' && age >= 0.44) cut('wide')
-  else if (shot.kind === 'wide' && age > 0.45 && (r.finishAt || r.wallAt >= shot.cut || r.s > 45))
-    cut('finish')
-  shot.age = (tick - shot.cut) / HZ
-
-  // One breath on entry, then let the chain accelerate. A direct hit on
-  // a big target or a hard bank earns another beat. Don't slow every dish.
-  if (tick === r.jumpAt) shot.pulse = tick + 0.21 * HZ
-  // Allow the overhead shot to catch a high line hitting the light
-  // even though it reaches the chain shortly after the entry beat.
-  if (tick - shot.pulse > HZ * 0.44) {
-    if (tick === r.wallAt && r.shock >= 0.8) shot.pulse = tick
-    for (let i = r.events.length - 1; i >= 0 && r.events[i].tick === tick; i--) {
-      const hit = r.events[i]
-      const target = OBJECTS[hit.id]
-      const landmark =
-        target.kind === 'chandelier' || target.kind === 'television' || target.kind === 'juletre'
-      if (
-        hit.source < 0 &&
-        (landmark || (tick - shot.pulse > HZ * 0.72 && (target.points >= 240 || hit.charged)))
-      )
-        shot.pulse = tick
+    if (!reduced) {
+      const eruption = 0.26 + 0.24 * ease((Math.abs(t - ERUPT) - 0.08) / 0.34)
+      const drift = 0.5 - 0.14 * ease((t - APEX + 0.48) / 0.46)
+      shot.rate = Math.min(shot.rate, eruption, drift)
     }
+    return
   }
-  // At full speed the toy can travel a ski length in one tick.
-  // Hold a short macro beat on the first solid contact or a new chain.
-  const first = r.events.at(-1)
-  if (
-    tick === first?.tick &&
-    tick - shot.burst > 0.7 * HZ &&
-    ((first.combo > 0 && shot.burst < 0) || first.sweep || (first.source < 0 && first.charged))
-  )
-    shot.burst = tick
-  const delta = (tick - shot.pulse) / HZ
-  const ramp = delta < 0 ? -delta / 0.21 : (delta - 0.13) / 0.29
-  const burst = ease(((tick - shot.burst) / HZ - 0.038) / 0.14)
-  shot.rate = Math.min(0.105 + 0.895 * burst, 0.28 + 0.72 * ease(Math.min(ramp, focus)))
+  if (reduced || !shot.impact || r.s < 18.6) return
+  if (!shot.cut) shot.cut = tick
+  shot.age = (tick - shot.cut) / HZ
+  shot.kind = r.finishAt || r.wallAt >= shot.cut || r.s > 45 ? 'finish' : shot.age < 0.44 ? 'impact' : 'wide'
 }
 
 // At 0.105× a physics tick spans almost five 60 Hz frames. Keep the lens,
 // skier and debris on one fractional clock, one tick behind the simulation.
 // Reuse the presentation objects so instanced props keep their run cache.
 export function motionFrames() {
-  const pose = ['x', 's', 'y', 'pitch', 'yaw', 'roll', 'spin', 'lean', 'shock', 'speed']
+  const pose = ['x', 's', 'y', 'pitch', 'yaw', 'roll', 'spin', 'lean', 'shock', 'speed', 'v', 'vx']
   const previous = {},
     image = {},
     shot = {}

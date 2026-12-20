@@ -1,4 +1,4 @@
-import { bindPause } from '../pause-menu.js'
+import { bindPause, quickRetry } from '../pause-menu.js'
 import { t, language } from '../i18n.js'
 import { storage, sessionOnly } from '../storage.js'
 import { rendererPreference } from '../gpu/detect.js'
@@ -35,6 +35,11 @@ if (params.has('renderer') || params.has('gpu')) $('hytta').search = '?renderer=
 let muted = silent || storage.getItem('sound') === 'off'
 let music = storage.getItem('music') !== 'off'
 bindPause('krasj', () => muted)
+quickRetry(() => {
+  if (phase !== 'run' || party?.active) return
+  pause()
+  start()
+})
 let run = freshRun(),
   phase = 'loading',
   view,
