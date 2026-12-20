@@ -15,3 +15,11 @@ export function focusDetail(frame, st, centre, resolution, strength) {
   const contrast = centre.rgb.sub(mean.rgb).clamp(-0.11, 0.11)
   return contrast.mul(strength).mul(smoothstep(0.89, 1, mean.a.min(centre.a)))
 }
+
+// A capped buffer is bilinearly enlarged by the compositor. Restore some
+// local contrast on the toy instead of sharpening distant bokeh or mist.
+export function displayDetail(width, height, density, renderWidth) {
+  const physical = width * density
+  if (physical * height * density < 3840 * 2160 || !renderWidth) return 1
+  return 1 + Math.min(0.55, Math.max(0, physical / renderWidth - 1) * 0.8)
+}

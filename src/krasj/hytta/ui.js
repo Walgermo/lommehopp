@@ -1,5 +1,6 @@
 import { CHIMNEY_BONUS, ROOF_CUT } from './chimney.js'
 import './ui.css'
+import { nativeRequested } from '../../gpu/view-policy.js'
 import { metal, extreme, portable, touch, profileUrl } from './profile.js'
 import { language } from '../../i18n.js'
 import { storage, sessionOnly } from '../../storage.js'
@@ -64,6 +65,7 @@ const menu = `
     </a>
     <button id="benchmark" aria-label="${testTitle}" title="${testTitle}">${icon('gauge')}<span>${testTitle}</span><strong hidden></strong></button>
     <a id="stress" hidden>${stressLabel}<span>${extreme ? say('På', 'On') : say('Av', 'Off')}</span></a>
+    <a id="renderSize" hidden></a>
     <nav>
       ${action('music', 'note', say('Musikk', 'Music'))}
       ${action('audio', 'sound', say('Lyd', 'Sound'))}
@@ -323,6 +325,30 @@ export function createUI(actions) {
   $('repeatBench').onclick = () => {
     report.close()
     actions.benchmark()
+  }
+  function resolution(canvas) {
+    const link = $('renderSize')
+    const tier = canvas.dataset.graphicsTier
+    const full = innerWidth * innerHeight * devicePixelRatio ** 2
+    link.hidden =
+      touch ||
+      innerWidth < 1320 ||
+      !(metal || tier === 'ultra') ||
+      (!nativeRequested && full <= canvas.width * canvas.height * 1.01)
+    if (link.hidden) return
+    const url = new URL(location.href)
+    if (nativeRequested) url.searchParams.delete('opplosning')
+    else url.searchParams.set('opplosning', 'native')
+    link.href = url.href
+    link.title = nativeRequested
+      ? say('Velg automatisk oppløsning for bedre flyt', 'Use automatic resolution for smoother play')
+      : say(
+          'Bruk skjermens oppløsning opptil 6K. Kan gi lavere bildefrekvens.',
+          'Use display resolution up to 6K. This may lower frame rate.',
+        )
+    const choice = nativeRequested ? say('Maks', 'Native') : 'Auto'
+    link.textContent = choice + ' · ' + canvas.width + ' × ' + canvas.height
+    link.setAttribute('aria-label', link.textContent + '. ' + link.title)
   }
   function benchmarkBest(best) {
     const value = $('benchmark').querySelector('strong')
@@ -617,6 +643,7 @@ export function createUI(actions) {
   update(null, 'loading')
   return {
     update,
+    resolution,
     benchmarkBest,
     benchmarkLabel,
     benchmarkReport,

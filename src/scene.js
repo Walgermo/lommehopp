@@ -18,6 +18,7 @@ import * as T from 'three/webgpu'
 import { createGameRenderer } from './gpu/renderer.js'
 import {
   alpinePixelRatio,
+  nativeRequested,
   defaultQualityName,
   isCompactView,
   rushTierIndex,
@@ -119,7 +120,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   function adapt(seconds) {
     // Use long windows and hysteresis so a shader compile or a single late
     // frame cannot change quality. Preserve the player's selected effects.
-    if (seconds <= 0 || document.hidden) return
+    if (seconds <= 0 || document.hidden || (nativeRequested && !mobile && tier === 2)) return
     if (cooldown > 0) {
       cooldown -= seconds
       return
@@ -239,13 +240,17 @@ export async function makeScene(canvas, jump = false, mountain) {
       skyUniforms.daylight,
     ),
     target = new T.Vector3()
+  let density
   function resize() {
+    if (innerWidth <= 0 || innerHeight <= 0) return
+    density = devicePixelRatio
     camera.aspect = innerWidth / innerHeight
     renderer.setDrawingBufferSize(
       innerWidth,
       innerHeight,
       alpinePixelRatio({
-        dpr: devicePixelRatio,
+        dpr: density,
+        webgpu: renderer.backend.isWebGPUBackend,
         width: innerWidth,
         height: innerHeight,
         tier,
@@ -257,6 +262,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   addEventListener('resize', resize)
   resize()
   const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0, intro = 0, photo = null, launch = null, demo = null) => {
+    if (density !== devicePixelRatio) resize()
     renderer.info.reset()
     setSky(demo?.sky ?? selectedSky)
     camera.clearViewOffset()

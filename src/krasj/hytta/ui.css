@@ -1,3 +1,4 @@
+@import '../../large-display.css';
 @import '@fontsource/barlow/latin-600.css';
 @import '@fontsource/barlow/latin-700.css';
 @import '@fontsource/barlow-condensed/latin-800-italic.css';
@@ -860,10 +861,11 @@ body:not([data-phase='ready'], [data-phase='result']) #metal,
 #metal[hidden] {
   display: none;
 }
-#stress {
+#stress,
+#renderSize {
   font-size: 15px;
 }
-body:not([data-phase='ready']) :is(#benchmark, #stress) {
+body:not([data-phase='ready']) :is(#benchmark, #stress, #renderSize) {
   display: none;
 }
 #benchmark strong,
