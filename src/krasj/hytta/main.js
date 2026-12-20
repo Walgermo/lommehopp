@@ -1,4 +1,4 @@
-import { TV, STATIC_AT, RESUME_AT, signoffPhase } from './signoff.js'
+import { TV, STATIC_AT, RESUME_AT, directTVHit, signoffPhase } from './signoff.js'
 import { ERUPT, APEX } from './chimney.js'
 import { metal, mac, portable, profileUrl } from './profile.js'
 import { benchmarkTape, crashMeter, benchmarkKey, benchmarkBest, finishBenchmark } from './benchmark.js'
@@ -219,7 +219,7 @@ function loop(now) {
     elapsed += dt * HZ
     while (elapsed >= 1 / cameraShot().rate) {
       elapsed -= 1 / cameraShot().rate
-      const intact = !frame().broken[TV.id]
+      const firstHit = frame().events.length
       motion.before(frame(), cameraShot())
       moving = true
       if (film) {
@@ -240,7 +240,7 @@ function loop(now) {
       }
       // Only a live crossing counts. Seeking a highlight and benchmarking
       // must not insert a pause or alter the measured workload.
-      if (intact && frame().broken[TV.id] && moving && !bench) {
+      if (moving && !bench && directTVHit(frame().events, firstHit)) {
         setCut(programme.error ? STATIC_AT : 0)
         elapsed = 0
         break
@@ -300,6 +300,7 @@ function debug() {
         broken: r.events.length,
         secondary: r.secondary,
         platters: r.platters,
+        tvBroken: !!r.broken[TV.id],
         tvPlaying: !programme.paused,
         tvTime: programme.currentTime,
         signoff: signoffPhase(cut),

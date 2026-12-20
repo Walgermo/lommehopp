@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { CHIMNEY_BONUS, FINALE } from '../src/krasj/hytta/chimney.js'
 import { freshRun, ground, HZ, START, LIP, step } from '../src/krasj/hytta/physics.js'
 import { direct, direction, motionFrames } from '../src/krasj/hytta/direction.js'
+import { directTVHit, TV } from '../src/krasj/hytta/signoff.js'
 import { OBJECTS, TABLE, SILL, LINTEL } from '../src/krasj/hytta/layout.js'
 import { SKI_LENGTH, BODY_HEIGHT, SKI_TIP } from '../src/krasj/hytta/scale.js'
 
@@ -132,6 +133,21 @@ test('The television faces the sofas, and a left line can hit the screen directl
     assert.ok(OBJECTS.find((o) => o.kind === kind).x > 0)
   const r = play(line(0, 4, 8))
   assert.ok(r.events.some((e) => e.id === tv.id && e.source < 0))
+})
+
+test('Only the jumper triggers the TV cutaway, even when debris breaks the set in a chain', () => {
+  for (const turn of [0, 8]) {
+    let first = 0
+    const cuts = []
+    const r = play(line(0, 4, turn), (state) => {
+      if (directTVHit(state.events, first)) cuts.push(state.tick)
+      first = state.events.length
+    })
+    const hit = r.events.find((e) => e.id === TV.id)
+    assert.ok(hit.points > 0 && r.broken[TV.id])
+    assert.equal(hit.source === -1, turn === 8)
+    assert.deepEqual(cuts, turn === 8 ? [hit.tick] : [])
+  }
 })
 
 test('Gravity accelerates the skier into automatic takeoff and every angle clears the sill', () => {

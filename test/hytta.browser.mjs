@@ -99,6 +99,12 @@ test('Hytta renders both entries, every room and the hearth without shader error
       assert.equal(await page.evaluate(() => window.__GAME__.state.tick), tick)
       await press('#resume')
       await page.waitForFunction((t) => window.__GAME__.state.tick > t, tick)
+      // Flying debris breaks the TV on the banquet line without stopping play.
+      await page.evaluate(() => __GAME__.setScene('cascade'))
+      await page.waitForFunction(() => __GAME__.state.tvBroken)
+      const debris = await page.evaluate(() => __GAME__.state)
+      assert.equal(debris.signoff, null)
+      assert.ok(debris.rate > 0)
       // Bring the left sofa into frame, then leave the set behind.
       await page.evaluate(() => window.__GAME__.setScene('lounge'))
       await page.waitForFunction(
