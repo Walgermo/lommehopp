@@ -65,7 +65,7 @@ A lost connection reserves your seat for 15 seconds. A normal refresh in the sam
 
 </details>
 
-## Five solo modes
+## Solo modes
 
 | [Fjellside](https://lommehopp.com/duell/6343) | [Hoppbakke](https://lommehopp.com/?hopp) | [Frikjøring](https://lommehopp.com/?fri) | [Triksparken](https://lommehopp.com/triksparken.html) |
 | :--- | :--- | :--- | :--- |
@@ -77,6 +77,14 @@ A lost connection reserves your seat for 15 seconds. A normal refresh in the sam
 [![Carving between two buoys on a spring pond](public/modus/vannsklie.webp)](vannsklie.html)
 
 Take a straight line across the 9.6 m pool or race through five buoy gates. Each gate earns 150 points, or 250 through the middle. Chain gates for up to 3×. A splash keeps your points. Reaching the snow adds 600 points plus a speed bonus. Watch the replay or try again against the daily, weekly and all-time Top 100.
+
+### Crash · Krasj
+
+[![The toy skier smashing through Fjellvik](public/modus/krasj.webp)](krasj.html)
+
+Aim for the lodge in the middle or take the ramp on the right into the café. Keep hitting objects before the chain expires to build a multiplier of up to 4×. A flying prop can take out a whole row. Save a kick for the towers around the bell on the final square.
+
+Use **H** for highlights, **F** to replay the whole run and **R** to try a different line. The leaderboard checks the run by replaying your inputs.
 
 **Your first challenge** · [Can you beat 6.343 seconds without steering?](https://lommehopp.com/duell/6343) That's the time from a dead-centre drop in Granskaret. Move the start a few centimetres and let gravity do the rest.
 
@@ -101,7 +109,8 @@ Open the game in a browser with WebGPU or WebGL 2 and tap the start screen or pr
 | Lower / raise the ski tip | ↑ / ↓ | Hold **Jump** to raise, slide up to lower. In Hoppbakke use **Lower** / **Raise**. |
 | Flip / spin in Triksparken | Hold ↑ ↓ / ← → and release on green | Hold the corresponding buttons together for a combination |
 | Skim across the pond | Hold ↑ on snow, then tap ↓ to lift the tip or ↑ to lower it | Steer with the left thumb and balance with the right |
-| Take a photo in any solo mode | Esc then F, drag and scroll | Pause → **Photo mode**, drag and pinch |
+| Chain hits in Krasj | ← → to steer, ↑ to tuck and ↓ to brake. Space to jump and again for a charged kick in the air | Hold the arrows and tap the jump or kick button |
+| Take a photo on the mountain, at the park or on the pond | Esc then F, drag and scroll | Pause → **Photo mode**, drag and pinch |
 | Pause or skip a replay | Esc | Pause or **Skip** |
 | Return to the start | R | Circular arrow |
 

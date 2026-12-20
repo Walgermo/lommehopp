@@ -66,10 +66,10 @@ try {
     else await p.keyboard.press('Enter')
     const cards = p.locator('#modePicker [data-preview]:not([hidden])')
     await cards.first().waitFor()
-    assert.equal(await cards.count(), rush ? 7 : 6)
+    assert.equal(await cards.count(), rush ? 8 : 7)
     assert.ok(await cards.last().isEnabled())
     assert.equal(await p.locator('#modePicker [data-leaders]').count(), 0)
-    assert.equal(await p.locator('#modePicker .modes :not([hidden]) > small').count(), rush ? 7 : 6)
+    assert.equal(await p.locator('#modePicker .modes :not([hidden]) > small').count(), rush ? 8 : 7)
     await cards.first().focus()
     await p.keyboard.press('ArrowLeft')
     assert.ok(await p.locator('#pickerBuilder').evaluate((card) => card === document.activeElement))
@@ -79,11 +79,12 @@ try {
       assert.ok(await p.locator('#pickerRush').evaluate((card) => card === document.activeElement))
     }
     await p.keyboard.press('ArrowLeft')
+    assert.ok(await p.locator('[data-preview=krasj]:focus').count())
+    await p.keyboard.press('ArrowLeft')
     assert.ok(await p.locator('[data-preview=vannsklie]:focus').count())
-    if (rush) {
-      await p.keyboard.press('ArrowDown')
-      assert.ok(await p.locator('#pickerBuilder:focus').count())
-    }
+    await p.keyboard.press('ArrowDown')
+    const next = !rush ? '#pickerBuilder' : mobile ? '#pickerRush' : '[data-preview=fjellside]'
+    assert.ok(await p.locator(next + ':focus').count())
     if (mode === 0) {
       // Audio can be streaming. Check each actual poster instead of waiting for network idle.
       await p.locator('#modePicker button:not([hidden]) video').evaluateAll((clips) =>
@@ -96,7 +97,7 @@ try {
           }),
         ),
       )
-      assert.equal(assets.size, rush ? 7 : 6)
+      assert.equal(assets.size, rush ? 8 : 7)
       assert.ok([...assets].every((url) => url.endsWith('.webp')))
     } else {
       await p.waitForFunction(() =>
@@ -241,6 +242,7 @@ try {
     )
     assert.ok(await p.isHidden('#parkLink .coming'))
     assert.equal(await p.getAttribute('#parkLink', 'href'), '/triksparken.html')
+    assert.equal(await p.getAttribute('#krasjLink', 'href'), '/krasj.html')
     assert.equal(await p.getAttribute('#pondLink', 'href'), '/vannsklie.html')
     for (const id of ['leaders', 'visual', 'skySwitch', 'audio', 'guide'])
       assert.ok(await p.isVisible('#gameMenu #' + id), id)
@@ -270,6 +272,7 @@ try {
     if (mode === 2) assert.match(query.get('seed'), /^\d{6}$/)
     await p.waitForSelector('#boardCourse')
     await p.waitForSelector('#todayStats')
+    assert.match(await p.textContent('#krasjCount'), /^\d+$/)
     assert.match(await p.textContent('#pondCount'), /^\d+$/)
     assert.ok((await p.innerText('#boardCourse')).startsWith(label))
     assert.equal(await p.isVisible('[data-board=distance]'), mode === 2)
@@ -327,6 +330,7 @@ try {
   }
   assert.equal((await fetch(base + 'fjordrush.html')).status, rush ? 200 : 404)
   assert.equal((await fetch(base + 'api/scores?sport=park')).status, 200)
+  assert.equal((await fetch(base + 'api/scores?sport=krasj')).status, 200)
   {
     // The park and its leaderboard share a standalone page.
     const park = await browser.newPage({ locale: 'nb-NO', viewport: { width: 390, height: 844 } })
@@ -343,6 +347,10 @@ try {
     await park.click('#brand')
     await park.click('[data-preview=vannsklie]')
     await park.waitForURL(base + 'vannsklie.html')
+    await park.waitForSelector('#drop:enabled')
+    await park.click('#brand')
+    await park.click('[data-preview=krasj]')
+    await park.waitForURL(base + 'krasj.html')
     await park.waitForSelector('#drop:enabled')
     await park.click('#brand')
     await park.click('[data-preview=fjellside]')

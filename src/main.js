@@ -112,6 +112,7 @@ let trigger = false,
   lastHit = 0
 let scene
 const modes = all('#sports > a[data-sport]')
+const courseLinks = [$('parkLink'), $('pondLink'), $('krasjLink')]
 if (__RUSH_ENABLED__) {
   const link = $('rushLink')
   link.href = '/fjordrush.html'
@@ -212,7 +213,7 @@ bestUI()
 const silentHandoff = location.hash === '#fortsett-stille' || location.hash === '#modus-stille'
 function setSound() {
   const silent = !sound.enabled && (sessionOnly('sound') || silentHandoff)
-  for (const link of [$('parkLink'), $('pondLink')]) link.href = link.pathname + (silent ? '#fortsett-stille' : '')
+  for (const link of courseLinks) link.href = link.pathname + (silent ? '#fortsett-stille' : '')
   $('audio').dataset.enabled = String(sound.enabled)
   for (const button of [$('audio'), $('modeSound')]) {
     button.querySelector('use').setAttribute('href', sound.enabled ? '#speaker' : '#silent')
@@ -311,15 +312,13 @@ function refreshHabitPin() {
     tur: 'fri',
     park: 'triksparken',
     pond: 'vannsklie',
+    krasj: 'krasj',
   }
   all('.modes [data-preview]').forEach((btn) => {
     btn.classList.toggle('habitSuggest', !!highlight && btn.dataset.preview === previewFor[highlight])
   })
   modes.forEach((a) => a.classList.toggle('habitSuggest', !!highlight && a.dataset.sport === highlight))
-  for (const id of ['parkLink', 'pondLink']) {
-    const a = $(id)
-    if (a) a.classList.toggle('habitSuggest', (id === 'parkLink' ? 'park' : 'pond') === highlight)
-  }
+  for (const link of courseLinks) link.classList.toggle('habitSuggest', link.id === highlight + 'Link')
   if (highlight) {
     pin.hidden = false
     link.hidden = false
@@ -511,7 +510,7 @@ document
   .querySelector('#info ol')
   .insertAdjacentHTML(
     'beforeend',
-    '<li><b>Beste fall.</b> Alle grener deler én toppliste for fall. Du får poeng for støt, fallengde og rotasjon. Høyde og lengde i lufta etter krasjet gir bonus. Lander du på hodet først, får du 1,5 ganger fallpoengene.</li>',
+    '<li><b>Beste fall.</b> Fjellside, Hoppbakke og Frikjøring deler én toppliste for fall. Du får poeng for støt, fallengde og rotasjon. Høyde og lengde i lufta etter krasjet gir bonus. Lander du på hodet først, får du 1,5 ganger fallpoengene.</li>',
   )
 translatePage($('info'))
 translatePage(document.querySelector('.stats'))
@@ -1162,7 +1161,7 @@ async function showToday() {
     const res = await fetch('/api/scores?stats=today', { cache: 'no-store' })
     if (!res.ok) throw Error()
     const { rounds, players, partial } = await res.json()
-    const modes = ['race', 'jump', 'tur', 'park', 'pond']
+    const modes = ['race', 'jump', 'tur', 'park', 'pond', 'krasj']
     const total = modes.reduce((sum, mode) => sum + (rounds[mode] ?? 0), 0)
     $('todaySummary').textContent = tr('Hele spillet i dag · ') + players + (players === 1 ? tr(' spiller') : tr(' spillere')) + ' · ' + total + (total === 1 ? tr(' runde') : tr(' runder'))
     for (const mode of modes) $(mode + 'Count').textContent = rounds[mode] ?? 0

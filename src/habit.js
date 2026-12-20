@@ -20,6 +20,7 @@ const hrefs = {
   fri: '/?fri',
   park: '/triksparken.html',
   pond: '/vannsklie.html',
+  krasj: '/krasj.html',
   rush: '/fjordrush.html',
 }
 

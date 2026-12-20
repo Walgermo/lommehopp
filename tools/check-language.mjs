@@ -27,6 +27,7 @@ try {
     const norwegian = locale === 'nn-NO'
     assert.equal(await p.getAttribute('html', 'lang'), norwegian ? 'nb' : 'en')
     assert.equal(await p.textContent('#modeTitle'), norwegian ? 'Velg modus' : 'Choose a mode')
+    assert.equal(await p.textContent('[data-preview=krasj] strong'), norwegian ? 'Krasj' : 'Crash')
     assert.equal(await p.textContent('[data-preview=vannsklie] strong'), norwegian ? 'Vannsklie' : 'Pond Skimming')
     if (!norwegian) {
       await p.click('#pickerBuilder')
@@ -53,6 +54,8 @@ try {
       assert.equal(await p.textContent('#drop span'), 'Release skier')
       await p.goto(url + '/spillguide.html')
       assert.equal(await p.textContent('h1'), 'How to play Lommehopp')
+      assert.equal(await p.textContent('a[href="/krasj.html"]'), 'Try Crash →')
+      assert.match(await p.textContent('article'), /In Crash, press H for highlights or F to replay the whole run/)
       assert.match(await p.textContent('article'), /player two can join as a guest/)
     }
     await p.close()

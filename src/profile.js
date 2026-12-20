@@ -42,6 +42,7 @@ function render() {
     tur: 'fri',
     park: 'triksparken',
     pond: 'vannsklie',
+    krasj: 'krasj',
   }[mode]
   $('profileHero').style.setProperty('--photo', 'url(/modus/' + preview + '.webp)')
   $('verifyProfile').hidden = !!profile.emailVerified
@@ -57,7 +58,7 @@ function render() {
         ? (value / 1000).toFixed(3).replace('.', decimal) + ' s'
         : (sport === 'jump' ? value / 10 : value).toLocaleString(language) + ' p'
     const icon = document.querySelector(
-      sport === 'park' || sport === 'pond' ? '#' + sport + 'Link svg' : '[data-sport="' + sport + '"] svg',
+      ['park', 'pond', 'krasj'].includes(sport) ? '#' + sport + 'Link svg' : '[data-sport="' + sport + '"] svg',
     )
     row.append(icon.cloneNode(true), tr(name), score)
     records.append(row)

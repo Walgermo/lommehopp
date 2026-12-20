@@ -1,5 +1,6 @@
 import * as park from './src/park/physics.js'
 import * as pond from './src/pond/physics.js'
+import * as krasj from './src/krasj/physics.js'
 
 // Fixed-start courses use a held button mask, one simulation tick at a time.
 // The server derives every public score field from the completed replay.
@@ -29,6 +30,16 @@ export const courses = new Map([
         perfect,
         success,
       }),
+    },
+  ],
+  [
+    'krasj',
+    {
+      title: 'Krasj',
+      physics: krasj,
+      maxTicks: krasj.MAX_TICKS,
+      maxMask: 31,
+      details: ({ score, hits, bestCombo, secondary }) => ({ total: score, hits, bestCombo, secondary }),
     },
   ],
 ])

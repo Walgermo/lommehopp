@@ -111,7 +111,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
       const columns = cards.findIndex((card) => card.offsetTop !== cards[0].offsetTop)
       let index = current < 0 ? (dir > 0 ? 0 : cards.length - 1) : (current + dir + cards.length) % cards.length
       if (current >= 0 && columns > 0 && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
-        // Builder spans the last row when all six games are available.
+        // Builder spans the last row in builds without Fjordrush.
         const rows = Math.ceil(cards.length / columns)
         const row = (Math.floor(current / columns) + dir + rows) % rows
         index = Math.min(row * columns + (current % columns), cards.length - 1)
