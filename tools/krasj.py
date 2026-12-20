@@ -258,6 +258,128 @@ for i in range(4):
 part='bell_hammer'
 disc((0,0,.76),.139,.68,brass)
 ball((0,0,.529),.267,navy,12)
+part='bell_plaque'
+# A loose rosette on the front of the crossbeam flies off as the bell rings.
+box((0,-.153,3.424),(1.28,.074,.219),brass,.026)
+disc((0,-.195,3.424),.312,.088,gold,12,front)
+disc((0,-.244,3.424),.263,.035,navy,12,front)
+for i in range(4):
+    box((0,-.269,3.424),(.043,.019,.454 if i%2==0 else .34),cream,0,rot('Y',pi*i/4))
+for side in (-1,1):
+    disc((side*.528,-.194,3.424),.052,.035,gold,6,front)
+
+# Sawmill stock. Each marked trunk rolls about its own long axis (+X).
+# Wrap the bark and the end grain in the same mesh to keep cut ends in flight.
+axle = rot('Y',pi/2)
+for i,(piece,y,z,span) in enumerate([('front',-.359,.361,1.85),
+                                    ('back',.359,.361,1.74),('top',0,.989,1.78)]):
+    part='log_'+piece
+    vs,cs=[],[]
+    for x in (-span,span):
+        for j in range(12):
+            a=(j+.18*i)*pi/6
+            vs.append((x,y+.352*cos(a),z+.352*sin(a)))
+            cs.append([oak,'8b4721',dark,'b06635','8b4721','c58049'][j%6])
+    mesh(vs,solid(12,2),cs)
+    for side in (-1,1):
+        # One stepped end cap rather than a stack of hidden cylinder faces.
+        lathe((side*span,y,z),[(0,.309,pine),(.006,.245,pine),(.009,.207,oak),
+                               (.012,.17,'ffcf84'),(.024,.075,oak)],10,rot('Y',side*pi/2))
+        disc((side*1.17,y,z),.36,.128,red if i<2 else gold,12,axle)
+    if i==2:
+        # Powder settles on the highest trunk, away from the two paint bands.
+        lathe((0,y,z+.292),[(-1.06,.028,frost),(-.89,.198,snow),(.66,.204,snow),
+                             (1.02,.032,frost)],8,axle,(.48,1,1))
+
+# Insulated dock box, corner guards, hand grips and a white fish stencil.
+part='fish_box'
+box((0,0,.435),(1.91,1.46,.82),blue,.046)
+for z,c in [(.101,navy),(.725,navy),(.85,cyan)]:
+    box((0,0,z),(1.98,1.53,.088),c)
+for side in (-1,1):
+    for x in (-.865,.865):
+        box((x,.749*side,.432),(.112,.075,.842),gold)
+    box((side*.954,0,.658),(.071,.45,.119),ink)
+    # Screen-printed cod with a forked tail and a dark pupil.
+    mark=[(-.448,0),(-.228,-.159),(.035,-.148),(.22,-.028),(.425,-.158),
+          (.377,0),(.425,.158),(.22,.028),(.035,.148),(-.228,.159)]
+    face=tuple(range(len(mark)))
+    mesh([(x,.74*side,.423+z) for x,z in mark],[face if side<0 else face[::-1]],snow)
+    disc((-.258,.745*side,.45),.036,.014,navy,8,front)
+box((0,0,.881),(1.86,1.415,.092),frost,.022)
+
+# Arctic char. A section loft shades from teal backs to ice-white bellies.
+# Face the forked tails uphill so they stay legible above the ice.
+def char(y,heading):
+    def place(x,w,z):
+        return Vector((0,y,1.087)) + heading @ Vector((x,w,z))
+    pts,tints=[],[]
+    for x,h in [(-.89,.048),(-.595,.161),(-.184,.196),(.172,.151),(.575,.052)]:
+        for j,c in enumerate([steel,blue,navy,blue,steel,frost,snow,frost]):
+            a=j*pi/4
+            pts.append(place(x,h*cos(a),h*sin(a)))
+            tints.append(c)
+    mesh(pts,solid(8,5),tints,True)
+    for s in (-1,1):
+        eye=place(-.64,.14*s,.034)
+        disc(eye,.055,.035,cream,8,heading @ front)
+        disc(eye+heading @ Vector((0,.021*s,0)),.032,.035,ink,8,heading @ front)
+        bar(place(.541,0,0),place(.899,0,s*.16),.136,.087,'ff6438')
+        bar(place(-.42,s*.106,0),place(-.196,s*.165,-.092),.093,.044,amber)
+    bar(place(-.151,0,.151),place(.104,0,.265),.107,.055,'ff6438')
+
+for i,(y,a) in enumerate([(-.434,-.053),(0,pi+.044),(.43,-.078)]):
+    part='fish_catch'+str(i)
+    char(y,rot('Z',a))
+
+# Grand luggage trolley. Looped brass rails, inset carpet and four casters.
+part='cart_frame'
+for s in (-1,1):
+    for y in (-.48,.48):
+        wheel=(s*.65,y,.144)
+        disc(wheel,.144,.099,ink,10,axle)
+        disc(wheel,.079,.113,steel,8,axle)
+    x=.751*s
+    for y in (-.465,.465):
+        bar((x,y,.32),(x,0,1.34),.072,.072,brass)
+    rail=[(x,0,.32),(x,0,1.631),(.703*s,0,1.826),(.563*s,0,1.971),
+          (.34*s,0,2.043),(0,0,2.043)]
+    for a,b in zip(rail,rail[1:]):
+        bar(a,b,.084,.084,gold)
+    disc((x,0,.541),.075,.21,brass)
+box((0,0,.326),(1.7,1.45,.159),brass,.046)
+box((0,0,.403),(1.603,1.362,.061),berry,.02)
+ball((0,0,2.138),.107,gold,8)
+
+for i,(z,w,d,h,c,a) in enumerate([(.43,1.287,1.14,.349,red,0),
+                                    (.78,1.081,1.062,.381,fir,-.088),
+                                    (1.16,.859,.752,.33,amber,.146)]):
+    part='cart_case'+str(i)
+    r=rot('Z',a)
+    def patch(x,y,u,size,tint,bevel=0):
+        box(Vector((0,0,z))+r @ Vector((x,y,u)),size,tint,bevel,r)
+    patch(0,0,h/2,(w,d,h),c,.063)
+    for s in (-1,1):
+        patch(s*w*.324,0,h/2,(.083,d+.012,h+.012),cream)
+        patch(s*.102,-d*.5-.039,h/2,(.043,.095,.065),brass)
+    patch(0,-d*.5-.084,h/2,(.241,.044,.051),dark)
+
+# Knock-out support shared by the café awning and sawmill release.
+# The cream chevrons point at the joint between socket and timber.
+part='support_foot'
+box((0,0,.34),(.68,.68,.68),navy,.062)
+box((0,0,.592),(.7,.7,.095),gold,.018)
+for x in (-.195,.195):
+    disc((x,-.34,.294),.062,.03,steel,6,front)
+part='support_beam'
+box((0,0,2.156),(.414,.403,2.96),red,.021)
+box((0,0,3.623),(.647,.632,.254),dark,.022)
+for z in (1.86,2.245,2.63):
+    for s in (-1,1):
+        bar((0,-.213,z),(.197*s,-.213,z+.137),.081,.034,cream)
+for z in (.746,3.395):
+    box((0,0,z),(.471,.47,.139),brass)
+    disc((0,-.232,z),.044,.024,ink,6,front)
 
 # Storefronts. Pale smoked glass with painted highlights and a crash stripe.
 for sign in (-1,1):

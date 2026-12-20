@@ -6,7 +6,8 @@ const labels = {
   fall: 'Beste fall',
   park: 'Triksparken',
   pond: 'Vannsklie',
-  krasj: 'Krasj',
+  krasj: 'Krasj · Første løype',
+  krasj2: 'Krasj · 1.0 beta',
 }
 const statuses = { pending: 'Til kontroll', live: 'Publisert', hidden: 'Skjult' }
 function item(tag, text) {
@@ -63,14 +64,14 @@ function entry(row, kind) {
     const centers = results.filter((gate) => gate.center).length
     info.append(item('small', [success ? 'I mål' : 'I vannet', hits + ' av 5 porter', centers + ' i midten'].join(' · ')))
   }
-  if (kind === 'krasj') {
+  if (kind === 'krasj' || kind === 'krasj2') {
     const { hits, bestCombo, secondary } = row.details
     info.append(item('small', hits + ' treff · ' + secondary + ' kjedetreff · ' + bestCombo + ' på rad'))
   }
   if (row.reasons.length) info.append(item('p', row.reasons.join(' · ')))
   const actions = document.createElement('div')
   actions.className = 'actions'
-  if (row.replay && !['park', 'pond', 'krasj'].includes(row.sport)) {
+  if (row.replay && !['park', 'pond', 'krasj', 'krasj2'].includes(row.sport)) {
     const a = item('a', 'Se reprise ↗')
     const params = new URLSearchParams({ review: row.id, board: kind })
     if (row.sport === 'jump') params.set('hopp', '')

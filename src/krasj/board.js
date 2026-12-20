@@ -10,11 +10,13 @@ import { bindHabitResults } from '../habit-ui.js'
 import '../email-verify.css'
 import './board.css'
 
-const { leaders, startRun, saveRun } = courseBoard('krasj')
+const { leaders, startRun, saveRun } = courseBoard('krasj2')
+const original = courseBoard('krasj')
 const $ = (id) => document.getElementById(id)
 const points = (score) => score.toLocaleString(language) + ' p'
-const key = (name) => 'krasj-best-' + name.normalize('NFKC').toLowerCase()
-const best = (name) => Number(storage.getItem(key(name))) || 0
+const key = (name, archive = false) =>
+  (archive ? 'krasj-best-' : 'krasj2-best-') + name.normalize('NFKC').toLowerCase()
+const best = (name, archive) => Number(storage.getItem(key(name, archive))) || 0
 const localRecord = (name) => t('Lokal rekord · ') + points(best(name))
 
 function dialog(id, html) {
@@ -48,13 +50,14 @@ export function bindBoard() {
       <button data-period="day">I dag</button>
       <button data-period="week">Denne uka</button>
       <button data-period="all">Alle tider</button>
+      <button data-period="archive">Arkiv</button>
     </div>
     <p id="boardMessage" role="status"></p>
     <ol id="scores"></ol>`)
 
   let name = nickname(storage.getItem('nick')) || currentProfile()?.name || ''
   let active, score = 0, busy = false, request = 0
-  const habits = bindHabitResults({ mode: 'krasj', getScore: () => score, path: '/krasj.html' })
+  const habits = bindHabitResults({ mode: 'krasj', getScore: () => score, path: '/krasj.html', version: '2' })
   function refresh() {
     $('name').hidden = false
     $('name').textContent = name || t('Velg navn')
@@ -160,6 +163,8 @@ export function bindBoard() {
 
   async function open(period = 'day') {
     if (typeof period !== 'string') period = 'day'
+    const archive = period === 'archive'
+    $('boardTitle').textContent = t(archive ? 'Krasj · Første løype' : 'Toppliste')
     const id = ++request
     $('scores').replaceChildren()
     $('boardMessage').textContent = t('Henter resultater …')
@@ -168,9 +173,13 @@ export function bindBoard() {
     if (!board.open) board.showModal()
     board.scrollTop = 0
     try {
-      const entries = await leaders(period)
+      const entries = archive ? await original.leaders('all') : await leaders(period)
       if (request !== id) return
-      $('boardMessage').textContent = entries.length ? '' : t('Ingen resultater ennå. Bli den første!')
+      const empty = archive ? t('Ingen resultater i arkivet.') : t('Ingen resultater ennå. Bli den første!')
+      const archivedBest = archive && best(name, true)
+      $('boardMessage').textContent = archivedBest
+        ? t('Lokal rekord · ') + points(archivedBest)
+        : entries.length ? '' : empty
       for (const entry of entries) {
         const row = document.createElement('li')
         row.value = entry.rank

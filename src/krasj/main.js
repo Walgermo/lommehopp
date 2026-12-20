@@ -2,6 +2,7 @@ import { t, language } from '../i18n.js'
 import { storage, sessionOnly } from '../storage.js'
 import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
 import { photoMode } from '../photo.js'
+import { routeX } from './terrain.js'
 import { HZ } from './physics.js'
 import { freshRun, advance, replay, encodeRun, decodeRun, watchRun } from './run.js'
 import { createHud } from './hud.js'
@@ -72,7 +73,8 @@ function sound() {
   if (phase !== 'loading' || muted) audio.mute(muted)
   audio.setMusic(music)
   const quiet = muted && (silent || sessionOnly('sound'))
-  for (const a of document.querySelectorAll('a[href^="/#modus"]')) a.href = quiet ? '/#modus-stille' : '/#modus'
+  for (const a of document.querySelectorAll('a[href^="/#modus"]'))
+    a.href = quiet ? '/#modus-stille' : '/#modus'
   hud.update(frame(), phase, muted, music)
 }
 function render() {
@@ -139,6 +141,13 @@ function exitReplay() {
   if (!film) return
   const shared = film.shared
   film = null
+  if (run.legacy) {
+    // Leaving the archive releases its entire renderer before the beta starts.
+    hold = true
+    history.replaceState(null, '', location.pathname + location.search)
+    location.reload()
+    return
+  }
   if (shared) {
     run = freshRun()
     inputs = []
@@ -314,12 +323,19 @@ function debug() {
   const scenes = {
     ready: 0,
     early: 8,
-    snowman: 23,
-    lodge: 59,
-    glass: 78,
-    interior: 86,
-    bakery: 181,
-    bell: 350,
+    snowman: 16,
+    fork: 38,
+    creek: 84,
+    bridge: 114,
+    cafe: 76,
+    glass: 94,
+    interior: 99,
+    lodge: 172,
+    market: 181,
+    mill: 244,
+    hotel: 239,
+    pier: 352,
+    bell: 346,
     finish: 360,
   }
   installGameDebug({
@@ -328,19 +344,35 @@ function debug() {
     state: () => ({
       ...snapshotRun(frame()),
       playMode: phase,
+      courseVersion: frame().legacy ? 1 : 2,
+      route: frame().route?.slice(),
       hits: frame().hits,
       combo: frame().combo,
       hold,
       tier: $('view').dataset.graphicsTier,
       weather: view.weather,
     }),
-    scenes: Object.keys(scenes),
+    scenes: run.legacy ? [] : Object.keys(scenes),
     setScene(name) {
-      if (!Object.hasOwn(scenes, name)) throw Error(name)
+      if (run.legacy || !Object.hasOwn(scenes, name)) throw Error(name)
       film = ticket = null
       inputs = []
       run = freshRun()
-      while (run.s < scenes[name] && !run.done) advance(run, 0)
+      // Drive the actual simulation to the selected landmark. These previews
+      // can be replayed locally and have no ticket for the leaderboard.
+      const right = ['cafe', 'glass', 'interior', 'hotel', 'pier'].includes(name)
+      let mask = 0
+      while (run.s < scenes[name] && !run.done) {
+        if (run.tick % 9 === 0) {
+          const s = run.s + run.v * 0.14
+          const target = name === 'lodge' && s > 136 ? -10 : routeX(s, right ? 1 : -1)
+          const dx = target - run.x - 0.11 * run.vx
+          const turn = Math.abs(dx) < 0.52 ? 0 : dx < 0 ? 4 : 8
+          mask = turn | (!right && s > 97 && s < 119 ? 2 : 1)
+          if (mask !== run.lastMask) inputs.push([run.tick, mask])
+        }
+        advance(run, mask)
+      }
       time = run.tick / HZ
       change(name === 'ready' ? 'ready' : run.done ? 'result' : 'run')
       render()
@@ -357,12 +389,12 @@ function debug() {
 async function load() {
   sound()
   try {
-    const { makeView } = await import('./view.js')
-    view = await makeView($('view'))
     const shared = decodeRun(location.hash)
+    const { makeView } = shared?.legacy ? await import('./legacy/view.js') : await import('./view.js')
+    view = await makeView($('view'))
     if (shared) {
-      inputs = shared
-      run = watchRun(shared)
+      inputs = shared.inputs
+      run = watchRun(inputs, shared.legacy)
       play(false, true)
     } else {
       change('ready')

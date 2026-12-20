@@ -13,8 +13,15 @@ export function dailyGoal(day) {
   const offset = Math.floor((Date.parse(day) - cycleStart) / 86400000)
   return modes[((offset % modes.length) + modes.length) % modes.length]
 }
+// Course versions compete separately but count as a single discipline.
+export function disciplineFor(mode) {
+  return mode === 'krasj2' ? 'krasj' : mode
+}
+export function disciplineCount(profile) {
+  return new Set(Object.keys(profile?.best ?? {}).map(disciplineFor)).size
+}
 export function colorsFor(profile) {
-  const modes = Object.keys(profile?.best ?? {}).length
+  const modes = disciplineCount(profile)
   const colors = []
   if (modes >= 1) colors.push(8)
   if (modes >= 3) colors.push(9)

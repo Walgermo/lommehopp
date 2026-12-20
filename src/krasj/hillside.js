@@ -1,100 +1,174 @@
 import * as T from 'three/webgpu'
 import {
-  Fn, vec2, vec3, float, positionLocal, normalViewGeometry, cameraViewMatrix, normalize, fwidth,
-  abs, mix, smoothstep, step, floor, mod, sin, cos, max,
+  Fn, positionView, length, attribute, vec2, vec3, float, positionLocal, normalViewGeometry, cameraViewMatrix,
+  normalize, fwidth, abs, mix, smoothstep, step, floor, mod, sin, cos, max, uniform,
 } from 'three/tsl'
 import { rng } from '../alpine.js'
 import { MODEL_TREE_FAR, MODEL_TREE_NEAR, modelTreeHeight } from '../diorama-scale.js'
-import { forestKit } from '../forest.js'
+import { forestKit, keepSightline } from '../forest.js'
 import { flutter } from '../cloth.js'
 import { fb3, valueNoise } from '../gpu/noise.js'
-import { LENGTH, WIDTH, HOUSES, RAMPS, height } from './layout.js'
+import { ISLANDS } from './islands.js'
+import { RAMPS } from './layout.js'
+import { LENGTH, SEA_LEVEL, height, bounds, creek, routeX } from './terrain.js'
 
 const red = 0xc51e26, blue = 0x102c4f, gold = 0xffae19, snow = 0xe8f4ff, cream = 0xffeed4
-const { smoothstep: ease } = T.MathUtils
 
-// No visual displacement over the simulation, even between the three runs.
-// Outside the playable snow, roll the parked streets up into a wooded valley.
-function terrain(x, s) {
-  const d = Math.max(0, Math.abs(x) - WIDTH)
-  return height(s) + ease(d, 0, 5) * (
-    0.42 + 0.27 * Math.sin(0.45 * x + 0.6 * s) + 0.25 * Math.cos(0.2 * x - 0.45 * s) +
-    d * (0.13 + 0.095 * Math.cos(0.045 * x + 0.055 * s)) +
-    Math.max(0, d - 30) * (0.15 + 0.09 * Math.sin(0.055 * x - 0.036 * s))
-  )
+function edge(side, s) {
+  const limit = bounds(s)
+  return side < 0 ? limit.left : limit.right
 }
 
-function street(scene, low, evening) {
-  const outside = [WIDTH, WIDTH + 1, WIDTH + 2.5, WIDTH + 4, 24, 27, 30, 34, 40, 49, 60, 74, 96, 122, 155]
-  const xs = [...outside.map(x => -x).reverse(), -11, 0, 11, ...outside]
-  const positions = [], indices = []
-  function spacing(s) {
+// Side streets roll into the forest. The vertices under a ski, including
+// the floor of the creek and local foundation pads, follow the simulation.
+function street(scene, low, evening, lamps) {
+  const shoulder = [32, 34, 37, 41, 46, 52, 60, 71, 84, 102, 124, 155, 189]
+  const xs = shoulder.map(x => -x).reverse()
+  for (let i = -30; i <= 30; i += low ? 1 : 0.75) xs.push(i)
+  xs.push(...shoulder)
+  const positions = [], indices = [], tracks = [], pools = [], rows = []
+  function stepSize(s) {
     if (s < -8 || s >= LENGTH + 8) return 4
-    // Subdivide only on the transitions in and out of each shop floor.
-    if (s > LENGTH - 20 || HOUSES.some(h => Math.abs(s - h.s) < 7 || Math.abs(s - h.s - h.d) < 7)) return 0.25
-    return 1
+    return !low && ((s >= 70 && s <= 142) || (s >= 165 && s <= 184) || (s >= 220 && s <= 258)) ? 0.5 : 1
   }
-  for (let s = -108; s <= LENGTH + 180; s += spacing(s)) {
+  for (let s = -100; s <= LENGTH + 22; s += stepSize(s)) {
+    const { left, right } = bounds(s)
+    const a = routeX(s, -1), b = routeX(s, 1)
+    const near = evening ? lamps.filter(l => Math.abs(s - l.s) < 6) : null
+    rows.push(s)
     for (const x of xs) {
       const i = positions.length / 3, j = i - xs.length
-      positions.push(x, terrain(x, s), -s)
+      positions.push(x, height(s, x), -s)
+      tracks.push(x - a, x - b, Math.min(x - left, right - x), creek(s, x))
+      if (evening) {
+        let strength = 0
+        for (const l of near) strength = Math.max(strength, 1 - ((l.x - x) ** 2 + (l.s - s) ** 2) / 32)
+        pools.push(strength ** 2)
+      }
       if (x !== xs[0] && j > 0) indices.push(j - 1, j, i, j - 1, i, i - 1)
     }
   }
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('piste', new T.Float32BufferAttribute(tracks, 4))
+  if (evening) geometry.setAttribute('pools', new T.Float32BufferAttribute(pools, 1))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
 
   const mat = new T.MeshPhongNodeMaterial()
   const p = vec2(positionLocal.x, positionLocal.z.negate())
-  const x = abs(p.x)
+  const track = attribute('piste', 'vec4')
   const px = max(fwidth(p.x), fwidth(p.y))
   const drift = fb3(p.mul(vec2(0.52, 0.24)))
   const crust = valueNoise(p.mul(vec2(8.3, 5.7)))
-  const bank = smoothstep(WIDTH - 1.6, WIDTH + 1.9, x.add(drift.mul(1.35)))
-  // Fade comb ridges before one period becomes smaller than the pixel footprint.
-  const comb = p.x.mul(83).add(crust.mul(0.28))
-  const groom = smoothstep(0.012, 0.042, fwidth(p.x)).oneMinus().mul(bank.oneMinus())
+  const edgeSnow = drift.sub(0.5).mul(1.85)
+  const bank = smoothstep(-1, 2.2, track.z.add(edgeSnow)).oneMinus()
+  const ice = smoothstep(0.11, 0.91, track.w.add(edgeSnow.mul(0.24)))
+  // The compressed corduroy fans into two routes. Use signed lateral
+  // distances so the texture follows both banks around each turn.
+  const u = mix(track.x, track.y, step(abs(track.y), abs(track.x)))
+  const trail = smoothstep(2.5, 4.6, abs(u).add(edgeSnow)).oneMinus()
+  const comb = u.mul(83).add(crust.mul(0.28))
+  const groom = smoothstep(0.012, 0.042, fwidth(u)).oneMinus().mul(trail).mul(ice.oneMinus())
   mat.colorNode = Fn(() => {
-    const tint = mix(vec3(0.86, 0.94, 1), vec3(0.65, 0.78, 0.97), bank).mul(evening ? 1 : 0.8)
+    const shade = max(bank, trail.oneMinus().mul(0.78))
+    const tint = mix(vec3(0.87, 0.95, 1), vec3(0.44, 0.64, 0.89), shade)
     const density = float(0.81).add(crust.mul(0.074)).add(drift.mul(0.18))
     const col = tint.mul(density).mul(groom.mul(cos(comb)).mul(0.063).add(1)).toVar()
     if (!low) {
       const grit = valueNoise(p.mul(62))
       col.mulAssign(grit.sub(0.5).mul(0.17).mul(smoothstep(0.009, 0.042, px).oneMinus()).add(1))
     }
-    const edge = smoothstep(0.065, px.add(0.16), abs(x.sub(WIDTH - 0.52))).oneMinus()
-    const paint = edge.mul(step(0.7, mod(p.y, 4))).mul(step(p.y, LENGTH)).mul(crust.mul(0.28).add(0.38))
-    col.assign(mix(col, vec3(0.035, 0.23, 0.62), paint))
-    // The last three blue chevrons lead to the yellow ones on the deck.
-    for (const ramp of RAMPS) {
-      const dx = abs(p.x.sub(ramp.x))
-      const along = float(ramp.s).sub(p.y).sub(dx.mul(0.52))
-      const band = abs(mod(along, 2).sub(1))
-      const stripe = smoothstep(0.13, px.add(0.27), band).oneMinus()
-        .mul(step(0, along)).mul(step(along, 6)).mul(step(dx, ramp.w * 0.39))
-      col.assign(mix(col, vec3(0.03, 0.29, 0.55), stripe.mul(crust.mul(0.33).add(0.43))))
-    }
+    // A pair of carved tracks and churned powder guide the eye over
+    // the crest. Fade the narrow cuts as they become subpixel.
+    const rut = abs(abs(u.add(sin(p.y.mul(0.43)).mul(0.48))).sub(1.55))
+    const cut = smoothstep(0.045, px.add(0.12), rut).oneMinus().mul(smoothstep(0.06, 0.23, px).oneMinus())
+    col.mulAssign(float(1).sub(cut.mul(0.145)))
+    const fault = p.x.mul(0.49).add(p.y.mul(0.74)).add(drift.mul(2.1)).add(crust.mul(0.06))
+    const fissure = smoothstep(0.004, px.add(0.036), abs(mod(fault, 4).sub(2))).oneMinus()
+      .mul(smoothstep(0.03, 0.22, px).oneMinus())
+    const frost = drift.mul(0.51).add(crust.mul(0.12)).add(fissure.mul(0.27))
+    const blueIce = mix(vec3(0.055, 0.26, 0.48), vec3(0.6, 0.96, 1), frost)
+    col.assign(mix(col, blueIce, ice).mul(evening ? 1 : 0.8))
     const checker = mod(floor(p.x.mul(1.2)).add(floor(p.y.sub(LENGTH).mul(1.2))), 2)
-    const finish = step(abs(p.y.sub(LENGTH)), 1 / 1.2).mul(step(x, WIDTH))
+    const finish = step(abs(p.y.sub(LENGTH)), 1 / 1.2).mul(step(0, track.z))
     return mix(col, mix(vec3(0.015, 0.043, 0.095), vec3(1), checker), finish.mul(0.87))
   })()
-  if (evening) {
-    // Baked pools under the rows of lamps cost no extra point lights.
-    const u = x.sub(WIDTH + 0.86), v = mod(p.y.add(12), 24).sub(12)
-    const pool = float(1).sub(u.mul(u).add(v.mul(v)).mul(0.032)).saturate()
-    mat.emissiveNode = vec3(0.29, 0.125, 0.035).mul(pool.mul(pool)).mul(step(0, p.y)).mul(step(p.y, LENGTH))
-  }
+  if (evening) mat.emissiveNode = vec3(0.29, 0.125, 0.035).mul(attribute('pools', 'float'))
   mat.normalNode = normalize(normalViewGeometry.add(cameraViewMatrix.element(0).xyz.mul(sin(comb).mul(groom).mul(0.19))))
-  mat.shininessNode = bank.oneMinus().mul(24).add(10)
-  mat.specularNode = vec3(bank.oneMinus().mul(0.014).add(0.005))
+  mat.shininessNode = bank.oneMinus().mul(24).add(10).add(ice.mul(51))
+  mat.specularNode = vec3(bank.oneMinus().mul(0.014).add(0.005).add(ice.mul(0.31)))
   const mesh = new T.Mesh(geometry, mat)
   mesh.receiveShadow = true
   scene.add(mesh)
+
+  // Cull rows well into the haze on approach. Preserve room for playback and orbit photos.
+  const stride = (xs.length - 1) * 6
+  return s => {
+    const first = rows.findIndex(row => row >= s - 62)
+    const last = rows.length - 1
+    geometry.setDrawRange(first * stride, (last - first) * stride)
+  }
 }
 
-// A single paint sheet with wood, recessed hardware, and worn chevrons.
+// Low forested headlands frame the distant alpine skyline. Their silhouettes
+// share one mesh tinted to the current sky. Applying exp2 fog this far
+// away would flatten the distant shore into a wall.
+function headlands(scene, evening) {
+  const rand = rng(4579)
+  const positions = [], colors = [], indices = []
+  const haze = scene.fog.color
+  const shade = new T.Color(evening ? 0x08152e : 0x1c4163)
+  const color = new T.Color()
+  for (let layer = 0; layer < 3; layer++) {
+    const start = positions.length / 3
+    const base = 510 - 44 * layer
+    const darkness = 0.14 + 0.15 * layer
+    for (let x = -215; x <= 215; x += 0.53) {
+      const a = x + 137 * layer
+      const s = base + 11 * Math.sin(a * 0.07) + 5 * Math.sin(a * 0.18)
+      const face = 7 * Math.cos(a * 0.038) + 4 * Math.sin(a * 0.057) + 1.1 * Math.sin(0.43 * a)
+      const hill = Math.max(-6, face + 10 - 7.5 * layer + Math.min(16, Math.abs(x) * 0.13))
+      const trees = 0.6 + rand() ** 2 * 3.0
+      const j = positions.length / 3
+      const timber = darkness * (0.9 + 0.28 * rand())
+      for (const [y, strength] of [[0, darkness], [hill, timber], [hill + trees, timber * 0.77]]) {
+        positions.push(x, SEA_LEVEL + y, -s)
+        color.copy(haze).lerp(shade, strength)
+        colors.push(color.r, color.g, color.b)
+      }
+      if (j > start) {
+        for (let i = j; i <= j + 1; i++) indices.push(i - 3, i, i - 2, i, i + 1, i - 2)
+      }
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geometry.setIndex(indices)
+  scene.add(new T.Mesh(geometry, new T.MeshBasicNodeMaterial({ fog: false, vertexColors: true })))
+}
+
+function fjord(scene, evening) {
+  headlands(scene, evening)
+  const t = uniform(0)
+  const mat = new T.MeshPhongNodeMaterial({ shininess: 72, specular: 0x8899aa })
+  const p = positionLocal.xz
+  const ripples = valueNoise(p.mul(vec2(0.62, 7.1)).add(vec2(0, t.mul(0.49))))
+  const swell = sin(p.y.mul(1.21).add(t).add(p.x.mul(0.3))).mul(0.5).add(0.5)
+  const reflections = sin(p.x.mul(0.09).add(swell).add(ripples.mul(0.58))).mul(0.5).add(0.5)
+  const texture = ripples.mul(0.43).add(swell.mul(0.13)).add(reflections.mul(0.44))
+  mat.colorNode = mix(vec3(0.025, 0.145, 0.25), vec3(0.29, 0.57, 0.71), texture)
+  mat.normalNode = normalize(normalViewGeometry.add(cameraViewMatrix.element(2).xyz.mul(texture.sub(0.5).mul(0.27))))
+  mat.emissiveNode = vec3(0.48, 0.67, 0.92).mul(smoothstep(0.72, 0.97, texture)).mul(evening ? 0.11 : 0.35)
+  const mesh = new T.Mesh(new T.PlaneGeometry(420, 226).rotateX(-Math.PI / 2), mat)
+  mesh.position.set(0, SEA_LEVEL, -439)
+  mesh.receiveShadow = true
+  scene.add(mesh)
+  return time => { t.value = time }
+}
+
+// Dusted ice lip with weathered course paint and edge markers.
 // Its extra lower strip is reserved for the exposed sides of the wedges.
 function rampPaint() {
   const c = document.createElement('canvas')
@@ -103,9 +177,9 @@ function rampPaint() {
   const ctx = c.getContext('2d')
   const rand = rng(1937)
   for (let y = 0; y < 640; y += 32) {
-    ctx.fillStyle = ['#af693e', '#bc794d', '#b87542', '#c58754'][Math.floor(rand() * 4)]
+    ctx.fillStyle = ['#e5f5ff','#eef9ff','#ebf6ff','#ebf5ff'][Math.floor(rand() * 4)]
     ctx.fillRect(0, y, 512, 32)
-    ctx.fillStyle = '#522e1d'
+    ctx.fillStyle = '#bed7ec'
     ctx.fillRect(0, y, 512, 2)
     ctx.fillStyle = '#ffd69c'
     ctx.fillRect(0, y + 2, 512, 1)
@@ -127,7 +201,7 @@ function rampPaint() {
     }
   }
   for (let i = 0; i < 6900; i++) {
-    ctx.fillStyle = rand() < 0.5 ? '#4d200f13' : '#ffeed315'
+    ctx.fillStyle = rand() < 0.5 ? '#377eca1a' : '#ffeed315'
     ctx.fillRect(rand() * 512, rand() * 640, 4 + rand() ** 4 * 92, 0.5 + rand() * 1.6)
   }
   for (const x of [23, 489]) {
@@ -158,11 +232,14 @@ function ramps(scene) {
     function point(i, side, floor = false) {
       const t = i / 24
       const along = s + t * d
-      return [x + side * w / 2, height(along) + (floor ? -0.04 : 0.004 + h * t * t), -along]
+      return [x + side * w / 2, height(along, x + side * w / 2) + (floor ? -0.08 : 0.012 + h * t * t), -along]
     }
     for (let i = 0; i < 24; i++) {
       const j = i + 1
-      quad(point(i, -1), point(i, 1), point(j, 1), point(j, -1), 0.2 + i / 30, 0.2 + j / 30)
+      for (let k = 0; k < 10; k++) {
+        const a = k / 5 - 1, b = (k + 1) / 5 - 1
+        quad(point(i, a), point(i, b), point(j, b), point(j, a), 0.2 + i / 30, 0.2 + j / 30, k / 10, (k + 1) / 10)
+      }
       for (const side of [-1, 1]) {
         const a = side > 0 ? i : j, b = side > 0 ? j : i
         quad(point(a, side, true), point(b, side, true), point(b, side), point(a, side), 0.01, 0.195, a / 24, b / 24)
@@ -182,9 +259,9 @@ function ramps(scene) {
 
 // Batched kit. Split into short blocks so a camera inside the village
 // doesn't draw the whole forest behind it for every shadow cascade.
-function scenery(scene, low, evening) {
+function scenery(scene, low, evening, lamps) {
   const rand = rng(1731)
-  const { fir, leaves, depth, wood, trunk, distantTrunk, time } = forestKit(low, {})
+  const { clearance, fir, leaves, depth, wood, trunk, distantTrunk, time } = forestKit(low, {})
   const near = fir(false, low)
   const far = fir(true, low)
   const box = new T.BoxGeometry()
@@ -203,11 +280,10 @@ function scenery(scene, low, evening) {
     if (!groups.has(key)) groups.set(key, { geometry: g, material, instances: [], start: block * 76 - 12 })
     groups.get(key).instances.push([part.matrix.clone(), color])
   }
-  function pine(x, s) {
-    const close = Math.abs(x) < 31
+  function pine(x, s, close) {
     const h = modelTreeHeight(rand, close ? MODEL_TREE_NEAR : MODEL_TREE_FAR)
     const w = h * (0.64 + 0.28 * rand())
-    const base = terrain(x, s) - 0.32
+    const base = height(s, x) - 0.32
     add(null, x, base, s, w, h, w, 0, rand() * 6.28, 0, close ? near : far, leaves)
     add(null, x, base, s, h, h, h, 0, 0, 0, close ? trunk : distantTrunk, wood)
   }
@@ -216,7 +292,7 @@ function scenery(scene, low, evening) {
   const palette = [0x9b2a27, 0xcc4023, 0xe79c33, 0x226264, 0x573225]
   const districts = []
   function cabin(x, s, yaw, tower = false) {
-    const base = terrain(x, s)
+    const base = height(s, x)
     const tint = palette[Math.floor(rand() * palette.length)]
     const w = tower ? 6 : 5.2 + rand() * 3, h = tower ? 9 : 3.9 + rand() * 2.3
     const glass = evening ? 0xffbf60 : 0x375370
@@ -267,56 +343,162 @@ function scenery(scene, low, evening) {
       block(blue, w * 0.28, h + w / 4 + 2.42, -1.3, 1, 0.24, 1)
     }
   }
-  for (const side of [-1, 1]) {
-    for (let s = 12; s < LENGTH + 22; s += 18 + rand() * 14) {
-      const offset = 24 + 14 * rand()
-      cabin(side * offset, s, -side * (0.25 + 1.2 * rand()))
-      if (offset < 28 && !low) cabin(side * (offset + 12), s - 8, -side * 0.47)
+  // Leave room for the market stalls, mill, cable platform and bridge.
+  // No streets run through the upper shoulder or out onto the fjord.
+  const setback = s => (s >= 107 && s <= 124) || (s >= 151 && s <= 261) ? 6 : 0
+  const village = [
+    [-1, 61, 17], [1, 89, 12], [1, 105, 25], [1, 132, 16], [-1, 142, 18],
+    [-1, 163, 21], [-1, 177, 13], [1, 160, 12], [1, 178, 19, true],
+    [1, 197, 14], [-1, 209, 22], [1, 227, 20], [-1, 233, 15],
+    [-1, 263, 19], [1, 265, 12], [1, 302, 13], [-1, 318, 18],
+    [-1, 334, 10], [-1, 350, 22],
+  ]
+  for (const [side, s, set, tower] of village) {
+    cabin(edge(side, s) + side * set, s, -side * (0.14 + 1.12 * rand()), tower)
+    if (!low && !tower && set < 16) cabin(edge(side, s) + side * (set + 15), s - 7, -side * 0.48)
+  }
+  for (let i = 0; i < (low ? 370 : 540); i++) {
+    const side = rand() < 0.5 ? -1 : 1
+    const s = -34 + rand() * (side < 0 ? 390 : 359)
+    const set = 2.7 + setback(s) + 84 * rand() ** 1.58
+    const x = edge(side, s) + side * set
+    if (!districts.some(([a, b]) => Math.abs(a - x) < 6 && Math.abs(b - s) < 6)) pine(x, s, set < 7)
+  }
+
+  // Folded slate boulders with wind-packed snow crowns. A single
+  // geometry with vertex colours keeps the white along every ridge.
+  const tor = new T.IcosahedronGeometry(1, 1)
+  const coords = tor.attributes.position, stone = []
+  for (let i = 0; i < coords.count; i++) {
+    const x = coords.getX(i), y = coords.getY(i), z = coords.getZ(i)
+    const ridge = y + 0.2 * x - 0.12 * z
+    const load = 0.13 * Math.sin(x * 11 - z * 4 + y) + 0.06 * Math.sin(9 * z - y * 2)
+    coords.setXYZ(i, x * (1 + load), Math.min(0.76, y + load - x * 0.15), z * (1 + load))
+    if (ridge > 0.28 + load) stone.push(0.9, 0.964, 1)
+    else stone.push(0.065 + 0.05 * ridge, 0.112 + 0.045 * ridge, 0.18 + 0.1 * ridge)
+  }
+  tor.setAttribute('color', new T.Float32BufferAttribute(stone, 3))
+  tor.computeVertexNormals()
+  const slate = new T.MeshLambertNodeMaterial({ vertexColors: true })
+  // Each rib follows the same tapered footprint as the skier deflection.
+  // Overlap the slabs and keep the young spruces rooted inside the ridge.
+  keepSightline(slate, max(
+    smoothstep(5.8, 7.8, positionView.z.negate()),
+    smoothstep(0.7, 2.8, length(positionView.xy)),
+  ))
+  clearance.value = 6.6
+  const r = rng(501)
+  for (const island of ISLANDS) {
+    const { x, s, w, d } = island
+    for (let j = 0; j < 25; j++) {
+      const u = (j - 12) * 0.08
+      const half = w * (1 - Math.abs(u))
+      const v = s + d * u
+      const cover = 0.28 + half * (0.55 + 0.63 * r())
+      const b = height(v, x)
+      add(null, x, b, v, 0.84 * half, cover, Math.min(1.95, half * 1.47), 0, 0.32 * (r() - 0.5), 0, tor, slate)
+      for (const side of [-1, 1]) {
+        const a = x + side * half * 0.67
+        const h = half * (0.14 + r() * 0.5)
+        add(null, a, height(v, a), v, 0.29 * half, h, Math.min(1.61, half * 0.53), 0, (r() - 0.5) * 0.24, 0, tor, slate)
+      }
+    }
+    const flip = x > 0 ? 1 : -1
+    for (const [offset, t, h] of [[0.1, -0.36, 6.8], [-0.28, -0.12, 8.2], [0.24, 0.1, 10], [0.04, 0.47, 5.8]]) {
+      const a = x + offset * w * flip, v = s + t * d * flip
+      const base = height(v, a) - 0.18
+      add(null, a, base, v, h * 0.72, h, h * 0.72, 0, r() * 6.28, 0, near, leaves)
+      add(null, a, base, v, h, h, h, 0, 0, 0, trunk, wood)
     }
   }
-  for (const x of [-24, -12, 0, 12, 24]) cabin(x, LENGTH + 32 + rand() * 8, -x * 0.025, x === -12)
-
-  for (let i = 0; i < (low ? 455 : 850); i++) {
-    const s = -28 + rand() * (LENGTH + 132)
-    const x = (rand() < 0.5 ? -1 : 1) * (21.5 + 83 * rand() ** 2.1)
-    if (districts.some(([a, b]) => Math.abs(a - x) < 6 && Math.abs(b - s) < 6)) continue
-    pine(x, s)
+  for (const [side, start, length, size] of [
+    [-1, 8, 17, 2.7], [1, 19, 16, 1.3], [-1, 43, 28, 5.4],
+    [1, 56, 14, 2.5], [-1, 84, 21, 3.3], [1, 128, 9, 2],
+    [-1, 272, 27, 4.3], [1, 286, 10, 2.2], [-1, 342, 18, 1.7],
+  ]) {
+    for (let i = 0; i < length; i++) {
+      const s = start + rand() * length
+      const w = size * (0.35 + rand())
+      const x = edge(side, s) + side * (w * 1.3 + rand() ** 2 * 8)
+      add(null, x, height(s, x), s, 0.89 * w, w * (0.53 + 1.05 * rand()), w, 0, 6.28 * rand(), 0, tor, slate)
+    }
   }
 
-  // Short fence sections follow the snow and leave the shop fronts conspicuous.
+  // Snow-covered skerries, clear of the playfield, fringe the bay.
+  for (const [x, s, spread] of [[-24, 379, 14], [5, 406, 9], [41, 384, 11], [-53, 413, 22]]) {
+    for (let i = 0; i < 12; i++) {
+      const w = 0.6 + 2.9 * rand()
+      add(null, x + spread * (rand() - 0.5), SEA_LEVEL - 0.12, s + 6 * rand(), w, w * 0.55, w, 0, rand() * 6, 0, tor, slate)
+    }
+  }
+
+  // Vanishing survey rails give way to broken stone walls and occasional
+  // snow stakes. Span each segment in 3D so the post foot follows the bank.
   const pennants = []
-  for (const side of [-1, 1]) {
-    const x = side * (WIDTH + 0.86)
-    for (let s = -6; s <= LENGTH; s += 3) {
-      const y = terrain(x, s), dy = terrain(x, s + 3) - y
-      const pitch = Math.atan2(dy, 3), span = Math.hypot(dy, 3)
-      add(blue, x, y + 0.52, s, 0.16, 1.36, 0.16)
-      add(snow, x, y + 1.21, s, 0.21, 0.11, 0.21)
-      if (s < LENGTH) {
-        add(s % 18 < 9 ? red : blue, x, y + dy / 2 + 0.58, s + 1.5, 0.11, 0.77, span, pitch)
-        add(snow, x, y + dy / 2 + 0.97, s + 1.5, 0.18, 0.09, span, pitch)
+  function fence(side, start, count, stoneWall = false) {
+    const spacing = stoneWall ? 2.3 : 3.4
+    let lastX, lastY
+    for (let i = 0; i <= count; i++) {
+      const s = start + i * spacing
+      const x = edge(side, s) + side * 1.18
+      const y = height(s, x)
+      if (!stoneWall) {
+        add(0x654632, x, y + 0.5, s, 0.26, 1.42, 0.25)
+        add(snow, x, y + 1.22, s, 0.33, 0.15, 0.32)
       }
-      if (s % 24 === 0) {
-        add(blue, x, y + 2.2, s, 0.12, 4.4, 0.12)
-        add(gold, x, y + 2.88, s, 0.19, 0.15, 0.19)
-        add(blue, x, y + 3.8, s, 0.68, 0.15, 0.68)
-        add(0xffd483, x, y + 4.22, s, 0.48, 0.72, 0.48, 0, 0, 0, box, glow)
-        add(blue, x, y + 4.63, s, 0.78, 0.16, 0.78)
-        add(snow, x, y + 4.78, s, 0.81, 0.2, 0.81)
+      if (i) {
+        const dx = x - lastX, dy = y - lastY
+        const rx = Math.atan2(dy, Math.hypot(dx, spacing)), ry = Math.atan2(-dx, spacing)
+        const span = Math.hypot(dx, dy, spacing) + 0.07
+        function rail(color, h, w, d) {
+          add(color, x - dx * 0.5, y - dy * 0.5 + h, s - spacing * 0.5, w, d, span, rx, ry)
+        }
+        if (stoneWall) {
+          rail(i % 2 ? 0x576579 : 0x647183, 0.23, 0.82, 0.92)
+          rail(i % 2 ? 0x79879b : 0x6d7988, 0.78, 0.71, 0.34)
+          rail(snow, 1.03, 0.83, 0.18)
+        } else {
+          rail(0x7e5335, 0.34, 0.14, 0.19)
+          rail(0x97633f, 0.9, 0.14, 0.28)
+          rail(snow, 1.07, 0.19, 0.09)
+        }
       }
+      lastX = x
+      lastY = y
     }
-    for (const s of [3, 69, 165, 258, LENGTH - 3]) {
-      const y = terrain(x, s)
-      add(blue, x, y + 2.97, s, 0.09, 6.1, 0.09)
-      add(gold, x, y + 6.02, s, 0.16, 0.16, 0.16)
+  }
+  fence(-1, -5, 4)
+  fence(1, -5, 6)
+  fence(-1, 33, 3)
+  fence(1, 68, 7, true)
+  fence(1, 104, 1)
+  fence(-1, 134, 4)
+  fence(1, 266, 6)
+  fence(-1, 304, 8, true)
+  for (const side of [-1, 1]) {
+    const accents = side < 0 ? [2, 41, 73, 137, 268, 314] : [2, 43, 82, 149, 286, 320]
+    for (const s of accents) {
+      const x = edge(side, s) + side * 1.45
+      const y = height(s, x)
+      const color = side < 0 ? 0x0077ac : red
+      add(blue, x, y + 1.75, s, 0.105, 3.84, 0.105)
+      add(color, x, y + 3.1, s, 0.36, 1, 0.36)
+      add(snow, x, y + 3.63, s, 0.44, 0.14, 0.44)
+      if (s !== 2 && s !== 41 && s !== 82 && s !== 286) continue
       const group = new T.Group()
-      const move = flutter(group, x, y + 5.19, s, 2.28, 1.16, {
-        color: side > 0 ? red : gold,
-        wind: { along: -1, cross: 0 },
-      })
+      const move = flutter(group, x, y + 2.8, s, 1.81, 0.92, { color, wind: { along: -1, cross: 0 } })
       scene.add(group)
       pennants.push({ group, move, s })
     }
+  }
+  for (const { x, s } of lamps) {
+    const y = height(s, x)
+    add(blue, x, y + 2.1, s, 0.13, 4.6, 0.13)
+    add(gold, x, y + 2.88, s, 0.19, 0.15, 0.19)
+    add(blue, x, y + 3.8, s, 0.68, 0.15, 0.68)
+    add(0xffd483, x, y + 4.22, s, 0.48, 0.72, 0.48, 0, 0, 0, box, glow)
+    add(blue, x, y + 4.63, s, 0.78, 0.16, 0.78)
+    add(snow, x, y + 4.78, s, 0.81, 0.2, 0.81)
   }
   const color = new T.Color()
   const sections = []
@@ -333,7 +515,7 @@ function scenery(scene, low, evening) {
   }
   return (t, s) => {
     // At a fog density of at least .012 the far boundary is >99% haze.
-    for (const part of sections) part.batch.visible = part.start < s + 190 && part.start + 76 > s - 52
+    for (const part of sections) part.batch.visible = part.start < s + 178 && part.start + 76 > s - 52
     time.value = t
     for (const flag of pennants) {
       const distance = flag.s - s
@@ -345,8 +527,16 @@ function scenery(scene, low, evening) {
 
 export function hillside(scene, { mobile, tier, evening, reduced }) {
   const low = mobile || tier === 0
-  street(scene, low, evening)
+  const lamps = [[1, 12], [-1, 35], [1, 92], [-1, 146], [1, 266], [-1, 301], [1, 314], [-1, 330]]
+    .map(([side, s]) => ({ x: edge(side, s) + side * 1.35, s }))
+  const ground = street(scene, low, evening, lamps)
+  const water = fjord(scene, evening)
   ramps(scene)
-  const update = scenery(scene, low, evening)
-  return (r, time) => update(reduced.matches ? 0 : time, r.s)
+  const update = scenery(scene, low, evening, lamps)
+  return (r, time) => {
+    const t = reduced.matches ? 0 : time
+    ground(r.s)
+    water(t)
+    update(t, r.s)
+  }
 }

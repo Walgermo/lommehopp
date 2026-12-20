@@ -78,13 +78,13 @@ A lost connection reserves your seat for 15 seconds. A normal refresh in the sam
 
 Take a straight line across the 9.6 m pool or race through five buoy gates. Each gate earns 150 points, or 250 through the middle. Chain gates for up to 3×. A splash keeps your points. Reaching the snow adds 600 points plus a speed bonus. Watch the replay or try again against the daily, weekly and all-time Top 100.
 
-### Crash · Krasj
+### Crash · Krasj v1.0 beta
 
 [![The toy skier smashing through Fjellvik](public/modus/krasj.webp)](krasj.html)
 
-Aim for the lodge in the middle or take the ramp on the right into the café. Keep hitting objects before the chain expires to build a multiplier of up to 4×. A flying prop can take out a whole row. Save a kick for the towers around the bell on the final square.
+Brake on the frozen creek under the timber bridge or launch into Kafé Sol. Cut across the market to the sawmill or Grand Hotel, then ring the bell or send the sled through the fish crates on the pier. Try a glancing hit to steer a barrel into the next target.
 
-Use **H** for highlights, **F** to replay the whole run and **R** to try a different line. The leaderboard checks the run by replaying your inputs.
+Keep hitting objects before the chain expires. To unlock 4×, earn two bonuses in the same chain. Try hitting the café window in midair and crossing to the sawmill. Use **H** for highlights, **F** to replay the whole run and **R** to try a different line. The server replays your inputs to verify your score. Earlier records live in the archive and old replay links still open the original course.
 
 **Your first challenge** · [Can you beat 6.343 seconds without steering?](https://lommehopp.com/duell/6343) That's the time from a dead-centre drop in Granskaret. Move the start a few centimetres and let gravity do the rest.
 

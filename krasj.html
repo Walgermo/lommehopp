@@ -62,13 +62,14 @@
     <main id="intro">
       <div id="headline">
         <h1>Krasj</h1>
+        <span id="edition">BETA 1.0</span>
         <svg id="burst" viewBox="0 0 100 110" aria-hidden="true">
           <path fill="#ffda56" d="M7 78 41 8 54 0 31 52 94 23 62 58 98 68 44 78 28 70z"/>
           <path fill="#ff4527" d="m15 80 28-38-5 20 34-19-18 23 26 3-37 8 30 25-38-17-15 20z"/>
           <path fill="white" d="m12 79 18-18-3 10 25-11-15 15 13 12-20-7-11 11zM70 7l15 3-15 8zM87 87l11-6-2 15z"/>
         </svg>
       </div>
-      <p>Knus vinduer, velt tårn og treff mest mulig på vei gjennom bygda.</p>
+      <p>Ta til venstre under brua eller hopp inn på kafeen til høyre. Knus mest mulig!</p>
       <div id="bindings">
         <span><kbd>← →</kbd> <b>Styr</b></span>
         <span><kbd>↑ ↓</kbd> <b>Fart</b></span>
@@ -83,7 +84,11 @@
         <div id="streak"><span id="series"></span><i><i id="chain"></i></i></div>
       </div>
       <div id="route"><i></i></div>
-      <div id="reward"><strong></strong><b></b></div>
+      <div id="fork" hidden>
+        <span><svg aria-hidden="true"><use href="#arrow"/></svg><b></b></span>
+        <span><b></b><svg aria-hidden="true"><use href="#arrow"/></svg></span>
+      </div>
+      <div id="reward" hidden><strong></strong><b></b><small></small></div>
       <div id="action"><kbd>Space</kbd><span></span><i></i></div>
       <div id="replaying"><svg><use href="#play"/></svg>Reprise</div>
       <div id="paddles">
@@ -106,7 +111,8 @@
         <p>Sving med ← og →. Hold ↑ for mer fart og ↓ for å bremse. Bruk pilene på skjermen hvis du spiller med berøring.</p>
         <p>Treff flere ting før den gule måleren går tom. Da blir hvert treff mer verdt. Ting som flyr videre og velter andre ting gir også poeng.</p>
         <p>Hopp med mellomrom eller Hopp. Trykk igjen i lufta eller mens du ruller for å sparke deg videre når måleren er full.</p>
-        <p>Mer fart gir flere poeng. Bytt spor mellom treff i samme serie for å få bonus. Spark like før et treff for 50 % ekstra på selve treffet.</p>
+        <p>Hold bremsen inne når du treffer noe under brua. Da får du bonus og kan sparke igjen. Bytt side på torget for en ekstra bonus ved neste treff i den nye løypa.</p>
+        <p>Få 13 treff og to bonuser i samme serie for å få firedoble poeng. Hopp gjennom kafévinduet eller følg opp et treff med et kraftspark for å få bonus.</p>
         <button class="primary">Til bakken</button>
       </form>
     </dialog>

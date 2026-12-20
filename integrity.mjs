@@ -5,6 +5,7 @@ import { nickname } from './src/nickname.js'
 import { models } from './src/models.js'
 import { HZ, SECOND } from './src/physics.js'
 import { courses } from './courses.mjs'
+import { disciplineFor } from './src/goals.js'
 
 export class Rejection extends Error {
   constructor(status, message) {
@@ -265,7 +266,7 @@ export function protection(boards, now, adminHash, season = '') {
         model,
         ticks,
         jumpCm: verified.jumpCm,
-        version: sport === 'tur' ? 3 : 1,
+        version: sport === 'tur' ? 3 : (courses.get(sport)?.version ?? 1),
         log: deflateRawSync(JSON.stringify(data.inputs)).toString('base64'),
       }
       if (seed && kind !== 'fall')
@@ -411,7 +412,8 @@ export function protection(boards, now, adminHash, season = '') {
     const rounds = { race: 0, jump: 0, tur: 0 }
     let partial = false
     for await (const key of vault.keys(prefix + 'results/' + day + '/')) {
-      const [mode, tag, id] = key.split(/[\/-]/)
+      const [sport, tag, id] = key.split(/[\/-]/)
+      const mode = disciplineFor(sport)
       if (courses.has(mode)) rounds[mode] ??= 0
       if (!Object.hasOwn(rounds, mode) || !tag || !id) continue
       players.add(tag)

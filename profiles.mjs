@@ -3,7 +3,7 @@ import { emailAuth } from './email-auth.mjs'
 import { Rejection } from './integrity.mjs'
 import { nickname } from './src/nickname.js'
 import { normalizeWardrobe } from './src/wardrobe.js'
-import { dailyGoal, colorsFor } from './src/goals.js'
+import { dailyGoal, colorsFor, disciplineFor } from './src/goals.js'
 
 // Same atomic update contract as the local SQLite vault. Use a random revision
 // so an old write cannot match an account deleted and re-created in between.
@@ -183,7 +183,7 @@ export function award(old, id, issued, day, mode, score, seed) {
   if (!old || old.id !== id || issued < old.created || !(score > 0)) return old
   const best = old.best[mode]
   const improved = !best || (mode === 'race' ? score < best : score > best)
-  const daily = (!old.last || day > old.last) && dailyGoal(day) === mode
+  const daily = (!old.last || day > old.last) && dailyGoal(day) === disciplineFor(mode)
   if (!improved && !daily) return old
   return {
     ...old,

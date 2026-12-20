@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createRun, step, HZ, MAX_TICKS } from '../src/krasj/physics.js'
-import { dailyGoal } from '../src/goals.js'
+import { colorsFor, dailyGoal, disciplineCount } from '../src/goals.js'
 import { adminKey, courseBoard, skier } from './course-board.mjs'
 
-const path = 'scores?sport=krasj'
+const path = 'scores?sport=krasj2'
 const inputs = [[0, 1], [50, 17], [51, 1], [100, 0]]
 function play() {
   const run = createRun()
@@ -28,7 +28,7 @@ test('Krasj joins the daily rotation after the ongoing five-mode cycle', () => {
 })
 
 test('Krasj derives scores, chain and secondary hits from replay and retries only once', async (t) => {
-  const { issue, post, list, get, advance } = await courseBoard(t, 'krasj')
+  const { issue, post, list, get, advance } = await courseBoard(t, 'krasj2')
   const { ticks, details } = play()
   const ticket = await issue()
   advance(Math.ceil(1000 * ticks / HZ))
@@ -47,7 +47,7 @@ test('Krasj derives scores, chain and secondary hits from replay and retries onl
 })
 
 test('Krasj rejects invalid masks, partial runs, late inputs and other scoring categories', async (t) => {
-  const { post, submit, list } = await courseBoard(t, 'krasj')
+  const { post, submit, list } = await courseBoard(t, 'krasj2')
   const run = play()
   for (const bad of [[[0, 32]], [[0, -1]], [[0, 16], [0, 0]], [[run.ticks, 0]]]) {
     assert.equal((await submit({ ...run, inputs: bad })).status, 400)
@@ -55,13 +55,13 @@ test('Krasj rejects invalid masks, partial runs, late inputs and other scoring c
   for (const ticks of [run.ticks - 1, run.ticks + 1]) {
     assert.equal((await submit({ ...run, ticks })).status, 422)
   }
-  assert.equal((await post('ticket?sport=krasj', { ...skier, start: 1 })).status, 400)
+  assert.equal((await post('ticket?sport=krasj2', { ...skier, start: 1 })).status, 400)
   assert.equal((await post(path + '&scoring=fall', skier)).status, 400)
   assert.deepEqual((await list()).scores, [])
 })
 
 test('Krasj preserves moderated replay and grants profile progress only after verified play', async (t) => {
-  const { advance, issue, post, list, proof } = await courseBoard(t, 'krasj')
+  const { advance, issue, post, list, proof } = await courseBoard(t, 'krasj2')
   const { profile } = await (
     await post('profile', { action: 'register', name: skier.name, ...(await proof('pia@example.com')) })
   ).json()
@@ -74,11 +74,47 @@ test('Krasj preserves moderated replay and grants profile progress only after ve
   assert.deepEqual((await (await post('profile', { action: 'read' })).json()).profile.best, {})
   const login = await post('admin', { action: 'login', key: adminKey })
   const cookie = login.headers.get('set-cookie').split(';')[0]
-  const admin = async (action, id) => (await post('admin', { action, id, kind: 'krasj' }, { cookie })).json()
-  assert.ok((await admin('boards')).boards.includes('krasj'))
+  const admin = async (action, id) => (await post('admin', { action, id, kind: 'krasj2' }, { cookie })).json()
+  const { boards } = await admin('boards')
+  assert.ok(boards.includes('krasj2') && boards.includes('krasj'))
   const [row] = (await admin('list')).rows
+  assert.equal(row.version, 2)
   assert.deepEqual((await admin('replay', row.id)).inputs, run.inputs)
   const ticket = await headers()
   advance(Math.ceil(1000 * run.ticks / HZ))
-  assert.equal((await (await post(path, body, ticket)).json()).progress.best.krasj, run.details.total)
+  assert.equal((await (await post(path, body, ticket)).json()).progress.best.krasj2, run.details.total)
+})
+
+test('Original Krasj scores stay separate while goals and player counts span both hills', async (t) => {
+  const { advance, post, issue, list, get, proof } = await courseBoard(t, 'krasj2')
+  advance(7 * 86400000) // 23 December is a Krasj challenge.
+  const { profile } = await (
+    await post('profile', { action: 'register', name: skier.name, ...(await proof('pia@example.com')) })
+  ).json()
+  const headers = { 'X-LH-Profile': profile.id }
+  const oldTicket = (await (await post('ticket?sport=krasj', skier)).json()).ticket
+  const archive = { ...headers, 'X-Run-Ticket': oldTicket }
+  const current = { ...headers, ...(await issue()) }
+  const run = play()
+  const original = { ...skier, ticks: 2238, inputs: [] }
+  advance(30000)
+  assert.equal((await post('scores?sport=krasj', original, current)).status, 403)
+  assert.equal((await post(path, { ...skier, ...run }, archive)).status, 403)
+
+  const beta = await (await post(path, { ...skier, ...run }, current)).json()
+  assert.equal(beta.progress.days, 1)
+  assert.equal(beta.progress.last, '2026-12-23')
+  assert.deepEqual(beta.progress.best, { krasj2: run.details.total })
+  const legacy = await (await post('scores?sport=krasj', original, archive)).json()
+  assert.equal(legacy.ms, 8033)
+  assert.equal(legacy.progress.days, 1)
+  assert.deepEqual(legacy.progress.best, { krasj: 8033, krasj2: run.details.total })
+  assert.equal(disciplineCount(legacy.progress), 1)
+  assert.deepEqual(colorsFor({ best: { park: 120, ...legacy.progress.best } }), [8])
+  assert.deepEqual((await list('all')).scores.map((row) => row.ms), [run.details.total])
+  assert.deepEqual((await get('sport=krasj&period=all')).scores.map((row) => row.ms), [8033])
+  const stats = await get('stats=today')
+  assert.equal(stats.rounds.krasj, 2)
+  assert.equal(stats.rounds.krasj2, undefined)
+  assert.equal(stats.players, 1)
 })

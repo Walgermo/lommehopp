@@ -6,7 +6,7 @@ import { profileRequest as request, initialWardrobe } from './profile-api.js'
 import { storage, sessionOnly } from './storage.js'
 import { player } from './ranking.js'
 import { currentProfile, cacheProfile, forgetProfile } from './rewards.js'
-import { disciplines, dailyGoal, colorsFor } from './goals.js'
+import { disciplines, dailyGoal, colorsFor, disciplineFor, disciplineCount } from './goals.js'
 import { nickname } from './nickname.js'
 import { readWardrobe, saveWardrobe, palette } from './wardrobe.js'
 
@@ -16,7 +16,7 @@ const status = (text) => {
 }
 const playerKey = 'lh-player-v1'
 const dirty = 'lh-outfit-dirty'
-const recordNames = disciplines
+const recordNames = { ...disciplines, krasj2: disciplines.krasj }
 const oslo = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' })
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -48,9 +48,10 @@ function render() {
   $('verifyProfile').hidden = !!profile.emailVerified
   const records = $('profileRecords')
   records.replaceChildren()
-  for (const [sport, name] of Object.entries(recordNames)) {
-    const value = profile.best[sport]
+  for (const [course, name] of Object.entries(recordNames)) {
+    const value = profile.best[course]
     if (!value) continue
+    const sport = disciplineFor(course)
     const row = document.createElement('div')
     const score = document.createElement('b')
     score.textContent =
@@ -60,7 +61,8 @@ function render() {
     const icon = document.querySelector(
       ['park', 'pond', 'krasj'].includes(sport) ? '#' + sport + 'Link svg' : '[data-sport="' + sport + '"] svg',
     )
-    row.append(icon.cloneNode(true), tr(name), score)
+    const label = course === 'krasj' ? tr(name) + ' · Original' : tr(name)
+    row.append(icon.cloneNode(true), label, score)
     records.append(row)
   }
   if (!records.childElementCount) records.textContent = tr('Her vises det beste resultatet ditt i hver gren.')
@@ -68,7 +70,7 @@ function render() {
   colors.replaceChildren()
   const unlocked = colorsFor(profile)
   $('colorCount').textContent = unlocked.length + tr(' av 3 låst opp')
-  const count = Object.keys(profile.best).length
+  const count = disciplineCount(profile)
   for (const [id, label, goal] of [
     [8, tr('Nordlys'), tr('Få ditt første resultat')],
     [9, tr('Midnatt'), Math.min(3, count) + tr(' av 3 grener')],
