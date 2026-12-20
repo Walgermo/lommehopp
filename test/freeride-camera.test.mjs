@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PerspectiveCamera, Vector3 } from 'three/webgpu'
+import { recordSnowFrame } from '../src/edge-spray.js'
 import { frameFreeride, freerideImpact } from '../src/freeride-camera.js'
 
 test('the skier stays in the follow shot over crests, landings and uphill transitions', () => {
@@ -29,12 +30,16 @@ test('the skier stays in the follow shot over crests, landings and uphill transi
   }
 })
 
+function record(steps) {
+  const frames = []
+  for (const step of steps) frames.push(recordSnowFrame(step, frames.at(-1)))
+  return frames
+}
+
 const snow = { v: 23, deep: 0.9, hard: 0, lean: 0, vx: -1, shock: 0, air: 0, load: 1 }
 
 test('a landing kicks the camera briefly, then the powder clears independently of draw cadence', () => {
-  const frames = Array(240).fill(snow)
-  frames[1] = { ...snow, air: 0.1 }
-  frames[2] = { ...snow, shock: 0.9 }
+  const frames = record([snow, { ...snow, air: 0.1 }, { ...snow, shock: 0.9 }, ...Array(237).fill(snow)])
   const idle = { left: 0, right: 0, pitch: 0, roll: 0, age: 0 }
   const out = {}
   assert.deepEqual(freerideImpact(out, frames, 2), idle)
@@ -49,12 +54,12 @@ test('a landing kicks the camera briefly, then the powder clears independently o
 
 test('a loaded carve throws snow on one side and cannot continuously retrigger', () => {
   const turn = { ...snow, lean: 0.84 }
-  const frames = [snow, ...Array(230).fill(turn)]
+  const frames = record([snow, ...Array(230).fill(turn)])
   const hit = freerideImpact({}, frames, 11)
   assert.ok(hit.left > hit.right * 6)
   assert.equal(freerideImpact({}, frames, 226).left, 0)
   for (const extra of [{ hard: 1 }, { load: 0 }, { air: 2 }, { v: 2 }]) {
-    const sample = [snow, ...Array(10).fill({ ...turn, ...extra })]
+    const sample = record([snow, ...Array(10).fill({ ...turn, ...extra })])
     assert.equal(freerideImpact({}, sample, 11).left, 0)
   }
 })

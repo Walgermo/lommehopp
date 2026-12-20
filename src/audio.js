@@ -3,7 +3,7 @@ import { storage } from './storage.js'
 import { scoreBus, duckScore, muteScore } from './music.js'
 export { music, toggleMusic, pauseMusic, setLobby, menuMix } from './music.js'
 import { snowMixer } from './sluff-sound.js'
-import { reaction } from './impact-sound.js'
+import { makeRockImpact, reaction } from './impact-sound.js'
 // Close stereo snow and steel, with short, damped outdoor reflections.
 // Everything lives on the Web Audio clock, including the individual strikes.
 import { forestLift } from './crossing.js'
@@ -11,7 +11,7 @@ import { clamp, obstacles, exposure } from './physics.js'
 
 const { sin, min, abs, max, hypot, random } = Math
 const trees = obstacles.filter((o) => o[2] === 'pine')
-let beds, ski
+let beds, ski, rockImpact
 // Vossestrand field recording, CC0. Loading it never blocks the first jump.
 // Use short contacts as transients and blend a separate continuous glide.
 let field, vocal, mixSlide
@@ -113,6 +113,7 @@ export function unlock(gesture = true) {
     .connect(ctx.destination)
 
   ski = createSkiMix(ctx, bus, comp)
+  rockImpact = makeRockImpact(ski)
   ;({ air, snow, beds, rubber, wood, latch, metal } = ski)
   const { modes, bed } = ski
   bell = modes(0.8, [
@@ -264,7 +265,7 @@ export function rockGlide(force, lean) {
   if (!enabled || !ctx) return
   const pan = lean * 0.35
   strike(snow, 0.24 + force * 0.21, 1.36, pan, 0, 3100, 0.14)
-  strike(rubber, 0.07 + force * 0.09, 1.24, pan, 0.008, 1450, 0.08)
+  strike(rockImpact, 0.11 + force * 0.17, 1.38 - 0.16 * force, pan)
 }
 
 export function land(r, slow = false) {
@@ -313,11 +314,15 @@ export function hit(r, contact) {
     strike(air, 0.72 * e, 1, pan, 0.005, 560, 0.14)
     strike(wood, 0.29 * e, 1.69, pan, 0.034)
   } else if (surface === 'rock') {
-    strike(metal, 0.54 * e, 1.34, pan)
-    strike(air, 0.58 * e, 1, pan, 0, 2910, 0.095)
+    strike(rockImpact, 0.83 * e, 1.16 - 0.28 * force, pan)
+    strike(air, 0.39 * e, 1, pan, 0, 2210, 0.12)
   }
   if (surface !== 'snow') strike(rubber, 0.18 * e, 0.97, pan, 0.009)
-  if (separate) {
+  if (separate && surface === 'rock') {
+    // Keep the binding click underneath the stone crack. The free ski
+    // already gets its own impact when it lands.
+    strike(latch, 0.14 * e, 1.05, -pan, 0.024)
+  } else if (separate) {
     strike(latch, 0.42 * e, 1.34, -pan, 0.024)
     strike(metal, 0.21 * e, 1.45, -pan, 0.072)
   }

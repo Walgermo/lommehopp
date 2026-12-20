@@ -1,5 +1,6 @@
 import { clamp, controls, createRun, step } from './physics.js'
 import { dropFrame } from './drop.js'
+import { recordSnowFrame } from './edge-spray.js'
 
 // Seconds on the title screen → simulation ticks. Slow the two jumps,
 // leaving every snow contact on the same fixed step as a playable run.
@@ -35,7 +36,7 @@ export function createShowcase() {
       const n = frames.length
       const steer = n < 1400 || n >= 1640 ? 0 : n < 1460 || n >= 1580 ? 1 : -1
       step(skier, controls(steer, 0, n === 584))
-      frames.push({ ...skier, support: null })
+      frames.push(recordSnowFrame(skier, frames.at(-1)))
     }
     // Sub-tick motion keeps the slow passes fluid on high-refresh displays.
     const frame = { ...(frames[tick - 1] ?? gate) }

@@ -133,7 +133,7 @@ function scatterFragment(lightDir) {
   })()
 }
 
-export function makeSky(renderer) {
+export function makeSky(renderer, initial) {
   const uniforms = {
     night: uniform(0),
     weather: uniform(new T.Vector3()),
@@ -152,28 +152,49 @@ export function makeSky(renderer) {
     ),
   }
   uniforms.toySky = toySky(renderer, uniforms)
-  const maps = []
-  function setNight(n, i = +n) {
-    const { sun, moon } = records[i]
+  // The LUT is azimuth-relative. Its only variable input is the elevation
+  // of the active light. Clouds and twilight are graded after sampling.
+  const maps = new Map()
+  function setLighting({ night = false, preset = {}, direction, yaw = 0 } = {}) {
+    const { index = +night, cloud = 0, dusk = 0, snow = 0 } = preset
+    const { sun, moon } = records[index]
     uniforms.solar.value.fromArray(sun.dir)
     uniforms.lunar.value.fromArray(moon.dir)
     uniforms.radii.value.set(sun.radius, moon.radius)
-    uniforms.daylight.value.fromArray((n ? moon : sun).dir)
-    uniforms.night.value = +n
-    if (!maps[i]) {
-      const target = new T.RenderTarget(192, 96, { depthBuffer: false })
-      const lightDir = uniform(uniforms.daylight.value.clone())
-      lightDir.value.copy(uniforms.daylight.value)
-      const quad = makeShaderQuad({ fragmentNode: scatterFragment(lightDir) })
-      const old = renderer.getRenderTarget()
-      renderer.setRenderTarget(target)
-      quad.render(renderer)
-      renderer.setRenderTarget(old)
-      quad.dispose()
-      maps[i] = target
+    uniforms.weather.value.set(cloud, dusk, snow)
+    uniforms.night.value = +night
+    const active = night ? uniforms.lunar.value : uniforms.solar.value
+    if (direction) active.copy(direction).normalize()
+    if (yaw) {
+      const up = new T.Vector3(0, 1, 0)
+      uniforms.solar.value.applyAxisAngle(up, yaw)
+      uniforms.lunar.value.applyAxisAngle(up, yaw)
     }
-    uniforms.scatterMap.value = maps[i].texture
+    uniforms.daylight.value.copy(active)
+    let target = maps.get(active.y)
+    if (!target) {
+      target = new T.RenderTarget(192, 96, { depthBuffer: false })
+      const quad = makeShaderQuad({ fragmentNode: scatterFragment(uniform(active.clone())) })
+      const old = renderer.getRenderTarget()
+      try {
+        renderer.setRenderTarget(target)
+        quad.render(renderer)
+        maps.set(active.y, target)
+      } catch (error) {
+        target.dispose()
+        throw error
+      } finally {
+        renderer.setRenderTarget(old)
+        quad.dispose()
+      }
+    }
+    uniforms.scatterMap.value = target.texture
   }
-  setNight(false)
-  return { uniforms, setNight }
+  function dispose() {
+    for (const target of maps.values()) target.dispose()
+    maps.clear()
+    uniforms.toySky.dispose()
+  }
+  setLighting(initial)
+  return { uniforms, setLighting, dispose }
 }

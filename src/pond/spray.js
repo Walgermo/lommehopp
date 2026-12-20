@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import { edgeLoad } from './wake.js'
+import { edgeLoad, pondPoseAt } from './wake.js'
 import {
   Fn,
   If,
@@ -394,19 +394,20 @@ export function createSpray(scene, { mobile, tier, reduced }) {
     for (let tick = mmax(last + 1, r.tick - HZ + 1); tick <= r.tick; tick++) {
       const prev = history[(tick - 1) % history.length]
       const h = history[tick % history.length]
+      const pose = pondPoseAt(r, tick)
       const f = 1 / (r.tick - tick + 1)
-      h.s = prev.s + (r.s - prev.s) * f
-      h.x = prev.x + (r.x - prev.x) * f
-      h.v = prev.v + (r.v - prev.v) * f
-      h.vx = prev.vx + (r.vx - prev.vx) * f
-      h.roll = prev.roll + (r.roll - prev.roll) * f
+      h.s = pose?.s ?? prev.s + (r.s - prev.s) * f
+      h.x = pose?.x ?? prev.x + (r.x - prev.x) * f
+      h.v = pose?.v ?? prev.v + (r.v - prev.v) * f
+      h.vx = pose?.vx ?? prev.vx + (r.vx - prev.vx) * f
+      h.roll = pose?.roll ?? prev.roll + (r.roll - prev.roll) * f
       const yaw = Math.atan2(h.vx, h.v)
       h.c = mcos(yaw)
       h.d = msin(yaw)
       h.wet = !!r.entryAt && tick >= r.entryAt && (!r.exitAt || tick < r.exitAt)
       const entry = h.wet ? 0.6 * Math.exp(-13 * (tick - r.entryAt) * DT) : 0
       const base =
-        (0.37 + 0.035 * h.v + entry + 0.35 * r.danger) *
+        (0.37 + 0.035 * h.v + entry + 0.35 * (pose ?? r).danger) *
         (0.98 + 0.058 * msin(h.s * 1.78) + 0.024 * mcos(h.s * 3.3))
       h.left = base * edgeLoad(h.roll, -1)
       h.right = base * edgeLoad(h.roll, 1)

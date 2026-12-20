@@ -24,6 +24,7 @@ function drawMirror(object, scene, camera, geometry, material, group, lights, cl
 export const planarMirrorStats = {
   attempts: 0,
   renders: 0,
+  resizes: 0,
   skippedWeight: 0,
   skippedThrottle: 0,
   lastRtWidth: 0,
@@ -33,6 +34,7 @@ export const planarMirrorStats = {
 export function resetPlanarMirrorStats() {
   planarMirrorStats.attempts = 0
   planarMirrorStats.renders = 0
+  planarMirrorStats.resizes = 0
   planarMirrorStats.skippedWeight = 0
   planarMirrorStats.skippedThrottle = 0
   planarMirrorStats.lastRtWidth = 0
@@ -58,6 +60,7 @@ export function mirrorsDisabled() {
  * @param {number} [options.clipBias=0.025]
  * @param {boolean} [options.trueMirror=false] Pond uses a true y=0 reflection.
  *   Fjordrush keeps the previous X-flipped camera.
+ * @param {number} [options.sizeStep=0] Quantize a changing target limit in pixels
  * @param {() => number} options.getLimit Max RT edge length in pixels
  * @param {() => number} options.getInterval Min seconds between captures (0 = every call)
  */
@@ -68,26 +71,27 @@ export function makePlanarMirrorPass({
   trueMirror = false,
   getLimit,
   getInterval,
+  sizeStep = 0,
 }) {
   const flip = new T.Vector3(-1, 1, 1)
   // Internal depth + samples=0. No explicit Float DepthTexture (Mac e9fe582 fog-void).
   // Sky is hidden on first capture so depth allocates before skyDomeAtmosphere compiles.
-  const target = new T.RenderTarget(1, 1, {
+  const primary = new T.RenderTarget(1, 1, {
     depthBuffer: true,
     stencilBuffer: false,
     samples: 0,
   })
-  target.texture.name = 'planarMirrorColour'
+  primary.texture.name = 'planarMirrorColour'
   const mirror = new T.PerspectiveCamera()
+  // Share one clipping context across cameras. In r187, changing the
+  // ClippingGroup between halves invalidates every clipped render object.
+  const views = new Map()
+  let lastCapture = -Infinity
   const clip = [new T.Plane(new T.Vector3(0, 1, 0), clipBias)]
   // WebGPURenderer ignores renderer.clippingPlanes. ClippingGroup is the r187 path
   // that keeps the submerged bed and underside out of the planar capture.
   const clipGroup = new T.ClippingGroup()
   clipGroup.clippingPlanes = clip
-  let captured = -Infinity
-  let lastCamera = null
-  let lastW = 0
-  let lastH = 0
   const hidden = []
   const reparented = []
   const cloneList = []
@@ -213,30 +217,49 @@ export function makePlanarMirrorPass({
       planarMirrorStats.skippedWeight++
       return false
     }
-    // Shared water uniforms: split-screen alternates cameras each draw. Reusing a
-    // capture from the other viewport leaves the wrong mirrorMatrix / colour on screen.
-    // Only throttle when the same camera asks again within the interval.
-    const interval = getInterval()
-    if (
-      interval > 0 &&
-      camera === lastCamera &&
-      time > captured &&
-      time - captured < interval
-    ) {
+    let view = views.get(camera)
+    if (!view) {
+      view = {
+        target: views.size ? primary.clone() : primary,
+        capturedVP: new T.Matrix4(),
+        captured: -Infinity,
+        stagger: false,
+        aspect: 0,
+        limit: 0,
+        pending: 0,
+      }
+      views.set(camera, view)
+    }
+    const { target, capturedVP, captured } = view
+    // After simultaneous captures, renew the second view half a period
+    // early so 30 Hz reflections alternate on a 60 Hz display.
+    const interval = getInterval() * (view.stagger ? 0.5 : 1)
+    if (camera.aspect === view.aspect && time > captured && time - captured < interval) {
+      // Both views write to the same water material. Restore the matrix and
+      // texture together even when reusing the last capture.
+      projectionMatrix.copy(capturedVP)
+      if (textureUniform) textureUniform.value = target.texture
       planarMirrorStats.skippedThrottle++
       return false
     }
 
-    const limit = getLimit()
-    const w = Math.max(1, Math.round(limit * Math.min(camera.aspect, 1)))
-    const h = Math.max(1, Math.round(limit * Math.min(1 / camera.aspect, 1)))
-    if (w !== lastW || h !== lastH) {
+    const desired = getLimit()
+    if (sizeStep) {
+      // Require two consecutive requests beyond a dead band. Bobbing on
+      // either side of a rounding boundary should not resize a texture.
+      const next = sizeStep * Math.round(desired / sizeStep)
+      const outside = Math.abs(desired - view.limit) > sizeStep * 0.75
+      if (!view.limit || (outside && view.pending === next)) view.limit = next
+      view.pending = outside && view.limit !== next ? next : 0
+    } else view.limit = desired
+    const w = Math.max(1, Math.round(view.limit * Math.min(camera.aspect, 1)))
+    const h = Math.max(1, Math.round(view.limit * Math.min(1 / camera.aspect, 1)))
+    if (w !== target.width || h !== target.height) {
+      if (view.aspect) planarMirrorStats.resizes++
       target.setSize(w, h)
-      lastW = w
-      lastH = h
     }
-    planarMirrorStats.lastRtWidth = lastW
-    planarMirrorStats.lastRtHeight = lastH
+    planarMirrorStats.lastRtWidth = w
+    planarMirrorStats.lastRtHeight = h
 
     camera.updateMatrixWorld()
     mirror.copy(camera)
@@ -251,8 +274,6 @@ export function makePlanarMirrorPass({
     for (const i of [1, 5, 9, 13]) mirror.matrix.elements[i] *= -1
     mirror.matrixWorld.copy(mirror.matrix)
     mirror.matrixWorldInverse.copy(mirror.matrixWorld).invert()
-    projectionMatrix.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse)
-    if (textureUniform) textureUniform.value = target.texture
 
     const prev = renderer.getRenderTarget()
     const previousDraw = renderer.getRenderObjectFunction?.()
@@ -285,8 +306,13 @@ export function makePlanarMirrorPass({
       renderer.setRenderTarget(target)
       if (!previousDraw) renderer.setRenderObjectFunction?.(drawMirror)
       renderer.render(scene, mirror)
-      captured = time
-      lastCamera = camera
+      capturedVP.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse)
+      projectionMatrix.copy(capturedVP)
+      if (textureUniform) textureUniform.value = target.texture
+      view.stagger = views.size > 1 && lastCapture === time
+      lastCapture = time
+      view.captured = time
+      view.aspect = camera.aspect
       planarMirrorStats.renders++
       return true
     } finally {
@@ -304,15 +330,20 @@ export function makePlanarMirrorPass({
     }
   }
 
+  function releaseViews() {
+    for (const view of views.values()) view.target.dispose()
+    views.clear()
+  }
+
   return {
-    target,
+    target: primary,
     update,
+    releaseViews,
     reset() {
-      captured = -Infinity
-      lastCamera = null
+      for (const view of views.values()) view.captured = -Infinity
     },
     dispose() {
-      target.dispose()
+      releaseViews()
       for (const clone of cloneList) clone.dispose()
       cloneList.length = 0
     },

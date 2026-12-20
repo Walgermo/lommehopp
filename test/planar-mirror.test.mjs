@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
+import { createWater } from '../src/rush/water.js'
 import {
   makePlanarMirrorPass,
   planarMirrorStats,
@@ -88,12 +89,100 @@ test('planar mirror skips zero weight and throttles captures', () => {
   pass.dispose()
 })
 
-test('planar mirror re-captures when the camera object changes (split-screen)', () => {
+test('a reused capture restores both shared shader inputs and respects aspect changes', () => {
+  const renderer = mockRenderer()
+  const camera = new T.PerspectiveCamera(56, 1, 0.08, 6600)
+  camera.position.set(2, 5, 8)
+  const pass = makePlanarMirrorPass({
+    scene: new T.Scene(),
+    getInterval: () => 0.033,
+    getLimit: () => 320,
+  })
+  const bind = { weight: 1, projectionMatrix: new T.Matrix4(), textureUniform: { value: null } }
+  assert.ok(pass.update(renderer, camera, 0, bind))
+  const captured = bind.projectionMatrix.clone()
+  camera.position.x += 0.2
+  bind.projectionMatrix.identity()
+  bind.textureUniform.value = null
+  assert.equal(pass.update(renderer, camera, 0.01, bind), false)
+  assert.equal(bind.textureUniform.value, pass.target.texture)
+  assert.ok(bind.projectionMatrix.equals(captured))
+  camera.aspect = 2
+  camera.updateProjectionMatrix()
+  assert.ok(pass.update(renderer, camera, 0.02, bind))
+  assert.equal(pass.target.height, 160)
+  pass.dispose()
+})
+
+test('Fjordrush split views throttle independently and release both reflection targets', () => {
+  const renderer = mockRenderer()
+  const targets = new Map()
+  let disposed = 0
+  renderer.render = () => {
+    const target = renderer.getRenderTarget()
+    if (!targets.has(target)) target.addEventListener('dispose', () => disposed++)
+    targets.set(target, (targets.get(target) ?? 0) + 1)
+  }
+  const previous = globalThis.matchMedia
+  globalThis.matchMedia = () => ({ matches: false })
+  try {
+    const course = { length: 1050, iceEdge: () => 1051 }
+    const water = createWater(new T.Scene(), course, new T.Vector3(0, 1, 0))
+    const left = new T.PerspectiveCamera(56, 8 / 9)
+    const right = left.clone()
+    left.position.y = 6
+    right.position.y = 12
+    resetPlanarMirrorStats()
+    for (let i = 0; i <= 60; i++) {
+      water.update([], i / 60, renderer, left)
+      water.update([], i / 60, renderer, right)
+      // Both targets initialise on frame zero. Then only one refresh per frame.
+      assert.equal(planarMirrorStats.renders, 2 + i)
+    }
+    assert.deepEqual([...targets.values()], [31, 31])
+    assert.ok([...targets.keys()][0].height > [...targets.keys()][1].height)
+    assert.equal(planarMirrorStats.resizes, 0)
+    assert.equal(disposed, 0)
+    water.releaseMirrors()
+    assert.equal(disposed, 2)
+    water.update([], 2, renderer, left)
+    assert.equal(planarMirrorStats.renders, 63)
+    water.dispose()
+    assert.equal(disposed, 3)
+  } finally {
+    if (previous === undefined) delete globalThis.matchMedia
+    else globalThis.matchMedia = previous
+  }
+})
+
+test('mirror resizing ignores bobbing and follows sustained changes in height', () => {
+  const renderer = mockRenderer()
+  const camera = new T.PerspectiveCamera()
+  let limit = 320
+  const pass = makePlanarMirrorPass({
+    scene: new T.Scene(),
+    getInterval: () => 0,
+    getLimit: () => limit,
+    sizeStep: 32,
+  })
+  const bind = { weight: 1, projectionMatrix: new T.Matrix4() }
+  for (limit of [320, 335, 337, 345, 342, 346]) {
+    pass.update(renderer, camera, 0, bind)
+    assert.equal(pass.target.width, 320)
+  }
+  limit = 347
+  pass.update(renderer, camera, 0, bind)
+  assert.equal(pass.target.width, 352)
+  pass.dispose()
+})
+
+test('planar mirror restores a throttled viewport after capturing its neighbour', () => {
   resetPlanarMirrorStats()
   const scene = new T.Scene()
   const renderer = mockRenderer()
   const left = new T.PerspectiveCamera(50, 1, 0.1, 100)
   const right = new T.PerspectiveCamera(50, 1, 0.1, 100)
+  right.position.x = 6
   left.updateMatrixWorld()
   right.updateMatrixWorld()
   const pass = makePlanarMirrorPass({
@@ -107,8 +196,14 @@ test('planar mirror re-captures when the camera object changes (split-screen)', 
   assert.equal(pass.update(renderer, left, 1.0, { weight: 1, projectionMatrix, textureUniform }), true)
   assert.equal(pass.update(renderer, left, 1.02, { weight: 1, projectionMatrix, textureUniform }), false)
   assert.equal(planarMirrorStats.skippedThrottle, 1)
-  // Other viewport at the same time must not reuse the first camera's capture.
+  const first = textureUniform.value
+  const matrix = projectionMatrix.clone()
   assert.equal(pass.update(renderer, right, 1.02, { weight: 1, projectionMatrix, textureUniform }), true)
+  assert.notEqual(textureUniform.value, first)
+  assert.ok(!projectionMatrix.equals(matrix))
+  assert.equal(pass.update(renderer, left, 1.03, { weight: 1, projectionMatrix, textureUniform }), false)
+  assert.equal(textureUniform.value, first)
+  assert.ok(projectionMatrix.equals(matrix))
   assert.equal(planarMirrorStats.renders, 2)
   pass.dispose()
 })

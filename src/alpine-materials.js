@@ -227,6 +227,15 @@ function skyDomeFragment(sky, seconds) {
   })()
 }
 
+// The terrain already has height fog. Keep nearby faces in cool diffuse
+// light and let the same fog lift distant ridges into the snow cloud.
+function horizonWeather(col, weather, fog) {
+  const snowCloud = mix(vec3(0.28, 0.37, 0.47), vec3(0.63, 0.72, 0.82), fog)
+  const haze = mix(vec3(0.771, 0.829, 0.895), snowCloud, weather.z)
+  const cover = weather.x.mul(float(0.49).add(weather.z.mul(0.06)))
+  return mix(col, haze, cover).mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(weather.y.negate(), 0)))
+}
+
 function summitFragment(sky, seconds, layer) {
   return Fn(() => {
     const p = positionLocal
@@ -283,9 +292,7 @@ function summitFragment(sky, seconds, layer) {
     )
     col.assign(mix(col, airColor(view, sky.daylight, sky.night), min(0.93, fog.add(inversion.mul(0.36)))))
     col.assign(col.mul(mix(vec3(1), vec3(1.25, 0.87, 0.81), max(sky.weather.y, 0).mul(side))))
-    col.assign(mix(col, vec3(0.771, 0.829, 0.895), sky.weather.x.mul(float(0.49).add(sky.weather.z.mul(0.46)))))
-    col.assign(col.mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(sky.weather.y.negate(), 0))))
-    return vec4(col, 1)
+    return vec4(horizonWeather(col, sky.weather, fog), 1)
   })()
 }
 
@@ -375,9 +382,7 @@ function coastFragment(sky, seconds, strata) {
     const fog = heightFog(view, length(p), float(0.000149), float(0.0028))
     col.assign(mix(col, airColor(view, sky.daylight, sky.night), min(0.94, fog.add(0.014))))
     col.assign(valleyMist(col, p, seconds, sky.weather, sky.night))
-    col.assign(mix(col, vec3(0.771, 0.829, 0.895), sky.weather.x.mul(float(0.49).add(sky.weather.z.mul(0.46)))))
-    col.assign(col.mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(sky.weather.y.negate(), 0))))
-    return vec4(col, 1)
+    return vec4(horizonWeather(col, sky.weather, fog), 1)
   })()
 }
 
@@ -473,9 +478,7 @@ function fjordFragment(sky, seconds, mirrored) {
     const fog = heightFog(ray, length(p), float(0.00011), float(0.0036))
     col.assign(mix(col, airColor(ray, sky.daylight, sky.night), min(0.94, fog)))
     col.assign(valleyMist(col, p, seconds, sky.weather, sky.night))
-    col.assign(mix(col, vec3(0.771, 0.829, 0.895), sky.weather.x.mul(float(0.49).add(sky.weather.z.mul(0.46)))))
-    col.assign(col.mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(sky.weather.y.negate(), 0))))
-    return vec4(col, 1)
+    return vec4(horizonWeather(col, sky.weather, fog), 1)
   })()
 }
 

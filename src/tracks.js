@@ -54,8 +54,10 @@ export function tracks(parts, nx, ny, terrain) {
           geo,
           [p, n, c, geo.index].map((attr) => attr.array.slice()),
         )
+      if (terrain.endless) geo.userData.originals = originals.get(geo)
+      const centre = geo.userData.origins?.[j] ?? 0
       const mid = Math.round(
-        nx / 2 + ((x - (geo.userData.origin || 0)) * (nx - extraColumns - 16)) / (terrain.jump ? 52 : 84),
+        nx / 2 + ((x - centre) * (nx - extraColumns - 16)) / (terrain.jump ? 52 : 84),
       )
       const offset = j * (nx + 1) + mid - span
       if (mid <= span + 2 || mid >= nx - span - 2) return
@@ -70,7 +72,6 @@ export function tracks(parts, nx, ny, terrain) {
       a.bindings.push({ p, n, c, offset })
       // Move the reserved centre columns to the loaded edge. Copy the
       // displaced outer samples from their original uniform grid positions.
-      const centre = geo.userData.origin || 0
       const step = 84 / (nx - extraColumns - 16)
       if (!terrain.jump) {
         for (let col = Math.min(mid, nx / 2) - span - 2; col <= Math.max(mid, nx / 2) + span + 2; col++) {
@@ -195,6 +196,7 @@ export function tracks(parts, nx, ny, terrain) {
     if (now < clock || r.tick < tick || (!r.tick && originals.size)) {
       for (const [geo, old] of originals) {
         geo.userData.trackRows?.clear()
+        delete geo.userData.originals
         const { position, normal, color } = geo.attributes
         ;[position, normal, color, geo.index].forEach((attr, i) => {
           attr.array.set(old[i])

@@ -2,6 +2,7 @@ import { villageLift } from '../crossing.js'
 import { shelterAt } from './bridge.js'
 import { grindEnergy } from './workbench.js'
 import { createSkiMix, filter, skiPressure } from '../ski-sound.js'
+import { makeRockImpact } from '../impact-sound.js'
 import { storage } from '../storage.js'
 import { slideMusicLevel, snowMixer } from '../sluff-sound.js'
 import { rockGlideAt } from './joints.js'
@@ -30,7 +31,7 @@ export function createSound() {
   const voices = storage.getItem('voices') !== 'off'
   const samples = {}
   const rivals = new Map()
-  let slipstream
+  let slipstream, rockImpact
   const loading = new AbortController()
 
   async function load(name) {
@@ -98,6 +99,7 @@ export function createSound() {
       ctx.createMediaElementSource(track).connect(music).connect(master)
     }
     ski = createSkiMix(ctx, bus, comp)
+    rockImpact = makeRockImpact(ski)
     noise = ski.air
     wind = ski.bed(noise, -0.5, 'lowpass')
     rival = ski.bed(noise, 1.1)
@@ -390,7 +392,7 @@ export function createSound() {
       }
       if (rockTap && rockTap !== prev.rockTap && dist < 10) {
         const level = isMe ? 1 : 0.45 * (1 - dist / 10)
-        strike(ski.rubber, 0.15 * level, pan, 0.008, 1.24)
+        strike(rockImpact, 0.2 * level, pan, 0, 1.3)
         hit(2750, 540, 0.23 * level, 0.14, pan, 0, noise)
       }
       if (isMe && contact && shelter && !me.fall && Math.floor(prev.s / 2) < Math.floor(me.s / 2))
@@ -410,10 +412,15 @@ export function createSound() {
       } else if (r.fall && !prev.fall && dist < 12) {
         const force = clamp(hypot(r.v, r.vx, r.vy) / 21)
         const level = (0.47 + 0.53 * force) * (isMe ? 1 : 0.46 * (1 - dist / 12))
-        const rock = r.stats.rocks > prev.rocks
-        strike(rock ? ski.metal : ski.rubber, 0.57 * level, pan, 0, rock ? 1.29 : 0.96)
-        strike(ski.latch, 0.4 * level, pan, 0.025, 1.22)
-        hit(rock ? 2910 : 1850, 380, 0.54 * level, rock ? 0.12 : 0.52, pan, 0, noise)
+        if (r.stats.rocks > prev.rocks) {
+          strike(rockImpact, 0.83 * level, pan, 0, 1.16 - 0.28 * force)
+          strike(ski.latch, 0.14 * level, pan, 0.025, 1.05)
+          hit(2210, 380, 0.39 * level, 0.12, pan, 0, noise)
+        } else {
+          strike(ski.rubber, 0.57 * level, pan, 0, 0.96)
+          strike(ski.latch, 0.4 * level, pan, 0.025, 1.22)
+          hit(1850, 380, 0.54 * level, 0.52, pan, 0, noise)
+        }
         if (samples.contacts)
           hit(0, 0, level * 0.75, 0.83, pan, 0.034, samples.contacts, Math.floor(random() * 4))
         const voice = force > 0.78 ? 'yell' : force > 0.3 ? 'cry' : 'puff'

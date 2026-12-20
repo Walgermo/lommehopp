@@ -35,7 +35,8 @@ test('Vannsklie is still until contact, focuses sunlight in the wake and resets 
       const gpu = await page.evaluate(async (backend) => {
         const T = await import('/node_modules/three/build/three.webgpu.js')
         const { createWater } = await import('/src/pond/water.js')
-        const { createRun, step, HZ } = await import('/src/pond/physics.js')
+        const { stepWithTrail } = await import('/src/pond/wake.js')
+        const { createRun, HZ } = await import('/src/pond/physics.js')
         const renderer = new T.WebGPURenderer({
           canvas: document.querySelector('canvas'),
           forceWebGL: backend === 'webgl',
@@ -61,7 +62,7 @@ test('Vannsklie is still until contact, focuses sunlight in the wake and resets 
             run = createRun()
           }
           while (run.tick < tick) {
-            step(run, run.phase === 'snow' ? 1 : 0)
+            stepWithTrail(run, run.phase === 'snow' ? 1 : 0)
             if (run.tick % 2 === 0) water.update(run, run.tick / HZ)
           }
           water.update(run, run.tick / HZ)

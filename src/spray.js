@@ -497,7 +497,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     for (let i = max(last, r.tick - 210); i < r.tick; i++) {
       const f = frames[i]
       const crash = f.status === 'crash',
-        land = frames[i - 1]?.air > 0 && f.air === 0 ? max(0.13, f.shock) : 0
+        land = f.snowContact === 'landing' ? max(0.13, f.shock) : 0
       const tap = f.rockTap
       if (tap && tap.tick === f.tick) {
         const burst = caps.strike(

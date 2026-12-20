@@ -4,7 +4,8 @@ import { storage, sessionOnly } from '../storage.js'
 import { nickname } from '../nickname.js'
 import { courseBoard } from '../course-board.js'
 import { createAudio } from './audio.js'
-import { HZ, MAX_TICKS, createRun, step, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
+import { HZ, MAX_TICKS, createRun, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
+import { stepWithTrail, TRAIL_TICKS } from './wake.js'
 import { installGameDebug, snapshotRun } from '../debug-api.js'
 import { resolveWeatherName } from '../graphics.js'
 import { photoMode } from '../photo.js'
@@ -426,7 +427,7 @@ function loop(now) {
   }
   const active = phase === 'play' || phase === 'replay'
   if (!active && (now - last < 40 || reduced.matches || $('board').open || $('guide').open)) return
-  const dt = Math.min(0.25, Math.max(0, (now - last) / 1000))
+  const dt = Math.min(TRAIL_TICKS / HZ, Math.max(0, (now - last) / 1000))
   last = now
   if (active) {
     elapsed += dt * HZ
@@ -437,7 +438,7 @@ function loop(now) {
         inputs.push([r.tick, mask])
         previousMask = mask
       }
-      step(r, previousMask)
+      stepWithTrail(r, previousMask)
       // A held acceleration button changes function at the waterline.
       // Require a fresh press to lower the tip instead of causing an accidental dive.
       if (phase === 'play' && r.tick === r.entryAt) {
@@ -500,7 +501,7 @@ function setPondScene(name) {
   while (!r.done && (shot ? r.tick < shot.tick : r.s < goal) && r.tick < MAX_TICKS) {
     let mask = r.phase === 'snow' ? 1 : 0
     if (shot?.mask && r.tick >= shot.start) mask = shot.mask
-    step(r, mask)
+    stepWithTrail(r, mask)
     // Rebuild the short particle and wave history for a held screenshot.
     if (r.s > ENTRY - 4 && r.tick % 8 === 0 && (shot ? r.tick < shot.tick : r.s < goal)) {
       view.draw(r, r.tick / HZ, phase)

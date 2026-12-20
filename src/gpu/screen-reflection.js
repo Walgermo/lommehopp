@@ -19,7 +19,6 @@ import {
   greaterThanEqual,
   smoothstep,
   pow,
-  positionView,
   texture,
   uv,
   uniform,
@@ -28,7 +27,7 @@ import { mirrorsDisabled } from './planar-mirror.js'
 import { makeShaderQuad } from './shader-quad.js'
 import { hideSkyDomeAtmosphere } from './atmosphere-pass.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
-import { makeViewZPass } from './view-z.js'
+import { makeViewZBuffer } from './view-z-target.js'
 import {
   createReflectionPolicy,
   opaqueScale,
@@ -188,34 +187,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   target.texture.minFilter = T.LinearFilter
   target.texture.magFilter = T.LinearFilter
 
-  // Without internal depth, later ridges overwrite the nearer skier and banks.
-  // RGBA + NoBlending stays Metal-legal (Mac 56a4d69).
-  const depthColor = new T.RenderTarget(1, 1, {
-    type: T.FloatType,
-    format: T.RGBAFormat,
-    colorSpace: T.NoColorSpace,
-    depthBuffer: true,
-    stencilBuffer: false,
-    samples: 0,
-  })
-  depthColor.texture.name = 'opaqueSceneViewZ'
-  // Packed view-Z must stay nearest: linear filtering blends sky (0) with
-  // mountain depth and reprints the silhouette as a gray torn fringe.
-  depthColor.texture.minFilter = T.NearestFilter
-  depthColor.texture.magFilter = T.NearestFilter
-
-  const depthMaterial = new T.NodeMaterial()
-  depthMaterial.name = 'opaqueViewZPack'
-  depthMaterial.fog = false
-  depthMaterial.transparent = false
-  depthMaterial.blending = T.NoBlending
-  depthMaterial.depthTest = true
-  depthMaterial.depthWrite = true
-  depthMaterial.side = T.DoubleSide
-  depthMaterial.toneMapped = false
-  // Positive camera distance — matches clip.w comparisons in SSR / soft-occlude.
-  depthMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
-  const viewZ = makeViewZPass(depthMaterial)
+  // The renderer is supplied on first capture, after the startup format probe.
+  let distance
 
   const pad = new T.PerspectiveCamera()
   const size = new T.Vector2()
@@ -231,7 +204,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
 
   function bindPackedDepth(bind) {
     if (!bind?.depth) return
-    bind.depth.value = depthPacked ? depthColor.texture : depthPlaceholder
+    bind.depth.value = depthPacked ? distance.target.texture : depthPlaceholder
   }
 
   function syncPad(camera, guard) {
@@ -279,10 +252,12 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
 
   /** Second scene pass: override materials write linear view-Z into a colour RT. */
   function packViewZ(renderer) {
+    distance ??= makeViewZBuffer(renderer, 'opaqueSceneViewZ')
+    const { target: depthColor, pass: viewZ } = distance
     if (depthColor.width !== lastW || depthColor.height !== lastH) {
       depthColor.setSize(lastW, lastH)
     }
-    // Allocate internal depth format before opaqueViewZPack compiles (Metal LOM-29).
+    // Allocate internal depth format before opaqueSceneViewZPack compiles (Metal LOM-29).
     primeDepthAttachment(renderer, depthColor)
     const prev = renderer.getRenderTarget()
     const prevAutoClear = renderer.autoClear
@@ -393,8 +368,8 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     dispose() {
       target.dispose()
       depthPlaceholder.dispose()
-      depthColor.dispose()
-      viewZ.dispose()
+      distance?.target.dispose()
+      distance?.pass.dispose()
       hasCapture = false
       depthPacked = false
     },

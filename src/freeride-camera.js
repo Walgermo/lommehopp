@@ -20,13 +20,11 @@ export function frameFreeride(eye, target, x, y, s, fov, close, air) {
 export function freerideImpact(out, frames, tick) {
   out.left = out.right = out.pitch = out.roll = out.age = 0
   for (let i = Math.max(1, tick - 1.5 * HZ); i < tick; i++) {
-    const r = frames[i],
-      prev = frames[i - 1]
-    if (!r || !prev || r.air || r.v <= 6) continue
-    const landing = prev.air > 0 && r.shock > 0.18
+    const r = frames[i]
+    if (!r?.snowContact || r.v <= 6) continue
+    const landing = r.snowContact === 'landing'
+    if (landing && r.shock <= 0.18) continue
     const side = Math.sign(r.lean)
-    const carve = Math.abs(r.lean) >= 0.64 && Math.abs(prev.lean) < 0.64 && r.load > 0.25
-    if (!landing && !carve) continue
     const speed = clamp((r.v - 6) / 15)
     const force = landing ? r.shock * (0.55 + 0.45 * speed) : 0.48 * speed
     const age = (tick - i - 1) / HZ

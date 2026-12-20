@@ -11,12 +11,10 @@ import {
   vec3,
   vec4,
   mat2,
-  mat4,
   uniform,
   texture,
   uv,
   screenCoordinate,
-  positionView,
   mix,
   max,
   min,
@@ -38,7 +36,9 @@ import {
   lessThan,
   greaterThan,
 } from 'three/tsl'
+import { worldToFilm } from './gpu/lens-projection.js'
 import { makeEdgeSpray } from './edge-spray.js'
+import { hash12 } from './gpu/noise.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
 import {
@@ -46,7 +46,7 @@ import {
   endDepthlessSkyCapture,
   hideSkyDomeAtmosphere,
 } from './gpu/atmosphere-pass.js'
-import { makeViewZPass } from './gpu/view-z.js'
+import { makeViewZBuffer } from './gpu/view-z-target.js'
 import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
@@ -108,25 +108,30 @@ function meterFragment(u) {
   })()
 }
 
+function filmDepth(u, packed) {
+  return select(packed.lessThan(0.001), u.far, packed)
+}
+
 function shaftsFragment(u) {
   return Fn(() => {
     const tex = uv()
     // Packed linear view-Z (colour R) — never a DepthTexture (Metal LOM-29).
     const viewZ = u.viewZ.sample(tex).x
-    const deviceZ = select(
-      viewZ.lessThan(0.001),
-      float(1),
-      float(1)
-        .sub(float(0.08).div(max(viewZ, float(0.08))))
-        .div(float(1).sub(float(0.08).div(5700))),
-    )
-    const hit = u.inverseVP.mul(vec4(tex.mul(2).sub(1), deviceZ.mul(2).sub(1), 1))
-    const ray = hit.xyz.div(hit.w).sub(u.origin).toVar()
-    const farD = min(length(ray), select(u.night.greaterThan(0.5), float(21), float(38)))
-    ray.assign(normalize(ray))
+    // At unit view distance the inverse film transform gives the world
+    // ray. w=0 removes camera translation, even far down a long descent.
+    const direction = u.filmToWorld.mul(vec4(tex, 1, 0)).xyz
+    const farD = min(length(direction).mul(filmDepth(u, viewZ)), select(u.night.greaterThan(0.5), float(21), float(38)))
+    const ray = normalize(direction)
     const jitter = fract(float(52.982).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715)))))
     const count = select(u.quality.greaterThan(1.5), int(18), int(9))
-    const stride = farD.div(float(count))
+    // At night, spend the same number of steps closer to the emitter.
+    // A uniform 2.3-unit stride can skip the bright core of a narrow beam.
+    const night = u.night.greaterThan(0.5)
+    const linearStride = farD.div(float(count))
+    const closest = clamp(dot(ray, u.source.sub(u.origin)), 0, farD)
+    const start = closest.sqrt().negate()
+    const beamStride = max(0, farD.sub(closest)).sqrt().sub(start).div(float(count))
+    const sunlight = select(night, float(0), float(0.68))
     const fog = vec3(0).toVar()
     const tr = float(1).toVar()
     const scatter = float(0.0024).add(u.weather.x.mul(0.002))
@@ -140,17 +145,24 @@ function shaftsFragment(u) {
       If(i.equal(count), () => {
         Break()
       })
-      const p = u.origin.add(ray.mul(float(i).add(jitter).mul(stride)))
-      // No shadow DepthTexture compare — sampling it left depthStencil.format undefined on Metal.
-      const lit = select(u.night.greaterThan(0.5), float(0), float(0.68))
+      const a = start.add(beamStride.mul(float(i)))
+      const b = a.add(beamStride)
+      const lo = a.mul(abs(a))
+      const stride = select(night, b.mul(abs(b)).sub(lo), linearStride)
+      const reach = select(
+        night,
+        closest.add(lo).add(stride.mul(mix(0.5, jitter, 0.44))),
+        float(i).add(jitter).mul(linearStride),
+      )
+      const p = u.origin.add(ray.mul(reach))
       const extinction = float(0).toVar()
       extinction.assign(scatter)
       const light = vec3(0).toVar()
-      light.assign(u.sunTint.mul(float(0.32).add(alignment.mul(3.7))).mul(lit))
-      If(u.night.greaterThan(0.5), () => {
-        const beamRay = p.sub(u.source).toVar()
-        const d2 = max(0.055, dot(beamRay, beamRay))
-        beamRay.mulAssign(d2.inverseSqrt())
+      light.assign(u.sunTint.mul(float(0.32).add(alignment.mul(3.7))).mul(sunlight))
+      If(night, () => {
+        const delta = p.sub(u.source)
+        const d2 = max(0.055, dot(delta, delta))
+        const beamRay = delta.mul(d2.inverseSqrt())
         const cone = smoothstep(0.834, 0.988, dot(beamRay, u.axis))
         const mu = dot(ray, beamRay).negate()
         const hgNeg = float(1)
@@ -160,7 +172,22 @@ function shaftsFragment(u) {
           .sub(float(0.4356))
           .div(max(0.001, float(1).add(0.4356).sub(mu.mul(1.32))).pow(1.5).mul(12.56637))
         const hg = mix(hgNeg, hgPos, 0.73)
-        light.assign(vec3(1, 0.902, 0.716).mul(min(8, lit.mul(cone).mul(100).mul(hg).div(d2))))
+        light.assign(vec3(0))
+        If(cone.greaterThan(0), () => {
+          // Midpoint along the lamp-to-mist segment in linear film space.
+          // Reuse the packed colour pass. Reject off-screen probes and
+          // nearer foreground (especially the back of the rider's helmet).
+          const depth = reach.div(length(direction))
+          const mid = mix(u.lampFilm, vec3(tex.mul(depth), depth), 0.5)
+          const at = mid.xy.div(max(0.001, mid.z))
+          const blocker = u.viewZ.sample(at).level(0).x
+          const visible = mid.z.greaterThan(0).and(all(lessThan(abs(at.sub(0.5)), vec2(0.5))))
+          const blocked = visible
+            .and(blocker.greaterThan(min(depth, u.lampFilm.z).add(0.03)))
+            .and(blocker.lessThan(mid.z.sub(0.03)))
+          const beam = min(8, cone.mul(u.lampPower).mul(hg).div(d2))
+          light.assign(vec3(1, 0.902, 0.716).mul(select(blocked, float(0), beam)))
+        })
         extinction.assign(0.014)
       })
       const bed = u.hollows.sample(vec2(p.x, p.z.negate()).sub(u.bedCentre.xz).div(128).add(0.5))
@@ -176,7 +203,7 @@ function shaftsFragment(u) {
         .add(density.mul(0.003).mul(u.weather.x))
         .toVar()
       const fill = mix(vec3(0.51, 0.68, 0.91), vec3(0.038, 0.08, 0.17), max(u.night, u.weather.y.negate().mul(0.63)))
-      light.assign(light.mul(extinction).add(pool.mul(fill).mul(float(0.74).add(lit.mul(0.36)))).div(extinction.add(pool)))
+      light.assign(light.mul(extinction).add(pool.mul(fill).mul(float(0.74).add(sunlight.mul(0.36)))).div(extinction.add(pool)))
       extinction.addAssign(pool)
       const stepT = exp(stride.mul(extinction).negate())
       fog.addAssign(tr.mul(float(1).sub(stepT)).mul(light))
@@ -224,30 +251,28 @@ function lensPowder(u, tex, clip, ratio, col) {
   })
 }
 
+// Normal blending over transparent black stores premultiplied colour. Opaque
+// distance says nothing about how much sky a snowflake or mist has covered.
+function filmSample(u, st, scene = u.frame.sample(st)) {
+  return scene.rgb.add(u.skyFrame.sample(st).rgb.mul(scene.a.oneMinus()))
+}
+
 function shutterFragment(u, freeride) {
   return Fn(() => {
     const tex = uv()
     const clip = tex.mul(2).sub(1)
     const ratio = vec2(u.aspect, 1)
-    // Scene colour (*Atmosphere omitted from the depth RT) + depthless atmosphere.
-    const sceneCol = u.frame.sample(tex).rgb
     // Packed linear view-Z colour (0 = sky/background). Never sample DepthTexture.
     const viewZ = u.viewZ.sample(tex).x
-    const col = select(viewZ.lessThan(0.001), u.skyFrame.sample(tex).rgb, sceneCol).toVar()
-    const d = select(viewZ.lessThan(0.001), float(5700), viewZ)
-    const deviceZ = select(
-      viewZ.lessThan(0.001),
-      float(1),
-      float(1)
-        .sub(float(0.08).div(max(viewZ, float(0.08))))
-        .div(float(1).sub(float(0.08).div(5700))),
-    )
+    const scene = u.frame.sample(tex)
+    const col = filmSample(u, tex, scene).toVar()
+    const d = filmDepth(u, viewZ)
     const seed = hash2(screenCoordinate.xy)
     const angle = float(6.28318).mul(seed)
     const disk = vec2(cos(angle), sin(angle)).toVar()
     const spin = mat2(-0.737369, 0.67549, -0.67549, -0.737369)
-    const then = u.backProject.mul(vec4(clip, deviceZ.mul(2).sub(1), 1))
-    const travel = then.xy.div(max(then.w, 0.001)).sub(clip).mul(0.5)
+    const then = u.backProject.mul(vec4(tex.mul(d), d, 1))
+    const travel = then.xy.div(max(then.z, 0.001)).sub(tex)
     const dist = tex.sub(u.subject).mul(ratio)
     const mask = float(1)
       .sub(smoothstep(0.052, 0.153, length(dist.mul(vec2(1.44, 0.61)))))
@@ -275,15 +300,13 @@ function shutterFragment(u, freeride) {
         const sign = select(float(i).mod(2).equal(0), float(-0.82), float(1))
         const p = tex.add(disk.mul(t.sqrt().mul(coc)).add(motion.mul(sign).mul(t)).div(u.resolution))
         const sampleView = u.viewZ.sample(p).x
-        const sampleD = select(sampleView.lessThan(0.001), float(5700), sampleView)
+        const sampleD = filmDepth(u, sampleView)
         const reject = mix(abs(d.sub(sampleD)), max(0, d.sub(sampleD)), smoothstep(0.5, 1.5, coc))
         const w = float(1)
           .sub(t.mul(0.29))
           .mul(float(1).sub(smoothstep(0.04, 0.28, reject.div(d))))
           .toVar()
-        // Main pass hides the depthless sky, so frame sky texels are the clear
-        // colour. Motion/DOF that tap those texels painted countdown sky charcoal.
-        const tap = select(sampleView.lessThan(0.001), u.skyFrame.sample(p).rgb, u.frame.sample(p).rgb)
+        const tap = filmSample(u, p)
         w.mulAssign(float(1).add(float(0.75).mul(smoothstep(0.76, 1, tap.g)).mul(smoothstep(1, 4, coc))))
         col.addAssign(tap.mul(w))
         total.addAssign(w)
@@ -306,7 +329,7 @@ function shutterFragment(u, freeride) {
           const aView = u.viewZ.sample(tex.add(delta)).x
           const bView = u.viewZ.sample(tex.sub(delta)).x
           const h = d.sub(
-            vec2(select(aView.lessThan(0.001), float(5700), aView), select(bView.lessThan(0.001), float(5700), bView)),
+            vec2(filmDepth(u, aView), filmDepth(u, bView)),
           )
           const w = float(1).sub(smoothstep(radius.mul(0.72), radius.mul(2.2), abs(h)))
           const curvature = dot(w, h).sub(radius.mul(0.08))
@@ -340,7 +363,7 @@ function shutterFragment(u, freeride) {
           const ghost = tex.sub(0.5).add(u.sunUV.xy.sub(0.5).mul(0.64)).mul(ratio)
           // Ghost is a camera flare opposite the disc. Keep it off snow/props
           // (Mac baseline cyan blob on fri mid-run snow).
-          const skyPx = select(u.viewZ.sample(tex).x.lessThan(0.001), float(1), float(0))
+          const skyPx = select(viewZ.lessThan(0.001), scene.a.oneMinus(), float(0))
           col.addAssign(
             sun.mul(
               vec3(0.33, 0.213, 0.09)
@@ -352,13 +375,22 @@ function shutterFragment(u, freeride) {
         },
       )
       col.mulAssign(u.gain.sample(vec2(0.5)).r.mul(2))
-      // Edge spray + splash (structure ported; grain detail slightly reduced).
+      // Film UV starts at the top. The snow fan rises from the ski edges.
       const spray = select(tex.x.lessThan(0.5), u.edgeSpray.x, u.edgeSpray.y)
-      If(spray.greaterThan(0.005).and(abs(clip.x).greaterThan(0.6)).and(tex.y.lessThan(0.62)), () => {
+      If(spray.greaterThan(0.005).and(abs(clip.x).greaterThan(0.6)).and(tex.y.greaterThan(0.38)), () => {
         const t = u.edgeSpray.z
         const lift = t.mul(float(0.75).sub(t.mul(0.47)))
-        const fan = smoothstep(0.6, 0.97, abs(clip.x)).mul(float(1).sub(smoothstep(float(0.04).add(lift), float(0.32).add(lift), tex.y)))
-        const grains = hash2(tex.mul(41).add(u.edgeSpray.w))
+        const height = tex.y.oneMinus().sub(lift)
+        const fan = smoothstep(0.6, 0.97, abs(clip.x)).mul(smoothstep(0.04, 0.32, height).oneMinus())
+        // Advect a stable grain pattern up and out. The coarser clumps
+        // travel with the fan while the fine ice catches the light.
+        const p = vec2(tex.x.sub(0.5).mul(u.aspect).mul(float(1).sub(t.mul(0.21))), height)
+        const cell = p.mul(68)
+        const id = floor(cell).add(u.edgeSpray.w)
+        const seed = hash2(id.mul(vec2(3.7, 17.1)))
+        const q = fract(cell).sub(vec2(seed, hash2(id.yx)).mul(0.6).add(0.2))
+        const flakes = smoothstep(0.03, 0.32, length(q)).oneMinus().mul(seed)
+        const grains = hash12(p.mul(410).add(u.edgeSpray.w)).mul(0.69).add(flakes).add(0.08)
         const ice = mix(vec3(0.94, 0.98, 1), vec3(0.34, 0.46, 0.63), u.night)
         col.assign(mix(col, ice, spray.mul(fan).mul(min(1, grains))))
       })
@@ -371,7 +403,8 @@ function shutterFragment(u, freeride) {
         q.y.addAssign(float(0.07).mul(sin(u.clock.mul(1.2).add(rand.mul(36)))))
         const bead = float(1).sub(smoothstep(0.024, 0.165, length(q).mul(float(0.89).add(sin(q.x.mul(24)).mul(0.16)))))
         const alpha = smoothstep(0.82, 0.998, rand).mul(bead).mul(u.splash).mul(smoothstep(0.68, 1.18, length(clip)))
-        col.assign(mix(col, u.frame.sample(tex.sub(q.mul(0.044))).rgb.add(float(0.27).mul(float(1).sub(q.y.mul(4)))), alpha))
+        const refracted = filmSample(u, tex.sub(q.mul(0.044)))
+        col.assign(mix(col, refracted.add(float(0.27).mul(float(1).sub(q.y.mul(4)))), alpha))
       })
       col.assign(min(col, 0.84).add(float(0.16).mul(float(1).sub(exp(max(vec3(0), col.sub(0.84)).mul(-6.25))))))
     })
@@ -395,9 +428,9 @@ function shutterFragment(u, freeride) {
         .and(all(greaterThan(u.sunUV.xy, vec2(0.02))))
         .and(all(lessThan(u.sunUV.xy, vec2(0.98))))
         .and(u.viewZ.sample(u.sunUV.xy).x.lessThan(0.001))
-        .and(u.viewZ.sample(tex).x.lessThan(0.001)),
+        .and(viewZ.lessThan(0.001)),
       () => {
-        const discClear = float(1).sub(smoothstep(float(0.42), float(0.72), u.weather.x))
+        const discClear = scene.a.oneMinus().mul(float(1).sub(smoothstep(float(0.42), float(0.72), u.weather.x)))
         const dSun = length(tex.sub(u.sunUV.xy).mul(vec2(u.aspect, 1)))
         const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
         const halo = exp(dSun.mul(-48)).mul(float(1).sub(core))
@@ -429,36 +462,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     stencilBuffer: false,
   })
   skyTarget.texture.name = 'lensAtmosphere'
-  // Colour pack of linear view-Z. The pass still needs a depth buffer so the
-  // nearest surface wins; without it later draws overwrite the jumper and the
-  // crash-camera focal plane misses the body. Sample the colour target only —
-  // never a DepthTexture (Metal LOM-29).
-  const viewZTarget = new T.RenderTarget(1, 1, {
-    type: T.FloatType,
-    format: T.RGBAFormat,
-    colorSpace: T.NoColorSpace,
-    depthBuffer: true,
-    stencilBuffer: false,
-    samples: 0,
-  })
-  viewZTarget.texture.name = 'lensViewZ'
-  viewZTarget.texture.minFilter = T.NearestFilter
-  viewZTarget.texture.magFilter = T.NearestFilter
-  const viewZMaterial = new T.NodeMaterial()
-  viewZMaterial.name = 'lensViewZPack'
-  viewZMaterial.fog = false
-  viewZMaterial.transparent = false
-  viewZMaterial.blending = T.NoBlending
-  viewZMaterial.depthTest = true
-  viewZMaterial.depthWrite = true
-  // overrideMaterial drops each mesh's side. Summit ridges are DoubleSide, and
-  // the chase camera sees their back faces; FrontSide pack leaves viewZ=0 there
-  // and the sky composite paints over the horizon skyline.
-  viewZMaterial.side = T.DoubleSide
-  viewZMaterial.toneMapped = false
-  viewZMaterial.fragmentNode = Fn(() => vec4(positionView.z.negate(), 0, 0, 1))()
-
-  const viewZPass = makeViewZPass(viewZMaterial)
+  const { target: viewZTarget, pass: viewZPass } = makeViewZBuffer(renderer, 'lensViewZ')
   const fog = new T.RenderTarget(1, 1, { depthBuffer: false })
   const meters = [0, 1].map(() => new T.RenderTarget(1, 1, { depthBuffer: false }))
   const view = new T.Matrix4(),
@@ -488,8 +492,10 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     exposure: uniform(0),
     tunnel: uniform(0),
     aspect: uniform(1),
-    inverseVP: uniform(new T.Matrix4()),
-    shadowVP: uniform(new T.Matrix4()),
+    filmToWorld: uniform(new T.Matrix4()),
+    far: uniform(5700),
+    lampFilm: uniform(new T.Vector3()),
+    lampPower: uniform(0),
     origin: uniform(new T.Vector3()),
     source: uniform(new T.Vector3()),
     axis: uniform(new T.Vector3()),
@@ -524,32 +530,33 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     quality = -1,
     light,
     flip = 0
-  let viewZPacked = false
   if (renderer.info) renderer.info.autoReset = false
 
-  function packViewZ(scene, camera) {
+  function captureSceneAndViewZ(scene, camera) {
     if (viewZTarget.width !== size.x || viewZTarget.height !== size.y) {
       viewZTarget.setSize(size.x, size.y)
-      viewZTarget.texture.minFilter = T.NearestFilter
-      viewZTarget.texture.magFilter = T.NearestFilter
     }
     // Allocate depth format before lensViewZPack compiles (Metal NodeMaterial_359).
-    if (typeof renderer.initRenderTarget === 'function') {
-      renderer.initRenderTarget(viewZTarget)
-    }
     primeDepthAttachment(renderer, viewZTarget)
+    const background = scene.background
     const prevAutoClear = renderer.autoClear
     const hadClearColor = typeof renderer.getClearColor === 'function'
     const prevAlpha = hadClearColor && typeof renderer.getClearAlpha === 'function' ? renderer.getClearAlpha() : 1
     if (hadClearColor) renderer.getClearColor(clearScratch)
     try {
-      if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 1)
+      // Background was captured with the sky. Keep colour coverage and the
+      // distance sentinel at zero until the corresponding pass draws on top.
+      scene.background = null
+      if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 0)
       renderer.autoClear = true
+      renderer.setRenderTarget(target)
+      renderer.render(scene, camera)
+      u.frame.value = target.texture
       renderer.setRenderTarget(viewZTarget)
       viewZPass.render(renderer, scene, camera)
-      viewZPacked = true
       u.viewZ.value = viewZTarget.texture
     } finally {
+      scene.background = background
       renderer.autoClear = prevAutoClear
       if (hadClearColor && typeof renderer.setClearColor === 'function') {
         renderer.setClearColor(clearScratch, prevAlpha)
@@ -586,10 +593,9 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     const snow = options.snowHit
     if (snow) u.powder.value.set(snow.left, snow.right, snow.age)
     else u.powder.value.set(0, 0, 0)
-    const sprayVal = spray(tier && !options.paused ? options.sprayRider : null, clock, options.firstPerson)
+    const sprayVal = spray(tier && !options.paused ? options.sprayRider : null, clock, options.firstPerson, options.sprayFrames)
     u.edgeSpray.value.set(sprayVal[0], sprayVal[1], sprayVal[2], sprayVal[3])
 
-    renderer.info?.reset?.()
     const dt = now - last
     if (tier === 0 && intensity === 0 && !options.paused) {
       last = -1
@@ -608,7 +614,6 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     }
     if (tier !== quality) {
       quality = tier
-      viewZPacked = false
       u.viewZ.value = viewZPlaceholder
       // Keep samples at 0 (MSAA depth = Metal NodeMaterial_359). Do not dispose() the RT.
       target.samples = 0
@@ -617,7 +622,6 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     renderer.getDrawingBufferSize(size)
     u.resolution.value.copy(size)
     if (target.width !== size.x || target.height !== size.y) {
-      viewZPacked = false
       u.viewZ.value = viewZPlaceholder
       target.setSize(size.x, size.y)
       skyTarget.setSize(size.x, size.y)
@@ -625,7 +629,6 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     if (typeof renderer.initRenderTarget === 'function') {
       renderer.initRenderTarget(target)
       renderer.initRenderTarget(skyTarget)
-      renderer.initRenderTarget(viewZTarget)
     }
     primeDepthAttachment(renderer, target)
     // Depthless sky only — ridges stay in the main depth pass (bright day sky).
@@ -638,12 +641,9 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       endDepthlessSkyCapture(skyCapture)
     }
     hideSkyDomeAtmosphere(scene)
-    renderer.setRenderTarget(target)
-    renderer.render(scene, camera)
-    u.frame.value = target.texture
-    packViewZ(scene, camera)
+    captureSceneAndViewZ(scene, camera)
     camera.updateMatrixWorld()
-    view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    worldToFilm(camera, view)
     focus.copy(subject)
     focus.y += 0.58
     focus.applyMatrix4(camera.matrixWorldInverse)
@@ -662,8 +662,9 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     u.clock.value = clock
     u.exposure.value = last >= 0 && dt > 0 && dt < 0.09 ? intensity * Math.min(0.76, 0.009 / dt) : 0
     u.tunnel.value = u.exposure.value > 0 ? intensity * T.MathUtils.smoothstep(options.tunnelSpeed ?? 0, 13, 25) : 0
-    u.inverseVP.value.copy(view).invert()
-    u.backProject.value.copy(u.inverseVP.value).premultiply(prev)
+    u.far.value = camera.far
+    u.filmToWorld.value.copy(view).invert()
+    u.backProject.value.copy(u.filmToWorld.value).premultiply(prev)
     prev.copy(view)
     u.weather.value.copy(sky.weather.value)
     u.night.value = sky.night.value
@@ -672,7 +673,8 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       bed.sample(camera.position.x, -camera.position.z)
       u.windTime.value = options.windTime
       const key = lamp.visible ? lamp : sun
-      u.shadowVP.value.copy(key.shadow.matrix)
+      u.lampPower.value = lamp.visible ? lamp.intensity : 0
+      if (lamp.visible) u.lampFilm.value.copy(lamp.position).applyMatrix4(view)
       u.origin.value.copy(camera.position)
       u.source.value.copy(key.position)
       if (lamp.visible) u.axis.value.subVectors(lamp.target.position, lamp.position).normalize()
