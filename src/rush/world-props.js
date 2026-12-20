@@ -33,6 +33,7 @@ import { cabinGlass, steam } from './craft.js'
 import { banks, spindrift } from './banks.js'
 import { gladeProps } from './glade-props.js'
 import { miniatures } from './miniatures.js'
+import { ferry } from './ferry.js'
 import { flutter } from '../cloth.js'
 import { hash12, valueNoise } from '../gpu/noise.js'
 import {
@@ -392,6 +393,7 @@ export function populate(root, course, mobile, elevation, sky) {
   const updateGlades = gladeProps(root, course, box, mobile, breakable, (...args) => add(boards, ...args))
   const updateDust = spindrift(root, course, mobile)
   const updateSteam = steam(root, course)
+  const updateFerry = ferry(root, course)
   const updateRace = raceProps(root, course, (material) => clearSightline(material, rider))
   const materials = new Map([
     [pine, leaves],
@@ -440,6 +442,7 @@ export function populate(root, course, mobile, elevation, sky) {
     updateDust?.(s, seconds)
     updateSteam?.(s, seconds)
     updateRace(s, seconds)
+    updateFerry(s, seconds, riders ?? [])
     cloth.forEach((update) => update(seconds))
   }
 }

@@ -149,6 +149,31 @@ function deck(c) {
   ao.addColorStop(0, '#051022')
   ao.addColorStop(1, '#05102200')
   rect(0, 920, 320, 630, ao)
+
+  // Small lengthwise catches in the clear coat. Concentrate boot scrapes
+  // beside the binding and thin chips at the rail. Preserve the centre print.
+  let seed = 1203
+  function wear() {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  for (let i = 0; i < 128; i++) {
+    const binding = i % 3 === 0
+    const sign = i % 2 ? 1 : -1
+    const x = 160 + sign * (158 - wear() ** 2 * (binding ? 72 : 44))
+    const y = binding ? 964 + wear() * 516 : wear() * 2048
+    const length = 8 + wear() * (binding ? 42 : 106)
+    const drift = (wear() - 0.5) * (binding ? 21 : 5)
+    const width = 0.8 + wear() * 2.8
+    for (const [offset, tint] of [[0, '#33445b66'], [1, '#fffbe89c']]) {
+      c.fillStyle = tint
+      c.beginPath()
+      c.moveTo(x + offset, y)
+      c.lineTo(x + offset + width, y + length * 0.25)
+      c.lineTo(x + offset + drift, y + length)
+      c.fill()
+    }
+  }
 }
 
 // Parametric patches share one winding convention. Optional vertex tint is

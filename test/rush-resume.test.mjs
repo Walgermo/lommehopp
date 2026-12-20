@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { connect, takeSeat } from '../src/rush/client.js'
+import { checkActivity, connect, takeSeat } from '../src/rush/client.js'
 import { bindControls } from '../src/rush/controls.js'
 
 function session(t) {
@@ -33,6 +33,18 @@ function session(t) {
   sockets[0].receive({ type: 'welcome', room: 'ABCDEF', token: 'first' })
   return { link, sockets, callbacks, tab }
 }
+
+test('Cancelled entry preview cannot overwrite room counts with a queued response', t => {
+  const { sockets, link } = session(t)
+  const show = t.mock.fn()
+  const stop = checkActivity(show)
+  sockets[1].onopen()
+  stop()
+  sockets[1].receive({ type: 'stats', online: 0 })
+  sockets[1].onclose()
+  assert.equal(show.mock.callCount(), 0)
+  link.stop()
+})
 
 test('Refresh parks only this profile and room, never a shared invite or intentional leave', t => {
   const { link, sockets, callbacks, tab } = session(t)

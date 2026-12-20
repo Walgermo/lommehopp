@@ -1,0 +1,167 @@
+#gate #trial {
+  justify-content: flex-start;
+  font-size: 18px;
+  margin: 4px 0 0;
+}
+#trial small {
+  margin: 0 0 0 auto;
+  font-size: 14px;
+}
+#trial svg {
+  color: #ffda70;
+}
+#trialBoard {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-height: calc(100dvh - var(--top) - var(--bottom));
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+}
+#trialMountain,
+#trialRating {
+  font:
+    700 18px/1.1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+}
+#trialMountain {
+  color: #476685;
+}
+.trialHeadline {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 16px 0 22px;
+}
+.trialHeadline svg {
+  width: 60px;
+  flex: none;
+}
+[data-rank='-1'] .trialHeadline svg {
+  display: none;
+}
+[data-rank='0'] .trialHeadline svg {
+  color: #ffca35;
+}
+[data-rank='1'] .trialHeadline svg {
+  color: #b5cee3;
+}
+[data-rank='2'] .trialHeadline svg {
+  color: #e79660;
+}
+#trialTime {
+  font-size: clamp(38px, 11vw, 56px);
+}
+#trialBoard table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: right;
+  font-size: clamp(13px, 3.8vw, 16px);
+}
+#trialBoard :is(td, th) {
+  border-bottom: 1px solid #bfd1de;
+  padding: 8px 0;
+}
+#trialBoard :is(td, th):first-child {
+  text-align: left;
+}
+#trialBoard th {
+  color: #476685;
+}
+#trialBoard tr:last-child {
+  font-weight: 700;
+}
+#trialBoard .quicker {
+  color: #006953;
+}
+#trialStats {
+  font-size: 15px;
+}
+#trialBoard button {
+  width: 100%;
+}
+#progress em {
+  position: absolute;
+  top: 0;
+  width: 4px;
+  height: 10px;
+  border-radius: 0 0 3px 3px;
+  background: #ffda70;
+  box-shadow: 0 0 0 1px #142f5180;
+}
+#progress em.passed {
+  background: #5ff7bf;
+}
+@media (max-width: 370px) {
+  #gate #trial {
+    padding-inline: 9px;
+    gap: 5px;
+    font-size: 16px;
+  }
+  #gate #trial small {
+    font-size: 12px;
+  }
+  .trialHeadline {
+    gap: 10px;
+  }
+  .trialHeadline svg {
+    width: 48px;
+  }
+}
+.trialGuide {
+  padding: 0 9px;
+  overflow-y: auto;
+  line-height: 1.25;
+}
+.trialGuide p {
+  display: flex;
+  align-items: center;
+  margin: 9px 0;
+  gap: 7px;
+}
+.trialGuide p::before {
+  content: '';
+  width: 12px;
+  flex: none;
+  height: 6px;
+  background: #ffcd38;
+}
+.trialGuide p:nth-child(2)::before {
+  background: #22d6c9;
+}
+.trialGuide p:nth-child(3)::before {
+  background: #fa482c;
+}
+.trialGuide p:last-child::before {
+  background: none;
+  border-top: 3px dashed #c99cff;
+  height: 0;
+}
+body.trial .rushAtlas canvas {
+  cursor: default;
+}
+body:not([data-view='split']):has(#count[data-go='true']:not([hidden])) #cue {
+  visibility: hidden;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  body:not([data-view='split']) #count.start-count[data-go='false'] {
+    bottom: calc(var(--bottom) + 77px);
+  }
+  body.trial #standing {
+    max-width: calc(100vw - 2 * var(--edge) - 166px);
+    overflow-wrap: anywhere;
+  }
+  body.trial #gap {
+    font-size: 12px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  body.trial #cue {
+    max-width: calc(100vw - 388px);
+  }
+  body.trial #standing {
+    max-width: 140px;
+  }
+}

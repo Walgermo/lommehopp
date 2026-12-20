@@ -36,6 +36,7 @@ import {
   If,
   EnvironmentBRDF,
 } from 'three/tsl'
+import { aurora } from './gpu/aurora.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import {
   fresnelDielectric,
@@ -157,7 +158,6 @@ function toySkyFragment(sky, seconds, domeRotation) {
           .mul(float(1).sub(wisps.mul(0.82))),
       )
     }).Else(() => {
-      // Night path — moon aureole + stars; aurora curtain omitted (gap).
       c.assign(vec3(0.0018, 0.004, 0.014).add(vec3(0.024, 0.073, 0.194).mul(float(1).sub(exp(energy.mul(-0.61))))))
       c.addAssign(vec3(0.008, 0.023, 0.042).mul(exp(max(0, d.y).mul(-8))))
       const sp = d.xz.div(float(1).add(d.y)).mul(310)
@@ -173,6 +173,7 @@ function toySkyFragment(sky, seconds, domeRotation) {
           .mul(min(1, float(0.185).div(blur))),
       )
       c.assign(mix(c, vec3(0.057, 0.102, 0.192), wisps.mul(0.47)))
+      c.addAssign(aurora(d, seconds, wisps, true))
       const dist = length(d.sub(lunar))
       const disk = float(1).sub(smoothstep(radii.y.sub(px.mul(0.69)), radii.y.add(px.mul(0.69)), dist))
       c.addAssign(vec3(0.49, 0.68, 1).mul(exp(dist.mul(-95)).mul(0.37).add(exp(dist.mul(-17)).mul(0.104))))

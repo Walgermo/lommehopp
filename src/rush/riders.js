@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bindFall, fallPose } from '../fall.js'
 import { makeRig } from '../rig.js'
+import { compression, skiLift } from '../ski-motion.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { jointNames } from './joints.js'
 import { createSnow } from './riders-snow.js'
@@ -126,6 +127,37 @@ function prepare(scene) {
   return { batches, articulated: bindRiders(scene, batches) }
 }
 
+// Standard racers share intact batches. Bake one compressed pose as two
+// local offsets once, then interpolate in the vertex shader. Three applies
+// the instance matrix before positionNode, so pass the scaled Y and Z axes.
+// Far and articulated draws keep the original material and geometry.
+function springBatch(batch, transforms) {
+  const g = batch.geometry
+  const p = g.attributes.position
+  const travel = new T.Int16BufferAttribute(new Int16Array(p.count * 2), 2, true)
+  const v = new T.Vector3()
+  let i = 0
+  for (const { geometry, part } of batch.parts) {
+    const { obj, inverse } = transforms.find((item) => item.part === part)
+    pose.multiplyMatrices(obj.matrixWorld, inverse)
+    const end = i + geometry.attributes.position.count
+    for (; i < end; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(pose)
+      travel.setXY(i, part === 'ski' ? skiLift(p.getZ(i)) : v.y - p.getY(i), v.z - p.getZ(i))
+    }
+  }
+  const axes = new T.InstancedInterleavedBuffer(new Float32Array(capacity * 6), 6)
+  axes.setUsage(T.DynamicDrawUsage)
+  g.setAttribute('travel', travel)
+  g.setAttribute('travelUp', new T.InterleavedBufferAttribute(axes, 3, 0))
+  g.setAttribute('travelBack', new T.InterleavedBufferAttribute(axes, 3, 3))
+  const material = new T.MeshStandardNodeMaterial().copy(batch.material)
+  const base = material.positionNode ?? positionLocal
+  const delta = attribute('travel', 'vec2')
+  material.positionNode = base.add(attribute('travelUp', 'vec3').mul(delta.x)).add(attribute('travelBack', 'vec3').mul(delta.y))
+  batch.material = material
+}
+
 // A pose is consumed immediately by setMatrixAt, so a single scratch rig
 // suffices even when all 12 riders tumble. No simulation runs on the client.
 function bindRiders(scene, batches) {
@@ -140,7 +172,8 @@ function bindRiders(scene, batches) {
     inverse: obj.matrixWorld.clone().invert(),
     draws: [],
   }))
-  rig.root.scale.setScalar(scale)
+  rig.pose(0, 0, 0, 0, 1)
+  rig.root.updateMatrixWorld(true)
   for (const [name, batch] of Object.entries(batches)) {
     batch.geometry = mergeGeometries(batch.parts.map((p) => p.geometry))
     // Rigid parts occupy contiguous spans of the merged buffers. The crash
@@ -160,8 +193,11 @@ function bindRiders(scene, batches) {
     }
     if (name !== 'Lacquer')
       batches[name + 'Far'] = { geometry: distant(batch.geometry), material: batch.material }
+    if (name !== 'boots') springBatch(batch, transforms)
     delete batch.parts
   }
+  rig.pose(0, 0, 0, 0)
+  rig.root.scale.setScalar(scale)
   return function articulated(r, add) {
     for (let i = 0; i < jointNames.length; i++) {
       points[jointNames[i]].fromArray(r.joints, 3 * i).multiplyScalar(0.01 / scale)
@@ -211,18 +247,19 @@ function dress(createJumper, sky) {
   }
   function tumble(r) {
     show(r)
+    rig.pose()
     root.quaternion.identity()
     root.position.set(r.x, r.y, -r.s)
     for (let i = 0; i < jointNames.length; i++)
       points[jointNames[i]].fromArray(r.joints, i * 3).multiplyScalar(0.01 / scale)
     fall.draw()
   }
-  function ride(r, time, racers, first) {
+  function ride(r, time, racers, first, stroke) {
     show(r, first)
     root.position.copy(temp.position)
     root.quaternion.copy(temp.quaternion)
     if (r.finish == null) {
-      rig.pose(r.lean - (r.snowRoll || 0) * 1.75, r.air * 1.6, time, r.shock ?? 0)
+      rig.pose(r.lean - (r.snowRoll || 0) * 1.75, r.air * 1.6, time, r.shock ?? 0, stroke, stroke, stroke ** 0.75)
       return
     }
     rig.pose()
@@ -328,11 +365,12 @@ function poseRider(r, time, course, near, add, racers, dressed, first) {
       temp.position.set(x, y + sea.height, -s)
     } else temp.position.set(x, y + 0.03 - sink, -s)
   }
-  if (dressed) return dressed.ride(r, time, racers, first)
+  const stroke = near && s > 0 ? compression(r) : 0
+  if (dressed) return dressed.ride(r, time, racers, first, stroke)
   temp.updateMatrix()
   if (first) {
-    add('Lacquer', temp.matrix)
-    add('ski', temp.matrix)
+    add('Lacquer', temp.matrix, undefined, stroke)
+    add('ski', temp.matrix, undefined, stroke)
     return
   }
   add(near ? 'boots' : 'bootsFar', temp.matrix)
@@ -344,16 +382,16 @@ function poseRider(r, time, course, near, add, racers, dressed, first) {
     offset.y += ankle
     pose.setPosition(offset).premultiply(temp.matrix)
   } else pose.copy(temp.matrix)
-  add(near ? 'suit' : 'suitFar', pose, r.color)
-  add(near ? 'stripes' : 'stripesFar', pose)
-  add(near ? 'Emblem' : 'EmblemFar', pose)
+  add(near ? 'suit' : 'suitFar', pose, r.color, stroke)
+  add(near ? 'stripes' : 'stripesFar', pose, undefined, stroke)
+  add(near ? 'Emblem' : 'EmblemFar', pose, undefined, stroke)
 
   if (wet) {
     if (!waterPose(r, time, racers, true)) return
     temp.updateMatrix()
   }
-  add('Lacquer', temp.matrix)
-  add(near ? 'ski' : 'skiFar', temp.matrix)
+  add('Lacquer', temp.matrix, undefined, stroke)
+  add(near ? 'ski' : 'skiFar', temp.matrix, undefined, stroke)
 }
 
 export function createRiders(scene, course, sky) {
@@ -364,7 +402,7 @@ export function createRiders(scene, course, sky) {
   scene.add(root)
   const snow = createSnow(root, course)
   const meshes = {}
-  function add(name, matrix, color) {
+  function add(name, matrix, color, stroke = 0) {
     let mesh = meshes[name]
     if (!mesh) {
       const { geometry, material } = model.batches[name]
@@ -378,6 +416,12 @@ export function createRiders(scene, course, sky) {
       root.add(mesh)
     }
     if (color != null) mesh.setColorAt(mesh.count, paint.set(color))
+    const attrs = mesh.geometry.attributes
+    if (attrs.travelUp) {
+      const e = matrix.elements
+      attrs.travelUp.setXYZ(mesh.count, e[4] * stroke, e[5] * stroke, e[6] * stroke)
+      attrs.travelBack.setXYZ(mesh.count, e[8] * stroke, e[9] * stroke, e[10] * stroke)
+    }
     mesh.setMatrixAt(mesh.count++, matrix)
   }
 
@@ -429,6 +473,8 @@ export function createRiders(scene, course, sky) {
       if (!mesh.visible) continue
       mesh.instanceMatrix.needsUpdate = true
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      const up = mesh.geometry.attributes.travelUp
+      if (up) up.needsUpdate = true
     }
     snow.update(visible, slides, time, focus)
   }

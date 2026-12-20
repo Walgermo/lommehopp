@@ -4,6 +4,7 @@ import { createScarf } from './skistua/scarf.js'
 import { createGear } from './skistua/equipment.js'
 import { palette } from './wardrobe.js'
 import { makeRig } from './rig.js'
+import { BINDING, FLEX } from './ski-motion.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import * as T from 'three/webgpu'
 import {
@@ -88,7 +89,7 @@ function batch(template, outfit) {
       geo.setAttribute('position', g.attributes.position)
       const count = g.attributes.position.count
       const color = new T.BufferAttribute(new Float32Array(count * 3), 3)
-      const stride = outfit ? 4 : 3
+      const stride = outfit || part.name === 'ski' ? 4 : 3
       const pbr = new T.BufferAttribute(new Float32Array(count * stride), stride)
       const zone =
         part.name === 'head'
@@ -108,7 +109,7 @@ function batch(template, outfit) {
           : null
       for (let i = 0; i < count; i++) {
         color.setXYZ(i, tint.r * (ao?.getX(i) ?? 1), tint.g * (ao?.getY(i) ?? 1), tint.b * (ao?.getZ(i) ?? 1))
-        if (outfit) pbr.setW(i, zone)
+        if (stride === 4) pbr.setW(i, part.name === 'ski' ? -1 : zone)
         // Classic mittens are moulded into the forearm below the cuff.
         if (glove && g.attributes.position.getY(i) < 0.684) {
           color.setXYZ(i, glove.r, glove.g, glove.b)
@@ -128,6 +129,11 @@ function batch(template, outfit) {
   return template
 }
 for (const template of templates) batch(template)
+
+function flexDeck(load) {
+  const span = max(0, abs(positionLocal.z).sub(BINDING))
+  return positionLocal.add(vec3(0, span.mul(span).mul(FLEX).mul(load), 0))
+}
 
 function finish(color, deck, optics) {
   // colorNode already samples vertexColor(); avoid NodeMaterial's extra multiply.
@@ -151,7 +157,9 @@ function finish(color, deck, optics) {
     crustV.assign(
       mix(mix(packedSnow.x, packedSnow.y, step(0.5, idx)), mix(packedSnow.z, packedSnow.w, step(2.5, idx)), step(1.5, idx)),
     )
-    return positionLocal
+    // Negative zone identifies the ski within the shared finish. The
+    // original zone-zero snow coverage is preserved.
+    return flexDeck(optics.flex.mul(step(0.5, idx.negate())))
   })()
 
   // Plain helper — returning a JS object of nodes from Fn() is not valid TSL.
@@ -247,6 +255,7 @@ export function createJumper(sky, terrain) {
   const initialTrees = terrain.obstacles.filter((o) => o[2] === 'pine')
   const optics = {
     pattern: uniform(0),
+    flex: uniform(0),
     wear: uniform(0),
     frostLoad: uniform(0),
     packedSnow: uniform(new T.Vector4(0, 0, 0, 0)),
@@ -262,6 +271,7 @@ export function createJumper(sky, terrain) {
       material.copy(source)
       const [roughness, metalness] = toyFinish('', source)
       Object.assign(material, { roughness, metalness })
+      if (source.name === 'Lacquer') material.positionNode = flexDeck(optics.flex)
       applyToyReflection(material, sky.toySky, optics.trees)
       coatings.set(source, material)
     }
@@ -336,12 +346,15 @@ export function createJumper(sky, terrain) {
   })
   let current
   const last = [0, 0, 0, 0]
-  function pose(lean = 0, air = 0, time = 0, impact = 0) {
+  function pose(lean = 0, air = 0, time = 0, impact = 0, stroke = 0, flex = stroke, reach = stroke) {
     last[0] = lean
     last[1] = air
     last[2] = time
     last[3] = impact
-    current.pose(lean, air, time, impact)
+    last[4] = stroke
+    last[5] = optics.flex.value = flex
+    last[6] = reach
+    current.pose(lean, air, time, impact, stroke, reach)
     if (current === custom && scarf?.mesh.parent) scarf.move(time, Math.min(1, 0.58 + air), lean, impact)
   }
   let gear, custom, signature, scarf

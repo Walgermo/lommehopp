@@ -58,7 +58,7 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
         dome.name = 'skyDomeAtmosphereMesh'
         dome.material.name = 'skyDomeAtmosphere'
         dome.material.depthWrite = false
-        plane(0x315069, -10, -6, 32, 12)
+        const ground = plane(0x315069, -10, -6, 32, 12)
         const sheet = plane(0xff6017, -6, 0, 3.6, 3.6, 0.75)
         const strip = plane(0x118a20, -3, 0, 0.4, 3)
         const lamp = new T.SpotLight()
@@ -98,6 +98,13 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
           lamp.intensity = 100
           lamp.position.set(side ? -2 : 0, 0, -2)
           lamp.target.position.set(side ? 2 : mode === 'away' ? 20 : 0, 0, -6)
+          window.drawCard(1)
+        }
+        window.drawExposure = (bright) => {
+          sheet.visible = strip.visible = lamp.visible = false
+          sky.night.value = 0
+          dome.material.color.setHex(bright ? 0xffffff : 0x181818)
+          ground.material.color.setHex(0xb0b0b0)
           window.drawCard(1)
         }
         return !!renderer.backend.isWebGPUBackend
@@ -152,6 +159,16 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
       }
       assert.ok((await beam('ahead')) > (await beam('away')) + 30, 'beam must follow lamp')
       assert.ok((await beam('side')) > (await beam('side-blocked')) + 3, 'blocker should dim mist')
+      // Only the separate sky texture changes. A foreground-only meter
+      // treats it as transparent black and leaves both snow samples equal.
+      async function snow(bright) {
+        await page.evaluate((bright) => window.drawExposure(bright), bright)
+        const { data, width } = PNG.sync.read(await page.screenshot())
+        return data[(135 * width + 160) * 4]
+      }
+      const shade = await snow(false)
+      const sun = await snow(true)
+      assert.ok(shade > sun + 5, 'sky brightness should affect the exposure of the opaque ground')
       assert.deepEqual(errors, [])
     })
   }

@@ -33,6 +33,11 @@ def build(name,verts,faces,cols,smooth=True):
     for f in mesh.polygons: f.use_smooth = smooth
     attr=mesh.color_attributes.new(name='Color',type='BYTE_COLOR',domain='POINT')
     for i,v in enumerate(attr.data): v.color_srgb = color(cols[i] if isinstance(cols,list) else cols)
+    # Keep windows and their pale enamel streaks together when joining the
+    # opaque body. All untagged pieces get zero from the Blender join.
+    if name in ('Polar glass', 'Glint'):
+        mask=mesh.attributes.new(name='_glass',type='FLOAT',domain='POINT')
+        for v in mask.data: v.value=1
     parts.append(ob)
     return ob
 
@@ -178,4 +183,4 @@ for ob in parts:
 bpy.context.view_layer.objects.active=parts[0]
 bpy.ops.object.join()
 bpy.context.object.name='Gondol'
-bpy.ops.export_scene.gltf(filepath=str(asset),export_format='GLB',export_yup=True,export_texcoords=False,export_vertex_color='MATERIAL',export_materials='EXPORT',export_cameras=False,export_lights=False,export_animations=False)
+bpy.ops.export_scene.gltf(filepath=str(asset),export_format='GLB',export_yup=True,export_texcoords=False,export_attributes=True,export_vertex_color='MATERIAL',export_materials='EXPORT',export_cameras=False,export_lights=False,export_animations=False)

@@ -155,8 +155,8 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         })
         camera.position.set(0, 3, -89)
         camera.lookAt(-15, 3, -89)
-        const crowdFrame = async (s, time) => {
-          arena.update({ s, x: 0 }, time)
+        const crowdFrame = async (s, time, results = []) => {
+          arena.update({ s, x: 0, tick: Math.round(time * 120), results }, time)
           scene.traverse((m) => {
             if (m.isMesh) m.visible = m.isInstancedMesh === true && m.geometry.type === 'SphereGeometry'
           })
@@ -164,8 +164,20 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         }
         const crowd = await crowdFrame(89, 0)
         const cheering = changes(crowd, await crowdFrame(89, 0.32))
+        // This stand is 20 units beyond the first gate. The wave from
+        // a centred crossing reaches it a little later than the front row.
+        const gate = (hit, center, time = 4.5) => crowdFrame(79, time, [{ hit, center, tick: 480 }])
+        const miss = await gate(false, false)
+        const ordinary = changes(miss, await gate(true, false))
+        const centered = await gate(true, true)
+        const raised = changes(miss, centered)
+        const early = changes(await gate(true, true, 4.1), await gate(false, false, 4.1))
+        arena.reset()
+        const replay = changes(centered, await gate(true, true))
+        camera.position.z = -83
+        const nearby = changes(await gate(false, false), await gate(true, false))
         reduced.matches = true
-        const still = changes(await crowdFrame(89, 0.32), await crowdFrame(90, 0.64))
+        const still = changes(await crowdFrame(89, 0.32), await gate(true, true))
         arena.dispose()
         depth.dispose()
         target.dispose()
@@ -179,6 +191,11 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
           shadowMoved,
           rush,
           cheering,
+          ordinary,
+          raised,
+          early,
+          replay,
+          nearby,
           still,
         }
       }, backend)
@@ -196,6 +213,8 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         [true, true],
       ])
       assert.ok(result.cheering > 1000 && result.still === 0, stats)
+      assert.ok(result.nearby > 1000 && result.raised > 1000 && result.ordinary < 100, stats)
+      assert.equal(result.early + result.replay, 0, stats)
     })
   }
 })

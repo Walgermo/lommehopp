@@ -10,7 +10,7 @@ import { stadium } from './stadium.js'
 import { raceKit } from './forest.js'
 import { reference } from './scale.js'
 import { forestLift } from './crossing.js'
-import { cableway, crossingLift, createDrop } from './drop.js'
+import { gondolaGlass, cableway, crossingLift, createDrop } from './drop.js'
 import { lowBranches } from './twigs.js'
 import { jumpField } from './jump.js'
 import { raceTerrain } from './finish.js'
@@ -34,13 +34,14 @@ export function isAlpineCourse(terrain) {
  * @param {import('three').Scene} scene
  * @param {object} opts
  */
-export function attachSoloDressing(scene, { jump, mountain, alpine, height, length, mobile, terrain }) {
+export function attachSoloDressing(scene, { jump, mountain, alpine, height, length, mobile, terrain, sky }) {
+  const glass = jump ? null : gondolaGlass(sky)
   return {
     flags: mountain ? summit(scene, mountain) : jump ? stadium(scene) : raceKit(scene),
     scaleProps: jump || mountain ? null : reference(scene),
-    gondola: jump ? null : createDrop(scene),
+    gondola: jump ? null : createDrop(scene, glass),
     line: jump ? null : cableway(scene, height, 13.8, Math.min(length, 840)),
-    crossing: jump || mountain ? null : crossingLift(scene, forestLift),
+    crossing: jump || mountain ? null : crossingLift(scene, forestLift, glass),
     shoots: jump || alpine ? null : lowBranches(scene, mobile, terrain),
   }
 }

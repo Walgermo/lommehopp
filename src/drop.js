@@ -1,6 +1,11 @@
 import { cabinX } from './crossing.js'
 import * as T from 'three/webgpu'
-import { Fn, max, modelViewMatrix, uniform, vec4, viewportSize, clamp as tslClamp } from 'three/tsl'
+import {
+  Fn, attribute, cameraWorldMatrix, dot, float, max, modelViewMatrix, normalView,
+  positionViewDirection, smoothstep as ramp, texture, uniform, vec4, viewportSize,
+  clamp as tslClamp,
+} from 'three/tsl'
+import { skyReflectionUV } from './toy-reflection.js'
 import { billboardGeometry, billboardVertex, particleCenter, softDisc } from './gpu/billboards.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -45,6 +50,40 @@ export function dropFrame(elapsed, duration, reduced, solo = false) {
 export function boardingX(x, frame) {
   const travel = frame.solo ? 5 - x / 3 : 12
   return x + travel * (frame.approach / 12)
+}
+
+// The window mask travels with the joined cabin, including the painted streaks.
+// Share one finish across every station and crossing cabin in this scene.
+// Fjordrush changes worlds without replacing the lifts, so rebind on each vote.
+export function gondolaGlass(sky) {
+  const map = texture(new T.Texture())
+  const weather = uniform(new T.Vector3())
+  function setSky(next) {
+    map.value = next.toySky.value
+    weather.value = next.weather.value
+  }
+  if (sky) setSky(sky)
+  let finish
+  function mount(m) {
+    if (!m.isMesh) return
+    m.castShadow = true
+    // Carrier fallback, moving supports and older cached models have no mask.
+    if (!m.geometry.hasAttribute('_glass')) return
+    if (!finish) {
+      const { metalness, roughness, vertexColors, side } = m.material
+      finish = new T.MeshStandardNodeMaterial({ metalness, roughness, vertexColors, side })
+      finish.emissiveNode = Fn(() => {
+        const ray = positionViewDirection.negate().reflect(normalView).transformDirection(cameraWorldMatrix)
+        const skyLight = map.sample(skyReflectionUV(ray)).level(weather.x.mul(2).add(1.4)).rgb
+        const edge = float(1).sub(tslClamp(dot(normalView, positionViewDirection), 0, 1))
+        const glint = edge.mul(edge).mul(0.42).add(0.085).mul(float(1).sub(weather.x.mul(0.55)))
+        // Fade below the horizon, preserving the baked snow bank at the sill.
+        return skyLight.mul(glint).mul(ramp(-0.32, 0.12, ray.y)).mul(attribute('_glass', 'float'))
+      })()
+    }
+    m.material = finish
+  }
+  return { setSky, mount }
 }
 
 let template, loadedCar
@@ -175,7 +214,7 @@ export function cableway(scene, height, span, length, station = 0) {
 
 // Use the same suspension and cabin as the start, without the drop tray.
 // Mount once per scene and share the loaded geometry and shadow materials.
-export function crossingLift(scene, line) {
+export function crossingLift(scene, line, glass) {
   let terrain, cable
   const cars = new T.Group()
   scene.add(cars)
@@ -183,7 +222,7 @@ export function crossingLift(scene, line) {
   template.then((asset) => {
     for (let i = 0; i < 2 * line.span / line.spacing; i++) {
       const car = asset.children[2].clone()
-      car.traverse((m) => { if (m.isMesh) m.castShadow = true })
+      car.traverse(glass.mount)
       cars.add(car)
     }
   })
@@ -211,7 +250,7 @@ export function crossingLift(scene, line) {
   }
 }
 
-export function createDrop(scene) {
+export function createDrop(scene, glass) {
   const rig = new T.Group()
   rig.visible = false
   scene.add(rig)
@@ -219,9 +258,7 @@ export function createDrop(scene) {
   template ??= loadCar()
   function mount(asset) {
     frame = asset.clone()
-    frame.traverse((m) => {
-      if (m.isMesh) m.castShadow = true
-    })
+    frame.traverse(glass.mount)
     rig.add(frame)
   }
   const ready = loadedCar ? mount(loadedCar) : template.then(mount)

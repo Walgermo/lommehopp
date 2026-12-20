@@ -100,7 +100,9 @@ function meterFragment(u) {
     Loop({ start: int(0), end: int(5), type: 'int', condition: '<' }, ({ i: j }) => {
       Loop({ start: int(0), end: int(7), type: 'int', condition: '<' }, ({ i }) => {
         const sampleUV = vec2(0.14, 0.14).add(vec2(float(i).mul(0.12), float(j).mul(0.18)))
-        l.addAssign(float(0.024).add(dot(u.frame.sample(sampleUV).rgb, vec3(0.2126, 0.7152, 0.0722))).log())
+        // Use the same coverage as the film. Transparent sky would otherwise
+        // meter as black and brighten the piste each time the horizon drops.
+        l.addAssign(float(0.024).add(dot(filmSample(u, sampleUV), vec3(0.2126, 0.7152, 0.0722))).log())
       })
     })
     const gain = clamp(pow(mix(float(0.495), float(0.113), u.night).div(exp(l.div(35))), 0.27), 0.86, 1.22)

@@ -19,7 +19,7 @@ const open = (peer) => peer?.readyState === WebSocket.OPEN
 
 // Only the room sees connections, reconnect credentials and raw inputs.
 function publicPlayer({ id, name, color, start, ready, spectator, peer, wins, streak, vote, rematch }) {
-  return { id, name, color, start, ready, spectator, connected: open(peer), wins, streak, vote, rematch }
+  return { id, name, color, start, ready: ready || !!rematch, spectator, connected: open(peer), wins, streak, vote, rematch }
 }
 // Each racer gets their own stable aliases, even if names change. Spectators
 // get none. Never broadcast profile IDs or a shared cross-room identifier.
@@ -201,7 +201,6 @@ class Room {
     } else if (msg.type === 'rematch' && this.phase === 'results' && this.starters.has(player.id)) {
       if (msg.round !== this.round || typeof msg.accept !== 'boolean') return
       player.rematch = msg.accept
-      if (msg.accept) player.ready = true
     } else if (msg.type === 'vote' && this.phase === 'results' && this.choices.includes(msg.seed)) {
       player.vote = msg.seed
     }
@@ -257,7 +256,6 @@ class Room {
     }
     if (!this.players.size) return
     const players = [...this.players.values()]
-    const ready = players.filter((p) => p.ready && open(p.peer))
     // A unanimous rematch shortens only the podium. The public host still
     // starts the next race and private rooms still count course votes.
     if (this.phase === 'results' && now < this.end) {
@@ -269,6 +267,9 @@ class Room {
       if (votes(1) > votes(0)) this.seed = this.choices[1]
       for (const p of players) {
         p.vote = null
+        // Only commit a rematch to the next heat once voting closes.
+        // Withdrawing it preserves the separate next-heat checkbox.
+        if (p.rematch) p.ready = true
         delete p.rematch
         p.spectator = false
       }
@@ -280,6 +281,7 @@ class Room {
       this.nextUpdate = 0
     }
     // Freeze the course from countdown through results, even across midnight.
+    const ready = players.filter((p) => p.ready && open(p.peer))
     if (this.isPublic && this.phase === 'lobby') {
       this.seed = this.today()
       this.rotateHost(ready, now)
@@ -427,9 +429,19 @@ export function attachRush(
   function choose(key) {
     if (key === 'public') {
       // Explicit invitations can spectate. Quick play always gets a starting slot.
+      // A cancelled countdown can leave an older lobby with only parked
+      // seats. Prefer a ready opponent, then someone practising there.
+      let practising, parked
       for (const room of rooms.values()) {
-        if (room.isPublic && room.phase === 'lobby' && room.players.size < CAPACITY) return room
+        if (!room.isPublic || room.phase !== 'lobby' || room.players.size >= CAPACITY) continue
+        for (const p of room.players.values()) {
+          if (!open(p.peer)) continue
+          if (p.ready) return room
+          practising ??= room
+        }
+        parked ??= room
       }
+      if (practising || parked) return practising ?? parked
     } else if (key !== 'new') return rooms.get(key.toUpperCase())
     if (rooms.size >= 64) return
     let id = code()

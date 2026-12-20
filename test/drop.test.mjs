@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Scene } from 'three'
-import { boardingX, cableway, dropFrame, dropTail } from '../src/drop.js'
+import { readFile } from 'node:fs/promises'
+import { Scene, Mesh } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { boardingX, cableway, dropFrame, dropTail, gondolaGlass } from '../src/drop.js'
 
 for (const [name, seconds, solo] of [
   ['solo', 2.65, true],
@@ -53,4 +55,31 @@ test('the cable follows the start line and descends only at the outside pylon', 
       else assert.ok(Math.abs(x - span) < 1e-6 && y > height(x, -z))
     }
   }
+})
+
+test('gondola glass stays on the window faces and shares one opaque finish per lift', async () => {
+  const glb = await readFile(new URL('../public/gondol.glb', import.meta.url))
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(glb).buffer, '')
+  const meshes = []
+  scene.traverse((m) => { if (m.isMesh) meshes.push(m) })
+  assert.equal(meshes.length, 1)
+  const [car] = meshes
+  const { position, _glass: mask } = car.geometry.attributes
+  assert.equal(mask.count, position.count)
+  assert.deepEqual(new Set(mask.array), new Set([0, 1]))
+  for (let i = 0; i < position.count; i++) {
+    if (mask.getX(i)) assert.ok(position.getY(i) > 0.56 && position.getY(i) < 1.65)
+  }
+  const other = car.clone()
+  const glass = gondolaGlass()
+  glass.mount(car)
+  glass.mount(other)
+  assert.equal(car.material, other.material)
+  assert.ok(car.material.emissiveNode && car.material.vertexColors)
+  assert.equal(car.material.transparent, false)
+  const fallback = new Mesh()
+  const original = fallback.material
+  glass.mount(fallback)
+  assert.equal(fallback.material, original)
+  assert.ok(fallback.castShadow)
 })

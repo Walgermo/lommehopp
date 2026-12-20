@@ -31,6 +31,7 @@ test('Course paint follows distance and camera roll preserves fixed terrain ligh
         const { piste } = await import('/src/alpine.js')
         const downhill = await import('/src/physics.js')
         const { jumpField, EDGE } = await import('/src/jump.js')
+        const { rockSnow } = await import('/src/rock-snow.js')
         const { forestKit } = await import('/src/forest.js')
         const { makeIceMaterial } = await import('/src/rush/ice-material.js')
         const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl' })
@@ -48,6 +49,7 @@ test('Course paint follows distance and camera roll preserves fixed terrain ligh
         }
         const camera = new T.OrthographicCamera(-6.4, 6.4, 2, -2, 0.1, 90)
         const rows = {}
+        let glints = 0
         for (const name of ['jump', 'finish', 'ice', 'rock']) {
           const scene = new T.Scene()
           const sun = new T.DirectionalLight(0xffffff, 1.6)
@@ -55,8 +57,22 @@ test('Course paint follows distance and camera roll preserves fixed terrain ligh
           scene.add(sun, new T.AmbientLight(0xffffff, 1.1))
           let y = 0,
             s = 0
+          let rock
           if (name === 'rock') {
-            const kit = forestKit(true, { endless: true, treeline: Infinity })
+            const flat = { endless: true, treeline: Infinity, height: () => 0.16 }
+            const caps = rockSnow(flat)
+            // Strike straight into the crown and align the light for a visible reflection.
+            caps.strike(
+              [0, 0, 'rock', 4, 2],
+              new T.Vector3(0, 1.94, 0),
+              new T.Vector3(0, 1, 0),
+              new T.Vector3(4, -14, 0),
+              0.1,
+              true,
+            )
+            const kit = forestKit(true, flat, caps)
+            rock = kit.granite
+            sun.position.set(0, 1, 0)
             const mesh = new T.InstancedMesh(kit.rock(true), kit.granite, 1)
             mesh.setMatrixAt(0, new T.Matrix4().makeRotationY(0.7).scale(new T.Vector3(4, 2, 2)))
             scene.add(mesh)
@@ -81,6 +97,17 @@ test('Course paint follows distance and camera roll preserves fixed terrain ligh
           // Same eye, scene and light. Rolling the film should only reverse pixel order.
           camera.rotateZ(Math.PI)
           const b = await capture()
+          if (rock) {
+            // Same scrape and lighting with the old dry highlight.
+            rock.shininessNode = rock.specularNode = null
+            rock.shininess = 18
+            rock.specular.setHex(0x141414)
+            rock.needsUpdate = true
+            const dry = await capture()
+            for (let i = 0; i < b.length; i += 4) {
+              if (b[i] > dry[i] + 5) glints++
+            }
+          }
           let delta = 0,
             lit = 0,
             red = 0,
@@ -98,11 +125,12 @@ test('Course paint follows distance and camera roll preserves fixed terrain ligh
         const native = !!renderer.backend.isWebGPUBackend
         target.dispose()
         renderer.dispose()
-        return { native, rows }
+        return { native, rows, glints }
       }, backend)
       assert.deepEqual(errors, [])
       assert.equal(result.native, backend === 'webgpu')
       const { rows } = result
+      assert.ok(result.glints > 10 && result.glints < 3000, 'local wet granite highlight ' + result.glints)
       assert.ok(rows.jump.red > 500, 'red 3 m jump marker')
       assert.ok(rows.finish.dark > 7500 && rows.finish.dark < 12500, 'checkered downhill finish')
       for (const [name, { lit, delta }] of Object.entries(rows)) {

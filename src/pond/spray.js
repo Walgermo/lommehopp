@@ -347,11 +347,33 @@ export function createSpray(scene, { mobile, tier, reduced }) {
     }
     const snow = !h.wet
     const n = snow ? Math.ceil(0.19 * budget) : budget
+    // A successful skim leaves water on the tail. Spend part of the
+    // existing snow budget on beads for the first quarter second ashore.
+    const exitAge = (tick - r.exitAt) * DT
+    const beads = r.exitAt && exitAge >= 0 && exitAge < 0.25 ? Math.round(n * 0.72 * (1 - 4 * exitAge)) : 0
     const floor = height(h.s),
       grade = slope(h.s)
     for (let j = 0; j < n; j++) {
-      const side = j % 2 ? 1 : -1
+      const side = (j + (beads ? tick : 0)) % 2 ? 1 : -1
       const force = side === 1 ? h.right : h.left
+      if (j < beads) {
+        const behind = 0.84 + 0.16 * rand()
+        const spread = side * force * (1.9 + 3.4 * rand())
+        const speed = h.v * (0.39 + 0.29 * rand())
+        cloud.drop(
+          h.x + 0.14 * side * h.c - behind * h.d,
+          height(h.s - behind * h.c) + 0.038,
+          -h.s + 0.14 * side * h.d + behind * h.c,
+          spread * h.c + speed * h.d,
+          force * (2.4 + 3.9 * rand()) + speed * grade,
+          spread * h.d - speed * h.c,
+          time - rand() * DT,
+          0.24 + rand() * 0.13,
+          0.024 + 0.033 * rand() ** 2,
+          0,
+        )
+        continue
+      }
       const mist = j % (snow ? 7 : 9) === 0
       const behind = snow ? 0.48 + 0.57 * rand() : rand() * 0.86 - 0.16
       const spread = side * force * (snow ? 0.72 + 1.5 * rand() : 2.4 + 5.9 * rand())

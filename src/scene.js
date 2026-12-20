@@ -25,6 +25,7 @@ import { horizon, piste } from './alpine.js'
 import { scenery } from './forest.js'
 import { boardingX, dropFrame, dropTail } from './drop.js'
 import { createJumper } from './jumper.js'
+import { compression, landingStroke, skiLoad, landingPitch, landingClearance } from './ski-motion.js'
 import { collision, beginFall } from './fall.js'
 import { EDGE, HILL } from './jump.js'
 import { skateTime, slideAt, runoutTime } from './finish.js'
@@ -180,6 +181,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     caps = rockSnow(terrain),
     forest = scenery(scene, mobile, terrain, caps),
     { flags, scaleProps, gondola, line, crossing, shoots } = attachSoloDressing(scene, {
+      sky: skyUniforms,
       jump,
       mountain,
       alpine,
@@ -282,10 +284,12 @@ export async function makeScene(canvas, jump = false, mountain) {
     }
     const [slopeX, slopeS] = slope(x, s)
     skyUniforms.toySky.snowNormal.value.set(-slopeX, 1, slopeS).normalize()
-    if (jump && air > 0 && r.took && s > EDGE + 2 && air < 0.45) {
-      // Do not let the pitched shovel or heel dip through the landing.
-      const contact = Math.atan(slopeS)
-      skiPitch = contact + (pitch - contact) * ease(air / 0.45)
+    if (jump && r.took && s > EDGE + 2 && !crash && (air || (won && extra < 0.09))) {
+      // Keep the pitch that is scored. Raise the low end instead of easing
+      // the ski flat before touchdown, then pivot onto the snow in runout.
+      const incline = Math.atan(slopeS)
+      skiPitch = landingPitch(pitch, incline, r.error, won ? extra : null)
+      skiY = max(skiY, ground + landingClearance(skiPitch, incline) + 0.005)
     }
     const fall = crash && !hard ? ease(post * 2.9) : 0
 
@@ -297,13 +301,40 @@ export async function makeScene(canvas, jump = false, mountain) {
       roll + (r.snowRoll || 0) * 0.31 + fall * 1.52,
       'YXZ',
     )
-    if (!tumble)
+    // Share the contact search with the camera. A skipped draw or replay
+    // seek must sample the same compression as playing through the landing.
+    let touchdown
+    if (!ready && !tumble) {
+      for (let i = tick - 1; i >= Math.max(0, tick - 52); i--) {
+        if (frames[i]?.snowContact !== 'landing') continue
+        touchdown = frames[i]
+        break
+      }
+    }
+    if (!tumble) {
+      let stroke = 0
+      let reach = 0
+      if (!ready && !crash && !air && !launch) {
+        // The arms peak three ticks after the knees. Keep edge pressure
+        // through a landing and release it gradually in the jump runout.
+        const hit = won && jump ? frames.at(-1) : touchdown
+        if (hit) {
+          const elapsed = (tick - hit.tick) / 120 + extra
+          const edge = won ? 0 : 0.21 * Math.abs(lean)
+          stroke = clamp(edge + landingStroke(hit.shock, elapsed))
+          reach = clamp(edge + landingStroke(hit.shock, elapsed - 0.025))
+        } else stroke = reach = compression(r)
+      }
       jumper.pose(
         lean - (r.snowRoll || 0) * 1.75,
         ready && !launch ? 0 : clamp(air * 1.6),
         hard ? tick / 120 : time,
         shock,
+        stroke,
+        crash || ready || launch ? 0 : skiLoad(r, stroke),
+        reach,
       )
+    }
     if (hard && !tumble) {
       bed.reset(x, -s)
       function strike(hit, point, normal, velocity, radius, metal) {
@@ -484,17 +515,11 @@ export async function makeScene(canvas, jump = false, mountain) {
     if (alpine) camera.fov += portrait ? 5 * f : freeride ? 8 : 5
     camera.updateProjectionMatrix()
     // A short damped spring responds to normal impact, including replay seeks.
-    if (!reduced.matches && !tumble && !ready) {
-      for (let i = tick - 1; i >= Math.max(tick - 52, 1); i--) {
-        const hit = frames[i]
-        if (hit?.snowContact === 'landing' && hit.shock > 0.15) {
-          const elapsed = (tick - i - 1) / 120 + post * (won ? 0.25 : 1)
-          const kick = 0.13 * hit.shock * Math.exp(-12 * elapsed) * sin(34 * elapsed)
-          camera.position.y -= kick
-          target.y -= kick * 1.7
-          break
-        }
-      }
+    if (!reduced.matches && !tumble && touchdown?.shock > 0.15) {
+      const elapsed = (tick - touchdown.tick) / 120 + post * (won ? 0.25 : 1)
+      const kick = 0.13 * touchdown.shock * Math.exp(-12 * elapsed) * sin(34 * elapsed)
+      camera.position.y -= kick
+      target.y -= kick * 1.7
     }
     if (!reduced.matches && !ready && !crash && !won && !jump) {
       // Filtered chatter follows travelled distance. Airborne silence and

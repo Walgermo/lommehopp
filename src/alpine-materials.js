@@ -43,8 +43,6 @@ import {
   select,
   dot,
   sqrt,
-  Loop,
-  int,
   and,
   mod,
   log2,
@@ -74,6 +72,7 @@ import {
   snowScatterLight,
   horizonSnowAccent,
 } from './gpu/snow-surface.js'
+import { aurora } from './gpu/aurora.js'
 import { terrainNormalView } from './gpu/terrain-normal.js'
 import { LENGTH, METRE } from './physics.js'
 import { EDGE } from './jump.js'
@@ -170,40 +169,7 @@ function skyDomeFragment(sky, seconds) {
           .mul(min(1, float(0.185).div(blur))),
       )
       c.assign(mix(c, vec3(0.057, 0.102, 0.192), wisps.mul(0.47)))
-      // Aurora curtain (folded sheets)
-      const curtain = vec3(0).toVar()
-      const ax = atan(d.x, d.z.negate())
-      Loop({ start: int(0), end: int(2), type: 'int', condition: '<' }, ({ i }) => {
-        const a = ax.mul(2.7).add(float(i).mul(0.54))
-        const bend = float(0.48)
-          .mul(sin(a.mul(2.9).add(float(0.52).mul(sin(seconds.mul(0.36))))))
-          .add(float(0.18).mul(sin(a.mul(6).sub(seconds.mul(0.2)))))
-        const h = d.y
-          .sub(0.131)
-          .sub(bend.mul(0.068))
-          .sub(float(i).mul(0.046))
-          .mul(float(7).add(float(1.6).mul(sin(a))))
-        const striae = float(0.5).add(
-          float(0.5).mul(
-            sin(
-              a
-                .mul(54)
-                .add(float(3.4).mul(valueNoise(vec2(a.mul(9), seconds.mul(0.22).add(h.mul(0.55))))))
-                .add(float(5).mul(sin(a.mul(6.3))))
-                .add(seconds),
-            ),
-          ),
-        )
-        const band = smoothstep(-0.05, 0.08, h).mul(exp(float(-3.4).mul(max(h, 0))))
-        curtain.addAssign(
-          mix(vec3(0.018, 0.29, 0.19), vec3(0.216, 0.055, 0.22), smoothstep(0.26, 0.8, h))
-            .mul(band)
-            .mul(float(0.27).add(float(0.73).mul(striae).mul(striae)))
-            .mul(float(1).sub(float(i).mul(0.53)))
-            .mul(float(0.6).add(float(0.4).mul(cos(a.mul(3))))),
-        )
-      })
-      c.addAssign(curtain.mul(float(1).sub(wisps.mul(0.7))))
+      c.addAssign(aurora(d, seconds, wisps))
       const dist = length(d.sub(lunar))
       const uAxis = normalize(cross(lunar, vec3(0, 1, 0)))
       const vAxis = cross(uAxis, lunar)

@@ -171,13 +171,39 @@ test('The pond reflects the active sky and scattering follows the course light',
         }
         const day = await sample(false)
         const night = await sample(true)
+        // Graze the still sheet toward the aurora above the far shore.
+        camera.position.set(0, 1.4, -60)
+        camera.lookAt(0, 0, -68)
+        const water = createWater(scene, { renderer, camera, sky, sun, tier: 0 })
+        async function still(tick) {
+          water.update({ x: 0, s: 42, tick, phase: 'snow' }, tick / 120)
+          renderer.setRenderTarget(target)
+          renderer.render(scene, camera)
+          renderer.setRenderTarget(null)
+          return renderer.readRenderTargetPixelsAsync(target, 0, 0, 64, 64)
+        }
+        const first = await still(1)
+        const later = await still(121)
+        const stationary = first.every((v, i) => v === later[i])
+        // In this linear target the blue sky is 18+ levels above green.
+        // The broad curtain shifts it toward teal across multiple rows.
+        let band = 0
+        for (let i = 0; i < first.length; i += 4) {
+          if (first[i + 1] > first[i] + 10 && first[i + 1] >= first[i + 2] - 17) band++
+        }
+        water.dispose()
         const gpu = !!renderer.backend.isWebGPUBackend
         target.dispose()
         sky.dispose()
         renderer.dispose()
-        return { day, night, gpu, sameSun, count: maps.size, reused: low === uniforms.scatterMap.value && low !== high }
+        return {
+          stationary, band, day, night, gpu, sameSun, count: maps.size,
+          reused: low === uniforms.scatterMap.value && low !== high,
+        }
       }, backend)
       assert.equal(result.gpu, backend === 'webgpu')
+      assert.equal(result.stationary, true)
+      assert.ok(result.band > 50, 'a soft green arc should reflect on the still pond')
       assert.equal(result.sameSun, true)
       assert.equal(result.count, 2)
       assert.equal(result.reused, true)
