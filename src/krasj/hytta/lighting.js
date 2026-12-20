@@ -20,6 +20,7 @@ import { rng } from '../../alpine.js'
 import { applySolarPenumbra } from '../../gpu/architectural-light.js'
 import { sampleFirelight } from '../../gpu/firelight.js'
 import { billboardGeometry, particleCenter, softDisc } from '../../gpu/billboards.js'
+import { fireTongues3D } from './fire-tongues.js'
 import { OBJECTS, TABLE } from './layout.js'
 import { chimneyPosition, ERUPT } from './chimney.js'
 import { ground, HZ, LIP, START } from './physics.js'
@@ -38,52 +39,6 @@ function noiseField() {
   map.wrapS = map.wrapT = map.wrapR = T.RepeatWrapping
   map.needsUpdate = true
   return (p) => texture3D(map, p.div(32)).r.sub(0.5)
-}
-
-// Integrate the fire volume from back to front in one draw. Individual
-// slices depth-test against the wood so gaps glow through the log pile.
-function flames({ scene, mobile, tier, firelight }, seconds, noise, gust) {
-  const count = mobile || !tier ? 4 : 6
-  const slices = Array.from({ length: count }, (_, i) =>
-    new T.PlaneGeometry(3.04, 2.05).translate(0, 1.025, 0.74 * ((i + 0.5) / count - 0.5)),
-  )
-  const material = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
-  const { x, y, z } = positionGeometry
-  const rolling = noise(vec3(x.mul(1.8), y.mul(2.2).sub(seconds.mul(2.8)), z.mul(2).add(seconds.mul(0.49))))
-  const drift = rolling.mul(y.add(0.15)).mul(0.54)
-  const wind = x.add(drift).add(gust.mul(y).mul(0.24))
-  const flow = vec3(wind.mul(7.2), y.mul(3.4).sub(seconds.mul(5.7)), z.mul(4).sub(seconds.mul(0.58)))
-  const eddy = noise(flow)
-  const detail = noise(flow.mul(vec3(3.8, 2.4, 2)).add(rolling.mul(3.1)))
-  // Distort the fire's cross section into thin folded sheets. The hot
-  // edges rise above cooler hollows, leaving the firebrick visible.
-  const curl = wind.add(eddy.mul(0.26)).add(detail.mul(0.08))
-  const core = curl.abs().mul(1.56)
-  const left = curl.add(0.76).abs().mul(1.87).add(0.23)
-  const right = curl.sub(0.78).abs().mul(2.06).add(0.29)
-  const radius = core
-    .min(left)
-    .min(right)
-    .add(z.add(eddy.mul(0.28)).abs().mul(1.13))
-  const draft = mix(firelight.x, firelight.y, smoothstep(-0.55, 0.55, x))
-  const heat = float(0.91)
-    .sub(y.mul(0.53))
-    .sub(radius)
-    .add(eddy.mul(0.69))
-    .add(detail.mul(0.32))
-    .add(rolling.mul(0.24))
-    .add(draft.sub(1).mul(0.21))
-  const edge = smoothstep(1.19, 1.51, x.abs())
-    .oneMinus()
-    .mul(smoothstep(1.73, 2.04, y).oneMinus())
-  const gold = mix(vec3(0.68, 0.012, 0.001), vec3(2.96, 0.29, 0.006), smoothstep(-0.08, 0.14, heat))
-  material.colorNode = mix(gold, vec3(4.6, 1.54, 0.21), smoothstep(0.11, 0.5, heat))
-  const sheet = smoothstep(0.025, 0.39, heat.sub(0.18).abs()).oneMinus()
-  material.opacityNode = edge.mul(smoothstep(-0.15, 0.1, heat)).mul(sheet.mul(1.63).add(2.35).div(count))
-  const mesh = new T.Mesh(mergeGeometries(slices), material)
-  mesh.name = 'Hytta · peisild'
-  mesh.position.set(0, 0.37, -49.32)
-  scene.add(mesh)
 }
 
 function firewood({ scene, mobile, tier }, noise, flicker) {
@@ -408,7 +363,7 @@ export function lighting(ctx) {
   const firelight = uniform(new T.Vector2(1, 1))
   ctx.firelight = firelight
   const burst = hearthBurst(ctx)
-  flames(ctx, seconds, noise, gust)
+  fireTongues3D(ctx, seconds, gust, new T.Vector3(0, 0, -49.32))
   firewood(ctx, noise, flicker)
   embers(scene, seconds, flicker)
   const pendant = new T.PointLight(0xffc285, 39, 10)
