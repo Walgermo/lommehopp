@@ -1,4 +1,5 @@
 import { column, extraColumns } from './strip.js'
+import { terrainStream } from './terrain-stream.js'
 import * as meadow from './physics.js'
 import * as T from 'three/webgpu'
 import { uniform } from 'three/tsl'
@@ -358,10 +359,10 @@ export function piste(scene, mobile, terrain = meadow, skyUniforms) {
   const parts = [],
     nx = extraColumns + (mobile ? (jump ? 80 : 90) : 138),
     ny = jump ? 140 : mobile ? 75 : 105
-  function tile(line, origin = 0) {
+  function tile(line) {
     const geo = grid(nx, ny, (i, j) => {
       const s = (line + j) * 42
-      const sampleX = origin + column(Math.round(i * nx), nx, jump)
+      const sampleX = column(Math.round(i * nx), nx, jump)
       const y = height(sampleX, s)
       return [
         sampleX,
@@ -375,28 +376,9 @@ export function piste(scene, mobile, terrain = meadow, skyUniforms) {
     const mesh = new T.Mesh(geo, mat)
     mesh.receiveShadow = true
     scene.add(mesh)
-    geo.userData.origin = origin
     parts[line + 1] = mesh
   }
-  let origin = 0
-  function stream(x, s) {
-    if (!terrain.endless) return
-    terrain.focus(x, s)
-    const section = Math.floor(s / 42)
-    const shifted = abs(x - origin) > 21
-    if (shifted) origin = Math.round(x / 16) * 16
-    for (const index of Object.keys(parts)) {
-      const line = Number(index) - 1
-      if (!shifted && line >= section - 2 && line <= section + 5) continue
-      const mesh = parts[index]
-      scene.remove(mesh)
-      mesh.geometry.userData.retired = true
-      mesh.geometry.dispose()
-      delete parts[index]
-    }
-    for (let line = max(-1, section - 2); line <= section + 5; line++)
-      if (!parts[line + 1]) tile(line, origin)
-  }
+  const stream = terrain.endless ? terrainStream(scene, parts, mat, terrain, nx, ny) : () => {}
   if (terrain.endless) stream(0, 0)
   else {
     for (let line = -1; line <= (terrain.free ? terrain.LENGTH / 42 + 1 : 11); line++) tile(line)
