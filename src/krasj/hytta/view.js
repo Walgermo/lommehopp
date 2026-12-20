@@ -232,7 +232,9 @@ export async function makeView(canvas, programme) {
   sky.quality.value = tier
   sky.toySky.capture()
   const dome = horizon(scene, true, sky, false, true)
-  dome.userData.skyDome.visible = true
+  // The cabin draws the dome in its own scene pass, not via withSkyDome():
+  // let the layer-0 camera see it as before.
+  dome.userData.skyDome.layers.enable(0)
   if (portable) {
     // Shade the sky last among opaque draws. Most of it is behind the
     // timber walls in the expensive part of the run.

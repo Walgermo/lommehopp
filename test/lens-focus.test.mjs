@@ -57,6 +57,22 @@ test('quality and ultra multisample the lens target; ytelse stays single-sampled
   assert.equal(lensSamples(0), 0)
   assert.equal(lensSamples(1), 4)
   assert.equal(lensSamples(2), 4)
+  // WEBGL_multisampled_render_to_texture only covers attachment 0.
+  const ext = (has) => ({ backend: { isWebGLBackend: true, extensions: { has: () => has } } })
+  assert.equal(lensSamples(2, ext(true)), 0)
+  assert.equal(lensSamples(2, ext(false)), 4)
+  assert.equal(lensSamples(1, { backend: { isWebGPUBackend: true } }), 4)
+})
+
+test('every lens read of view-Z unpacks the MSAA-resolved mean distance', async () => {
+  const { readFileSync } = await import('node:fs')
+  const lens = readFileSync(new URL('../src/lens.js', import.meta.url), 'utf8')
+  const reads = lens.match(/u\.viewZ\.sample\(/g).length
+  const unpacked = lens.match(/unpackViewZ\(u\.viewZ\.sample\(/g).length
+  assert.equal(unpacked, reads)
+  // Hytta draws its dome in the scene pass, not through withSkyDome().
+  const hytta = readFileSync(new URL('../src/krasj/hytta/view.js', import.meta.url), 'utf8')
+  assert.match(hytta, /skyDome\.layers\.enable\(0\)/)
 })
 
 test('only opaque depth writers own view-Z, matching the old override pass', () => {
@@ -104,4 +120,26 @@ test('standing chase still focuses the chest', () => {
   const ski = new Vector3(0, 1.4, -6)
   const subject = crashLensFocus(ski, { tumbled: false, chestCancelled: false })
   assert.equal(focalPlaneY(subject), ski.y + CHEST_OFFSET)
+})
+
+test('a disposed world releases its sky dome', async () => {
+  const T = await import('three/webgpu')
+  const { markSkyDome, forEachSkyDomeMesh, releaseSkyDomes } = await import('../src/gpu/atmosphere-pass.js')
+  const scene = new T.Scene()
+  const oldWorld = new T.Group()
+  oldWorld.add(markSkyDome(new T.Mesh()))
+  scene.add(oldWorld)
+  // Fjordrush builds the next world before it is in the scene: its dome must stay.
+  const nextWorld = new T.Group()
+  const nextDome = markSkyDome(new T.Mesh())
+  nextWorld.add(nextDome)
+  scene.remove(oldWorld)
+  releaseSkyDomes(oldWorld)
+  scene.add(nextWorld)
+  scene.add(oldWorld) // only to prove the old entry is gone, not merely skipped
+  const seen = []
+  forEachSkyDomeMesh(scene, (mesh) => seen.push(mesh))
+  assert.deepEqual(seen, [nextDome])
+  const source = (await import('node:fs')).readFileSync(new URL('../src/rush/world.js', import.meta.url), 'utf8')
+  assert.match(source, /scene\.remove\(root\)\n\s*releaseSkyDomes\(root\)/)
 })

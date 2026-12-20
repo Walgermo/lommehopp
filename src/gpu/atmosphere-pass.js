@@ -37,8 +37,13 @@ const _fwd = new T.Vector3()
 export const SKY_DOME_LAYER = 31
 const skyDomes = new Set()
 
-export function isSkyDomeAtmosphereMaterial(material) {
-  return material?.name === 'skyDomeAtmosphere'
+/**
+ * Forget the sky domes under `root` when its world is disposed. The set holds
+ * strong references, so a dome left behind would keep the whole old world
+ * (terrain, materials, uniforms) alive through `parent`.
+ */
+export function releaseSkyDomes(root) {
+  for (const mesh of skyDomes) if (inScene(mesh, root)) skyDomes.delete(mesh)
 }
 
 /** Move a sky dome mesh onto SKY_DOME_LAYER. Idempotent. */
@@ -64,7 +69,6 @@ function inScene(object, scene) {
 export function forEachSkyDomeMesh(scene, fn) {
   if (!scene) return
   for (const mesh of skyDomes) {
-    // A dome dropped with its course must not keep the old mountain alive.
     if (!mesh.parent) skyDomes.delete(mesh)
     else if (inScene(mesh, scene)) fn(mesh)
   }

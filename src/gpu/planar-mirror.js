@@ -75,7 +75,6 @@ export function makePlanarMirrorPass({
 }) {
   const flip = new T.Vector3(-1, 1, 1)
   // Internal depth + samples=0. No explicit Float DepthTexture (Mac e9fe582 fog-void).
-  // Sky is hidden on first capture so depth allocates before skyDomeAtmosphere compiles.
   const primary = new T.RenderTarget(1, 1, {
     depthBuffer: true,
     stencilBuffer: false,

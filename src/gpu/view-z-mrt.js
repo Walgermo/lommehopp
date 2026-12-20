@@ -13,10 +13,20 @@
  * distance underneath untouched.
  */
 import * as T from 'three/webgpu'
-import { mrt, output, positionView, vec4 } from 'three/tsl'
+import { float, mrt, output, positionView, select, vec4 } from 'three/tsl'
 
 const VIEW_Z = Symbol('lommehoppViewZ')
 const PATCHED = Symbol('lommehoppViewZOutput')
+
+/**
+ * Distance from a sampled view-Z texel. Owners write alpha 1 over a clear
+ * alpha of 0, so after an MSAA resolve alpha is the covered fraction and
+ * r / alpha is the mean distance of the covered samples, not a blend with
+ * the 0 sky sentinel. Single-sample targets have alpha 0 or 1.
+ */
+export function unpackViewZ(packed) {
+  return select(packed.w.greaterThan(0.001), packed.x.div(packed.w.max(0.001)), float(0))
+}
 
 /** Whether a draw owns the distance of the pixels it covers. */
 export function writesViewZ(material, object, geometry) {
@@ -123,11 +133,15 @@ export function makeViewZTarget({ colour, viewZ, samples = 0, colorSpace = T.SRG
      */
     render(renderer, scene, camera) {
       const previous = renderer.getMRT()
+      const autoClear = renderer.autoClear
       renderer.setRenderTarget(target)
       renderer.setMRT(node)
+      // Both attachments start cleared: 0 = sky for the distance.
+      renderer.autoClear = true
       try {
         renderer.render(scene, camera)
       } finally {
+        renderer.autoClear = autoClear
         renderer.setMRT(previous)
       }
     },

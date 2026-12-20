@@ -44,7 +44,7 @@ import { hash12 } from './gpu/noise.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
 import { beginDepthlessSkyCapture, endDepthlessSkyCapture, withSkyDome } from './gpu/atmosphere-pass.js'
-import { makeViewZTarget } from './gpu/view-z-mrt.js'
+import { makeViewZTarget, unpackViewZ } from './gpu/view-z-mrt.js'
 import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
@@ -116,7 +116,7 @@ function shaftsFragment(u) {
   return Fn(() => {
     const tex = uv()
     // Packed linear view-Z (colour R) — never a DepthTexture (Metal LOM-29).
-    const viewZ = u.viewZ.sample(tex).x
+    const viewZ = unpackViewZ(u.viewZ.sample(tex))
     // At unit view distance the inverse film transform gives the world
     // ray. w=0 removes camera translation, even far down a long descent.
     const direction = u.filmToWorld.mul(vec4(tex, 1, 0)).xyz
@@ -180,7 +180,7 @@ function shaftsFragment(u) {
           const depth = reach.div(length(direction))
           const mid = mix(u.lampFilm, vec3(tex.mul(depth), depth), 0.5)
           const at = mid.xy.div(max(0.001, mid.z))
-          const blocker = u.viewZ.sample(at).level(0).x
+          const blocker = unpackViewZ(u.viewZ.sample(at).level(0))
           const visible = mid.z.greaterThan(0).and(all(lessThan(abs(at.sub(0.5)), vec2(0.5))))
           const blocked = visible
             .and(blocker.greaterThan(min(depth, u.lampFilm.z).add(0.03)))
@@ -263,7 +263,7 @@ function shutterFragment(u, freeride) {
     const clip = tex.mul(2).sub(1)
     const ratio = vec2(u.aspect, 1)
     // Packed linear view-Z colour (0 = sky/background). Never sample DepthTexture.
-    const viewZ = u.viewZ.sample(tex).x
+    const viewZ = unpackViewZ(u.viewZ.sample(tex))
     const scene = u.frame.sample(tex)
     const col = filmSample(u, tex, scene).toVar()
     const d = filmDepth(u, viewZ)
@@ -311,7 +311,7 @@ function shutterFragment(u, freeride) {
         disk.assign(spin.mul(disk))
         const sign = select(float(i).mod(2).equal(0), float(-0.82), float(1))
         const p = tex.add(disk.mul(t.sqrt().mul(coc)).add(motion.mul(sign).mul(t)).div(u.resolution))
-        const sampleView = u.viewZ.sample(p).x
+        const sampleView = unpackViewZ(u.viewZ.sample(p))
         const sampleD = filmDepth(u, sampleView)
         const gap = d.sub(sampleD)
         const guard = float(1).sub(smoothstep(nearLayer, farLayer, sampleD))
@@ -340,8 +340,8 @@ function shutterFragment(u, freeride) {
           const radius = float(0.047).add(float(0.37).mul(float(i).add(seed)).div(float(n)))
           disk.assign(spin.mul(disk))
           const delta = disk.mul(radius).mul(u.focal).div(ratio).div(d)
-          const aView = u.viewZ.sample(tex.add(delta)).x
-          const bView = u.viewZ.sample(tex.sub(delta)).x
+          const aView = unpackViewZ(u.viewZ.sample(tex.add(delta)))
+          const bView = unpackViewZ(u.viewZ.sample(tex.sub(delta)))
           const h = d.sub(
             vec2(filmDepth(u, aView), filmDepth(u, bView)),
           )
@@ -370,7 +370,7 @@ function shutterFragment(u, freeride) {
           .and(all(lessThan(abs(u.sunUV.xy.sub(0.5)), vec2(0.5)))),
         () => {
           // Packed view-Z: 0 = sky. Soft corona only when the sun sits on background.
-          const sun = select(u.viewZ.sample(u.sunUV.xy).x.lessThan(0.001), float(1), float(0)).mul(
+          const sun = select(unpackViewZ(u.viewZ.sample(u.sunUV.xy)).lessThan(0.001), float(1), float(0)).mul(
             float(1).sub(smoothstep(float(0.42), float(0.72), u.weather.x)),
           )
           const xy = tex.sub(u.sunUV.xy).mul(ratio)
@@ -441,7 +441,7 @@ function shutterFragment(u, freeride) {
         .and(u.sunUV.z.greaterThan(0.5))
         .and(all(greaterThan(u.sunUV.xy, vec2(0.02))))
         .and(all(lessThan(u.sunUV.xy, vec2(0.98))))
-        .and(u.viewZ.sample(u.sunUV.xy).x.lessThan(0.001))
+        .and(unpackViewZ(u.viewZ.sample(u.sunUV.xy)).lessThan(0.001))
         .and(viewZ.lessThan(0.001)),
       () => {
         const discClear = scene.a.oneMinus().mul(float(1).sub(smoothstep(float(0.42), float(0.72), u.weather.x)))
@@ -459,7 +459,15 @@ function shutterFragment(u, freeride) {
 
 // Quality and ultra resolve 4× MSAA in the scene target. Ytelse keeps its
 // single-sample target (and the canvas MSAA of its direct path).
-export const lensSamples = (tier) => (tier > 0 ? 4 : 0)
+export const lensSamples = (tier, renderer) => (tier > 0 && !singleAttachmentMsaa(renderer) ? 4 : 0)
+
+// WEBGL_multisampled_render_to_texture (some Android/Quest GPUs) allows only
+// COLOR_ATTACHMENT0, and three takes that path for every MRT slot when the
+// extension exists. The two-attachment lens target stays single-sample there.
+function singleAttachmentMsaa(renderer) {
+  const backend = renderer?.backend
+  return Boolean(backend?.isWebGLBackend && backend.extensions?.has('WEBGL_multisampled_render_to_texture'))
+}
 
 export function makeLens(renderer, mobile, terrain, freeride = false) {
   const spray = makeEdgeSpray()
@@ -633,9 +641,9 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     if (tier !== quality) {
       quality = tier
       u.viewZ.value = viewZPlaceholder
-      const next = sceneTarget(lensSamples(tier))
-      // Never dispose() a scene target here (bound textures); just let the
-      // idle one give its memory back.
+      const next = sceneTarget(lensSamples(tier, renderer))
+      // Keep both targets cached (bound textures); setSize(1, 1) gives the
+      // idle one's memory back.
       if (next !== scenePass) scenePass.target.setSize(1, 1)
       scenePass = next
       last = -1
