@@ -1,3 +1,4 @@
+import { mobileFracture } from './mobile-fracture.js'
 import { spills } from './spills.js'
 import { fracture } from './fracture.js'
 import { metal } from './profile.js'
@@ -262,7 +263,7 @@ function solidBatch(scene, n, shape, name, glass = false) {
   }
 }
 
-export function particles({ scene, camera, renderer, mobile, tier, reduced, silhouette, rider }) {
+export function particles({ scene, camera, renderer, mobile, tier, reduced, silhouette, rider, budget }) {
   const density = reduced ? 0.24 : tier === 0 ? 0.42 : mobile || tier === 1 ? 0.66 : metal ? 2 : 1
   const cap = (n) => Math.ceil(n * density)
   const chips = solidBatch(scene, cap(480), splinter(), 'Hytta splinters')
@@ -284,6 +285,12 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
   const lens = camera.position
   const { air, wet, pour } = spills({ scene, lens, cap, reduced, random, clear, buffer, batch })
   const batches = [chips, glass, crumbs, morsels, spray, air, wet]
+  const cloud =
+    budget && !reduced ? mobileFracture({ scene, silhouette, buffer, batch, random, tints, budget }) : null
+  if (cloud) batches.push(cloud)
+  const frustum = new T.Frustum(),
+    clip = new T.Matrix4(),
+    bounds = new T.Sphere()
   const ribbons = reduced ? null : ribbonBatch(scene, cap(18))
   if (ribbons) {
     if (silhouette) ribbons.material.depthNode = silhouette.depthNode
@@ -650,16 +657,37 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
     ds = lens.z - rider.position.z
     span = max(0.001, dx * dx + dy * dy + ds * ds)
     for (const b of batches) b.reset()
+    if (budget && run.chimneyAt && lens.y > 9) {
+      for (const b of batches) b.flush()
+      return
+    }
     for (const o of targets) beckon(run, o)
     if (!reduced) steam(run)
     if (!reduced && run.s < LIP) chimney(time)
     tracks(run)
     spindrift(run)
+    let remaining = budget?.current.bursts ?? Infinity
+    if (budget)
+      frustum.setFromProjectionMatrix(
+        clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        camera.coordinateSystem,
+        camera.reversedDepth,
+      )
     for (let i = run.events.length - 1; i >= 0; i--) {
       const e = run.events[i]
       const age = (run.tick - e.tick) / HZ
       if (age > 1.51) break
-      if (age >= 0) burst(e, age)
+      if (age < 0) continue
+      if (budget) {
+        // Reject whole sprays before doing per-particle work. The faster
+        // chips keep flying after the CPU budget for nearby spills fills.
+        if (remaining <= 0 && (!cloud || !cloud.available())) break
+        bounds.center.set(e.x, e.y, -e.s)
+        bounds.radius = 1 + age * (8 + Math.abs(e.v) + Math.abs(e.vx) + Math.abs(e.vy))
+        if (!frustum.intersectsSphere(bounds)) continue
+        cloud?.emit(e, age)
+      }
+      if (remaining-- > 0) burst(e, age)
     }
     shatter?.(run)
     for (const b of batches) b.flush()

@@ -943,3 +943,35 @@ body:not([data-phase='ready']) :is(#benchmark, #stress) {
     top: 54px;
   }
 }
+
+/* Touch has one course switch. Keep it beside the launch instructions
+   on portrait screens and clear of the short landscape control bar. */
+#stress.portable {
+  position: static;
+  font: var(--sport);
+  font-size: 20px;
+  text-shadow: none;
+  min-height: 44px;
+  padding: 7px 14px;
+  margin: 0 0 12px;
+  gap: 12px;
+}
+#stress.portable small {
+  font: 600 15px/1.3 Barlow, sans-serif;
+  color: #def0ff;
+}
+#stress.portable span {
+  font: 700 15px/1.3 Barlow, sans-serif;
+}
+@media (max-height: 540px) {
+  #stress.portable small {
+    display: none;
+  }
+  #stress.portable {
+    position: fixed;
+    right: var(--right);
+    bottom: var(--bottom);
+    top: auto;
+    margin: 0;
+  }
+}

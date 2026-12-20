@@ -70,7 +70,11 @@ export function nordlys(dome, reduced, tier) {
   const sky = dome.userData.skyDome
   const dusk = sky.material
   const clock = uniform(0)
-  const night = new T.MeshBasicNodeMaterial({ side: T.BackSide, depthWrite: false, depthTest: false })
+  const night = new T.MeshBasicNodeMaterial({
+    side: T.BackSide,
+    depthWrite: false,
+    depthTest: dusk.depthTest,
+  })
   night.fragmentNode = Fn(() => {
     const d = positionWorld.sub(cameraPosition).normalize().toVar()
     const a = atan(d.x, d.z.negate()).toVar()

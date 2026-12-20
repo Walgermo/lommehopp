@@ -3,7 +3,7 @@ import { fb3 } from '../../gpu/noise.js'
 import { ROOF_CUT, ERUPT, chimneyPosition } from './chimney.js'
 import { chimneyFX } from './chimney-fx.js'
 import { nordlys } from './nordlys.js'
-import { metal, extreme, profileUrl } from './profile.js'
+import { metal, extreme, portable, profileUrl } from './profile.js'
 import * as T from 'three/webgpu'
 import { compactLens } from '../../gpu/compact-lens.js'
 import { createGameRenderer } from '../../gpu/renderer.js'
@@ -27,6 +27,7 @@ import { exterior } from './exterior.js'
 import { television } from './television.js'
 import { interior } from './interior.js'
 import { props } from './props.js'
+import { mobileBudget } from './mobile-budget.js'
 import { particles } from './particles.js'
 
 const { sin, min, max, abs } = Math
@@ -201,16 +202,20 @@ function toy(ctx) {
 }
 
 export async function makeView(canvas, programme) {
-  const mobile = isCompactView({ coarse: matchMedia('(pointer:coarse)').matches, width: innerWidth })
-  const tier = metal
-    ? 2
-    : compactTierIndex({
-        requested: new URLSearchParams(location.search).get('grafikk'),
-        stored: storage.getItem('graphics'),
-        mobile,
-      })
-  canvas.dataset.graphicsTier = extreme ? 'extreme' : metal ? 'metal' : tiers[tier]
-  const { renderer } = await createGameRenderer(canvas, { antialias: !tier })
+  const budget = portable ? mobileBudget() : null
+  const mobile =
+    portable || isCompactView({ coarse: matchMedia('(pointer:coarse)').matches, width: innerWidth })
+  const tier = portable
+    ? 0
+    : metal
+      ? 2
+      : compactTierIndex({
+          requested: new URLSearchParams(location.search).get('grafikk'),
+          stored: storage.getItem('graphics'),
+          mobile,
+        })
+  canvas.dataset.graphicsTier = portable ? 'portable' : extreme ? 'extreme' : metal ? 'metal' : tiers[tier]
+  const { renderer } = await createGameRenderer(canvas, { antialias: !tier && !portable })
   if (metal && !renderer.backend.isWebGPUBackend) {
     location.replace(profileUrl(false))
     return null
@@ -226,8 +231,18 @@ export async function makeView(canvas, programme) {
   sky.toySky.capture()
   const dome = horizon(scene, true, sky, false, true)
   dome.userData.skyDome.visible = true
+  if (portable) {
+    // Shade the sky last among opaque draws. Most of it is behind the
+    // timber walls in the expensive part of the run.
+    dome.userData.skyDome.renderOrder = 100
+    dome.userData.skyDome.material.depthTest = true
+    for (const ridge of dome.children) {
+      if (ridge !== dome.userData.skyDome) ridge.renderOrder = 90
+    }
+  }
 
   const ctx = {
+    budget,
     programme,
     scene,
     camera,
@@ -272,18 +287,22 @@ export async function makeView(canvas, programme) {
   pmrem.dispose()
   const nightSky = nordlys(dome, ctx.reduced, tier)
   const lens = compactLens(renderer, tier, dome, cabinLens, 1.55 * TOY_SCALE)
-  let width, height
-  function draw(r, time, phase, dt, shot, rate) {
+  let width, height, previousBudget
+  function draw(r, time, phase, dt, shot, rate, benchmark) {
     renderer.info.reset()
-    if (width !== innerWidth || height !== innerHeight) {
+    budget?.sample(dt, phase === 'run' || phase === 'replay', benchmark)
+    if (width !== innerWidth || height !== innerHeight || previousBudget !== budget?.current) {
+      previousBudget = budget?.current
       width = innerWidth
       height = innerHeight
       camera.aspect = width / height
       // Retain native 2x on a 14-inch MacBook, with a guard for external displays.
       renderer.setPixelRatio(
-        metal
-          ? Math.min(2, devicePixelRatio, Math.sqrt(6000000 / (width * height)))
-          : compactPixelRatio({ dpr: devicePixelRatio, width, height, tier, mobile }),
+        budget
+          ? budget.ratio(width, height, devicePixelRatio)
+          : metal
+            ? Math.min(2, devicePixelRatio, Math.sqrt(6000000 / (width * height)))
+            : compactPixelRatio({ dpr: devicePixelRatio, width, height, tier, mobile }),
       )
       renderer.setSize(width, height, false)
     }

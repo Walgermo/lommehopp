@@ -1,6 +1,6 @@
 import { CHIMNEY_BONUS, ROOF_CUT } from './chimney.js'
 import './ui.css'
-import { metal, extreme, profileUrl } from './profile.js'
+import { metal, extreme, portable, touch, profileUrl } from './profile.js'
 import { language } from '../../i18n.js'
 import { storage, sessionOnly } from '../../storage.js'
 import { bestKey } from './records.js'
@@ -54,6 +54,7 @@ const controls = `<div class="keys">
   <span><kbd>R</kbd> ${say('Ny tur', 'Retry')}</span>
 </div>`
 const best = `<div class="best">${icon('cup')}${bestLabel} <span></span></div>`
+const portableSwitch = touch || portable
 const menu = `
   <header>
     <a id="village" href="/krasj.html">${icon('arrow')}${say('Fjellbygda', 'Village')}</a>
@@ -99,7 +100,7 @@ const menu = `
         <path fill="white" d="M12 68 28 47 24 60 49 48 34 64 50 66 27 72Z M64 8l15 2-15 10zM78 79l8-3-1 12z"/>
       </svg>
     </h1>
-    <p>${metal ? say('Metal Max · Knus pepperkakehus, julebrus og kransekaker. Styr og velg vinkel før kanten!', 'Metal Max · Smash gingerbread houses, julebrus and ring cakes. Steer and set your angle before takeoff!') : intro}</p>
+    <p>${portable ? say('Hold Høyt eller Lavt til kanten. Knus pepperkakehus, julebrus og kransekaker!', 'Hold High or Low until takeoff. Smash gingerbread houses, julebrus and ring cakes!') : metal ? say('Metal Max · Knus pepperkakehus, julebrus og kransekaker. Styr og velg vinkel før kanten!', 'Metal Max · Smash gingerbread houses, julebrus and ring cakes. Steer and set your angle before takeoff!') : intro}</p>
     ${controls}
     <button id="drop" class="primary" aria-keyshortcuts="Space">${icon('play')}${say('Slipp hopperen', 'Launch skier')}<kbd>Space</kbd></button>
     <div class="personal">${best}<button id="watchBest" hidden>${icon('play')}${say('Se rekord', 'Watch best')}</button></div>
@@ -292,7 +293,20 @@ export function createUI(actions) {
   $('resume').onclick = () => actions.resume()
   $('reset').onclick = $('restart').onclick = $('again').onclick = () => actions.restart()
   const report = $('benchmarkResult')
-  if (metal && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (portableSwitch) {
+    const link = $('stress')
+    link.hidden = false
+    link.href = profileUrl(!portable)
+    link.className = 'portable'
+    link.title = portable
+      ? say('Til vanlig løype', 'Switch to regular course')
+      : say('Spill med 320 ekstra knusbare ting', 'Play with 320 more breakable objects')
+    link.setAttribute('aria-label', [stressLabel, link.lastElementChild.textContent, link.title].join(' · '))
+    const extra = document.createElement('small')
+    extra.textContent = say('+320 ting', '+320 objects')
+    link.lastElementChild.before(extra)
+    $('drop').before(link)
+  } else if (metal && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const link = $('stress')
     link.hidden = false
     link.href = profileUrl(true, !extreme)
@@ -330,6 +344,7 @@ export function createUI(actions) {
   function benchmarkReport(result, canvas) {
     const { rendererBackend, graphicsTier } = canvas.dataset
     const tier = {
+      portable: stressLabel,
       metal: 'Metal Max',
       extreme: 'Metal Max · ' + stressLabel,
       ytelse: say('Ytelse', 'Performance'),

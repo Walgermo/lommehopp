@@ -1,5 +1,5 @@
 import { ROOF_CUT, ERUPT, APEX, chimneyPosition } from './chimney.js'
-import { metal } from './profile.js'
+import { expanded } from './profile.js'
 import { MathUtils } from 'three/webgpu'
 import { HZ, LIP, ground } from './physics.js'
 import { BODY_HEIGHT, SKI_LENGTH } from './scale.js'
@@ -46,7 +46,7 @@ function track(camera, r, focus, portrait, end, { kind, side, age }) {
   const u = ease(age, 0, impact ? 0.52 : 1.16)
   // The toy is faster than the tumbling platters. Cross the line on a
   // cut, then track backwards so the wreckage stays behind the helmet.
-  if (metal && wide) {
+  if (expanded && wide) {
     const radius = SKI_LENGTH * (5.5 + 1.8 * u)
     const arc = 0.79 - 0.55 * u
     const x = clamp(r.x + side * radius * sin(arc), -9.57, 9.57)

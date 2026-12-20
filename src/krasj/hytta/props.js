@@ -1,4 +1,4 @@
-import { metal } from './profile.js'
+import { expanded, metal, portable } from './profile.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -27,7 +27,7 @@ import { OBJECTS } from './layout.js'
 import { HZ } from './physics.js'
 
 const kits = [
-  ...(metal ? ['julestue'] : []),
+  ...(expanded ? ['julestue'] : []),
   'feast',
   'presents',
   'jul',
@@ -187,15 +187,18 @@ function grainUV(g, half, index, kind) {
 // Distant silhouettes share one vertex per small spatial cell. Keep one
 // original point with its authored paint and normal, and discard collapsed
 // faces. Never share a vertex across detachable parts.
-function simplifyPart(g) {
+function simplifyPart(g, half) {
   const full = g.index.array
-  if (full.length < 240) return full
+  if (full.length < (portable ? 72 : 240)) return full
   const positions = g.attributes.position.array
   const vertices = new Map()
   const ids = new Uint32Array(positions.length / 3)
   // Distant, densely tessellated pieces are below a few pixels per
   // cell. Keep slender handles and stems on the finer grid.
-  const edge = 1 / (full.length > 2000 ? 0.052 : full.length > 600 ? 0.04 : 0.028)
+  // A fixed five-centimetre cell collapses an entire cookie into one
+  // point, forcing the full-resolution mesh back into every far batch.
+  const cell = full.length > 2000 ? 0.052 : full.length > 600 ? 0.04 : 0.028
+  const edge = 1 / (portable ? min(cell, max(0.001, half.length() * 0.45)) : cell)
   for (let i = 0, j = 0; i < positions.length; i += 3, j++) {
     const x = Math.round(positions[i] * edge)
     const y = Math.round(positions[i + 1] * edge)
@@ -231,8 +234,8 @@ function distantIndices(geometries, merged) {
   indices.set(near)
   let count = near.length
   let offset = 0
-  for (const { g } of geometries) {
-    for (const index of simplifyPart(g)) indices[count++] = offset + index
+  for (const { g, half } of geometries) {
+    for (const index of simplifyPart(g, half)) indices[count++] = offset + index
     offset += g.attributes.position.count
   }
   return new T.BufferAttribute(indices.slice(0, count), 1)
@@ -328,13 +331,16 @@ function paint(matrices, silhouette, [wood, wool, woodNormal, linen, rind]) {
   const material = new T.MeshStandardNodeMaterial()
   material.positionNode = Fn(() => {
     const row = attribute('firstPart', 'float').add(attribute('partIndex', 'float')).toInt()
-    const right = textureLoad(matrices, ivec2(0, row)).toVar()
-    const up = textureLoad(matrices, ivec2(1, row)).toVar()
+    // Tile the transform palette. A single tall column for all 597
+    // objects can exceed the maximum texture height on mobile GPUs.
+    const base = ivec2(row.mod(32).mul(4), row.div(32))
+    const right = textureLoad(matrices, base).toVar()
+    const up = textureLoad(matrices, base.add(ivec2(1, 0))).toVar()
     const transform = mat4(
       right,
       up,
-      textureLoad(matrices, ivec2(2, row)),
-      textureLoad(matrices, ivec2(3, row)),
+      textureLoad(matrices, base.add(ivec2(2, 0))),
+      textureLoad(matrices, base.add(ivec2(3, 0))),
     ).toVar()
     // Reuse the spare affine row to bend a loose panel and all its
     // stitched overlays together. Keep the normal tangent to the fold.
@@ -515,8 +521,9 @@ export async function props(ctx) {
     }
     return { o, batch, first, pieces, bounds, upright, contacts }
   })
-  const transforms = new Float32Array(count * 16)
-  const matrices = new T.DataTexture(transforms, 4, count, T.RGBAFormat, T.FloatType)
+  const rows = Math.ceil(count / 32)
+  const transforms = new Float32Array(rows * 128 * 4)
+  const matrices = new T.DataTexture(transforms, 128, rows, T.RGBAFormat, T.FloatType)
   const material = paint(matrices, silhouette, maps)
   for (const b of batches.values()) {
     const { geometry, o } = b
@@ -529,12 +536,14 @@ export async function props(ctx) {
     b.large = max(o.w, o.h, o.d) >= 0.8
     b.detail = b.large ? (low ? 7 : 11) : low ? 5 : 8.5
     if (o.kind === 'ribbe' || o.kind === 'julplate') b.detail = low ? 4.5 : 7
+    if (portable && !b.large) b.detail = min(b.detail, 1.15 + max(o.w, o.d, o.h) * 6)
     if (metal) b.detail = Infinity
+    b.fullDetail = b.detail
     scene.add(b.mesh)
     // One nearby saucer should not promote every dish across the room.
     // Split only expensive repeated models, sharing both vertex and index buffers.
     if (b.crystal) {
-      b.detail = Infinity
+      b.fullDetail = b.detail = Infinity
       b.shell = new T.Mesh(b.crystal, glassware(material, low))
       b.shell.name = 'hytta-crystal'
       b.shell.frustumCulled = false
@@ -588,7 +597,7 @@ export async function props(ctx) {
     probe.subVectors(camera.position, fragmentBounds.center).applyQuaternion(rotation)
     // Leave room for the actual contact, extending the test under the toy
     // as a piece comes to rest. Small crumbs can pass closer than planks.
-    const end = T.MathUtils.lerp(size > 0.18 ? (metal ? 0.98 : 0.8) : 0.2, 1, ease(since / 0.52))
+    const end = T.MathUtils.lerp(size > 0.18 ? (expanded ? 0.98 : 0.8) : 0.2, 1, ease(since / 0.52))
     const steps = max(1, Math.ceil((ray.length() * end) / 0.06))
     stride
       .copy(ray)
@@ -598,7 +607,7 @@ export async function props(ctx) {
     box.max.copy(half)
     let gap = box.distanceToPoint(probe)
     for (let i = 0; i < steps && gap > 0.025; i++) gap = min(gap, box.distanceToPoint(probe.add(stride)))
-    return ease(max(0, gap - (metal ? 0.085 : 0.025)) / min(0.17, 0.035 + size * 0.4))
+    return ease(max(0, gap - (expanded ? 0.085 : 0.025)) / min(0.17, 0.035 + size * 0.4))
   }
   const energy = reduced ? 0.58 : 1
   for (const { pieces, first, upright } of placed) {
@@ -625,6 +634,7 @@ export async function props(ctx) {
     hits.fill(null)
     for (const hit of run.events) if (hit.tick <= run.tick) hits[hit.id] = hit
     for (const b of batches.values()) {
+      if (portable) b.detail = b.fullDetail * ctx.budget.current.detail
       b.geometry.instanceCount = 0
       if (b.far) b.far.geometry.instanceCount = 0
       b.closest = b.farClosest = Infinity
@@ -633,19 +643,32 @@ export async function props(ctx) {
     ray.subVectors(ctx.rider.position, camera.position)
     const reach = ray.length() + 0.2
 
+    // Once the camera cuts above the roof, no indoor part can be in shot.
+    if (portable && run.chimneyAt && camera.position.y > 9) {
+      for (const b of batches.values()) {
+        b.mesh.visible = false
+        if (b.far) b.far.visible = false
+        if (b.shell) b.shell.visible = false
+      }
+      shadows.visible = false
+      return
+    }
     for (const { o, batch, first, pieces, upright, bounds, contacts } of placed) {
       const hit = hits[o.id]
       const outside = o.s < 18
       const floor = outside ? o.y : 0
       if (!hit) {
         if (!frustum.intersectsSphere(bounds)) continue
+        const range = bounds.center.distanceTo(camera.position)
+        // Skip subpixel decorations and their contact quads together.
+        if (portable && bounds.radius < range * 0.0015) continue
         if (o.y === floor || (o.support >= 0 && !hits[o.support])) {
           for (let i = 0; i < contacts.length; i++) {
             strength.setX(shadows.count, i ? 0.65 : contacts.length > 1 ? 0.47 : 0.68)
             shadows.setMatrixAt(shadows.count++, contacts[i])
           }
         }
-        submit(batch, first, bounds.center.distanceTo(camera.position) - bounds.radius)
+        submit(batch, first, range - bounds.radius)
         continue
       }
       const age = (run.tick - hit.tick) / HZ

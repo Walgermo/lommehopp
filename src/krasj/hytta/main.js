@@ -1,5 +1,5 @@
 import { ERUPT, APEX } from './chimney.js'
-import { metal, mac, profileUrl } from './profile.js'
+import { metal, mac, portable, profileUrl } from './profile.js'
 import { benchmarkTape, crashMeter, benchmarkKey, benchmarkBest, finishBenchmark } from './benchmark.js'
 import { OBJECTS } from './layout.js'
 import { cameraSnapshot, installGameDebug, snapshotRun } from '../../debug-api.js'
@@ -180,12 +180,16 @@ function render(dt) {
     dt,
     moving ? motion.shot : edit,
     rate,
+    !!bench,
   )
   ui.update(frame(), phase)
   audio.update(frame(), phase, view.camera, dt, rate)
 }
 function loop(now) {
   requestAnimationFrame(loop)
+  // No simulation runs behind these panels. Keep the snowfall, TV and
+  // northern lights alive without drawing at 120 Hz while choosing a line.
+  if (portable && (phase === 'ready' || phase === 'result') && now - last < 32) return
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
   last = now
   if (held || phase === 'paused' || document.hidden) return
@@ -322,7 +326,7 @@ async function boot() {
   try {
     view = await makeView(canvas, programme)
     if (!view) return
-    if (mac && canvas.dataset.rendererBackend === 'webgpu') {
+    if (mac && !portable && canvas.dataset.rendererBackend === 'webgpu') {
       const link = document.getElementById('metal')
       link.href = profileUrl(!metal)
       link.hidden = false
