@@ -9,7 +9,8 @@ import { horizon } from '../../alpine.js'
 import { createJumper } from '../../jumper.js'
 import { playableWardrobe } from '../../wardrobe-play.js'
 import { sightline } from '../sightline.js'
-import { HZ, ground, freshRun } from './physics.js'
+import { HZ, LIP, ground, freshRun } from './physics.js'
+import { BODY_HEIGHT, SKI_LENGTH, SKI_TAIL, TOY_SCALE } from './scale.js'
 import { follow, skid } from './camera.js'
 import { casements } from './casements.js'
 import { windows } from './windows.js'
@@ -32,18 +33,30 @@ function toy(ctx) {
   skier.setType(model, outfit)
   skier.setColor(color)
   const hips = new T.Group()
+  // Keep the rig, accessories and animation in their native Blender coordinates.
+  hips.scale.setScalar(TOY_SCALE)
   ctx.rider = hips
   scene.add(hips)
   const binding = skier.root.position.set(0, -0.8, 0.24)
   hips.add(skier.root)
-  const tips = [-1.31, 1.18].map((z) => new T.Vector3(0, 0, z).add(binding))
+  const tips = [new T.Vector3(0, 0.21, -1.59), new T.Vector3(0, 0.02, 1.06)]
+  for (const tip of tips) tip.add(binding)
+  // The shovel curls upward. Sample the actual running edges separately
+  // so a tilted deck touches the snow without burying its downhill edge.
+  const edges = []
+  for (const side of [-1, 1]) {
+    for (const z of [-1.24, 0, 1.02]) edges.push(new T.Vector3(side * 0.205, 0, z).add(binding))
+    edges.push(new T.Vector3(side * 0.205, 0.034, -1.4).add(binding))
+    edges.push(new T.Vector3(side * 0.2, 0.07, -1.47).add(binding))
+    edges.push(new T.Vector3(side * 0.16, 0.02, 1.06).add(binding))
+  }
   const joint = new T.Vector3()
   const helmet = new T.Vector3()
   const offset = new T.Vector3()
   const swing = new T.Quaternion()
   const rotation = new T.Euler()
   return (r, t) => {
-    const flight = ease(r.y - ground(r.s, r.x), 0, 0.7)
+    const flight = ease(r.y - ground(r.s, r.x), 0, BODY_HEIGHT * 0.5)
     const age = (r.tick - r.jumpAt) / HZ
     const launch = ease(age, 0, 0.1) * (1 - ease(age, 0.1, 0.46))
     const slide = skid(r)
@@ -76,13 +89,26 @@ function toy(ctx) {
     const first = r.events[0]
     const side = first && first.tick <= r.slideAt && first.x < 0 ? -1 : 1
     const skidYaw = side * (0.62 + 0.23 * sin(0.84 * r.s))
+    let pitch = r.pitch + r.spin
+    if (r.jumpAt < 0) {
+      // The simulation smooths pitch over several ski lengths. Follow
+      // the snow under this particular deck while it is still in contact.
+      const z = Math.cos(r.yaw)
+      const x = sin(r.yaw)
+      const fore = min(SKI_LENGTH / 2, (LIP - r.s) / z)
+      const nose = ground(r.s + fore * z, r.x + fore * x)
+      const tail = ground(r.s - SKI_TAIL * z, r.x - SKI_TAIL * x)
+      pitch = Math.atan((nose - tail) / (fore + SKI_TAIL))
+    }
     hips.rotation.set(
-      (r.pitch + r.spin) * (1 - slide),
+      pitch * (1 - slide),
       lerp(-r.yaw, skidYaw, slide),
       lerp(r.roll, (side * Math.PI) / 2, slide),
       'YXZ',
     )
-    hips.position.set(r.x, r.y, -r.s).sub(offset.copy(binding).applyQuaternion(hips.quaternion))
+    hips.position
+      .set(r.x, r.y, -r.s)
+      .sub(offset.copy(binding).multiplyScalar(TOY_SCALE).applyQuaternion(hips.quaternion))
     hips.rotation.x -= r.spin
     // Let the ski carve across a somersault, keeping the helmet and
     // mittens visible when the base would otherwise face the lens.
@@ -97,28 +123,34 @@ function toy(ctx) {
     let lift = -Infinity,
       inset = 0,
       forward = 0
-    function contact(p, radius) {
-      offset.copy(p).applyQuaternion(hips.quaternion).add(hips.position)
-      lift = max(lift, ground(-offset.z, offset.x) + radius - offset.y)
+    const clearance = r.s < 18 ? 0.0015 : 0.003
+    function contact(p, localRadius) {
+      const radius = localRadius * TOY_SCALE
+      offset.copy(p).multiplyScalar(TOY_SCALE).applyQuaternion(hips.quaternion).add(hips.position)
+      lift = max(lift, ground(-offset.z, offset.x) + clearance + radius - offset.y)
       if (r.s > 19) {
         inset = max(inset, abs(offset.x) + radius - 9.75)
         const back = abs(offset.x) < 2.7 ? 48.35 : 49.75
         forward = max(forward, -offset.z + radius - back)
       }
     }
-    for (const tip of tips) contact(tip, 0.018)
-    contact(binding, 0.018)
+    for (const edge of edges) contact(edge, 0)
+    for (const tip of tips) contact(tip, 0.02)
     contact(helmet, 0.18)
-    for (const side of ['L', 'R']) {
-      const hand = joints['wrist' + side]
+    function limb(node, radius) {
       contact(
         joint
-          .copy(hand.position)
-          .applyQuaternion(hand.parent.quaternion)
-          .add(hand.parent.position)
+          .copy(node.position)
+          .applyQuaternion(node.parent.quaternion)
+          .add(node.parent.position)
           .add(binding),
-        0.065,
+        radius,
       )
+    }
+    for (const side of ['L', 'R']) {
+      limb(joints['wrist' + side], 0.065)
+      limb(joints['elbow' + side], 0.077)
+      limb(joints['shoulder' + side], 0.082)
     }
     hips.position.x -= Math.sign(r.x) * inset
     hips.position.z += forward
@@ -141,7 +173,7 @@ export async function makeView(canvas, programme) {
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1
   const scene = new T.Scene()
-  const camera = new T.PerspectiveCamera(55, 1, 0.075, 5700)
+  const camera = new T.PerspectiveCamera(55, 1, 0.015, 5700)
   const focus = new T.Vector3()
   const { uniforms: sky } = makeSky(renderer, { night: false, preset: skyPreset('blaatime') })
   sky.quality.value = tier
@@ -158,7 +190,7 @@ export async function makeView(canvas, programme) {
     tier,
     mobile,
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
-    silhouette: sightline(),
+    silhouette: sightline(TOY_SCALE),
   }
   const kit = props(ctx)
   const animate = toy(ctx)
@@ -191,7 +223,7 @@ export async function makeView(canvas, programme) {
   scene.environment = env.texture
   scene.environmentIntensity = 0.3
   pmrem.dispose()
-  const lens = compactLens(renderer, tier, dome, cabinLens)
+  const lens = compactLens(renderer, tier, dome, cabinLens, 1.55 * TOY_SCALE)
   let width, height
   function draw(r, time, phase, dt, shot, rate) {
     renderer.info.reset()

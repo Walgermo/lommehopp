@@ -5,8 +5,8 @@ import { abs, clamp, max, min, smoothstep } from 'three/tsl'
 // in focus, including the offset from the boot to the tracked chest.
 export const FOCUS_MARGIN = 1.55
 
-export function miniatureDefocus(depth, focusDepth) {
-  return clamp(abs(depth.sub(focusDepth)).sub(FOCUS_MARGIN).div(max(0.1, depth)), 0, 1)
+export function miniatureDefocus(depth, focusDepth, margin = FOCUS_MARGIN) {
+  return clamp(abs(depth.sub(focusDepth)).sub(margin).div(max(0.1, depth)), 0, 1)
 }
 
 // Circle of confusion in drawing-buffer pixels. A narrower lens opening

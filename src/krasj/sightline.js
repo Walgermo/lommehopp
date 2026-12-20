@@ -8,7 +8,7 @@ import {
 // Compress only their depth just behind the moving body and board. The
 // depth test then resolves the exact edges of the toy, including the
 // upturned tip. Illumination, shadows and scoring use original positions.
-export function sightline() {
+export function sightline(scale = 1) {
   const head = uniform(new T.Vector3())
   const boots = uniform(new T.Vector3())
   const tip = uniform(new T.Vector3())
@@ -24,19 +24,19 @@ export function sightline() {
     const distance = mix(a.z, b.z, t)
     const delta = offset.sub(axis.mul(t)).mul(distance)
     const zone = smoothstep(radius * radius, 4 * radius * radius, dot(delta, delta)).oneMinus()
-    return max(0, distance.add(0.55).sub(depth)).mul(zone)
+    return max(0, distance.add(0.55 * scale).sub(depth)).mul(zone)
   }
   const depthNode = Fn((_, builder) => {
-    const push = max(clearance(boots, head, 0.5), clearance(tail, tip, 0.28))
+    const push = max(clearance(boots, head, 0.5 * scale), clearance(tail, tip, 0.28 * scale))
     const project = builder.renderer.reversedDepthBuffer
       ? viewZToReversedPerspectiveDepth : viewZToPerspectiveDepth
-    // Leave 4% of the original depth span so nearby pieces retain
-    // their mutual order even where both cover the binding.
-    return project(depth.add(push.mul(0.96)).negate(), cameraNear, cameraFar)
+    // Keep some depth separation between overlapping pieces. In Hytta,
+    // 4% of a wide shot would exceed the entire miniature clearance.
+    return project(depth.add(push.mul(1 - 0.04 * scale)).negate(), cameraNear, cameraFar)
   })()
 
   function project(point, local, pivot, camera) {
-    point.copy(local).applyQuaternion(pivot.quaternion).add(pivot.position)
+    point.copy(local).multiplyScalar(scale).applyQuaternion(pivot.quaternion).add(pivot.position)
       .sub(camera.position).applyQuaternion(inverse)
     const z = Math.max(0.01, -point.z)
     point.set(point.x / z, point.y / z, z)

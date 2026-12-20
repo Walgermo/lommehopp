@@ -102,7 +102,9 @@ function broadcast(video, map) {
       const target = time % video.duration
       if (!video.seeking && Math.abs(video.currentTime - target) > 0.18) video.currentTime = target
     }
-    if (Math.abs(video.playbackRate - rate) > 0.03) video.playbackRate = rate
+    // The short macro impact can run below the decoder's minimum rate.
+    const playback = Math.max(0.25, rate)
+    if (Math.abs(video.playbackRate - playback) > 0.03) video.playbackRate = playback
     play()
     if (video.readyState < 2 || video.seeking) return
     if (video.requestVideoFrameCallback ? !nextFrame : Math.abs(video.currentTime - last) < 1 / 24) return

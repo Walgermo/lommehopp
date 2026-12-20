@@ -24,6 +24,7 @@ import {
 import { billboardGeometry, particleCenter } from '../../gpu/billboards.js'
 import { OBJECTS } from './layout.js'
 import { HZ, LIP, ground } from './physics.js'
+import { BODY_HEIGHT, SKI_HALF_WIDTH, SKI_TAIL } from './scale.js'
 
 const { abs, sin, cos, max, min, sqrt, PI } = Math
 const sat = (t) => min(1, max(0, t))
@@ -133,7 +134,7 @@ function ribbonBatch(scene, n) {
   return {
     ...batch(scene, 'Hytta foil streamers', g, mat, [launch, flight, ink]),
     draw(o, t, side, b, color, scale) {
-      const width = scale * (0.07 + 0.04 * b.p) * sat(t * 11) * sat((1.28 - t) * 4)
+      const width = scale * (0.014 + 0.012 * b.p) * sat(t * 11) * sat((1.28 - t) * 4)
       if (width <= 0.002 || g.instanceCount >= n) return
       const i = g.instanceCount++
       launch.setXYZW(i, o.x + side * 0.22, o.y + 0.35, -o.s, t)
@@ -161,7 +162,10 @@ function sprayBatch(scene, n) {
     const c = attribute('ink', 'vec4')
     const p = positionGeometry.xy.mul(m.xy)
     const offset = vec2(dot(p, vec2(m.z, m.w.negate())), dot(p, m.wz))
-    tint.assign(vec4(c.rgb, c.w.abs().mul(smoothstep(1, 2.6, v.z.negate()))))
+    // The chase camera can be half a metre from the ski. Keep ice
+    // crystals visible there, but dissolve large clouds before they fill it.
+    const fade = tMax(0.08, tMax(m.x, m.y).mul(0.73))
+    tint.assign(vec4(c.rgb, c.w.abs().mul(smoothstep(fade, fade.mul(2.4), v.z.negate()))))
     style.assign(c.w.sign())
     return cameraProjectionMatrix.mul(vec4(v.xy.add(offset), v.zw))
   })()
@@ -265,7 +269,7 @@ function liquidBatch(scene, n) {
     const axis = jet.xyz.sub(vec3(0, p.y.mul(4).mul(jet.w), 0)).normalize()
     const side = cross(vec3(0, 1, 0), axis).normalize()
     const radial = side.mul(p.x).add(cross(side, axis).mul(p.z))
-    const neck = smoothstep(0, 0.12, jet.w)
+    const neck = smoothstep(0, 0.05, jet.w)
     const profile = p.y.mul(9).sin().mul(0.29).add(p.y.mul(p.y).mul(1.55)).sub(0.29)
     const r = origin.w.mul(profile.mul(neck).add(1))
     const tip = p.y.mul(mix(float(1), p.y.mul(p.y).mul(0.5), neck))
@@ -288,7 +292,7 @@ function liquidBatch(scene, n) {
   return {
     ...batch(scene, 'Hytta liquid', g, mat, [start, length, tint]),
     draw(x, y, s, dx, dy, ds, radius, bend, color) {
-      if (g.instanceCount >= n || radius < 0.003) return
+      if (g.instanceCount >= n || radius < 0.001) return
       const i = g.instanceCount++
       start.setXYZW(i, x, y, -s, radius)
       length.setXYZW(i, dx, dy, -ds, bend)
@@ -297,7 +301,7 @@ function liquidBatch(scene, n) {
   }
 }
 
-export function particles({ scene, camera, mobile, tier, reduced, silhouette }) {
+export function particles({ scene, camera, mobile, tier, reduced, silhouette, rider }) {
   const density = reduced ? 0.24 : tier === 0 ? 0.42 : mobile || tier === 1 ? 0.66 : 1
   const cap = (n) => Math.ceil(n * density)
   const chips = solidBatch(scene, cap(480), splinter(), 'Hytta splinters')
@@ -327,29 +331,30 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
     if (k <= 0.1) return 0
     if (k > 1.04) return 1
     const side = x - lens.x - dx * k
-    const above = max(0, abs(y - lens.y - dy * k) - k * 0.61)
+    const above = max(0, abs(y - lens.y - dy * k) - k * BODY_HEIGHT * 0.47)
     const depth = s + lens.z - ds * k
     const gap = sqrt(side * side + above * above + depth * depth)
-    return sat((k - 0.1) * 4) * sat(max((gap - 0.51 * k) * 3, (k - 0.97) * 15))
+    return sat((k - 0.1) * 4) * sat(max((gap - 1.6 * SKI_HALF_WIDTH * k) * 22, (k - 0.97) * 15))
   }
 
   function pour(e, t, scale, color = coffee) {
     const v = e.v * 0.57
     const vx = e.vx * 0.45
-    const y0 = e.y + 0.08
+    const vessel = OBJECTS[e.id]
+    const y0 = vessel.y + vessel.h * 0.85
     const drink = color === soda
     const sign = (drink ? e.x : e.vx) > 0 ? 1 : -1
     const lift = (reduced ? 0.55 : 1) * (0.9 + random[e.id & 511].h * 0.3)
     // Two diverging tongues rise from the vessel, one breaking earlier.
     for (let i = 0; i < (drink ? 1 : 2); i++) {
-      const rise = (i ? 3.6 : 5.9) * lift
-      const spread = (i ? -3.4 : 4.8) * sign
-      const fade = sat(((i ? 0.33 : 0.48) - t) * 8)
+      const rise = (i ? 2.1 : 3.5) * lift
+      const spread = (i ? -1.7 : 2.2) * sign
+      const fade = sat(((i ? 0.21 : 0.33) - t) * 12)
       if (!fade) continue
       const x = e.x + vx * t,
         y = y0 + t * (rise * 0.48 - 6.5 * t)
       const s = e.s + v * t
-      const radius = scale * fade * (i ? 0.023 : 0.042)
+      const radius = scale * fade * (i ? 0.006 : 0.011)
       const size = clear(x + spread * t * 0.5, y + rise * t * 0.4, s)
       liquid.draw(
         x,
@@ -368,13 +373,13 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
       const a = t - b.h * 0.13
       if (a < 0) continue
       const main = drink || i % 3
-      const rise = ((main ? 5.9 : 3.6) + b.z * 1.3) * lift
-      const spread = (main ? 4.8 : -3.4) * sign + b.x * 1.9
+      const rise = ((main ? 3.5 : 2.1) + b.z * 0.88) * lift
+      const spread = (main ? 2.2 : -1.7) * sign + b.x * 1.14
       const x = e.x + vx * t + a * spread
       const y = y0 + a * (rise - a * 6.5)
       const s = e.s + v * t + a * (b.p * 3 - 0.9)
-      if (y < 0.025 || abs(x) > 9.9 || s > 49.9) continue
-      const r = scale * (0.012 + b.q ** 2 * 0.04) * sat((1 - t) * 5) * clear(x, y, s)
+      if (y < 0.009 || abs(x) > 9.9 || s > 49.9) continue
+      const r = scale * (0.0017 + b.q ** 2 * 0.006) * sat((1 - t) * 5) * clear(x, y, s)
       liquid.draw(x, y - r, s, r * 0.23, r * (2 + b.r), 0, r, 0, color)
       if (!reduced && i % 5 === 1) spray.draw(x, y + r * 0.6, s - r, flash, -0.7, r * 5)
     }
@@ -390,7 +395,7 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
       const x = o.x + (i ? 1 : -1) * (bell ? 0.49 : 0.59)
       const y = o.y + (bell ? 0.22 : 0.29)
       const s = o.s - (bell ? 0.47 : 0.67)
-      const size = (bell ? 0.52 : 0.37) * (0.43 + pulse) * (1 + ahead * 0.06)
+      const size = (bell ? 0.23 : 0.17) * (0.43 + pulse) * (1 + ahead * 0.06)
       spray.draw(x, y, s, flash, -pulse * distance, size, size * 1.3, 0.16)
       spray.draw(x, y, s, spark, pulse * distance * 0.36, size * 0.64)
     }
@@ -419,9 +424,9 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
       const s = o.s + b.z * a * 1.7
       const fade = clear(x, y, s) * sat((1.1 - a) * 3.4) * sat(y * 5)
       if (!fade) continue
-      const d = (0.023 + 0.051 * b.p) * scale
+      const d = (0.007 + 0.016 * b.p) * scale
       const tilt = Math.atan2(up - 11.8 * a, speed / (1 + 0.6 * a) ** 2)
-      spray.draw(x, y, s, i % 3 ? flash : spark, fade, d + 0.21 * sat(1 - a * 2.3), d, tilt)
+      spray.draw(x, y, s, i % 3 ? flash : spark, fade, d + 0.096 * sat(1 - a * 2.3), d, tilt)
       if (i % 3 === 0) {
         const twinkle = sat(cos(b.a + a * 16)) ** 3
         spray.draw(x, y, s, flash, -fade * twinkle, d * 4, d * 6, 0.16)
@@ -445,8 +450,9 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
     const food = material === 'food'
     const roast = kind === 'ribbe'
     const plate = kind === 'julplate'
+    const cutlery = kind === 'fork' || kind === 'knife'
     const cold = material === 'glass' || kind === 'chandelier'
-    const hot = material === 'metal' || material === 'fire' || kind === 'lantern'
+    const hot = (material === 'metal' && !cutlery) || material === 'fire' || kind === 'lantern'
     const brittle = cold || material === 'ceramic'
     const large = kind === 'bell' || kind === 'chandelier' || e.charged
     const strength = large ? 1.28 : e.fall ? 0.84 : 1
@@ -492,7 +498,7 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
         // rind expose their edges as they tumble out of the plate.
         const part = (plate ? i / 2 : i) % 5
         if (part === 0) {
-          const d = (0.083 + 0.069 * b.p) * visibility
+          const d = (0.033 + 0.027 * b.p) * visibility
           const squash = 1 - 0.34 * sat(1 - y * 12) * sat((0.13 - bounce) * 10)
           morsels.draw(
             x,
@@ -507,17 +513,28 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
             0.16,
           )
         } else if (part === 1 || part === 2) {
-          const d = (0.08 + b.q * 0.14) * visibility
-          chips.draw(x, y + 0.03, s, d, d * 0.06, d * 0.24, spin * 2, b.a + spin, cabbage[i % 4], 0.19)
+          const d = (0.018 + b.q * 0.047) * visibility
+          chips.draw(x, y + 0.15 * d, s, d, d * 0.06, d * 0.24, spin * 2, b.a + spin, cabbage[i % 4], 0.19)
         } else {
-          const d = (0.05 + 0.075 * b.h) * visibility
-          crumbs.draw(x, y + 0.035, s, d * 1.44, d * 0.48, d, b.a + spin, spin * b.z, crackling[i % 4], 0.21)
+          const d = (0.014 + 0.028 * b.h) * visibility
+          crumbs.draw(
+            x,
+            y + 0.3 * d,
+            s,
+            d * 1.44,
+            d * 0.48,
+            d,
+            b.a + spin,
+            spin * b.z,
+            crackling[i % 4],
+            0.21,
+          )
         }
       } else if (food || snow) {
-        const d = (snow ? 0.144 : 0.087) * f
+        const d = (snow ? 0.045 : 0.018) * f
         crumbs.draw(x, y + 0.4 * d, s, d, 0.8 * d, d * 1.3, spin, b.a + spin, color, snow ? 0.22 : 0.04)
       } else {
-        const d = f * (brittle ? 0.159 : 0.172 + size * 0.105)
+        const d = f * (brittle ? 0.033 + size * 0.046 : 0.024 + size * 0.085)
         const w = d * (brittle ? 0.62 : hot ? 0.32 : 0.18)
         const body = cold ? glass : chips
         body.draw(
@@ -525,7 +542,7 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
           y + w * 0.3,
           s,
           d,
-          0.15 * w + 0.005,
+          0.15 * w + 0.001,
           w,
           b.a + spin,
           spin * b.x,
@@ -547,14 +564,19 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
         }
       }
       if (i % (plate || kind === 'julglass' ? 10 : 4) === 0 && age < 0.59) {
-        const r = 0.24 + age * (1 + size + b.r)
+        const r = 0.06 + age * (0.32 + size * 0.54 + b.r * 0.42)
         const alpha = (snow ? 0.48 : 0.22) * sat(1 - age / 0.59) * visibility
         spray.draw(x, max(y, r * 0.43), s, snow ? ice : food || brittle ? flour : dust, alpha, r)
       }
     }
     if (reduced) return
     // Short asymmetric radial accents give way to longer, falling hot filings.
-    const life = hot ? 0.59 : 0.18
+    // Sparks leave the contact on the near face. A struck plank's centre
+    // can be several camera lengths ahead by the time it splinters.
+    const ox = e.fall ? e.x : e.contactX
+    const oy = e.fall ? origin : e.contactY
+    const os = e.fall ? e.s : e.contactS
+    const life = hot ? 0.37 : 0.14
     if (t >= life) return
     const rays = cap((hot ? 33 : e.source < 0 ? 13 : 6) * strength)
     for (let i = 0; i < rays; i++) {
@@ -562,11 +584,11 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
       const fade = sat(1 - t / (life * (0.57 + 0.43 * b.p)))
       if (!fade) continue
       const a = b.a * (hot ? 0.64 : 1) - (hot ? 0.44 : 0)
-      const speed = (3.9 + 5.8 * b.h) * strength
-      const radius = 0.12 + t * speed
-      const x = e.x + radius * cos(a) + e.vx * t * 0.32
-      const y = origin + radius * sin(a) - 6.5 * t * t
-      const s = e.s + t * (e.v * 0.3 + b.z * 2)
+      const speed = (1.55 + 3.9 * b.h) * strength
+      const radius = 0.018 + t * speed
+      const x = ox + radius * cos(a) + e.vx * t * 0.32
+      const y = oy + radius * sin(a) - 6.5 * t * t
+      const s = os + t * (e.v * 0.3 + b.z * 2)
       if (y < 0 || abs(x) > 10 || s > 50) continue
       const alpha = fade * clear(x, y, s)
       const angle = Math.atan2(speed * sin(a) - 13 * t, speed * cos(a))
@@ -574,10 +596,10 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
         x,
         y,
         s,
-        hot ? spark : brittle ? glint : flash,
+        hot ? spark : brittle || cutlery ? glint : flash,
         alpha,
-        (0.1 + 0.62 * b.q) * fade,
-        0.025 + 0.048 * fade,
+        (0.016 + 0.077 * b.q) * fade,
+        0.002 + 0.005 * fade,
         angle,
       )
     }
@@ -591,11 +613,11 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
       for (let i = 0; i < cap(9); i++) {
         const b = random[(o.id * 31 + i) & 511]
         const t = ((run.tick / HZ) * 0.8 + b.p) % 1
-        const x = o.x + b.x * 0.23 + t * 0.1 * sin(6 * t + b.a)
-        const y = o.y + o.h * 0.78 + t * 0.65
-        const s = o.s + b.z * 0.16
+        const x = o.x + b.x * o.w * 0.23 + t * 0.065 * sin(6 * t + b.a)
+        const y = o.y + o.h * 0.78 + t * 0.34
+        const s = o.s + b.z * o.d * 0.21
         const alpha = 0.125 * sin(t * PI) * clear(x, y, s) * sat((run.s + 10 - o.s) / 3)
-        spray.draw(x, y, s, flour, alpha, 0.12 + t * 0.31, 0.33 + t * 0.36, b.z * 0.39)
+        spray.draw(x, y, s, flour, alpha, 0.06 + t * 0.19, 0.14 + t * 0.23, b.z * 0.39)
       }
     }
   }
@@ -625,16 +647,25 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
       for (let j = 0; j < count; j++) {
         const b = random[(row * 29 + j) & 511]
         const s = row + b.r
-        const x = b.x * 5 + 0.78 * sin(b.a + 1.9 * time)
+        const x = b.x * 3.25 + 0.78 * sin(b.a + 1.9 * time)
         const side = x - run.x
         const ahead = s - run.s
-        const fade = sat((12 - ahead) / 5) * sat((ahead + 4) / 2) * sat(abs(side) - 0.8)
+        const fade = sat((12 - ahead) / 5) * sat((ahead + 4) / 2) * sat((abs(side) - 0.1) * 4)
         if (!fade) continue
-        const h = 0.38 + 1.9 * b.q + 0.23 * sin(b.a + time * 3)
+        const h = 0.07 + 0.64 * b.q + 0.06 * sin(b.a + time * 3)
         const y = ground(s, x) + h
-        const length = rush * rush * sat(1 - ahead * 0.09) * (0.055 + 0.14 * b.h)
-        const d = 0.017 + b.p * 0.04
-        spray.draw(x, y, s, ice, (0.37 + rush * 0.52) * fade, d + length, d, Math.atan2(h - 1.2, side))
+        const length = rush * rush * sat(1 - ahead * 0.09) * (0.018 + 0.073 * b.h)
+        const d = 0.004 + b.p * 0.007
+        spray.draw(
+          x,
+          y,
+          s,
+          ice,
+          (0.37 + rush * 0.52) * fade,
+          d + length,
+          d,
+          Math.atan2(h - BODY_HEIGHT, side),
+        )
       }
     }
   }
@@ -643,44 +674,58 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
     for (let i = run.trail.length - 1; i >= 0; i--) {
       const p = run.trail[i],
         age = (run.tick - p.tick) / HZ
+      if (age < 0) continue
       const wall = p.tick === run.wallAt
       const landing = p.tick === run.landAt
       const launch = p.tick === run.jumpAt
       const snow = launch || p.s < LIP
       if (!(wall || landing || launch) && (p.air || !snow)) continue
       const rush = sat((p.v - 6) / 16)
-      const force = wall ? 1.67 : landing || launch ? 1.36 : 0.52 + rush * 0.52 + abs(p.vx) * 0.06
-      const fade = sat(1 - age / (0.27 + force * 0.13))
-      if (!fade) continue
-      const count = cap(wall ? 64 : landing || launch ? 41 : 4)
+      const force = wall ? 1.3 : landing || launch ? 1.14 : 0.55 + rush * 0.4 + abs(p.vx) * 0.042
+      const life = snow ? 0.14 : 0.26
+      if (age >= life) break
+      const count = cap(wall ? 60 : landing || launch ? 40 : 8 + 8 * rush)
+      const previous = run.trail[i - 1]
       for (let j = 0; j < count; j++) {
         const b = random[(p.tick * 17 + j) & 511]
         const side = (p.tick + j) % 2 ? 1 : -1
-        // Carving throws more snow off the loaded edge. At the lip a
-        // single short fan comes off the tail, even on a long first tick.
-        const carve = snow ? p.vx * 0.42 : 0
-        const x = p.x + side * (0.16 + age * (1.6 + b.h * 4.6) * force) - carve * age
-        const s = p.s + p.v * age * 0.21 - (snow ? 0.29 : 0) + b.x * age * force
+        // At 94 km/h a whole ski length passes in one fixed tick. Seed
+        // crystals between the last two contacts to avoid a dotted wake.
+        const blend = snow && !launch && previous ? b.h : 0
+        const t = age + blend / HZ
+        const startX = blend ? p.x + (previous.x - p.x) * blend : p.x
+        const startS = blend ? p.s + (previous.s - p.s) * blend : p.s
+        const carve = snow ? p.vx * 0.14 : 0
+        const x = startX + side * (SKI_HALF_WIDTH + t * (0.62 + b.p * 2.7) * force) - carve * t
+        const s = startS + p.v * t * (snow ? 0.38 : 0.16) - (snow ? SKI_TAIL : 0) + b.x * t * force
         const floor = ground(s, x)
-        const y = (wall ? p.y + 0.83 : floor) + 0.035 + age * ((1.03 + b.q * 4.2) * force - 7 * age)
+        const height = wall ? p.y + BODY_HEIGHT * 0.5 : floor
+        const y = height + 0.003 + t * ((0.58 + b.q * 1.85) * force - 7 * t)
         if (y < floor || abs(x) > 10 || s > 50) continue
-        const alpha = fade * clear(x, y, s)
-        const size = (0.017 + b.p * 0.047) * force * alpha
+        // The first crystals sit just above the tail, below the rider.
+        // Keep them visible as they fan out of the silhouette.
+        const tail = snow ? sat(1 - t * 50) : 0
+        const alpha = sat(1 - t / life) * max(tail, clear(x, y, s))
+        if (!alpha) continue
+        const size = (0.002 + b.r * 0.005) * force * alpha
         const color = snow ? tints.snowman[j % 4] : tints.wood[j % 4]
-        crumbs.draw(x, y, s, size, size, size * 1.45, b.a, 8 * age, color, 0.18)
-        if (j % 4 === 0 || (snow && rush > 0.46 && !reduced && j === 1)) {
-          const r = 0.1 + age * force * (snow ? 2.4 : 1.26)
-          spray.draw(x, max(floor + r * 0.38, y), s, snow ? ice : dust, 0.42 * alpha, r)
+        crumbs.draw(x, y, s, size, size, size * 1.45, b.a, 8 * t, color, 0.18)
+        if (j % 4 === 0) {
+          const r = 0.019 + t * force * (snow ? 1.14 : 0.54)
+          spray.draw(x, max(floor + r * 0.38, y), s, snow ? ice : dust, 0.5 * alpha, r)
+        } else if (snow && !reduced && b.r > 0.82) {
+          spray.draw(x, y, s, glint, -alpha * 0.7, size * 1.6, size * 2.1, b.a)
         }
-        if (wall && !reduced && j % 2) spray.draw(x, y, s, spark, alpha, 0.45 * fade, 0.06, side * b.r)
+        if (wall && !reduced && j % 2)
+          spray.draw(x, y, s, spark, alpha, 0.079 * sat(1 - t / life), 0.008, side * b.r)
       }
     }
   }
 
   return (run, time) => {
-    dx = run.x - lens.x
-    dy = run.y + 0.83 - lens.y
-    ds = run.s + lens.z
+    dx = rider.position.x - lens.x
+    dy = rider.position.y - lens.y
+    ds = lens.z - rider.position.z
     span = max(0.001, dx * dx + dy * dy + ds * ds)
     for (const b of batches) b.reset()
     for (const o of targets) beckon(run, o)

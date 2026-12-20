@@ -2,7 +2,7 @@ import { cameraSnapshot, installGameDebug, snapshotRun } from '../../debug-api.j
 import { language } from '../../i18n.js'
 import { createAudio } from './audio.js'
 import { createUI } from './ui.js'
-import { direction, direct } from './direction.js'
+import { direction, direct, motionFrames } from './direction.js'
 import { programmeVideo } from './television.js'
 import { makeView } from './view.js'
 import { HZ, LIP, START, freshRun, step } from './physics.js'
@@ -32,6 +32,9 @@ let last = 0,
 const frame = () => film?.run ?? run
 const cameraShot = () => film?.shot ?? shot
 
+const motion = motionFrames()
+let moving = false
+
 function advance(r, edit, mask, at) {
   step(r, mask)
   direct(edit, r, reduced, at)
@@ -39,6 +42,7 @@ function advance(r, edit, mask, at) {
 
 function change(next) {
   if (next !== 'run' && next !== 'replay') programme.pause()
+  moving = false
   phase = next
   elapsed = 0
   last = performance.now()
@@ -113,7 +117,8 @@ audio.setMusic(ui.music)
 function render(dt) {
   const edit = cameraShot()
   const rate = edit.rate
-  view.draw(frame(), time, phase, dt, edit, rate)
+  const image = moving ? motion.sample(frame(), elapsed * rate) : frame()
+  view.draw(image, moving ? image.tick / HZ : time, phase, dt, moving ? motion.shot : edit, rate)
   ui.update(frame(), phase)
   audio.update(frame(), phase, view.camera, dt, rate)
 }
@@ -126,6 +131,8 @@ function loop(now) {
     elapsed += dt * HZ
     while (elapsed >= 1 / cameraShot().rate) {
       elapsed -= 1 / cameraShot().rate
+      motion.before(frame(), cameraShot())
+      moving = true
       if (film) {
         const r = film.run
         advance(r, film.shot, film.inputs[r.tick], film.at)
@@ -155,8 +162,8 @@ function debug() {
     side: 18.55,
     bell: 47.5,
     window: 19,
-    impact: 20.18,
-    feast: 27,
+    impact: 20.88,
+    feast: 28,
     cascade: 33.5,
     tree: 34.9,
     lounge: 25,
@@ -203,13 +210,16 @@ function debug() {
       // Reproduce each line with legal pre-launch inputs only.
       const left = name === 'games' || name === 'lounge' || name === 'side'
       const right = name === 'kitchen' || name === 'tree'
-      const turn = name === 'tree' ? 8 : name === 'lounge' ? 12 : 42
+      const turn = right ? 32 : name === 'lounge' ? 8 : 42
       while (!run.done && run.s < scenes[name] && run.tick < 60 * HZ) {
         const ticksLeft = ((LIP - run.s) / run.v) * HZ
         let mask = 0
         if (run.jumpAt < 0) {
-          if (name === 'bell' && ticksLeft <= 25) mask = 1
-          if (name === 'lounge' || name === 'tree') mask = 2
+          if (name === 'bell') {
+            // Skim around the chandelier, then cross back over the table.
+            const dx = -2.65 - run.x - run.vx * 0.09
+            mask = 1 | (ticksLeft <= 1.5 ? 8 : Math.abs(dx) < 0.14 ? 0 : dx < 0 ? 4 : 8)
+          }
           if (ticksLeft <= turn) mask |= left ? 4 : right ? 8 : 0
         }
         tape.push(mask)

@@ -11,13 +11,14 @@ import {
   positionWorld,
   smoothstep,
   texture,
+  uv,
   vec3,
 } from 'three/tsl'
 import { snowGlitter, snowWindGradient } from '../../gpu/snow-surface.js'
 import { terrainNormalView } from '../../gpu/terrain-normal.js'
 import { rng } from '../../alpine.js'
 import { spruceCrown } from '../../forest.js'
-import { SILL } from './layout.js'
+import { OBJECTS, SILL } from './layout.js'
 import { ground, START, LIP } from './physics.js'
 
 const { sin, cos, PI } = Math
@@ -158,7 +159,7 @@ function joinery() {
     for (let i = 0; i < (shape.index?.count ?? position.count); i++)
       indices.push(base + (shape.index?.array[i] ?? i))
   }
-  function finish() {
+  function finish(material) {
     const geo = new T.BufferGeometry()
     geo.setIndex(indices)
     for (const [name, data] of Object.entries({
@@ -169,14 +170,16 @@ function joinery() {
       glow: lights,
     }))
       geo.setAttribute(name, new T.Float32BufferAttribute(data, name === 'uv' ? 2 : 3))
-    const material = new T.MeshLambertNodeMaterial({ map: atlas(), vertexColors: true })
-    material.emissiveNode = texture(material.map).rgb.mul(attribute('glow', 'vec3'))
+    if (!material) {
+      material = new T.MeshLambertNodeMaterial({ map: atlas(), vertexColors: true })
+      material.emissiveNode = texture(material.map).rgb.mul(attribute('glow', 'vec3'))
+    }
     const mesh = new T.Mesh(geo, material)
     mesh.name = 'Hytta · tilløp og gavl'
     mesh.receiveShadow = true
     return mesh
   }
-  return { part, finish }
+  return { part, finish, offset: () => indices.length }
 }
 
 const lump = new T.IcosahedronGeometry(0.5, 0)
@@ -282,17 +285,20 @@ function roofSnow(part, side, tilt) {
   }
   cap.computeVertexNormals()
   part(snow, side * 5.59, 8.87, 33.68, 1, 1, 1, white, tilt, cap)
-  const pane = (color, u, v, s, w, h, d, tile = white, glow = 0) => {
+  const pane = (color, u, v, s, w, h, d, tile = white, glow = 0, shape) => {
     const x = side * (5.59 + (u + 0.3 * v) / Math.hypot(1, 0.3))
     const y = 8.87 + (v - 0.3 * u) / Math.hypot(1, 0.3)
-    part(color, x, y, station + s, w, h, d, tile, tilt, undefined, glow)
+    part(color, x, y, station + s, w, h, d, tile, tilt, shape, glow)
   }
-  pane(iron, 0, 0.34, 0, 1.85, 0.65, 2.75)
+  pane(0x995c3d, 0, 0.34, 0, 1.85, 0.65, 2.75, grain)
   pane(0xffc27c, 0, 0.68, 0, 1.55, 0.07, 2.47, glass, 1.62)
   pane(green, 0, 0.72, 0, 0.086, 0.075, 2.52)
   for (const end of sides) {
     pane(green, 0, 0.72, end * 0.42, 1.62, 0.075, 0.073)
-    pane(snow, 0, 0.7, end * 1.3, 1.94, 0.14, 0.28)
+    pane(green, end * 0.84, 0.7, 0, 0.12, 0.09, 2.69)
+    pane(snow, 0, 0.7, end * 1.3, 1.94, 0.15, 0.28)
+    pane(snow, end * 0.96, 0.49, side * 0.08, 0.77, 0.59, 3.65, white, 0, lump)
+    pane(snow, 0, 0.41, end * 1.47, 3.01, 0.69, 1.32, white, 0, lump)
   }
 }
 
@@ -384,17 +390,38 @@ function facade(part, random) {
     windowBay(part, j * 3.2, 6.552, 3.035, 0.681, 3, 1, 1.17 + j * 0.23)
   }
   windowBay(part, -0.62, 8.181, 2.21, 1.43, 3, 2, 1.45)
-  part(0x673221, 6.73, 9.16, 20.52, 1.07, 2.83, 1.14, rock)
-  part(iron, 6.73, 10.58, 20.52, 1.31, 0.19, 1.37)
+  // Visible all the way down the roof pitch on a portrait screen.
+  part(0xb9a89b, 6.73, 9.16, 20.52, 1.07, 2.83, 1.14, rock)
+  for (let i = 0; i < 6; i++)
+    part(i % 2 ? 0xd5c2b8 : 0xb9a89b, 6.73, 8.59 + 0.32 * i, 20.52, 1.12, 0.29, 1.19, rock)
+  part(snow, 6.72, 8.77, 20.42, 2.69, 0.97, 3.53, white, [0, 0, -0.29], lump)
+  part(0x605659, 6.73, 10.58, 20.52, 1.31, 0.19, 1.37)
   part(snow, 6.73, 10.71, 20.52, 1.29, 0.15, 1.34)
   part(iron, 6.73, 10.86, 20.52, 0.69, 0.37, 0.75)
   shutter(part)
   porch(part)
+  // Birch rounds stacked below the left-hand shutter, with cut ends
+  // facing the hill and a cap of fresh powder on the top course.
+  const round = new T.CylinderGeometry(0.5, 0.5, 1, 7)
+  for (let row = 0; row < 6; row++) {
+    const y = 0.16 + row * 0.18
+    for (let i = 0; i < 10 - row; i++) {
+      const x = -6.5 + (i + row * 0.5 - 4.5) * 0.207
+      const s = 16.51 + 0.12 * random()
+      const d = 0.192 + 0.018 * random()
+      const turn = [PI / 2, random(), 0]
+      part(wood(), x, y, s, d, 0.53, d, grain, turn, round)
+      part(0xe4b675, x, y, s - 0.268, d * 0.84, 0.012, d * 0.84, white, turn, round)
+      if (!i || i === 9 - row || row === 5)
+        part(snow, x, y + 0.102, s, 0.31, 0.097, 0.65, white, undefined, lump)
+    }
+  }
 }
 
 // The collision surface continues into the woods, with deeper drifts on
 // the lee side of the rock outcrops. No seam at the limit of steering.
 const ease = T.MathUtils.smoothstep
+const snowman = OBJECTS.find((o) => o.kind === 'snowman')
 function bank(s, x) {
   const d = Math.max(0, Math.abs(x) - 4.65)
   const shoulder = ease(d, 0, 1.7)
@@ -421,8 +448,8 @@ function bank(s, x) {
   const dip = drop * basin * (1 - 0.7 * ease(s, 15.5, 18)) * (1 - shoulder)
   const base = apron + shoulder * (drift + ridge - 0.1 * d) + crown - dip
   // The snowman sits on a pile of powder beside the open sash.
-  const r = Math.hypot(x - 4.92, (s - 15.8) * 0.91)
-  const mound = T.MathUtils.lerp(base, Math.max(base, 0.28 - 0.035 * r * r), 1 - ease(r, 0.53, 1.62))
+  const r = Math.hypot(x - snowman.x, (s - snowman.s) * 0.91)
+  const mound = T.MathUtils.lerp(base, Math.max(base, snowman.y - 0.035 * r * r), 1 - ease(r, 0.53, 1.62))
   return T.MathUtils.lerp(mound, valley, ease(s, 17.35, 18))
 }
 
@@ -432,7 +459,9 @@ function freshPowder(compact) {
   const material = new T.MeshLambertNodeMaterial({ vertexColors: true })
   const p = positionWorld.xz
   const footprint = max(length(dFdx(p)), length(dFdy(p)))
-  const detail = snowWindGradient(p, float(0), float(0.63), footprint)
+  // Centimetre-scale snow grains stay fixed in the world as the lens
+  // approaches the surface. Filter them out before they become subpixel.
+  const detail = snowWindGradient(p.mul(2.35), float(0), float(0.63), footprint.mul(2.35))
   material.normalNode = terrainNormalView(detail.x.mul(1.24), detail.y.mul(1.24))
   const fine = smoothstep(0.008, 0.039, footprint).oneMinus()
   const view = normalize(cameraPosition.sub(positionWorld))
@@ -443,17 +472,15 @@ function freshPowder(compact) {
 
 function slope(part, random, wells, compact) {
   const stones = outcrops(part, random, compact)
-  const step = compact ? 0.25 : 0.2
-  const center = 5 / step
+  // Keep height error below 1.3 mm under the 20 cm ski, then widen
+  // the cells outside the steering corridor. Sample the lip exactly.
+  const center = 18
   const fringe = compact ? 16 : 21
   const nx = 2 * (center + fringe)
-  // Fine around the lip, coarser up the long fall line, then just enough
-  // rows behind the cabin to connect its clearing to the distant peaks.
   const stations = []
   for (let i = 24; i > 0; i--) stations.push(18 + i * (0.45 + i * 0.12))
-  for (let i = 0; i <= 12 / step; i++) stations.push(18 - i * step)
-  const pitch = compact ? 0.42 : 0.32
-  for (let s = 6 - pitch; s > START - 13; s -= pitch) stations.push(s)
+  for (let i = 18 * 7; i >= (START - 1) * 7; i--) stations.push(i / 7)
+  for (let s = START - 1.5; s > START - 13; s -= 0.5) stations.push(s)
   const ns = stations.length - 1
   const geo = new T.PlaneGeometry(1, 1, nx, ns)
   const { position } = geo.attributes
@@ -462,7 +489,7 @@ function slope(part, random, wells, compact) {
   for (let i = 0; i < position.count; i++) {
     const j = (i % (nx + 1)) - nx / 2
     const over = Math.max(0, Math.abs(j) - center)
-    const x = j * step + Math.sign(j) * (24 * (over / fringe) ** 3 + 66 * (over / fringe) ** 10)
+    const x = j / 6 + Math.sign(j) * (over * 0.1 + 24 * (over / fringe) ** 3 + 66 * (over / fringe) ** 10)
     const s = stations[Math.floor(i / (nx + 1))]
     let y = bank(s, x)
     const edge = ease(Math.abs(x), 3.5, 8)
@@ -508,10 +535,34 @@ function slope(part, random, wells, compact) {
   const mesh = new T.Mesh(geo, freshPowder(compact))
   mesh.name = 'Hytta · fokksnø'
   mesh.receiveShadow = true
+  // The distant snow shares the exact edge vertices and normals of the
+  // close grid. Step over two rows at a time, except around the cornice.
+  const apron = stations.findIndex((s) => s <= LIP - 2)
+  const far = new T.BufferGeometry()
+  for (const [name, value] of Object.entries(geo.attributes)) far.setAttribute(name, value)
+  const indices = Array.from(geo.index.array.subarray(0, apron * nx * 6))
+  const stride = 3
+  for (let row = apron; row + stride <= ns; row += stride) {
+    for (let i = 0; i < nx; i++) {
+      const a = row * (nx + 1) + i
+      const b = a + stride * (nx + 1)
+      indices.push(a, b, a + 1, b, b + 1, a + 1)
+    }
+  }
+  far.setIndex(indices)
+  const distant = new T.Mesh(far, mesh.material)
+  distant.receiveShadow = true
+  mesh.add(distant)
   function crop(behind) {
     let rows = ns
     while (rows > 0 && stations[rows - 1] < behind) rows--
-    geo.setDrawRange(0, rows * nx * 6)
+    let coarse = 0
+    while (apron + (coarse + 1) * stride < rows && stations[apron + (coarse + 1) * stride] > behind + 14)
+      coarse++
+    const split = coarse ? apron + stride * coarse : 0
+    distant.visible = coarse > 0
+    far.setDrawRange(0, (apron + coarse) * nx * 6)
+    geo.setDrawRange(split * nx * 6, (rows - split) * nx * 6)
   }
   return { mesh, crop }
 }
@@ -674,6 +725,185 @@ function firs(part, compact, wells) {
   return trees
 }
 
+// A Norwegian spruce drops long narrow cones. Build them on their side,
+// with whorls of overlapping scales partly buried in the snow. Fallen
+// twigs lie flat while shoots emerge only beyond the steering corridor.
+function forestFloor(material) {
+  const { part, finish, offset } = joinery()
+  const random = rng(953)
+  const bract = new T.SphereGeometry(0.5, 5, 3)
+  const smallBract = new T.SphereGeometry(0.5, 4, 2)
+  const twig = new T.CylinderGeometry(0.22, 0.5, 1, 5, 1, true)
+  const needle = new T.ConeGeometry(0.5, 1, 3, 1, true)
+  const axis = new T.Vector3(0, 1, 0)
+  const dir = new T.Vector3(),
+    q = new T.Quaternion(),
+    rotation = new T.Euler()
+  const contacts = []
+  function contact(x, s, yaw, w, d) {
+    const pitch = Math.atan((ground(s + 0.04, x) - ground(s - 0.04, x)) / 0.08)
+    const roll = Math.atan((ground(s, x + 0.04) - ground(s, x - 0.04)) / 0.08)
+    const frame = new T.Quaternion().setFromEuler(new T.Euler(pitch, yaw, roll, 'XZY'))
+    const pos = new T.Vector3(x, ground(s, x) + 0.0015, -s)
+    contacts.push(new T.Matrix4().compose(pos, frame, new T.Vector3(w, 1, d)))
+    return frame
+  }
+  function rod(color, x, y, s, dx, dy, ds, radius, shape = twig) {
+    const length = dir.set(dx, dy, -ds).length()
+    rotation.setFromQuaternion(q.setFromUnitVectors(axis, dir.normalize()))
+    part(color, x + dx / 2, y + dy / 2, s + ds / 2, radius, length, radius, white, rotation, shape)
+  }
+
+  function cone(x, s, yaw, size) {
+    const h = ground(s, x) + size * 0.007
+    const frame = contact(x, s, yaw, 0.095 * size, 0.168 * size)
+    const p = new T.Vector3()
+    const tilt = new T.Quaternion()
+    const close = s < START + 1
+    const count = close ? 8 : 6
+    const rings = close ? 9 : 7
+    part(
+      0x43261b,
+      x,
+      h,
+      s,
+      0.026 * size,
+      0.026 * size,
+      0.1 * size,
+      white,
+      rotation.setFromQuaternion(frame),
+      bract,
+    )
+    for (let i = 0; i < rings; i++) {
+      const u = (i + 0.5) / rings
+      const w = Math.pow(sin(PI * u), 0.43) * (1.12 - 0.32 * u)
+      for (let j = 0; j < count; j++) {
+        const a = ((j + i * 0.46) * 2 * PI) / count
+        p.set(-sin(a) * 0.014 * w, cos(a) * 0.014 * w, (u - 0.5) * 0.1)
+          .multiplyScalar(size)
+          .applyQuaternion(frame)
+        if (h + p.y < ground(s - p.z, x + p.x) - 0.003) continue
+        tilt.setFromEuler(rotation.set(-0.44 - random() * 0.24, 0, a, 'ZXY')).premultiply(frame)
+        const color = random() < 0.3 ? 0xc08c5f : random() < 0.5 ? 0x854b2a : 0xa26842
+        part(
+          color,
+          x + p.x,
+          h + p.y,
+          s - p.z,
+          (size * w * 0.119) / count,
+          size * 0.006,
+          size * 0.021,
+          white,
+          rotation.setFromQuaternion(tilt),
+          close ? bract : smallBract,
+        )
+      }
+    }
+  }
+
+  function sprig(x, s, yaw, length) {
+    const dx = length * cos(yaw),
+      ds = length * sin(yaw)
+    const h = ground(s, x) + 0.002
+    const dy = ground(s + ds, x + dx) - h + 0.004
+    contact(x + dx / 2, s + ds / 2, yaw, length * 1.7, 0.06)
+    rod(0x633822, x, h, s, dx, dy, ds, 0.004)
+    const n = s < START + 1 ? 120 : 64
+    for (let i = 0; i < n; i++) {
+      const t = (i + random()) / n
+      const a = yaw + (i % 2 ? 1 : -1) * (0.44 + 0.95 * random())
+      const span = (0.012 + random() * 0.011) * (1 - t ** 4 * 0.5)
+      rod(
+        random() > 0.5 ? 0x315d3b : 0x173e29,
+        x + t * dx,
+        h + t * dy,
+        s + t * ds,
+        span * cos(a),
+        (random() - 0.24) * span,
+        span * sin(a),
+        0.0025,
+        needle,
+      )
+    }
+  }
+
+  // Scale cues at rest, within the close lens even on narrow phones.
+  const sections = [{ s: START, first: 0 }]
+  cone(0.107, START + 0.073, -1.13, 0.9)
+  sprig(-0.152, START + 0.052, 0.69, 0.102)
+  sprig(-0.152, START + 0.052, -0.38, 0.075)
+  sprig(-0.152, START + 0.052, 1.41, 0.068)
+  for (let s = START + 0.9; s < LIP - 0.8; s += 0.53 + random() * 1.1) {
+    sections.push({ s, first: offset() })
+    const side = random() > 0.5 ? 1 : -1
+    const x = side * (0.23 + random() * 2.24)
+    // Keep raised objects beyond the outside ski edge at full lock.
+    const verge = side * 2.84 + x * 0.045
+    if (random() < 0.16) cone(verge, s, random() * PI, 0.75 + 0.26 * random())
+    else if (random() < 0.38) sprig(verge, s, random() * PI, 0.073 + random() * 0.074)
+    for (let j = 0; j < 6; j++) {
+      const px = x + random() * 0.35 - 0.175,
+        ps = s + random() * 0.35
+      const a = random() * PI,
+        d = 0.016 + 0.019 * random()
+      const dx = d * cos(a),
+        ds = d * sin(a)
+      const h = ground(ps, px)
+      rod(j % 2 ? 0x5e572a : 0x845431, px, h + 0.001, ps, dx, ground(ps + ds, px + dx) - h, ds, 0.002, needle)
+      if (j % 2) part(snow, px, h, ps, d * 0.65, d * 0.37, d * 0.6, white, undefined, lump)
+    }
+    const bankX = side * (2.96 + random() * 0.93)
+    const y = ground(s, bankX)
+    for (let i = 0; i < 3; i++) {
+      const h = 0.09 + random() * 0.24,
+        dx = (random() - 0.5) * 0.33
+      const ds = (random() - 0.5) * 0.18
+      rod(0x653a2a, bankX, y - 0.045, s, dx, h, ds, 0.011)
+      rod(
+        0x9d5533,
+        bankX + 0.68 * dx,
+        y - 0.045 + h * 0.68,
+        s + 0.68 * ds,
+        -dx * 0.41,
+        h * 0.29,
+        ds * 0.3,
+        0.005,
+      )
+      if (!i)
+        part(
+          snow,
+          bankX + 0.65 * dx,
+          y - 0.032 + h * 0.68,
+          s + 0.7 * ds,
+          0.056,
+          0.026,
+          0.042,
+          white,
+          undefined,
+          lump,
+        )
+    }
+  }
+  const mesh = finish(material)
+  const total = mesh.geometry.index.count
+  mesh.name = 'Hytta · kongler og granbar'
+  const shade = new T.MeshBasicNodeMaterial({ color: 0x142845, transparent: true, depthWrite: false })
+  shade.opacityNode = smoothstep(0.04, 0.5, length(uv().sub(0.5)))
+    .oneMinus()
+    .mul(0.48)
+  const shadows = new T.InstancedMesh(new T.PlaneGeometry().rotateX(-PI / 2), shade, contacts.length)
+  contacts.forEach((matrix, i) => shadows.setMatrixAt(i, matrix))
+  mesh.add(shadows)
+  // Only submit the immediate few metres of fine geometry to the GPU.
+  function crop(s) {
+    const first = sections.find((row) => row.s > s - 2)?.first ?? total
+    const end = sections.find((row) => row.s > s + 7)?.first ?? total
+    mesh.geometry.setDrawRange(first, end - first)
+    mesh.visible = first < end
+  }
+  return { mesh, crop }
+}
+
 export function exterior({ scene, camera, mobile, tier }) {
   const { part, finish } = joinery()
   const random = rng(435)
@@ -683,13 +913,15 @@ export function exterior({ scene, camera, mobile, tier }) {
   const trees = firs(part, compact, wells)
   const powder = slope(part, random, wells, compact)
   const mesh = finish()
-  mesh.add(trees, powder.mesh)
+  const floor = forestFloor(mesh.material)
+  mesh.add(trees, powder.mesh, floor.mesh)
   scene.add(mesh)
   return () => {
     mesh.visible = camera.position.z > -23
     if (!mesh.visible) return
     const behind = -camera.position.z - 8
     powder.crop(behind)
+    floor.crop(-camera.position.z)
     let count = wells.length
     while (count > 0 && wells[count - 1].s < behind) count--
     trees.count = count

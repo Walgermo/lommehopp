@@ -1,5 +1,6 @@
 // Play and replay share this fixed clock. All scored motion, including the
 // largest flying piece of each prop, lives here, independent of the renderer.
+import { SKI_TIP, SKI_TAIL, SKI_HALF_WIDTH, BODY_HEIGHT } from './scale.js'
 import { OBJECTS, TABLE, SILL, LINTEL } from './layout.js'
 
 export const HZ = 120
@@ -19,9 +20,9 @@ export function ground(s, x = 0) {
   const d = LIP - s
   const profile = 0.6 - 0.16 * d + 0.94 * (d > 10 ? d - 5 : (d * d) / 20)
   const drift =
-    0.108 * Math.sin(0.64 * s - 0.76 * x) +
-    0.046 * Math.sin(1.61 * x + 0.49 * s) +
-    0.059 * Math.sin(1.37 * s + 0.59 * x)
+    0.052 * Math.sin(0.64 * s - 0.76 * x) +
+    0.028 * Math.sin(1.61 * x + 0.49 * s) +
+    0.014 * Math.sin(1.37 * s + 0.59 * x)
   const bank = 0.022 * x * x * (0.64 + 0.34 * Math.sin(0.89 * s + x * 0.44))
   const k = clamp((LIP - s) / 2.8, 0, 1)
   return profile + (drift + bank) * k * k * (3 - 2 * k)
@@ -52,6 +53,7 @@ export function freshRun() {
     spinTo: 0,
     tumbling: false,
     air: false,
+    lift: 0,
     shock: 0,
     jumpAt: -HZ,
     landAt: -HZ,
@@ -85,8 +87,9 @@ const supported = OBJECTS.map(() => [])
 for (const o of OBJECTS) {
   const cos = Math.cos(o.angle)
   const sin = Math.sin(o.angle)
-  const box = { o, cos, sin, halfX: (abs(cos) * o.w + abs(sin) * o.d) / 2 }
-  const range = (abs(sin) * o.w + abs(cos) * o.d) / 2 + (o.kind === 'ribbe' ? 1.1 : 0.55)
+  const halfS = (abs(sin) * o.w + abs(cos) * o.d) / 2
+  const box = { o, cos, sin, halfS, halfX: (abs(cos) * o.w + abs(sin) * o.d) / 2 }
+  const range = halfS + 0.55
   for (let i = 0; i < bins.length; i++) {
     if (abs(i * 2 + 1 - o.s) <= 1 + range) bins[i].push(box)
   }
@@ -105,7 +108,7 @@ function touches(box, p, low, high, radius) {
 
 // Sweeping across one end of a table sprays its contents across the aisle.
 // A hit from a projectile transfers less momentum with every generation.
-function strike(r, o, p, offset, fall = false) {
+function strike(r, o, p, offset, fall = false, contact = p) {
   const direct = p === r
   const pane = o.kind === 'window'
   const charged = direct && hypot(p.vx, p.v, p.vy) >= 16
@@ -143,7 +146,7 @@ function strike(r, o, p, offset, fall = false) {
   }
   // An angled entry trades the easy chain down the table for more
   // valuable furniture and a chance to bank debris across the room.
-  const precision = suspended ? 7 : o.zone === 'feast' ? 1 : 3.5
+  const precision = suspended ? 12 : o.zone === 'feast' ? 1 : o.points >= 300 ? 7 : 3.5
   const bonus = direct ? (charged ? 1.75 : 1) * precision : fall ? 0.46 : 0.74 + min(4, depth) * 0.12
   if (roast) r.platters++
   const sweep = roast && r.platters === TABLE.length
@@ -161,8 +164,11 @@ function strike(r, o, p, offset, fall = false) {
     fall,
     charged,
     sweep,
-    x: pane ? p.x : o.x,
-    y: pane ? p.y + (direct ? 0.85 : 0) : o.y + (suspended ? 0.8 : o.h / 2),
+    contactX: contact.x,
+    contactY: contact.y,
+    contactS: contact.s,
+    x: pane ? contact.x : o.x,
+    y: pane ? contact.y : o.y + (suspended ? 0.8 : o.h / 2),
     s: o.s,
     vx,
     vy,
@@ -176,7 +182,7 @@ function strike(r, o, p, offset, fall = false) {
     if (direct) r.shock = max(r.shock, 0.58)
     return
   }
-  const radius = clamp((o.w + o.h + o.d) * 0.11, 0.17, 0.5)
+  const radius = clamp((o.w + o.h + o.d) * 0.11, 0.026, 0.5)
   const piece = { ...event, radius, life: HZ * 1.45 }
   r.debris[o.id] = piece
   r.projectiles.push(piece)
@@ -194,6 +200,7 @@ function strike(r, o, p, offset, fall = false) {
 
   r.shock = max(r.shock, charged ? 1 : big ? 0.87 : 0.45)
   if (roast || o.kind === 'snowman') return
+  r.lift = 0
   // Deflect around the struck edge, spending kinetic energy even on a
   // glancing blow. A low line ploughs through the legs. A descending
   // skier skipping off the top turns more of that energy into a tumble.
@@ -203,7 +210,14 @@ function strike(r, o, p, offset, fall = false) {
   const scaleAfterHit = (retain * speed) / max(0.001, hypot(lateral, p.v))
   r.vx = lateral * scaleAfterHit
   r.v *= scaleAfterHit
-  if (big && !suspended && r.vy < 1 && speed > 5 && r.y < o.y + o.h) {
+  if (table && r.y > o.h - 0.09 && r.vy <= 0) {
+    // Let the little ski skip off the board as the trestles fold. The
+    // next bay can still catch a descending toy after the first skip.
+    r.y = o.h
+    r.vy = min(2.9, 0.095 * speed + abs(r.vy) * 0.24)
+    r.air = true
+    if (!r.tumbling) r.spinTo += TURN
+  } else if (big && !suspended && r.vy < 1 && speed > 5 && r.y < o.y + o.h) {
     r.vy = min(5.5, speed * 0.18 + max(0, -r.vy) * 0.32)
     r.air = true
     if (!r.tumbling) r.spinTo += TURN
@@ -310,10 +324,14 @@ function approach(r, mask) {
   r.vx = horizontal * drift
   r.v = Math.sqrt(horizontal ** 2 - r.vx ** 2)
   r.vy = r.speed * Math.sin(pitch)
+  // At a high angle the exposed deck carries lift until the first
+  // solid impact. A flat shot dives back down onto the place settings.
+  r.lift = 4.9 * clamp((r.angle - 9) / 13, 0, 1)
   fly(r, DT - dt)
 }
 
 function rebound(r, normalSpeed) {
+  r.lift = 0
   r.wallAt = r.tick
   r.shock = max(r.shock, min(1, normalSpeed / 10))
   if (normalSpeed > 5) {
@@ -327,24 +345,25 @@ function fly(r, dt) {
   r.lean *= 1 - dt * 5
   r.x += r.vx * dt
   r.s += r.v * dt
-  r.y += (r.vy - 0.5 * GRAVITY * dt) * dt
-  r.vy -= GRAVITY * dt
+  const gravity = GRAVITY - r.lift
+  r.y += (r.vy - 0.5 * gravity * dt) * dt
+  r.vy -= gravity * dt
   if (r.s < 18 && r.v >= 0) return
 
-  if (abs(r.x) > 9.45) {
-    r.x = sign(r.x) * 9.45
+  if (abs(r.x) > 9.63) {
+    r.x = sign(r.x) * 9.63
     rebound(r, abs(r.vx))
     r.vx *= -0.68
   }
   // The raised hearth projects into the room. Catch the side of the
   // stonework too, so a diagonal slide cannot teleport to its front.
-  if (r.s > 48.1 && abs(r.x) < 2.7 && abs(r.x - r.vx * dt) >= 2.7 && r.s - r.v * dt > 48.1) {
+  if (r.s > 48.23 && abs(r.x) < 2.7 && abs(r.x - r.vx * dt) >= 2.7 && r.s - r.v * dt > 48.23) {
     r.x = sign(r.x) * 2.7
     rebound(r, abs(r.vx))
     r.vx *= -0.58
   }
   const hearth = abs(r.x) < 2.7
-  const wall = hearth ? 48.1 : 49.3
+  const wall = hearth ? 48.23 : 49.63
   if (r.s > wall) {
     r.s = wall
     if (r.v > 0) {
@@ -352,8 +371,8 @@ function fly(r, dt) {
       rebound(r, r.v)
       r.v *= -0.55
     }
-  } else if (r.s < 18.6 && r.v < 0) {
-    r.s = 18.6
+  } else if (r.s < 18.3 && r.v < 0) {
+    r.s = 18.3
     rebound(r, -r.v)
     r.v *= -0.55
   }
@@ -363,6 +382,7 @@ function fly(r, dt) {
   }
   if (r.y > 0) return
   if (r.air) {
+    r.lift = 0
     r.slideAt ||= r.tick
     r.landAt = r.tick
     r.shock = max(r.shock, min(0.9, -r.vy / 10))
@@ -380,6 +400,63 @@ function fly(r, dt) {
   r.vx *= brake
 }
 
+// A fast tick can travel farther than the entire toy. Sweep the deck
+// and the torso separately so the nose clips glass before the boots,
+// without a human-sized invisible bumper. The existing trail supplies
+// the previous pose, including on a replay seek.
+function contacts(r) {
+  const from = r.trail.at(-1) ?? r
+  const dx = r.x - from.x,
+    dy = r.y - from.y,
+    ds = r.s - from.s
+  const samples = max(1, Math.ceil(hypot(dx, dy, ds) / (SKI_HALF_WIDTH * 1.5)))
+  const cos = Math.cos(r.yaw),
+    sin = Math.sin(r.yaw)
+  const pitch = r.pitch + r.spin
+  const rise = Math.sin(pitch),
+    reach = Math.cos(pitch)
+  const point = { x: 0, y: 0, s: 0 }
+  const height = r.slideAt ? 0.045 : BODY_HEIGHT
+  for (let j = 1; j <= samples; j++) {
+    const u = j / samples
+    const x = from.x + u * dx,
+      y = from.y + u * dy,
+      s = from.s + u * ds
+    const nearby = bins[Math.floor(s / 2)] ?? empty
+    for (const box of nearby) {
+      const { o } = box
+      if (
+        r.broken[o.id] ||
+        abs(o.x - x) > box.halfX + SKI_TIP + SKI_HALF_WIDTH ||
+        abs(o.s - s) > box.halfS + SKI_TIP + SKI_HALF_WIDTH
+      )
+        continue
+      // The ski is two decimetres long, the blade of a knife only two
+      // centimetres wide. Sample both ends and the intervening span.
+      let radius = SKI_HALF_WIDTH
+      let hit = false
+      for (let i = 0; i <= 7; i++) {
+        const span = SKI_TIP - ((SKI_TIP + SKI_TAIL) * i) / 7
+        point.x = x + sin * reach * span
+        point.s = s + cos * reach * span
+        point.y = max(0, y + rise * span) + 0.006
+        if (touches(box, point, point.y, point.y, radius)) {
+          hit = true
+          break
+        }
+      }
+      if (!hit) {
+        radius = 0.022
+        point.x = x
+        point.s = s
+        point.y = y + height * 0.5
+        if (!touches(box, point, y + radius, y + height - radius, radius)) continue
+      }
+      strike(r, o, r, (point.x - o.x) / (box.halfX + radius), false, point)
+    }
+  }
+}
+
 export function step(r, mask) {
   if (r.done) return
   r.tick++
@@ -390,26 +467,7 @@ export function step(r, mask) {
   }
   if (r.jumpAt < 0) approach(r, mask)
   else if (!r.finishAt) fly(r, DT)
-  const nearby = bins[Math.floor(r.s / 2)] ?? empty
-  // The mono ski projects ahead of the boots. A descending tip can
-  // clip the serving platter before the body takes out the trestle.
-  if (r.vy <= 0 && r.s >= 18) {
-    for (const box of nearby) {
-      const { o } = box
-      if (o.kind !== 'ribbe' || r.broken[o.id]) continue
-      const tip = { x: r.x + r.yaw * 0.92, s: r.s + 0.92 }
-      if (touches(box, tip, r.y + 0.12, r.y + 0.48, 0.14)) strike(r, o, r, (tip.x - o.x) / (box.halfX + 0.14))
-    }
-  }
-  for (const box of nearby) {
-    const { o } = box
-    if (r.broken[o.id]) continue
-    if (o.kind === 'window') {
-      // Include the ski tip and tail as they pass the open casement.
-      if (r.s < o.s - 0.6 || r.s > o.s + 1.2 || abs(r.x - o.x) >= o.w / 2 + 0.24) continue
-    } else if (!touches(box, r, r.y + 0.42, r.y + 1.24, 0.45)) continue
-    strike(r, o, r, (r.x - o.x) / (box.halfX + 0.45))
-  }
+  if (r.s > 14 && !r.finishAt) contacts(r)
   if (!r.finishAt && !r.air && !r.v && !r.vx && r.jumpAt >= 0) r.finishAt = r.tick
   scatter(r)
   r.chain = max(0, (r.expires - r.tick) / CHAIN)
