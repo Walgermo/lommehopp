@@ -38,7 +38,7 @@ import {
 import { createGameRenderer } from '../gpu/renderer.js'
 import { snowfall } from '../gi/snowfall.js'
 import { courseLighting } from '../gi/course-light.js'
-import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
+import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
 import { frameBudget } from '../gpu/frame-budget.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { makeAtmospherePass } from '../gpu/atmosphere-pass.js'
@@ -652,6 +652,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   const target = new T.Vector3()
   // Scale the drawing buffer by frame rate; stills and replays stay sharp.
   const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
+  const native = nativeRequested && !mobile && tier === 2
   const viewport = compactViewport(renderer, cam, { tier, mobile, frame: scaler })
   return function draw(r, time, phase, photo, camera) {
     if (outfitChanged && (phase === 'ready' || (phase === 'run' && !r.tick))) {
@@ -662,7 +663,9 @@ export async function makeView(canvas, history = pisteHistory()) {
       effects.rider(rider.root)
       outfitChanged = false
     }
-    scaler.tick(undefined, { locked: !!photo || phase === 'replay' })
+    // The ready screen draws at 25 Hz on purpose: not a GPU measure.
+    scaler.phase(phase)
+    scaler.tick(undefined, { locked: native || !!photo || phase === 'replay', idle: phase === 'ready' })
     viewport.update()
     const { s, y, air, pitch, yaw, crash } = r
     const t = phase === 'ready' ? time : r.tick / HZ

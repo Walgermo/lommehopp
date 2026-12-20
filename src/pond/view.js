@@ -2,7 +2,7 @@ import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
-import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
+import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
 import { frameBudget } from '../gpu/frame-budget.js'
 import { attachGpuTimestamps, endPassFrame } from '../gpu/pass-timing.js'
 import {
@@ -131,6 +131,7 @@ export async function makeView(canvas) {
   window.addEventListener('storage', changed)
   // Scale the drawing buffer by frame rate; stills and replays stay sharp.
   const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
+  const native = nativeRequested && !mobile && tier === 2
   const viewport = compactViewport(renderer, camera, { tier, mobile, frame: scaler })
   function draw(r, time, mode, photo, pace) {
     if (dirty && (mode === 'ready' || !r.tick || !viewport.width)) {
@@ -143,7 +144,9 @@ export async function makeView(canvas) {
       })
       dirty = false
     }
-    scaler.tick(undefined, { locked: !!photo || mode === 'replay' })
+    // Only play and replay draw every frame; the other phases idle at 25 Hz.
+    scaler.phase(mode)
+    scaler.tick(undefined, { locked: native || !!photo || mode === 'replay', idle: mode !== 'play' })
     viewport.update()
     const { x, y, s, pitch, roll, yaw } = r
     ghost.visible =

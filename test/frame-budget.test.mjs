@@ -100,6 +100,33 @@ test('En ny visning venter mens de første rørledningene kompileres.', () => {
   assert.ok(eager.scale < 1, 'without settle the same hitches cost resolution')
 })
 
+test('Strupede menyer (idle) senker aldri oppløsningen.', () => {
+  const budget = frameBudget({ settle: 0, maxGap: 0.25 })
+  // A lobby preview at 25 Hz for half a minute on a fast machine.
+  run(budget, 25, 30, { hidden: false, idle: true })
+  assert.equal(budget.scale, 1)
+  // The same cadence without the idle flag would have cost resolution.
+  run(budget, 25, 30, visible)
+  assert.ok(budget.scale < 1)
+})
+
+test('Faseskifte beholder skalaen, men venter før neste måling.', () => {
+  const budget = frameBudget({ settle: 0 })
+  budget.phase('ready')
+  run(budget, 40, 3)
+  const scale = budget.scale
+  assert.ok(scale < 1)
+  budget.phase('run')
+  assert.equal(budget.scale, scale, 'a slow device keeps its lower scale into the run')
+  // Compile hitches right after the switch: 6 frames of 200 ms, then 60 Hz.
+  run(budget, 5, 1.2)
+  run(budget, 60, 1.3)
+  assert.equal(budget.scale, scale)
+  budget.phase('run')
+  run(budget, 60, 3.5)
+  assert.ok(budget.scale > scale, 'recovers at 60 Hz')
+})
+
 test('tick() måler intervallet selv og teller flere tegninger i samme bilde én gang.', () => {
   const budget = frameBudget({ settle: 0 })
   let now = 0
@@ -133,8 +160,19 @@ test('Alle spillvisninger bruker den delte logikken, ikke egne kopier.', () => {
     assert.match(text, /frameBudget\(/, path)
     assert.doesNotMatch(text, /hz < 49/, path)
   }
-  assert.match(source('krasj/view.js'), /locked: !!shot \|\| !!photo \|\| phase === 'replay'/)
-  assert.match(source('rush/view.js'), /index === 0 && scaler\.tick\(undefined, \{ locked: !!clip \}\)/)
-  // Fjordrush starts measuring anew when it switches between menu, race and finish.
-  assert.match(source('rush/view.js'), /mode !== scaledMode[\s\S]{0,120}scaler\.reset\(\)/)
+  // Film links, photos and replays render at full resolution.
+  assert.match(source('krasj/view.js'), /locked: native \|\| !!shot \|\| !!photo \|\| phase === 'replay'/)
+  for (const path of ['rush/view.js', 'pond/view.js', 'park/view.js', 'krasj/view.js']) {
+    const text = source(path)
+    // Throttled menus and ready screens never count as slow frames, and a
+    // phase change waits for its pipelines.
+    assert.match(text, /\bidle\b/, path)
+    assert.match(text, /scaler\.phase\(/, path)
+    assert.match(text, /const native = nativeRequested && !mobile && tier === 2/, path)
+  }
+  // Split screen measures once per frame, before either half sets its viewport.
+  const rush = source('rush/view.js')
+  const split = rush.slice(rush.indexOf('function drawSplit'))
+  assert.ok(split.indexOf('adapt(state.phase, null)') < split.indexOf('renderer.setViewport('))
+  assert.match(rush, /if \(!split\) adapt\(mode, clip\)/)
 })

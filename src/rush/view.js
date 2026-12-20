@@ -2,7 +2,7 @@ import * as T from 'three/webgpu'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { attachGpuTimestamps } from '../gpu/pass-timing.js'
-import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-policy.js'
+import { alpinePixelRatio, isCompactView, nativeRequested, rushTierIndex } from '../gpu/view-policy.js'
 import { frameBudget } from '../gpu/frame-budget.js'
 import { readCamera, skiView } from '../ski-camera.js'
 import { makeLens } from '../lens.js'
@@ -75,7 +75,14 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     film = storage.getItem('rush-film') !== 'off'
   // Scale the drawing buffer by frame rate (frame-budget.js, as solo).
   const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
-  let scaledMode = null
+  const native = nativeRequested && !mobile && tier === 2
+  // Once per frame, before any viewport is set: resize() resets it.
+  function adapt(mode, clip) {
+    scaler.phase(mode)
+    // The entry and lobby preview draws at most 25 Hz on purpose.
+    const idle = mode === 'entry' || mode === 'lobby'
+    if (scaler.tick(undefined, { locked: (native && !split) || !!clip, idle })) resize()
+  }
   function resize() {
     if (innerWidth <= 0 || innerHeight <= 0) return
     density = devicePixelRatio
@@ -124,6 +131,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       setFilm(film)
       resize()
     }
+    adapt(state.phase, null)
     const half = innerWidth / 2
     renderer.setScissorTest(true)
     try {
@@ -147,17 +155,9 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       resize()
     }
     if (!split && density !== devicePixelRatio) resize()
-    // A new mode (menu, race, finish) compiles its own pipelines: start at
-    // full resolution and let them settle before measuring again.
-    if (index === 0 && mode !== scaledMode) {
-      scaledMode = mode
-      const scaled = scaler.scale !== 1
-      scaler.reset()
-      if (scaled) resize()
-    }
-    // One sample per frame: both halves of a split share the canvas. Shared
-    // finish replays stay at full resolution.
-    if (index === 0 && scaler.tick(undefined, { locked: !!clip })) resize()
+    // drawSplit measures once for both halves. Shared finish replays stay at
+    // full resolution.
+    if (!split) adapt(mode, clip)
     // Include bank captures and both halves of a split draw in frame stats.
     if (index === 0) renderer.info.reset()
     const { cam, tagNodes, lastId, lastTime, previous } = views[index]

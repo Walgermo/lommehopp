@@ -32,7 +32,8 @@ export function frameBudget({ mobile = false, tier = 0, floors = SCALE_FLOOR, ma
   let measured = 0,
     samples = 0,
     cooldown = settle,
-    last = null
+    last = null,
+    phaseKey
   const span = mobile ? 1.3 : 2.4
   const budget = {
     /** Multiplier for the drawing-buffer pixel ratio, in (0, 1]. */
@@ -52,13 +53,35 @@ export function frameBudget({ mobile = false, tier = 0, floors = SCALE_FLOOR, ma
       last = null
     },
     /**
+     * Keep the current scale but start a new measurement after `wait`
+     * seconds, for example when a view switches between menu, run and
+     * result: the new phase compiles its own pipelines.
+     */
+    restart(wait = settle) {
+      measured = samples = 0
+      cooldown = Math.max(cooldown, wait)
+    },
+    /**
+     * `restart()` when `key` differs from the previous call's key. Views call
+     * it with their phase or mode every frame.
+     */
+    phase(key) {
+      if (key === phaseKey) return
+      const first = phaseKey === undefined
+      phaseKey = key
+      if (!first) budget.restart()
+    },
+    /**
      * Feed one frame interval in seconds. Returns true when `scale` changed
      * and the caller should resize its drawing buffer.
      *
      * `locked` pins full resolution (deterministic captures, film links,
      * replays, benchmarks); `hidden` pauses measuring without changing scale.
+     * `idle` marks a frame from a deliberately throttled loop (menus, ready
+     * screens at 20–30 Hz): it says nothing about the GPU, so it restarts
+     * the window instead of counting as a slow frame.
      */
-    sample(seconds, { hidden = globalThis.document?.hidden ?? false, locked = false } = {}) {
+    sample(seconds, { hidden = globalThis.document?.hidden ?? false, locked = false, idle = false } = {}) {
       if (locked) {
         measured = samples = 0
         if (budget.scale === 1) return false
@@ -66,7 +89,7 @@ export function frameBudget({ mobile = false, tier = 0, floors = SCALE_FLOOR, ma
         return true
       }
       if (!(seconds > 0) || hidden) return false
-      if (seconds > maxGap) {
+      if (idle || seconds > maxGap) {
         measured = samples = 0
         return false
       }
