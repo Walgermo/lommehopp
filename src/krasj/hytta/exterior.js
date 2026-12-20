@@ -18,7 +18,7 @@ import { terrainNormalView } from '../../gpu/terrain-normal.js'
 import { rng } from '../../alpine.js'
 import { spruceCrown } from '../../forest.js'
 import { SILL } from './layout.js'
-import { ground } from './physics.js'
+import { ground, START, LIP } from './physics.js'
 
 const { sin, cos, PI } = Math
 const sides = [-1, 1]
@@ -266,6 +266,36 @@ function porch(part) {
   part(0x58321d, 10.41, 6.64, 16.35, 0.32, 0.28, 2.86, grain)
 }
 
+// From the high start the skier sees the full roof. Snow gathers in
+// windrows and in the lee of the two raised roof windows.
+function roofSnow(part, side, tilt) {
+  const cap = new T.BoxGeometry(11.9, 0.56, 35.17, 9, 1, 30)
+  const a = cap.attributes.position
+  const station = side > 0 ? 34 : 29
+  for (let i = 0; i < a.count; i++) {
+    const u = a.getX(i) * side
+    const s = 33.68 - a.getZ(i)
+    if (a.getY(i) < 0) continue
+    const wind = sin(1.14 * s + u * 0.31) + cos(2.34 * s - 0.63 * u) + sin(0.91 * u + s * 0.44)
+    const drift = 0.35 * Math.exp(-0.31 * ((s - station - 2) ** 2 + u ** 2))
+    a.setY(i, a.getY(i) + (0.11 * wind + drift) * ease(s, 16, 20) * ease(u, -5.95, -3))
+  }
+  cap.computeVertexNormals()
+  part(snow, side * 5.59, 8.87, 33.68, 1, 1, 1, white, tilt, cap)
+  const pane = (color, u, v, s, w, h, d, tile = white, glow = 0) => {
+    const x = side * (5.59 + (u + 0.3 * v) / Math.hypot(1, 0.3))
+    const y = 8.87 + (v - 0.3 * u) / Math.hypot(1, 0.3)
+    part(color, x, y, station + s, w, h, d, tile, tilt, undefined, glow)
+  }
+  pane(iron, 0, 0.34, 0, 1.85, 0.65, 2.75)
+  pane(0xffc27c, 0, 0.68, 0, 1.55, 0.07, 2.47, glass, 1.62)
+  pane(green, 0, 0.72, 0, 0.086, 0.075, 2.52)
+  for (const end of sides) {
+    pane(green, 0, 0.72, end * 0.42, 1.62, 0.075, 0.073)
+    pane(snow, 0, 0.7, end * 1.3, 1.94, 0.14, 0.28)
+  }
+}
+
 function facade(part, random) {
   const fir = [0xb26336, 0xa04b27, 0x99512e, 0xba6033, 0xc77840]
   const wood = () => fir[Math.floor(random() * fir.length)]
@@ -312,8 +342,8 @@ function facade(part, random) {
     // Snow-laden bargeboards, with thin icicles in the sheltered eaves.
     const tilt = [0, 0, -side * Math.atan(0.3)]
     const roof = (color, y, s, h, d, tile) => part(color, 5.59 * side, y, s, 11.9, h, d, tile, tilt)
-    roof(0x48251d, 8.46, 18.02, 0.37, 3.68, grain)
-    roof(snow, 8.87, 18.02, 0.56, 3.85)
+    roof(0x48251d, 8.46, 33.68, 0.37, 35, grain)
+    roofSnow(part, side, tilt)
     roof(red, 8.44, 16.15, 0.4, 0.21, grain)
     roof(0xba8758, 8.46, 16.018, 0.091, 0.08)
     for (let i = 0; i < 28; i++) {
@@ -372,19 +402,28 @@ function bank(s, x) {
     0.58 + 0.24 * sin(s * 1.18 + x * 0.39) + 0.15 * cos(x * 2.2 - s * 0.79) + 0.24 * sin(s * 0.54 - x * 0.7)
   const ridge = 0.16 * sin(s * 2.7 + x * 1.9) * cos(s * 0.57 + x * 0.92)
   const apron = ground(s, T.MathUtils.clamp(x, -5, 5))
-  if (s <= 14) return apron + shoulder * (drift + ridge - 0.1 * d)
+  // Vary the height and width of the wooded shoulders independently.
+  // The wind scours one flank while the opposite bank curls into the run.
+  if (s <= LIP) {
+    const swell = ease(-s, 0, 9) * (0.55 + 0.64 * sin(0.32 * s + 0.14 * x) + 0.28 * cos(x + 0.48 * s))
+    return apron + shoulder * (drift + ridge + swell - 0.1 * d)
+  }
+  // Continue past the cabin on both sides, keeping the slab below the floor.
+  const valley = -0.3 + ease(d, 5.8, 9) * (drift + ridge - 0.1 * d) - 0.15 * Math.max(0, s - 44)
+  if (s >= 18) return valley
   // Round over the cornice into a powder hollow outside the window.
   // Vary the reach of the overhang across the slope.
   const width = 0.91 + 0.28 * sin(x * 1.6) + 0.19 * cos(x * 0.68) + 0.08 * cos(3 * x)
-  const drop = ease(s, 14 + width * 0.23, 14 + width * 1.37)
+  const drop = ease(s, LIP + width * 0.23, LIP + width * 1.37)
   // Follow the pitch of the last ski contact into a rounded, uneven crest.
-  const crown = 0.43 * (s - 14) * Math.exp(-4 * ((s - 14) / width) ** 2)
+  const crown = 0.31 * (s - LIP) * Math.exp(-4 * ((s - LIP) / width) ** 2)
   const basin = 0.62 + 0.13 * sin(x * 1.43 + s * 0.82) + 0.05 * cos(2 * s - 2.25 * x)
   const dip = drop * basin * (1 - 0.7 * ease(s, 15.5, 18)) * (1 - shoulder)
   const base = apron + shoulder * (drift + ridge - 0.1 * d) + crown - dip
   // The snowman sits on a pile of powder beside the open sash.
   const r = Math.hypot(x - 4.92, (s - 15.8) * 0.91)
-  return T.MathUtils.lerp(base, Math.max(base, 0.28 - 0.035 * r * r), 1 - ease(r, 0.53, 1.62))
+  const mound = T.MathUtils.lerp(base, Math.max(base, 0.28 - 0.035 * r * r), 1 - ease(r, 0.53, 1.62))
+  return T.MathUtils.lerp(mound, valley, ease(s, 17.35, 18))
 }
 
 // Use the same world-space crystal response as the freeride snow, without
@@ -408,7 +447,14 @@ function slope(part, random, wells, compact) {
   const center = 5 / step
   const fringe = compact ? 16 : 21
   const nx = 2 * (center + fringe)
-  const ns = 26 / step
+  // Fine around the lip, coarser up the long fall line, then just enough
+  // rows behind the cabin to connect its clearing to the distant peaks.
+  const stations = []
+  for (let i = 24; i > 0; i--) stations.push(18 + i * (0.45 + i * 0.12))
+  for (let i = 0; i <= 12 / step; i++) stations.push(18 - i * step)
+  const pitch = compact ? 0.42 : 0.32
+  for (let s = 6 - pitch; s > START - 13; s -= pitch) stations.push(s)
+  const ns = stations.length - 1
   const geo = new T.PlaneGeometry(1, 1, nx, ns)
   const { position } = geo.attributes
   const color = [],
@@ -416,18 +462,30 @@ function slope(part, random, wells, compact) {
   for (let i = 0; i < position.count; i++) {
     const j = (i % (nx + 1)) - nx / 2
     const over = Math.max(0, Math.abs(j) - center)
-    const x = j * step + Math.sign(j) * 24 * (over / fringe) ** 3
-    const s = 18 - Math.floor(i / (nx + 1)) * step
+    const x = j * step + Math.sign(j) * (24 * (over / fringe) ** 3 + 66 * (over / fringe) ** 10)
+    const s = stations[Math.floor(i / (nx + 1))]
     let y = bank(s, x)
     const edge = ease(Math.abs(x), 3.5, 8)
     let shade = 0
-    if (edge > 0) {
-      for (const tree of wells) {
-        const r2 = (x - tree.x) ** 2 + (s - tree.s) ** 2
-        if (r2 > 22) continue
-        y -= 0.41 * Math.exp(-r2 * 1.34)
+    for (const tree of wells) {
+      const ds = tree.s - s
+      if (ds > 11 || ds < -5) continue
+      const dx = x - tree.x
+      const r2 = dx * dx + ds * ds
+      if (r2 < 22) {
+        y -= 0.41 * Math.exp(-r2 * 1.34) * ease(Math.abs(x), 4.55, 5.4)
         shade += 0.38 * Math.exp(-r2 * 0.24) + 0.28 * Math.exp(-r2 * 1.3)
       }
+      // Low sun through the left-hand firs. Baked soft bough shadows
+      // provide speed cues on the open snow without a new shadow pass.
+      if (dx > 0 && dx < tree.height * 1.48 && tree.x < 0) {
+        const across = ds - 0.5 * dx + 0.13 * sin(6 * dx + tree.s)
+        const falloff = 1 - dx / (tree.height * 1.48)
+        const bough = 1.05 + 0.78 * sin(3.4 * dx - tree.s + 0.7 * across)
+        shade += 0.37 * Math.sqrt(falloff) * Math.exp((-across * across) / (0.18 + bough * falloff))
+      }
+    }
+    if (edge > 0) {
       for (const stone of stones) {
         const q = ((x - stone.x) ** 2 + (s - stone.s) ** 2) / stone.w ** 2
         if (q > 4) continue
@@ -450,7 +508,12 @@ function slope(part, random, wells, compact) {
   const mesh = new T.Mesh(geo, freshPowder(compact))
   mesh.name = 'Hytta · fokksnø'
   mesh.receiveShadow = true
-  return mesh
+  function crop(behind) {
+    let rows = ns
+    while (rows > 0 && stations[rows - 1] < behind) rows--
+    geo.setDrawRange(0, rows * nx * 6)
+  }
+  return { mesh, crop }
 }
 
 // Distorted granite and its smoother cornice share the same basic outline.
@@ -466,6 +529,15 @@ function outcrops(part, random, compact) {
     [-5.75, 11.45, 1.55],
     [8.25, 12.7, 1.96],
     [-8.17, 14.9, 2.78],
+    [5.96, -4.1, 2.04],
+    [-6.69, -8.3, 3.15],
+    [-5.57, -11.1, 1.26],
+    [6.31, -16.6, 2.54],
+    [5.49, -18.2, 1.22],
+    [-5.88, -23.4, 1.86],
+    [6.75, -29.5, 3.29],
+    [-6.11, -34.9, 2.07],
+    [5.83, -37.1, 1.65],
   ]
   for (const [cx, cs, span] of locations) {
     const sign = Math.sign(cx)
@@ -479,7 +551,8 @@ function outcrops(part, random, compact) {
       const seed = random() * 30
       stones.push({ x, s, w, h })
       for (const cap of [false, true]) {
-        const shape = new T.SphereGeometry(0.5, compact ? 8 : 11, compact ? 5 : 7)
+        const fine = !compact && w > 1.2
+        const shape = new T.SphereGeometry(0.5, fine ? 11 : 8, fine ? 7 : 5)
         const a = shape.attributes.position
         for (let i = 0; i < a.count; i++) {
           const u = a.getX(i),
@@ -549,35 +622,55 @@ function firs(part, compact, wells) {
     alphaTest: 0.34,
   })
   const rows = compact ? 2 : 3
-  const trees = new T.InstancedMesh(geometry, needles, rows * 8)
-  trees.name = 'Hytta · snøtunge graner'
-  trees.receiveShadow = true
-  const trunk = new T.CylinderGeometry(0.004, 0.024, 1, 7, 1, true)
   const random = rng(602)
-  const transform = new T.Object3D()
-  let index = 0
+  function plant(x, s, height, clearance = 5.1) {
+    const width = Math.min(
+      height * (0.82 + random() * 0.34),
+      (Math.abs(x) - clearance) * 2.25,
+      s < 18 ? (17.6 - s) * 2.35 : Infinity,
+    )
+    wells.push({ x, s, height, width, yaw: random() * PI * 2, depth: width * (0.85 + random() * 0.19) })
+  }
   for (let row = 0; row < rows; row++) {
     for (const side of sides) {
       for (let j = 0; j < 4; j++) {
         const s = 2.1 + j * 3.95 + random() * 1.25 - row * 0.53
         const x = side * (8.2 + random() * 1.85 + row * 3.75 + (j === 3 ? 1.9 : 0))
-        const y = bank(s, x) - 0.39
-        wells.push({ x, s })
         const height = (row === 0 && j === 2 ? 4 : 6.3) + row * 1.45 + random() * 3.3
-        const width = Math.min(
-          height * (0.82 + random() * 0.34),
-          (Math.abs(x) - 5.45) * 2.5,
-          (17.6 - s) * 2.35,
-        )
-        part(0x614138, x, y + height * 0.46, s, height, height * 0.99, height, grain, undefined, trunk)
-        transform.position.set(x, y, -s)
-        transform.rotation.y = random() * PI * 2
-        transform.scale.set(width, height, width * (0.85 + random() * 0.19))
-        transform.updateMatrix()
-        trees.setMatrixAt(index++, transform.matrix)
+        plant(x, s, height, 5.45)
       }
     }
   }
+  // Alternate wider glades with young firs crowding the edges of the chute.
+  for (const side of sides) {
+    for (let i = 0; i < 11; i++) {
+      const s = -1.7 - i * 3.8 + (random() - 0.5) * 2.1
+      const x = 7.35 + random() * 2.5 + side * sin(0.39 * s)
+      plant(side * x, s, 6.4 + random() * 4.7)
+      if (i % 3 === (side > 0 ? 0 : 1)) plant(side * 5.98, s - 1.7, 2.2 + random() * 1.2)
+      if (!compact && i % 2 === 0) plant(side * (x + 4.5), s - 1.3, 10 + random() * 4.5)
+    }
+    for (let i = 0; i < (compact ? 5 : 9); i++) {
+      plant(side * (15.8 + 9 * random()), 19 + i * 4.5, 8 + random() * 6, 11.6)
+    }
+  }
+  // Order crowns from the valley up to cheaply skip those behind the lens.
+  wells.sort((a, b) => b.s - a.s)
+  const trees = new T.InstancedMesh(geometry, needles, wells.length)
+  trees.name = 'Hytta · snøtunge graner'
+  trees.receiveShadow = true
+  const trunk = new T.CylinderGeometry(0.004, 0.024, 1, 7, 1, true)
+  const transform = new T.Object3D()
+  wells.forEach(({ x, s, height, width, depth, yaw }, i) => {
+    const y = bank(s, x) - 0.39
+    part(0x614138, x, y + height * 0.46, s, height, height * 0.99, height, grain, undefined, trunk)
+    transform.position.set(x, y, -s)
+    transform.rotation.y = yaw
+    transform.scale.set(width, height, depth)
+    transform.updateMatrix()
+    trees.setMatrixAt(i, transform.matrix)
+  })
+  trees.computeBoundingSphere()
   return trees
 }
 
@@ -590,9 +683,15 @@ export function exterior({ scene, camera, mobile, tier }) {
   const trees = firs(part, compact, wells)
   const powder = slope(part, random, wells, compact)
   const mesh = finish()
-  mesh.add(trees, powder)
+  mesh.add(trees, powder.mesh)
   scene.add(mesh)
   return () => {
-    mesh.visible = camera.position.z > -20
+    mesh.visible = camera.position.z > -23
+    if (!mesh.visible) return
+    const behind = -camera.position.z - 8
+    powder.crop(behind)
+    let count = wells.length
+    while (count > 0 && wells[count - 1].s < behind) count--
+    trees.count = count
   }
 }

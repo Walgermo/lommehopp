@@ -23,7 +23,7 @@ import {
 } from 'three/tsl'
 import { billboardGeometry, particleCenter } from '../../gpu/billboards.js'
 import { OBJECTS } from './layout.js'
-import { HZ, ground } from './physics.js'
+import { HZ, LIP, ground } from './physics.js'
 
 const { abs, sin, cos, max, min, sqrt, PI } = Math
 const sat = (t) => min(1, max(0, t))
@@ -46,6 +46,7 @@ const tints = {
 const flour = new T.Color(0xffeacc),
   dust = new T.Color(0xffbe81),
   ice = new T.Color(0xd7efff)
+const smoke = new T.Color(0x818ba3)
 const spark = new T.Color(0xff9519).multiplyScalar(3.5)
 const flash = new T.Color(0xffdb7c).multiplyScalar(2.1)
 const glint = new T.Color(0xc6eeff).multiplyScalar(2.2)
@@ -320,13 +321,15 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
   let dx, dy, ds, span
 
   // Leave a tapered corridor from the lens to the full-height skier.
+  // Use the full ray so a side cut doesn't erase debris at every depth.
   function clear(x, y, s) {
-    const k = ((x - lens.x) * dx + (s + lens.z) * ds) / span
+    const k = ((x - lens.x) * dx + (y - lens.y) * dy + (s + lens.z) * ds) / span
     if (k <= 0.1) return 0
     if (k > 1.04) return 1
     const side = x - lens.x - dx * k
     const above = max(0, abs(y - lens.y - dy * k) - k * 0.61)
-    const gap = sqrt(side * side + above * above)
+    const depth = s + lens.z - ds * k
+    const gap = sqrt(side * side + above * above + depth * depth)
     return sat((k - 0.1) * 4) * sat(max((gap - 0.51 * k) * 3, (k - 0.97) * 15))
   }
 
@@ -597,23 +600,66 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
     }
   }
 
+  function chimney(time) {
+    for (let i = 0; i < cap(30); i++) {
+      const b = random[i]
+      const age = (time * 0.27 + b.p) % 1
+      const bend = 0.5 * sin(7 * age + time) + b.x * 0.7
+      const x = 6.73 + age * (bend + age * 3.5)
+      const y = 11.07 + age * 5.8
+      const width = 0.73 + age * 4.7
+      const alpha = 0.42 * (1 - age) ** 2
+      spray.draw(x, y, 20.52 + b.z * age, smoke, alpha, width, width * 1.55, -age)
+    }
+  }
+
+  // Wind lifts fine crystals off the snow before the skier reaches them.
+  // Seed each metre of the chute in world space so even a slow replay
+  // passes through the same gusts. Keep the centre of the descent clear.
+  function spindrift(run) {
+    if (reduced || run.s >= LIP + 4) return
+    const rush = sat((run.speed - 8) / 16)
+    const time = run.tick / HZ
+    const count = cap(8)
+    for (let row = Math.floor(run.s) - 5; row < min(LIP, run.s + 13); row++) {
+      for (let j = 0; j < count; j++) {
+        const b = random[(row * 29 + j) & 511]
+        const s = row + b.r
+        const x = b.x * 5 + 0.78 * sin(b.a + 1.9 * time)
+        const side = x - run.x
+        const ahead = s - run.s
+        const fade = sat((12 - ahead) / 5) * sat((ahead + 4) / 2) * sat(abs(side) - 0.8)
+        if (!fade) continue
+        const h = 0.38 + 1.9 * b.q + 0.23 * sin(b.a + time * 3)
+        const y = ground(s, x) + h
+        const length = rush * rush * sat(1 - ahead * 0.09) * (0.055 + 0.14 * b.h)
+        const d = 0.017 + b.p * 0.04
+        spray.draw(x, y, s, ice, (0.37 + rush * 0.52) * fade, d + length, d, Math.atan2(h - 1.2, side))
+      }
+    }
+  }
+
   function tracks(run) {
     for (let i = run.trail.length - 1; i >= 0; i--) {
       const p = run.trail[i],
         age = (run.tick - p.tick) / HZ
       const wall = p.tick === run.wallAt
       const landing = p.tick === run.landAt
-      const snow = p.s < 14.1
       const launch = p.tick === run.jumpAt
+      const snow = launch || p.s < LIP
       if (!(wall || landing || launch) && (p.air || !snow)) continue
-      const force = wall ? 1.67 : landing || launch ? 1.22 : 0.56 + abs(p.vx) * 0.08
+      const rush = sat((p.v - 6) / 16)
+      const force = wall ? 1.67 : landing || launch ? 1.36 : 0.52 + rush * 0.52 + abs(p.vx) * 0.06
       const fade = sat(1 - age / (0.27 + force * 0.13))
       if (!fade) continue
       const count = cap(wall ? 64 : landing || launch ? 41 : 4)
       for (let j = 0; j < count; j++) {
         const b = random[(p.tick * 17 + j) & 511]
         const side = (p.tick + j) % 2 ? 1 : -1
-        const x = p.x + side * (0.16 + age * (1.6 + b.h * 4.6) * force)
+        // Carving throws more snow off the loaded edge. At the lip a
+        // single short fan comes off the tail, even on a long first tick.
+        const carve = snow ? p.vx * 0.42 : 0
+        const x = p.x + side * (0.16 + age * (1.6 + b.h * 4.6) * force) - carve * age
         const s = p.s + p.v * age * 0.21 - (snow ? 0.29 : 0) + b.x * age * force
         const floor = ground(s, x)
         const y = (wall ? p.y + 0.83 : floor) + 0.035 + age * ((1.03 + b.q * 4.2) * force - 7 * age)
@@ -622,8 +668,8 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
         const size = (0.017 + b.p * 0.047) * force * alpha
         const color = snow ? tints.snowman[j % 4] : tints.wood[j % 4]
         crumbs.draw(x, y, s, size, size, size * 1.45, b.a, 8 * age, color, 0.18)
-        if (j % 4 === 0) {
-          const r = 0.1 + age * force * 1.26
+        if (j % 4 === 0 || (snow && rush > 0.46 && !reduced && j === 1)) {
+          const r = 0.1 + age * force * (snow ? 2.4 : 1.26)
           spray.draw(x, max(floor + r * 0.38, y), s, snow ? ice : dust, 0.42 * alpha, r)
         }
         if (wall && !reduced && j % 2) spray.draw(x, y, s, spark, alpha, 0.45 * fade, 0.06, side * b.r)
@@ -631,15 +677,17 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
     }
   }
 
-  return (run) => {
+  return (run, time) => {
     dx = run.x - lens.x
     dy = run.y + 0.83 - lens.y
     ds = run.s + lens.z
-    span = max(0.001, dx * dx + ds * ds)
+    span = max(0.001, dx * dx + dy * dy + ds * ds)
     for (const b of batches) b.reset()
     for (const o of targets) beckon(run, o)
     if (!reduced) steam(run)
+    if (!reduced && run.s < LIP) chimney(time)
     tracks(run)
+    spindrift(run)
     for (let i = run.events.length - 1; i >= 0; i--) {
       const e = run.events[i]
       const age = (run.tick - e.tick) / HZ

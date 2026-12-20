@@ -66,7 +66,7 @@ export function casements({ scene, camera, reduced, silhouette }) {
     }
   }
   return (r, time) => {
-    wood.visible = panes.visible = camera.position.z > -20.1
+    wood.visible = panes.visible = camera.position.z > -23
     if (!wood.visible) return
     panes.count = 0
     for (const leaf of leaves) {

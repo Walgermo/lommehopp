@@ -126,7 +126,7 @@ on(buffet, 'vase', 0.8, 0.01)
 // Stow the skis along the entry wall. The games table and dartboard
 // share the first bay, leaving a path around the back of the sofa.
 kitchen('snowman', 4.92, 15.8, -0.3, 0.28)
-games('sled', -4.38, 20.44, 0.24)
+
 games('skis', -5.6, 21.36, 0.16)
 games('tablegame', -5.64, 23.64, 0.16)
 games('bench', -7.46, 23.59)
@@ -179,6 +179,24 @@ finale('ottoman', -1.06, 41.47, 0.16)
 finale('basket', 2.94, 42.07, -0.27)
 finale('plant', 3.58, 45.83, -0.49)
 finale('logpile', -3.21, 47.65, 0.13)
+// Long jumps clear the dining room. The drinks sideboard and boot
+// bench under the two rear windows can send a second wave back in.
+const drinks = finale('sideboard', -5.42, 47.98, 0.04)
+on(drinks, 'cupstack', -0.82, 0)
+on(drinks, 'thermos', -0.42, 0)
+on(drinks, 'plates', 0.04, 0)
+on(drinks, 'cake', 0.74, 0)
+finale('bookcase', -7.45, 48.72, 0.12)
+finale('skis', -8.98, 48.27, 0.32)
+finale('basket', -8.82, 47.33)
+finale('basket', -3.96, 46.69)
+finale('floorlamp', -7.08, 47.54)
+finale('bench', 5.73, 47.96, -turn)
+finale('sled', 4.96, 45.93, -0.28)
+finale('skis', 4.26, 48.56, -0.15)
+finale('logpile', 7.85, 47.97, -0.15)
+finale('pakke', 5.35, 47, -0.12)
+finale('gaver', 6.66, 46.15, -0.25)
 finale('bell', 0, 47, 0, 2.7)
 
 games('window', -3.2, 18, 0, SILL)

@@ -20,7 +20,7 @@ import { rng } from '../../alpine.js'
 import { applySolarPenumbra } from '../../gpu/architectural-light.js'
 import { billboardGeometry, particleCenter, softDisc } from '../../gpu/billboards.js'
 import { OBJECTS } from './layout.js'
-import { ground, HZ } from './physics.js'
+import { ground, HZ, START } from './physics.js'
 
 const bulbHeight = 5.35
 
@@ -211,7 +211,7 @@ function hearthBurst({ scene, reduced, mobile }) {
   return (r) => {
     // Compile the instanced ash in the real camera's first render pass.
     // Submit one offscreen flake, skipping the reflection probe at s=32.
-    if (!prepared && r.s === 0) {
+    if (!prepared && r.s === START) {
       prepared = true
       batch.visible = true
       batch.count = 1
@@ -219,9 +219,9 @@ function hearthBurst({ scene, reduced, mobile }) {
       batch.instanceMatrix.needsUpdate = true
       return 0
     }
-    const age = (r.tick - r.finishAt) / HZ
+    const age = (r.tick - r.hearthAt) / HZ
     const proximity = 1 - T.MathUtils.smoothstep(Math.abs(r.x), 1.3, 2.5)
-    batch.visible = !!r.finishAt && age < 1.52 && proximity > 0
+    batch.visible = !!r.hearthAt && age < 1.52 && proximity > 0
     if (!batch.visible) return 0
     batch.count = flakes.length
     for (let i = 0; i < flakes.length; i++) {
@@ -272,7 +272,7 @@ function keyLight({ scene, mobile, tier }) {
   const snow = new T.Color(0xb3caff),
     timber = new T.Color(0xffb279)
   return (r) => {
-    target.set(r.x * 0.32, 2, -Math.min(38, r.s + 7))
+    target.set(r.x * 0.32, Math.max(2, ground(r.s + 7, r.x) + 1), -Math.min(38, r.s + 7))
     snap(right)
     snap(up)
     sun.position.copy(target).addScaledVector(direction, 36)
