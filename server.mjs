@@ -300,6 +300,7 @@ const mime = {
   '.woff': 'font/woff',
   '.svg': 'image/svg+xml',
   '.glb': 'model/gltf-binary',
+  '.bin': 'application/octet-stream',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',

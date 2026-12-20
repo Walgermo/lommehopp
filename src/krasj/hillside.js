@@ -21,7 +21,7 @@ function edge(side, s) {
 
 // Side streets roll into the forest. The vertices under a ski, including
 // the floor of the creek and local foundation pads, follow the simulation.
-function street(scene, low, evening, lamps) {
+function street(scene, low, evening, lamps, light) {
   const shoulder = [32, 34, 37, 41, 46, 52, 60, 71, 84, 102, 124, 155, 189]
   const xs = shoulder.map(x => -x).reverse()
   for (let i = -30; i <= 30; i += low ? 1 : 0.75) xs.push(i)
@@ -94,7 +94,8 @@ function street(scene, low, evening, lamps) {
     const finish = step(abs(p.y.sub(LENGTH)), 1 / 1.2).mul(step(0, track.z))
     return mix(col, mix(vec3(0.015, 0.043, 0.095), vec3(1), checker), finish.mul(0.87))
   })()
-  if (evening) mat.emissiveNode = vec3(0.29, 0.125, 0.035).mul(attribute('pools', 'float'))
+  mat.emissiveNode = light.glow.mul(ice.mul(0.68).add(0.91)).mul(crust.mul(0.24).add(0.88))
+  if (evening) mat.emissiveNode = mat.emissiveNode.add(vec3(0.29, 0.125, 0.035).mul(attribute('pools', 'float')))
   mat.normalNode = normalize(normalViewGeometry.add(cameraViewMatrix.element(0).xyz.mul(sin(comb).mul(groom).mul(0.19))))
   mat.shininessNode = bank.oneMinus().mul(24).add(10).add(ice.mul(51))
   mat.specularNode = vec3(bank.oneMinus().mul(0.014).add(0.005).add(ice.mul(0.31)))
@@ -131,7 +132,7 @@ function headlands(scene, evening) {
       const hill = Math.max(-6, face + 10 - 7.5 * layer + Math.min(16, Math.abs(x) * 0.13))
       const trees = 0.6 + rand() ** 2 * 3.0
       const j = positions.length / 3
-      const timber = darkness * (0.9 + 0.28 * rand())
+      const timber = darkness * (0.99 + 0.04 * rand() + 0.08 * Math.sin(a * 0.45))
       for (const [y, strength] of [[0, darkness], [hill, timber], [hill + trees, timber * 0.77]]) {
         positions.push(x, SEA_LEVEL + y, -s)
         color.copy(haze).lerp(shade, strength)
@@ -149,7 +150,7 @@ function headlands(scene, evening) {
   scene.add(new T.Mesh(geometry, new T.MeshBasicNodeMaterial({ fog: false, vertexColors: true })))
 }
 
-function fjord(scene, evening) {
+function fjord(scene, evening, light) {
   headlands(scene, evening)
   const t = uniform(0)
   const mat = new T.MeshPhongNodeMaterial({ shininess: 72, specular: 0x8899aa })
@@ -161,6 +162,10 @@ function fjord(scene, evening) {
   mat.colorNode = mix(vec3(0.025, 0.145, 0.25), vec3(0.29, 0.57, 0.71), texture)
   mat.normalNode = normalize(normalViewGeometry.add(cameraViewMatrix.element(2).xyz.mul(texture.sub(0.5).mul(0.27))))
   mat.emissiveNode = vec3(0.48, 0.67, 0.92).mul(smoothstep(0.72, 0.97, texture)).mul(evening ? 0.11 : 0.35)
+  // Let only the harbour lights reach the rippled water. No second
+  // camera or duplicate village geometry is needed for these reflections.
+  const shore = light.glow.mul(smoothstep(0.25, 0.72, texture).mul(1.4).add(0.15))
+  mat.emissiveNode = mat.emissiveNode.add(shore)
   const mesh = new T.Mesh(new T.PlaneGeometry(420, 226).rotateX(-Math.PI / 2), mat)
   mesh.position.set(0, SEA_LEVEL, -439)
   mesh.receiveShadow = true
@@ -220,7 +225,7 @@ function rampPaint() {
   return map
 }
 
-function ramps(scene) {
+function ramps(scene, light) {
   const positions = [], uv = [], indices = []
   function quad(a, b, c, d, v0, v1, u0 = 0, u1 = 1) {
     const n = positions.length / 3
@@ -253,6 +258,7 @@ function ramps(scene) {
   g.setIndex(indices)
   g.computeVertexNormals()
   const mesh = new T.Mesh(g, new T.MeshPhongNodeMaterial({ map: rampPaint(), shininess: 11 }))
+  mesh.material.emissiveNode = light.glow
   mesh.castShadow = mesh.receiveShadow = true
   scene.add(mesh)
 }
@@ -525,13 +531,13 @@ function scenery(scene, low, evening, lamps) {
   }
 }
 
-export function hillside(scene, { mobile, tier, evening, reduced }) {
+export function hillside(scene, { mobile, tier, evening, reduced, light }) {
   const low = mobile || tier === 0
   const lamps = [[1, 12], [-1, 35], [1, 92], [-1, 146], [1, 266], [-1, 301], [1, 314], [-1, 330]]
     .map(([side, s]) => ({ x: edge(side, s) + side * 1.35, s }))
-  const ground = street(scene, low, evening, lamps)
-  const water = fjord(scene, evening)
-  ramps(scene)
+  const ground = street(scene, low, evening, lamps, light)
+  const water = fjord(scene, evening, light)
+  ramps(scene, light)
   const update = scenery(scene, low, evening, lamps)
   return (r, time) => {
     const t = reduced.matches ? 0 : time
