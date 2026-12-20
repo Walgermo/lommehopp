@@ -15,6 +15,9 @@ import { hillside } from './hillside.js'
 import { landmarks } from './landmarks.js'
 import { lodges } from './lodges.js'
 import { props } from './props.js'
+import { gulls } from './gulls.js'
+import { mist } from './mist.js'
+import { illumination } from './illumination.js'
 import { impacts } from './impacts.js'
 
 const { smoothstep: ease, lerp, clamp } = T.MathUtils
@@ -23,7 +26,7 @@ const snowAt = (x, s) => groundHeight(s, x)
 const pulse = (t, peak, end) => ease(t, 0, peak) * (1 - ease(t, peak, end))
 const worldUp = new T.Vector3(0, 1, 0)
 
-function skier(scene, sky) {
+function skier(scene, sky, light, reduced) {
   const rider = createJumper(sky, { obstacles: [] })
   const pivot = new T.Group()
   scene.add(pivot)
@@ -65,7 +68,11 @@ function skier(scene, sky) {
   }
   function bodyClearance(name, radius) {
     const p = rider.joints[name]
-    joint.copy(p.position).applyQuaternion(p.parent.quaternion).add(p.parent.position).add(rider.root.position)
+    joint
+      .copy(p.position)
+      .applyQuaternion(p.parent.quaternion)
+      .add(p.parent.position)
+      .add(rider.root.position)
     return clearance(joint, radius)
   }
   let dirty = true
@@ -77,6 +84,9 @@ function skier(scene, sky) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)
       rider.setColor(color)
+      rider.root.traverse(({ material }) => {
+        if (material?.colorNode && material.isMeshStandardNodeMaterial) light.suit(material)
+      })
       dirty = false
     }
     const gx = crossSlope(r.s, r.x)
@@ -107,6 +117,33 @@ function skier(scene, sky) {
     const bend = min(1, r.shock + 0.24 * abs(lean) + (r.lastMask & 1 ? 0.45 : 0) + compress + 0.7 * spin)
     const stroke = bend * (1 - extend)
     rider.pose(lean, flight, time, r.shock, stroke, stroke * (1 - flight), stroke + extend)
+    // Use the simulation trail for a delayed response to braking and
+    // sideways acceleration. Bindings and collision poses stay unchanged.
+    if (!reduced.matches && r.trail.length >= 19) {
+      const now = r.trail.at(-1),
+        prior = r.trail.at(-10),
+        past = r.trail.at(-19)
+      const lag = 1 - spin
+      const turn = clamp((now.x - 2 * prior.x + past.x) * 1.45, -1, 1) * lag
+      const braking = clamp((past.v - now.v) * 0.24, -1, 1) * lag
+      const { parts, joints } = rider
+      joint.copy(joints.neck.position).applyQuaternion(parts.torso.quaternion).add(parts.torso.position)
+      q.setFromEuler(angles.set(-0.11 * braking, 0.08 * turn, 0.13 * turn))
+      parts.head.position.sub(joint).applyQuaternion(q).add(joint)
+      parts.head.quaternion.premultiply(q)
+      for (const side of ['L', 'R']) {
+        joint
+          .copy(joints['shoulder' + side].position)
+          .applyQuaternion(parts.torso.quaternion)
+          .add(parts.torso.position)
+        q.setFromEuler(angles.set(0.22 * braking, 0, -0.17 * turn))
+        for (const limb of ['arm', 'forearm']) {
+          const part = parts[limb + side]
+          part.position.sub(joint).applyQuaternion(q).add(joint)
+          part.quaternion.premultiply(q)
+        }
+      }
+    }
     // One hand braces the graze. Both arms trail the kick, then flare
     // outward during rotation. pose() restores the bind joints first.
     const reach = min(1, spin + flight * 0.64 + r.shock * 0.38 + extend + abs(graze) + abs(slide))
@@ -278,14 +315,17 @@ export async function makeView(canvas) {
     mobile,
   })
   canvas.dataset.graphicsTier = tiers[tier]
-  const { renderer } = await createGameRenderer(canvas, {
-    antialias: true,
-    powerPreference: 'high-performance',
-  })
+  const weather = resolveWeatherName(params, storage.getItem('light'))
+  const [light, { renderer }] = await Promise.all([
+    illumination(weather),
+    createGameRenderer(canvas, {
+      antialias: true,
+      powerPreference: 'high-performance',
+    }),
+  ])
   const camera = new T.PerspectiveCamera(60, 1, 0.08, 5700)
   const target = new T.Vector3()
   const scene = new T.Scene()
-  const weather = resolveWeatherName(params, storage.getItem('light'))
   const evening = weather === 'natt' || weather === 'blaatime'
   const preset = skyPreset(weather)
   scene.fog = new T.FogExp2(preset.haze, max(0.012, preset.density))
@@ -309,15 +349,18 @@ export async function makeView(canvas) {
   const hemi = new T.HemisphereLight(preset.ambient, preset.bounce, preset.fill + (evening ? 0.6 : 0.27))
   balanceSunSky({ sun, hemi }, { evening })
   scene.add(sun, sun.target, hemi)
-  const options = { mobile, tier, evening, reduced, sky }
+  const options = { mobile, tier, evening, reduced, sky, light }
   const updates = await Promise.all([
+    light.update,
+    gulls(scene, options),
+    mist(scene, options),
     hillside(scene, options),
     lodges(scene, options),
     landmarks(scene, options),
     props(scene, options),
     impacts(scene, options),
   ])
-  const animate = skier(scene, sky)
+  const animate = skier(scene, sky, light, reduced)
   let width, heightPx
   function draw(r, time, phase, { angle = 'follow' } = {}, photo) {
     if (width !== innerWidth || heightPx !== innerHeight) {

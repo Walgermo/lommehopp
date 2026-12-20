@@ -68,7 +68,7 @@ function ink() {
 
 // Static pieces share one mesh per neighbourhood. Only parts with relative
 // motion (a boat, cable car, suspended timbers and bunting) get a pivot.
-function kit(scene, evening) {
+function kit(scene, evening, light) {
   const material = new T.MeshLambertNodeMaterial({
     map: ink(),
     vertexColors: true,
@@ -77,6 +77,7 @@ function kit(scene, evening) {
   // as the chase camera cuts away overhanging roofs.
   const detail = attribute('detail', 'vec4')
   material.emissiveNode = detail.xyz
+  light.tint(material, 1.1, true)
   const rider = uniform(new T.Vector3())
   const eye = cameraViewMatrix.mul(vec4(rider, 1)).xyz
   const d = positionView.z.negate()
@@ -95,7 +96,7 @@ function kit(scene, evening) {
   const block = new T.BoxGeometry()
   const cylinder = new T.CylinderGeometry(0.5, 0.5, 1, 10)
   const pennant = new T.CylinderGeometry(0.5, 0, 1, 4)
-  const light = new T.SphereGeometry(0.5, 6, 4)
+  const bulbShape = new T.SphereGeometry(0.5, 6, 4)
   const obj = new T.Object3D(),
     p = new T.Vector3(),
     n = new T.Matrix3(),
@@ -165,7 +166,7 @@ function kit(scene, evening) {
   }
   const bulb = (x, y, s) =>
     part(0xffad36, x, y, s, 0.19, 0.22, 0.19, {
-      shape: light,
+      shape: bulbShape,
       glow: evening ? 4 : 1,
     })
   const board = (name, x, y, s, w) => {
@@ -345,6 +346,14 @@ function mill({ part, post, cylinder, board, finish }) {
         shape: cylinder,
       })
     }
+  // Work lights have fixed stays independent of the winch.
+  part(iron, hinge + 3.8, y + 1.55, s - 1.56, 8.7, 0.085, 0.085)
+  part(iron, hinge, y + 0.9, s - 1.56, 0.14, 1.4, 0.14)
+  part(iron, hinge, y + 0.45, s - 1.13, 0.14, 0.14, 1.04)
+  for (const fixture of [-20, -17, -14]) {
+    part(iron, fixture, y + 1.48, s - 1.56, 0.62, 0.17, 0.54)
+    part(gold, fixture, y + 1.32, s - 1.56, 0.48, 0.2, 0.41, { glow: 2.3 })
+  }
   // The downhill end of the mill has a rack of cut planks and a static circular saw.
   const stackX = bounds(s + 8).left - 1.2,
     stackY = height(s + 8, stackX)
@@ -417,6 +426,7 @@ function harbour({ part, cylinder, board, post, pennant, bulb, finish }) {
     for (const ds of [348, 357.5]) {
       part(beam, sx, base - 0.46, ds, 0.62, 2.82, 0.62, { shape: cylinder })
       part(iron, sx, base + 0.57, ds, 0.65, 0.16, 0.65, { shape: cylinder })
+      part(gold, sx, base + 0.8, ds, 0.64, 0.15, 0.64, { shape: cylinder, glow: 2.5 })
       part(snow, sx, base + 1.01, ds, 0.67, 0.16, 0.67, { shape: cylinder })
     }
   // Harbour light, reinforced base, gallery rail and lantern housing.
@@ -517,8 +527,8 @@ function boat({ part, cylinder, bulb, finish }) {
   })
 }
 
-export function landmarks(scene, { evening, reduced }) {
-  const materials = kit(scene, evening)
+export function landmarks(scene, { evening, reduced, light }) {
+  const materials = kit(scene, evening, light)
   bridge(materials)
   market(materials)
   cable(materials)

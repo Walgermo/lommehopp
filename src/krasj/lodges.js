@@ -419,7 +419,7 @@ function awning(stock, evening) {
   return finish()
 }
 
-export function lodges(scene, { mobile, tier, evening, reduced }) {
+export function lodges(scene, { mobile, tier, evening, reduced, light }) {
   const stock = {
     box: new T.BoxGeometry(),
     front: new T.BoxGeometry(1, 2.45, 0.17).rotateX(0.78),
@@ -433,6 +433,7 @@ export function lodges(scene, { mobile, tier, evening, reduced }) {
   })
   const glow = attribute('glow', 'vec4')
   material.emissiveNode = texture(material.map).rgb.mul(glow.rgb)
+  light.tint(material, 1.32, true)
   // Cut only architecture between the lens and the skier. This works in
   // reverse on replay and keeps physical shadows when a wall is cut away.
   const rider = uniform(new T.Vector3())

@@ -28,7 +28,7 @@ export async function props(scene, options) {
   return assembleProps(scene, options, kit)
 }
 
-export function assembleProps(scene, { mobile, tier, reduced }, kit) {
+export function assembleProps(scene, { mobile, tier, reduced, light }, kit) {
   const material = new T.MeshPhongNodeMaterial({
     vertexColors: true, shininess: 36, specular: 0x27252b,
   })
@@ -47,6 +47,9 @@ export function assembleProps(scene, { mobile, tier, reduced }, kit) {
     vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false,
     side: T.DoubleSide, shininess: 88, specular: 0xadbcc4,
   })
+  light?.tint(material, 1.04)
+  light?.tint(debris, 1.26)
+  if (light) pane.emissiveNode = light.glow.mul(1.24)
   pane.forceSinglePass = true
   const batches = []
   function batch(kind, geometry, mat = material) {
