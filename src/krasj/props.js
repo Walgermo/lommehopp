@@ -2,6 +2,7 @@ import * as T from 'three/webgpu'
 import { length, smoothstep, uv } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { glazing } from './glazing.js'
 import { OBJECTS, crossSlope, slope } from './layout.js'
 import { HZ, groundHeight } from './physics.js'
 
@@ -31,7 +32,7 @@ export async function props(scene, options) {
   return assembleProps(scene, options, kit)
 }
 
-export function assembleProps(scene, { mobile, tier, reduced, light, silhouette }, kit) {
+export function assembleProps(scene, { mobile, tier, reduced, light, silhouette, sky, evening }, kit) {
   const material = new T.MeshPhongNodeMaterial({
     vertexColors: true, shininess: 36, specular: 0x27252b,
   })
@@ -45,7 +46,14 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette 
   })
   light?.tint(material, 1.04)
   light?.tint(debris, 1.26)
-  if (light) pane.emissiveNode = light.glow.mul(1.24)
+  if (sky && !mobile && tier > 0) {
+    // Preserve visibility head-on. Across the shopfront the same sky
+    // reflection takes over that the fragments carry away on impact.
+    const { reflection, fresnel, flash } = glazing(sky, evening, light)
+    const gleam = reflection.mul(fresnel.mul(0.58).add(0.12)).add(flash.mul(0.29))
+    pane.emissiveNode = light ? gleam.add(light.glow.mul(1.14)) : gleam
+    pane.opacityNode = fresnel.mul(0.34).add(0.31)
+  } else if (light) pane.emissiveNode = light.glow.mul(1.24)
   pane.forceSinglePass = true
   const batches = []
   function batch(kind, geometry, mat = material) {
@@ -123,6 +131,7 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette 
   const euler = new T.Euler()
   const position = new T.Vector3()
   const unit = new T.Vector3(1, 1, 1)
+  const imprint = new T.Matrix4()
   const placed = OBJECTS.map(o => {
     const upright = o.kind === 'support' || o.kind === 'glass' || o.kind === 'bell'
     const grade = atan(slope(o.s, o.x))
@@ -245,7 +254,20 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette 
           const bounce = max(0, ((grounded ? 0.3 : up * 0.39) - 10 * since) * since)
           const lift = target ? 10 * age * (duration - age) * (grounded ? 0.04 : 1)
             : age * (up - 10 * age) + rise * t
-          y = groundHeight(s, x) + floor + (since ? bounce : startGap * (1 - t) + lift)
+          const ground = groundHeight(s, x)
+          const gap = since ? bounce : startGap * (1 - t) + lift
+          y = ground + floor + gap
+          // Carry the contact shadow with the largest tumbling piece.
+          // Its source freed exactly one slot in the existing shadow batch.
+          if (!i && !glass && gap < 0.6 && !mobile && tier > 0) {
+            const fade = 1 - ease(max(0, gap) / 0.6)
+            const spanX = abs(m[0]) * half.x + abs(m[4]) * half.y + abs(m[8]) * half.z
+            const spanZ = abs(m[2]) * half.x + abs(m[6]) * half.y + abs(m[10]) * half.z
+            const grade = atan(slope(s, x))
+            quaternion.setFromEuler(euler.set(grade, 0, atan(crossSlope(s, x) * cos(grade))))
+            imprint.compose(position.set(x, ground + 0.036, -s), quaternion, unit.set(3 * spanX * fade, 1, 3 * spanZ * fade))
+            shadows.setMatrixAt(shadows.count++, imprint)
+          }
         }
         matrix.setPosition(x, y, -s)
         mesh.setMatrixAt(mesh.count++, matrix)

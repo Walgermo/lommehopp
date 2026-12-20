@@ -77,8 +77,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       tier,
       mobile,
     })
-    renderer.setPixelRatio(pixelRatio)
-    renderer.setSize(innerWidth, innerHeight, false)
+    renderer.setDrawingBufferSize(innerWidth, innerHeight, pixelRatio)
     // Three floors the origin and width separately in physical pixels.
     // Round the right view up on odd buffers so the last column is painted.
     rightWidth = innerWidth / 2 + (canvas.width % 2 ? 0.5 / pixelRatio : 0)

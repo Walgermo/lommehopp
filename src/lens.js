@@ -1,3 +1,4 @@
+import { focusDetail } from './gpu/focus-detail.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -292,6 +293,10 @@ function shutterFragment(u, freeride) {
       .mul(mask.oneMinus())
       .toVar()
 
+    // Preserve the toy's painted edges without amplifying motion trails.
+    If(u.quality.greaterThan(1.5).and(coc.lessThan(0.47)).and(pixels.lessThan(0.46)), () => {
+      col.assign(col.add(focusDetail(u.frame, tex, scene, u.resolution, 0.18)).max(0))
+    })
     If(pixels.greaterThan(0.46).or(coc.greaterThan(0.47)), () => {
       const count = select(u.quality.greaterThan(1.5), int(14), select(u.aperture.greaterThan(0), int(8), int(4)))
       const motion = path.mul(min(1, float(15).min(u.resolution.y.mul(0.016)).add(stretch).div(max(0.01, pixels))))

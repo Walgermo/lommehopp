@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
-import { compactPixelRatio, compactTierIndex, isCompactView } from '../gpu/view-policy.js'
+import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
 import { hideSkyDomeAtmosphere } from '../gpu/atmosphere-pass.js'
 import { attachGpuTimestamps, endPassFrame } from '../gpu/pass-timing.js'
 import {
@@ -127,9 +127,9 @@ export async function makeView(canvas) {
   }
   window.addEventListener('wardrobechange', changed)
   window.addEventListener('storage', changed)
-  let width, heightPx
+  const viewport = compactViewport(renderer, camera, { tier, mobile })
   function draw(r, time, mode, photo, pace) {
-    if (dirty && (mode === 'ready' || !r.tick || !width)) {
+    if (dirty && (mode === 'ready' || !r.tick || !viewport.width)) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)
       rider.setColor(color)
@@ -139,20 +139,7 @@ export async function makeView(canvas) {
       })
       dirty = false
     }
-    if (width !== innerWidth || heightPx !== innerHeight) {
-      width = innerWidth
-      heightPx = innerHeight
-      renderer.setPixelRatio(
-        compactPixelRatio({
-          dpr: devicePixelRatio,
-          width,
-          height: heightPx,
-          tier,
-          mobile,
-        }),
-      )
-      renderer.setSize(width, heightPx, false)
-    }
+    viewport.update()
     const { x, y, s, pitch, roll, yaw } = r
     ghost.visible =
       !!pace &&
@@ -164,7 +151,7 @@ export async function makeView(canvas) {
       ghost.position.set(pace.x, pace.y + 0.12, -pace.s)
       ghost.rotation.set(pace.pitch, -pace.yaw, -pace.roll, 'YXZ')
     }
-    framePondCamera(camera, target, r, mode, reduced.matches, width, heightPx, photo)
+    framePondCamera(camera, target, r, mode, reduced.matches, viewport.width, viewport.height, photo)
     dome.position.copy(camera.position)
     dome.position.y += 305
     // Chase, replay, and result all look down the course, so the fjord stays put.

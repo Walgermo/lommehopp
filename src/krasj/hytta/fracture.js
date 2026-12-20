@@ -20,12 +20,12 @@ import {
   vec3,
   vec4,
 } from 'three/tsl'
+import { fragmentGeometry } from '../../gpu/fragment-geometry.js'
 import { BODY_HEIGHT, SKI_HALF_WIDTH } from './scale.js'
 import { OBJECTS } from './layout.js'
 import { extreme } from './profile.js'
 import { HZ } from './physics.js'
 
-const { sin, cos } = Math
 const params = new URLSearchParams(globalThis.location?.search)
 // Only the profiling harness can override the preset chip count.
 const custom = params.get('debug') === '1' && params.has('debris')
@@ -36,27 +36,6 @@ const density = custom
     ? 4800
     : 1800
 
-// A chipped, rounded shard with a curved glazed face. Thin slivers pick up
-// the light along the fractured edge as they tumble and settle flat.
-function shard(large) {
-  // Spend the stress preset’s tessellation budget on the large shards.
-  // The three fine lanes produce millimetre-sized grit and account for
-  // 1.2 million instances at peak density.
-  const geo = stress
-    ? new T.SphereGeometry(0.5, large ? 14 : 7, large ? 8 : 4)
-    : new T.SphereGeometry(0.5, large ? 10 : 5, large ? 5 : 3)
-  const p = geo.attributes.position
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i),
-      y = p.getY(i),
-      z = p.getZ(i)
-    const edge = 1 + 0.09 * sin(41 * x + 8 * z) + 0.05 * cos(25 * z)
-    p.setXYZ(i, x * edge, y * (1 + 0.24 * cos(27 * x)) + x * x * 0.45, z * edge * (0.86 - 0.65 * x))
-  }
-  geo.computeVertexNormals()
-  return geo
-}
-
 // Only scored objects need CPU bodies. Upload one description per impact
 // and a compact list of pages. Each page has 64 large and 192 fine chips.
 // Each lane takes the newest visible candidate in its column, so a roomful
@@ -64,7 +43,7 @@ function shard(large) {
 // readback or accumulated simulation state when scrubbing a film.
 const pageSize = 256
 const pages = Math.ceil((stress ? Math.min(1600000, density * 340) : 148000) / pageSize)
-const fields = 7
+const fields = 8
 export function fracture({ scene, camera, renderer, rider }, material, samples, tints) {
   if (!pages) return null
   const seeds = instancedArray(samples.length * 2, 'vec4').toReadOnly()
@@ -80,10 +59,12 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
   const vp = uniform(new T.Matrix4())
   const eye = uniform(camera.position)
   const ray = uniform(new T.Vector3())
+  const frustum = new T.Frustum()
+  const bounds = new T.Box3()
 
   function pool(large) {
     const width = large ? 64 : 192
-    const geometry = new T.InstancedBufferGeometry().copy(shard(large))
+    const geometry = new T.InstancedBufferGeometry().copy(fragmentGeometry(large))
     const mat = material(false)
     const mesh = new T.Mesh(geometry, mat)
     mesh.name = large ? 'Hytta shards' : 'Hytta crumbs and grit'
@@ -131,17 +112,31 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
             Continue()
           })
           const launch = impacts.element(id.add(uint(1)))
+          // Two analytic rebounds. Glass skips along the floor, pastry
+          // absorbs the impulse, and timber slides along its grain.
+          const response = impacts.element(id.add(uint(7)))
           const vy = speed.y.add(launch.y)
-          const hit = vy.mul(vy).add(origin.y.mul(26)).sqrt()
-          const bounce = max(0, t.sub(hit.add(vy).div(13)))
-          const travel = t.sub(bounce.mul(0.55)).sub(max(0, bounce.sub(hit.mul(0.055))).mul(0.45))
+          const hit = vy.mul(vy).add(origin.y.mul(26)).sqrt().toVar()
+          const bounce = max(0, t.sub(hit.add(vy).div(13))).toVar()
+          const up = hit.mul(response.x)
+          const skip = max(0, bounce.sub(up.div(6.5))).toVar()
+          const second = up.mul(response.x)
+          const travel = t
+            .sub(bounce)
+            .add(
+              bounce
+                .sub(skip)
+                .add(min(skip, second.div(6.5)).mul(response.y))
+                .mul(response.y),
+            )
+            .toVar()
           const drift = b.xy.mul(speed.x).add(launch.xz).mul(travel)
           const x = origin.x.add(b.x.mul(launch.w).mul(0.29)).add(drift.x)
           const s = origin.z.add(b.y.mul(launch.w).mul(0.24)).add(drift.y)
           const y = bounce
             .greaterThan(0)
             .select(
-              max(0, bounce.mul(hit.mul(0.355).sub(bounce.mul(6.5)))),
+              max(bounce.mul(up.sub(bounce.mul(6.5))), max(0, skip.mul(second.sub(skip.mul(6.5))))),
               origin.y.add(t.mul(vy.sub(t.mul(6.5)))),
             )
           const center = vec3(
@@ -169,16 +164,22 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
             .mul(max(gap.sub(k.mul(1.6 * SKI_HALF_WIDTH)).mul(22), k.sub(0.97).mul(15)).saturate())
           const shape = impacts.element(id.add(uint(2)))
           const size = speed.z.mul(shape.w).mul(clear)
-          If(size.lessThan(0.002), () => {
+          If(size.lessThan(0.0005), () => {
             Continue()
           })
-          const spin = b.w.add(travel.mul(speed.w))
-          const roll = spin.mul(min(1, y.mul(40)))
+          const spin = b.w.add(travel.mul(speed.w).mul(response.z))
+          // Settle through the nearest flat pose instead of scaling a
+          // many-turn angle down to zero in the final few millimetres.
+          const roll = spin
+            .mul(0.71)
+            .sin()
+            .mul(1.72)
+            .mul(min(1, y.mul(40)))
           const a = spin.cos(),
             l = spin.sin(),
             c = roll.cos(),
             d = roll.sin()
-          const dims = shape.xyz.mul(size)
+          const dims = shape.xyz.mul(size).mul(vec3(b.z.mul(6).add(0.81), 1, speed.x.mul(0.11).add(0.62)))
           axisX.assign(vec4(vec3(a, 0, l.negate()).mul(dims.x), center.x))
           axisY.assign(vec4(vec3(l.mul(d), c, a.mul(d)).mul(dims.y), center.y.add(dims.y.mul(0.55))))
           axisZ.assign(vec4(vec3(l.mul(c), d.negate(), a.mul(c)).mul(dims.z), center.z))
@@ -201,6 +202,8 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
   return (run) => {
     let n = 0,
       rows = 0
+    vp.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(vp.value, camera.coordinateSystem, camera.reversedDepth)
     for (let j = run.events.length - 1; j >= 0; j--) {
       const e = run.events[j]
       const age = (run.tick - e.tick) / HZ
@@ -211,12 +214,33 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
       const timber = o.material === 'wood'
       const crumb = o.material === 'food'
       if (!(timber || crumb || brittle || o.kind === 'chandelier')) continue
+      // Cull the entire fan before dispatch, using the fastest possible
+      // seed. Wall reflections and both floor contacts reduce travel.
+      const vx = e.vx * 0.54,
+        vy = e.vy * 0.22,
+        vz = e.v * 0.55
+      const apex = vy + 4.3
+      const hit = Math.sqrt(apex * apex + 26 * e.y)
+      const reach = Math.min(age, (apex + hit) / 13 + hit * 0.05)
+      const dx = 0.4 + (6 + Math.abs(vx)) * reach
+      const dz = 0.4 + (6 + Math.abs(vz)) * reach
+      bounds.min.set(e.x - dx, -0.04, -e.s - dz)
+      bounds.max.set(e.x + dx, e.y + (apex * apex) / 26 + 0.04, -e.s + dz)
+      if (!frustum.intersectsBox(bounds)) continue
       const size = Math.min(1, Math.max(o.w, o.d))
       const colors = tints[o.kind] ?? tints[o.material]
       const amount = density * (0.47 + size * 1.55) * (e.charged ? 1.25 : 1)
       const row = rows * fields
       impacts.value.setXYZW(row, e.x, e.y, e.s, age)
-      impacts.value.setXYZW(row + 1, e.vx * 0.54, e.vy * 0.22, e.v * 0.55, size)
+      impacts.value.setXYZW(row + 1, vx, vy, vz, size)
+      // Restitution, retained horizontal speed and angular velocity.
+      impacts.value.setXYZW(
+        row + 7,
+        crumb ? 0.13 : timber ? 0.25 : 0.41,
+        crumb ? 0.21 : timber ? 0.51 : 0.56,
+        timber ? 0.76 : brittle ? 1.18 : 1,
+        0,
+      )
       impacts.value.setXYZW(
         row + 2,
         timber ? 2.3 : 1,
@@ -233,7 +257,6 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
       rows++
     }
     if (n) {
-      vp.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       ray.value.subVectors(rider.position, camera.position)
       count.value = n
       impacts.value.needsUpdate = list.value.needsUpdate = true

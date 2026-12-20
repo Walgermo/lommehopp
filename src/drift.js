@@ -10,17 +10,15 @@ import {
   modelViewMatrix,
   mix,
   max,
-  sin,
-  cos,
-  dot,
   smoothstep,
   clamp,
   cameraProjectionMatrix,
 } from 'three/tsl'
+import { powderLight, powderVeil } from './gpu/powder-veil.js'
 import { snowField } from './sluff-sound.js'
 import { simulateSlide } from './sluff.js'
 import { clamp as clampNum } from './physics.js'
-import { billboardGeometry, billboardVertex, particleCenter, particleUV } from './gpu/billboards.js'
+import { billboardGeometry, billboardVertex, particleCenter } from './gpu/billboards.js'
 const { sin: msin, abs, max: mmax } = Math
 function hash(i) {
   const v = msin(i * 13.178) * 41732.4
@@ -37,6 +35,7 @@ export function powderClouds(scene, terrain, sky) {
   const shapeAttr = attribute('shape', 'vec3')
   const v = varying(vec3(), 'driftV')
 
+  const sun = varying(vec3())
   const mat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
   mat.vertexNode = Fn(() => {
     const depth = modelViewMatrix.mul(vec4(particleCenter, 1)).z.negate()
@@ -47,17 +46,14 @@ export function powderClouds(scene, terrain, sky) {
         depth,
       ),
     )
+    sun.assign(powderLight(particleCenter, sky.daylight))
     const diameter = pixels.mul(cameraProjectionMatrix[1].y).mul(shapeAttr.x).div(max(0.1, depth))
     return billboardVertex(particleCenter, clamp(diameter, 1, 320))
   })()
-  mat.colorNode = Fn(() =>
-    mix(vec3(0.78, 0.88, 1), vec3(0.09, 0.16, 0.34), max(night, weather.y.negate().mul(0.56))),
-  )()
-  mat.opacityNode = Fn(() => {
-    const p = particleUV().mul(2).sub(1)
-    const q = p.add(sin(p.yx.mul(7).add(v.y)).mul(0.081)).add(cos(p.mul(14).add(v.y.mul(5))).mul(0.042))
-    const a = max(0, float(1).sub(dot(q, q)))
-    return a.mul(a).mul(v.x)
+  mat.fragmentNode = Fn(() => {
+    const veil = powderVeil(v.y, sun)
+    const tint = mix(vec3(0.78, 0.88, 1), vec3(0.09, 0.16, 0.34), max(night, weather.y.negate().mul(0.56)))
+    return vec4(veil.rgb.mul(tint), veil.a.mul(v.x))
   })()
 
   const cloud = new T.Mesh(geo, mat)

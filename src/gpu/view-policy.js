@@ -87,3 +87,36 @@ export function compactPixelRatio({ dpr, width, height, tier, mobile }) {
     ceiling: COMPACT_PIXEL.ceiling(mobile),
   })
 }
+
+// Resize a compact scene atomically. Setting DPR then size separately
+// allocates an intermediate canvas at the old aspect during rotation.
+// Track DPR even when a browser moves between displays without a resize.
+export function compactViewport(renderer, camera, { tier, mobile, metal = false, budget = null }) {
+  let density, previousBudget
+  const viewport = {
+    width: 0,
+    height: 0,
+    update(width = innerWidth, height = innerHeight, dpr = devicePixelRatio) {
+      if (width <= 0 || height <= 0) return
+      if (
+        width === viewport.width &&
+        height === viewport.height &&
+        dpr === density &&
+        previousBudget === budget?.current
+      )
+        return
+      const ratio = budget
+        ? budget.ratio(width, height, dpr)
+        : metal
+          ? pixelRatio({ dpr, width, height, ratioCap: 2, ceiling: 6000000 })
+          : compactPixelRatio({ dpr, width, height, tier, mobile })
+      renderer.setDrawingBufferSize(width, height, ratio)
+      camera.aspect = width / height
+      viewport.width = width
+      viewport.height = height
+      density = dpr
+      previousBudget = budget?.current
+    },
+  }
+  return viewport
+}

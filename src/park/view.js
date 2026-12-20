@@ -34,7 +34,7 @@ import {
 import { createGameRenderer } from '../gpu/renderer.js'
 import { snowfall } from '../gi/snowfall.js'
 import { courseLighting } from '../gi/course-light.js'
-import { compactPixelRatio, compactTierIndex, isCompactView } from '../gpu/view-policy.js'
+import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { hideSkyDomeAtmosphere, makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
@@ -53,7 +53,9 @@ import { storage } from '../storage.js'
 import { floodlights, gates, gateOffset, timingLights } from './lighting.js'
 import { stands } from './crowd.js'
 import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
-import { valueNoise, fb3 } from '../gpu/noise.js'
+import { raceFabric } from '../gpu/race-fabric.js'
+import { edgeWear } from '../edge-wear.js'
+import { valueNoise, valueNoiseD, fb3 } from '../gpu/noise.js'
 import { height, slope, lips, length, HZ } from './physics.js'
 
 const { sin, cos, abs, min, max } = Math
@@ -79,10 +81,12 @@ function pisteMaterial(packed, skier, landings) {
   const d = tslAbs(p.x)
   const s = p.y
   const soft = fb3(p.mul(vec2(0.71, 0.32)))
-  const crust = valueNoise(p.mul(vec2(10, 6)))
+  const grain = valueNoiseD(p.mul(vec2(10, 6)))
+  const crust = grain.x
   const dx = fwidth(p.x)
   const comb = p.x.mul(88).add(crust.mul(0.22))
   const powder = smoothstep(2.25, 3.8, d.add(soft.mul(0.32)))
+  const near = smoothstep(0.018, 0.06, dx).oneMinus()
   const fade = (lo, hi, x) => smoothstep(lo, hi, x).oneMinus()
 
   // Each flight leaves the fresh track open from the lip until measured
@@ -148,13 +152,25 @@ function pisteMaterial(packed, skier, landings) {
       const midpoint = (lips[i - 1] + lips[i]) / 2
       approach = select(s.lessThan(midpoint), approach, float(lips[i]).sub(s))
     }
-    const side = fade(0.061, 0.098, tslAbs(d.sub(2.27)))
+    // Darken the sockets under the timing lights, including in diffuse
+    // weather. Match both the start and finish as well as the three lips.
+    const localGate = select(
+      s.lessThan((gates[0] + lips[0]) / 2),
+      s.sub(gates[0]),
+      select(s.greaterThan((length + lips[lips.length - 1]) / 2), s.sub(length), approach),
+    )
+    const gateDistance = tslLength(vec2(d.sub(gateOffset), localGate))
+    const socket = fade(0.04, 0.44, gateDistance)
+    // Pigment collects in the troughs of the comb. Keep the painted lip
+    // centred on the takeoff while loose crystals interrupt its edges.
+    const tooth = crust.sub(0.5).mul(0.034).add(grit.sub(0.5).mul(0.018)).mul(near)
+    const side = fade(0.061, 0.098, tslAbs(d.sub(2.27)).add(tooth))
     const arrow = fade(0.22, 0.29, tslAbs(mod(approach.sub(d.mul(0.61)).add(0.9), 1.8).sub(0.9)))
       .mul(smoothstep(2.3, 3, approach))
       .mul(fade(9, 10, approach))
       .mul(smoothstep(0.78, 1, d))
       .mul(fade(1.85, 2, d))
-    const stripe = fade(0.12, 0.18, tslAbs(approach)).mul(powder.oneMinus())
+    const stripe = fade(0.12, 0.18, tslAbs(approach).add(tooth)).mul(powder.oneMinus())
     col.assign(mix(col, vec3(0.023, 0.23, 0.71), tslMax(side, arrow).mul(crust.mul(0.21).add(0.66))))
     col.assign(mix(col, vec3(0.97, 0.045, 0.014), stripe.mul(crust.mul(0.2).add(0.8))))
     If(tslAbs(s.sub(length)).lessThan(0.8).and(d.lessThan(2.3)), () => {
@@ -174,6 +190,9 @@ function pisteMaterial(packed, skier, landings) {
         .mul(bank)
         .mul(crust.add(0.38).add(dent.mul(0.5))),
     )
+    const crystals = smoothstep(0.84, 1, grit).mul(near).mul(groom).mul(crust)
+    col.addAssign(crystals.mul(vec3(0.21, 0.23, 0.29)))
+    col.mulAssign(socket.mul(socket).mul(0.42).oneMinus())
     return col.mul(
       groom
         .mul(
@@ -196,7 +215,14 @@ function pisteMaterial(packed, skier, landings) {
         .mul(sign(edge.sub(0.036)))
         .mul(0.31),
     )
-  mat.normalNode = normalize(normalViewGeometry.add(cameraViewMatrix.element(0).xyz.mul(flank)))
+  // Reuse the analytic derivatives of the crust already used for albedo.
+  // Powder catches broken grazing highlights. The packed bed stays smooth.
+  const relief = near.mul(powder.mul(0.085).add(0.032)).mul(bed.mul(0.75).oneMinus())
+  mat.normalNode = normalize(
+    normalViewGeometry
+      .add(cameraViewMatrix.element(0).xyz.mul(flank.sub(grain.y.mul(relief))))
+      .add(cameraViewMatrix.element(2).xyz.mul(grain.z.mul(relief).mul(0.6))),
+  )
   const polish = powder
     .oneMinus()
     .mul(0.23)
@@ -257,23 +283,17 @@ export function piste(scene, history, effects) {
 }
 
 function flagMap() {
-  const c = document.createElement('canvas')
-  c.width = 440
-  c.height = 320
-  const ctx = c.getContext('2d')
-  for (const [color, w] of [
-    ['#d71933', 440],
-    ['#fff', 80],
-    ['#002457', 40],
-  ]) {
-    ctx.fillStyle = color
-    ctx.fillRect(160 - w / 2, 0, w, 320)
-    ctx.fillRect(0, 160 - w / 2, 440, w)
-  }
-  const map = new T.CanvasTexture(c)
-  map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 4
-  return map
+  return raceFabric((ctx) => {
+    for (const [color, w] of [
+      ['#d71933', 440],
+      ['#fff', 80],
+      ['#002457', 40],
+    ]) {
+      ctx.fillStyle = color
+      ctx.fillRect(160 - w / 2, 0, w, 320)
+      ctx.fillRect(0, 160 - w / 2, 440, w)
+    }
+  })
 }
 
 function park(scene, mobile, evening, boughs, tier, reduced) {
@@ -334,7 +354,21 @@ function park(scene, mobile, evening, boughs, tier, reduced) {
     add(post, navy, x, y + 0.43, s, 0.079, 1.3, 0.079)
     add(post, red, x, y + 1.06, s, 0.089, 0.15, 0.089)
     add(box, s % 12 === 0 ? red : navy, x, y + dy / 2 + 0.53, s + 1.5, 0.072, 0.59, span, a)
-    add(box, white, x, y + dy / 2 + 0.84, s + 1.5, 0.08, 0.055, span, a)
+    // Wind-cut powder on the padded barrier. Follow the panel slope and
+    // keep the cap, tie-downs and reflectors in the existing box batch.
+    const cuts = mobile ? 1 : 5
+    for (let i = 0; i < cuts; i++) {
+      const u = (i + 0.5) / cuts
+      const depth = 0.045 + 0.064 * edgeWear(s / 3, i)
+      add(
+        box, white, x, y + dy * u + 0.81 + depth / 2, s + 3 * u,
+        0.104 + depth * 0.54, depth, span / cuts, a,
+      )
+    }
+    if (!mobile) {
+      add(box, 0x26394e, x, y + 0.53, s, 0.097, 0.61, 0.085, a)
+      add(box, 0xffc159, x + 0.052, y + 0.69, s, 0.02, 0.065, 0.12, a)
+    }
     for (let k = 0; k < 3; k++)
       add(
         box,
@@ -565,7 +599,7 @@ export async function makeView(canvas, history = pisteHistory()) {
     }
   })
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
-  const spray = powder(scene, mobile || tier === 0, evening, boughs)
+  const spray = powder(scene, mobile || tier === 0, evening, boughs, uniforms.daylight)
   const rider = createJumper(uniforms, { obstacles: [] })
   let outfitChanged = true
   window.addEventListener('wardrobechange', () => {
@@ -589,7 +623,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   ]
   const offset = new T.Vector3()
   const target = new T.Vector3()
-  let width, heightPx
+  const viewport = compactViewport(renderer, cam, { tier, mobile })
   return function draw(r, time, phase, photo, camera) {
     if (outfitChanged && (phase === 'ready' || (phase === 'run' && !r.tick))) {
       const { model, color, outfit } = playableWardrobe()
@@ -599,21 +633,7 @@ export async function makeView(canvas, history = pisteHistory()) {
       effects.rider(rider.root)
       outfitChanged = false
     }
-    if (width !== innerWidth || heightPx !== innerHeight) {
-      width = innerWidth
-      heightPx = innerHeight
-      cam.aspect = width / heightPx
-      renderer.setPixelRatio(
-        compactPixelRatio({
-          dpr: devicePixelRatio,
-          width,
-          height: heightPx,
-          tier,
-          mobile,
-        }),
-      )
-      renderer.setSize(width, heightPx, false)
-    }
+    viewport.update()
     const { s, y, air, pitch, yaw, crash } = r
     const t = phase === 'ready' ? time : r.tick / HZ
     const touch = (r.tick - r.landedAt) / HZ

@@ -4,6 +4,7 @@ import { resolveWeatherName, skyPreset, skies } from '../src/graphics.js'
 import {
   alpinePixelRatio,
   compactPixelRatio,
+  compactViewport,
   compactTierIndex,
   defaultQualityName,
   isCompactView,
@@ -47,10 +48,7 @@ test('compact view detection matches each boot rule', () => {
   assert.equal(isCompactView({ coarse: true, width: 1280, height: 720 }), true)
   assert.equal(isCompactView({ coarse: false, width: 759 }), true)
   assert.equal(isCompactView({ coarse: false, width: 800, height: 720 }), false)
-  assert.equal(
-    isCompactView({ coarse: false, width: 800, height: 500, minSide: 570 }),
-    true,
-  )
+  assert.equal(isCompactView({ coarse: false, width: 800, height: 500, minSide: 570 }), true)
 })
 
 test('tier defaults stay mode-specific', () => {
@@ -132,4 +130,36 @@ test('solo terrain and alpine detection stay course-specific', () => {
   assert.equal(soloCourseLength(mountain), 12)
   assert.equal(isAlpineCourse(mountain), true)
   assert.equal(isAlpineCourse({ endless: true, treeline: 40 }), false)
+})
+
+test('compact viewport tracks rotation, display density and adaptive budget in one resize', () => {
+  const sizes = []
+  const renderer = { setDrawingBufferSize: (...args) => sizes.push(args) }
+  const camera = {}
+  const viewport = compactViewport(renderer, camera, { tier: 2, mobile: false, metal: true })
+  viewport.update(1512, 982, 2)
+  viewport.update(1512, 982, 2)
+  viewport.update(1512, 982, 1)
+  viewport.update(0, 0, 0)
+  assert.deepEqual(sizes, [
+    [1512, 982, 2],
+    [1512, 982, 1],
+  ])
+  const budget = {
+    current: 1.5,
+    ratio() {
+      return this.current
+    },
+  }
+  const phone = compactViewport(renderer, camera, { tier: 0, mobile: true, budget })
+  phone.update(390, 844, 3)
+  phone.update(844, 390, 3)
+  budget.current = 1
+  phone.update(844, 390, 3)
+  assert.equal(camera.aspect, 844 / 390)
+  assert.deepEqual(sizes.slice(2), [
+    [390, 844, 1.5],
+    [844, 390, 1.5],
+    [844, 390, 1],
+  ])
 })

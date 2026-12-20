@@ -405,7 +405,19 @@ function glassware(opaque, low) {
   })
   glass.positionNode = opaque.positionNode
   glass.depthNode = opaque.depthNode
-  if (low || metal) {
+  if (metal) {
+    // A clear dielectric has virtually no diffuse return. Its reflection
+    // already carries the BRDF Fresnel factor. Blending that by opacity
+    // again erased the pinpoints on the bowls. Tint only the scattering
+    // term, and attenuate the transmitted background through both walls.
+    glass.color.setRGB(0.009, 0.017, 0.021)
+    glass.blending = T.CustomBlending
+    glass.blendSrc = T.OneFactor
+    glass.blendDst = T.OneMinusSrcAlphaFactor
+    const grazing = normalView.dot(positionViewDirection).abs().oneMinus().saturate()
+    const transmission = grazing.pow(5).oneMinus().mul(0.958)
+    glass.opacityNode = transmission.mul(transmission).oneMinus()
+  } else if (low) {
     // A few thin glasses would force a full-frame HDR copy with mipmaps.
     // Use grazing opacity and the room probe for the reflective rim.
     const grazing = normalView.dot(positionViewDirection).abs().oneMinus()

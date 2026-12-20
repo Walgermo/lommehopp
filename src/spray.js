@@ -1,5 +1,6 @@
 import { slideAt } from './finish.js'
 import { styleMarks } from './jump.js'
+import { powderLight, powderVeil } from './gpu/powder-veil.js'
 import { granules } from './granules.js'
 import * as T from 'three/webgpu'
 import {
@@ -43,7 +44,7 @@ const { sin, cos, min, max, abs } = Math
 
 // Analytical trajectories in a ring of contact events. Scrubbing to a frame
 // reconstructs only the living part of the spray, seeded by simulation tick.
-export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, caps) {
+export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, caps, daylight) {
   const crumbs = granules(scene, terrain, quality)
   // LOM-16: temporal analytic bounce (shader-skills dual-HG + snowlight patches).
   const light = makeDynamicGi(lamp, terrain)
@@ -62,7 +63,8 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   const birthAttr = attribute('birth', 'vec4')
   const planeAttr = attribute('plane', 'vec3')
   const moteV = varying(vec4(), 'sprayMote')
-  const worldV = varying(vec3(), 'sprayWorld')
+  const sunV = varying(vec3(), 'spraySun')
+  const radiance = varying(vec3(), 'sprayLighting')
 
   const material = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
   material.vertexNode = Fn(() => {
@@ -73,16 +75,12 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     const reach = float(1).sub(exp(age.negate().mul(resistance))).div(resistance)
     const offset = launchAttr.mul(reach).toVar()
     offset.y.subAssign(float(9.81).mul(age.sub(reach)).div(resistance))
-    const swirl = age.mul(float(0.9).add(birthAttr.z.mul(0.6)))
+    // Integrate the same travelling gust as the falling flakes. Heavy
+    // chips retain their momentum while suspended powder follows the air.
+    const swirl = age.mul(7).add(birthAttr.z.mul(32))
+    const wind = windTravel(clock, particleCenter.xz).sub(windTravel(birthAttr.x, particleCenter.xz))
     offset.xz.addAssign(
-      dust
-        .mul(age)
-        .mul(
-          vec2(
-            float(0.56).add(float(0.52).mul(tslSin(swirl.mul(7).add(birthAttr.z.mul(32))))),
-            float(0.3).mul(tslCos(birthAttr.z.mul(31).add(swirl.mul(8)))),
-          ),
-        ),
+      dust.mul(age).mul(vec2(tslSin(swirl), tslCos(swirl)).mul(0.26)).add(wind.mul(dust).mul(0.68)),
     )
     const side = sign(launchAttr.x)
     const angle = age.mul(float(6.3).add(birthAttr.z.mul(3))).add(1.2)
@@ -102,53 +100,43 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       .mul(smoothstep(-0.14, 0.015, heightAbovePlane.add(0.035)))
     const dead = t.greaterThanEqual(1).or(age.lessThan(0)).or(birthAttr.w.equal(0)).or(alpha.lessThan(0.001))
     moteV.assign(vec4(birthAttr.z, select(dead, float(0), alpha), t, dust))
-    worldV.assign(p)
+    // The entire billboard shares its world centre. Evaluate headlamp
+    // scatter and snow bounce there, not per pixel under the visor.
+    const tint = mix(vec3(1), vec3(0.65, 0.65, 0.92), tslMax(0, weather.y.negate())).toVar()
+    tint.mulAssign(mix(vec3(1), vec3(1.06, 0.87, 0.81), tslMax(0, weather.y)))
+    tint.mulAssign(float(1).sub(weather.x.mul(0.11)))
+    If(night.greaterThan(0.5).and(dead.not()), () => {
+      tint.mulAssign(light.particleRadiance(p, normalize(p.sub(cameraPosition))))
+    })
+    radiance.assign(tint)
+    sunV.assign(powderLight(p, daylight))
     const diameter = birthAttr.w.mul(bloom.add(dust.mul(2.4).mul(t)))
     const size = tslClamp(diameter.mul(pixel).mul(0.5).mul(cameraProjectionMatrix[1].y).div(dist), 1, 190)
     return select(dead, vec4(2, 2, 2, 1), billboardVertex(p, size))
   })()
   const q = particleUV().mul(2).sub(1)
   const seed = moteV.x.mul(53)
-  const puff = q.mul(4).add(vec2(seed, seed.mul(0.76))).add(moteV.z.mul(2))
-  const billow = tslSin(puff.x.add(tslSin(puff.y).mul(1.4))).mul(tslCos(puff.y.add(tslSin(puff.x.mul(2)).mul(0.65))))
-  material.colorNode = Fn(() => {
-    const lightAmt = float(0.5).add(float(0.5).mul(tslSin(moteV.x.mul(53).add(moteV.z.mul(4)))))
-    // Self-shadowed core: denser grains stay cooler/blue; lit rims go warm white.
-    const core = float(0.35).add(float(0.65).mul(lightAmt))
-    const c = mix(vec3(0.42, 0.58, 0.78), vec3(1, 0.99, 0.94), float(0.18).add(float(0.82).mul(core))).toVar()
-    If(moteV.w.greaterThan(0.5), () => {
-      c.assign(mix(vec3(0.4, 0.58, 0.8), vec3(1, 1, 0.985), float(0.49).sub(q.y.mul(0.53)).add(billow.mul(0.22))))
-    })
-    // Daytime sun catch — volumetric-feeling sparkle toward camera/light.
-    If(night.lessThan(0.5), () => {
-      const eyeRay = normalize(worldV.sub(cameraPosition))
-      const sunGlint = pow(tslMax(0, tslSin(moteV.x.mul(71).add(moteV.z.mul(5.2)).add(dot(eyeRay, vec3(3, 7, 2))))), 8)
-      c.addAssign(vec3(1, 0.96, 0.88).mul(sunGlint).mul(0.55).mul(float(1).sub(weather.x.mul(0.4))))
-      c.mulAssign(float(0.88).add(float(0.18).mul(core)))
-    })
-    c.mulAssign(mix(vec3(1), vec3(0.65, 0.65, 0.92), tslMax(0, weather.y.negate())))
-    c.mulAssign(mix(vec3(1), vec3(1.06, 0.87, 0.81), tslMax(0, weather.y)))
-    c.mulAssign(float(1).sub(weather.x.mul(0.11)))
-    // Night: dual-HG scatter + 5-patch snow bounce (shader-skills volume.glsl lineage).
-    If(night.greaterThan(0.5), () => {
-      const eyeRay = normalize(worldV.sub(cameraPosition))
-      c.assign(c.mul(light.particleRadiance(worldV, eyeRay)))
-    })
-    return c
-  })()
-  material.opacityNode = Fn(() => {
-    // Turbulent puffs spread and fade, while larger chips rotate in flight.
+  material.fragmentNode = Fn(() => {
+    const c = vec3(0).toVar()
     const opacity = float(0).toVar()
     If(moteV.w.greaterThan(0.5), () => {
-      const d = dot(q, q).add(billow.mul(0.13))
-      opacity.assign(float(1).sub(smoothstep(0, 1, d)).mul(float(0.94).add(billow.mul(0.22))).mul(0.211))
+      const veil = powderVeil(seed.add(moteV.z.mul(1.9)), sunV)
+      c.assign(veil.rgb.mul(vec3(0.81, 0.89, 0.97)))
+      opacity.assign(veil.a.mul(0.25))
     }).Else(() => {
+      // Sun flashes belong to compact, tumbling grains, never an entire
+      // cloud. Rotate the facets and the silhouette on the same clock.
       const spin = seed.add(moteV.z.mul(12))
       const local = q.mul(tslCos(spin)).add(vec2(q.y.negate(), q.x).mul(tslSin(spin)))
       const rim = tslMax(tslAbs(local.x).mul(1.22), tslAbs(local.y).add(tslAbs(local.x).mul(0.43)))
       opacity.assign(float(0.94).mul(float(1).sub(smoothstep(0.62, 1, rim))))
+      const facet = tslSin(spin.mul(1.7).add(sunV.x.mul(3)))
+      const tint = smoothstep(-1, 1, facet.sub(local.y.mul(0.62)))
+      c.assign(mix(vec3(0.52, 0.69, 0.89), vec3(1.03, 1, 0.96), tint))
+      const flash = smoothstep(0.91, 1, facet).mul(weather.x.oneMinus()).mul(night.oneMinus())
+      c.addAssign(vec3(1, 0.96, 0.88).mul(flash).mul(sunV.z.mul(0.51).add(0.52)))
     })
-    return moteV.y.mul(opacity)
+    return vec4(c.mul(radiance), moteV.y.mul(opacity))
   })()
   const cloud = new T.Mesh(geo, material)
   cloud.onBeforeRender = light.bind
