@@ -1,3 +1,4 @@
+import { metal } from './profile.js'
 import { storage } from '../../storage.js'
 import { language } from '../../i18n.js'
 import { OBJECTS } from './layout.js'
@@ -6,9 +7,10 @@ import { HZ, freshRun, step } from './physics.js'
 const say = (nb, en) => (language === 'en' ? en : nb)
 // The launch course uses a different approach, controls and scoring.
 // Preserve the old scores on disk without comparing across courses.
-export const bestKey = 'hytta.launch.best'
-export const filmKey = 'hytta.launch.film.1'
-const medalsKey = 'hytta.launch.medals'
+const course = metal ? 'hytta.metal' : 'hytta.launch'
+export const bestKey = course + '.best'
+export const filmKey = course + '.film.1'
+const medalsKey = course + '.medals'
 const medals = [
   [
     'ribbe',

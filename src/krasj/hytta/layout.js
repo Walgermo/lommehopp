@@ -1,9 +1,19 @@
+import { metal } from './profile.js'
+
 // Metres in model space, then material and base points. The same bounds
 // size the visible model and its collider, including the hanging chains.
 export const SILL = 0.82
 export const LINTEL = 5.9
 export const BAY_LENGTH = 3.2
 const sizes = {
+  kransekake: [0.308, 0.332, 0.308, 'food', 160],
+  pepperkakehus: [0.222, 0.19, 0.215, 'food', 135],
+  julebrus: [0.064, 0.211, 0.064, 'glass', 25],
+  bruskasse: [0.338, 0.212, 0.28, 'wood', 65],
+  kaffe: [0.144, 0.079, 0.144, 'ceramic', 25],
+  nisse: [0.098, 0.234, 0.109, 'wood', 85],
+  kule: [0.084, 0.089, 0.084, 'glass', 18],
+  serinakake: [0.046, 0.015, 0.044, 'food', 5],
   banquet: [2.28, 0.8, BAY_LENGTH, 'wood', 95],
   ribbe: [0.72, 0.31, 0.52, 'food', 320],
   julplate: [0.28, 0.082, 0.28, 'ceramic', 55],
@@ -85,6 +95,8 @@ const finale = (kind, ...args) => place('finale', kind, ...args)
 // One long table. The trestles mark fracture joints in the planks.
 // Each place belongs to the section directly under it, so a side hit
 // can spill a few settings without clearing the entire room.
+const seatShift = (i, side, end) => Math.sin(i * 9 + side + end * 2)
+const seatOffset = (end, shift) => end * 0.8 + 0.082 * shift
 export const TABLE = []
 for (let i = 0; i < 6; i++) {
   const section = feast('banquet', 0, 21.875 + i * BAY_LENGTH)
@@ -95,8 +107,8 @@ for (let i = 0; i < 6; i++) {
   on(section, i === 5 ? 'cake' : 'jullys', -flip * 0.05, 0.85, -0.12 * flip)
   for (const side of [-1, 1]) {
     for (const end of [-1, 1]) {
-      const shift = Math.sin(i * 9 + side + end * 2)
-      const seat = end * 0.8 + 0.082 * shift
+      const shift = seatShift(i, side, end)
+      const seat = seatOffset(end, shift)
       on(section, 'julplate', side * 0.845, seat, -side * turn + 0.09 * shift)
       on(section, 'julglass', side * 0.64, seat + side * 0.14)
       on(section, 'fork', side * 0.855, seat - side * 0.18, -side * turn + shift * 0.025)
@@ -209,3 +221,61 @@ finale('bell', 0, 47, 0, 2.7)
 
 games('window', -3.2, 18, 0, SILL)
 kitchen('window', 3.2, 18, 0, SILL)
+
+// The shelves and trays break like the tables. Dropping a loaded crate
+// sends each of the twelve bottles into the room on its own trajectory.
+if (metal) {
+  for (const [i, bay] of TABLE.entries()) {
+    const flip = i % 2 ? -1 : 1
+    on(
+      bay,
+      i % 3 === 0 ? 'kransekake' : i % 3 === 1 ? 'pepperkakehus' : 'nisse',
+      -0.254 * flip,
+      -0.165,
+      0.04 * flip,
+    )
+    for (const side of [-1, 1]) {
+      on(bay, 'nisse', 0.378 * side, 1.33, -side * 0.55)
+      on(bay, 'pepperkakehus', 0.68 * side, 0.02, -side * turn)
+      for (const end of [-1, 1]) {
+        const seat = seatOffset(end, seatShift(i, side, end))
+        on(bay, 'kaffe', side * 0.91, seat + side * 0.32, -side * turn)
+        on(bay, 'julebrus', side * 0.54, seat + side * 0.23)
+        on(bay, 'kule', side * 0.45, seat + side * 0.09)
+        for (let k = 0; k < 4; k++)
+          on(bay, 'serinakake', side * (0.7 + 0.065 * k), seat - side * 0.425, 0.14 * k)
+      }
+    }
+  }
+
+  function drinksCrate(zone, x, s) {
+    const base = place(zone, 'bruskasse', x, s)
+    for (let i = 0; i < 4; i++)
+      for (let j = 0; j < 3; j++) on(base, 'julebrus', (i - 1.5) * 0.078, (j - 1) * 0.084)
+  }
+  drinksCrate('kitchen', 4.58, 24.9)
+  drinksCrate('kitchen', 4.94, 25.01)
+  drinksCrate('games', -3.52, 28.06)
+  drinksCrate('games', -3.8, 27.73)
+  drinksCrate('finale', 2.9, 40.55)
+  drinksCrate('finale', -1.4, 47.28)
+
+  // Two Christmas buffets between the fireplace and the two
+  // side aisles give long, angled shots another bank of targets.
+  for (const side of [-1, 1]) {
+    const stall = finale('sideboard', side * 5.75, 40.48, 0)
+    on(stall, 'kransekake', -0.85)
+    on(stall, 'pepperkakehus', 0.18)
+    on(stall, 'nisse', 0.51, 0.08)
+    for (let i = 0; i < 3; i++) {
+      on(stall, 'kaffe', 0.89, (i - 1) * 0.18)
+      for (let j = 0; j < 4; j++) on(stall, 'julebrus', -0.58 + 0.105 * j, (i - 1) * 0.115)
+    }
+  }
+  on(island, 'kransekake', 0.035, 0.39)
+  on(buffet, 'pepperkakehus', 0.19, 0.02)
+  on(tea, 'nisse', -0.03, -0.14)
+  on(coffee, 'kaffe', 0.19, 0.05)
+  on(prizes, 'nisse', 0.16, 0.01)
+  on(drinks, 'julebrus', -0.21, -0.29)
+}

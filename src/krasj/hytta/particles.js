@@ -1,3 +1,5 @@
+import { fracture } from './fracture.js'
+import { metal } from './profile.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -42,6 +44,10 @@ const tints = {
   juletre: colors(0x143d28, 0x41733d, 0xd72c25, 0xffce67),
   julplate: colors(0xfff4d7, 0xb00f1e, 0xfffdf1, 0xe9bc5f),
   jullys: colors(0xc71217, 0xfcc858, 0x1f6037, 0xffecb4),
+  julebrus: colors(0x9b0014, 0xc90f26, 0xebc55a, 0xfed3ab),
+  kule: colors(0x9e0018, 0xf9bc50, 0xb91820, 0xffecad),
+  pepperkakehus: colors(0x924419, 0xffebdc, 0xbb652e, 0xb22918),
+  kransekake: colors(0xd68335, 0xfff9e9, 0xc09346, 0xe8ad71),
   snowman: colors(0xffffff, 0xe4f4ff, 0xf4faff, 0xceedff),
 }
 const flour = new T.Color(0xffeacc),
@@ -63,12 +69,20 @@ const targets = OBJECTS.filter((o) => o.kind === 'bell' || o.kind === 'chandelie
 
 // Rebuild from the most recent contacts each frame. Scrubbing, play speed and
 // display refresh never affect births, launch angles or the order of the pools.
-function samples() {
+function samples(count = 512) {
   let seed = 7861
   const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  return Array.from({ length: 512 }, () => {
+  return Array.from({ length: count }, () => {
     const a = next() * 2 * PI
-    return { a, x: cos(a), z: sin(a), p: next(), q: next(), r: next(), h: next() }
+    return {
+      a,
+      x: cos(a),
+      z: sin(a),
+      p: next(),
+      q: next(),
+      r: next(),
+      h: next(),
+    }
   })
 }
 
@@ -203,12 +217,10 @@ function splinter() {
   return geo
 }
 
-function solidBatch(scene, n, shape, name, glass = false) {
+function chipMaterial(glass) {
   const mat = new T.NodeMaterial()
   mat.transparent = glass
   mat.depthWrite = !glass
-  const pigment = buffer(n)
-  shape.setAttribute('pigment', pigment)
   mat.fragmentNode = Fn(() => {
     const color = attribute('pigment', 'vec4')
     const lit = dot(normalView, vec3(0.44, 0.82, 0.36))
@@ -221,6 +233,13 @@ function solidBatch(scene, n, shape, name, glass = false) {
     const alpha = glass ? rim.mul(0.44).add(0.5) : float(1)
     return vec4(color.rgb.mul(lit).add(spec), alpha)
   })()
+  return mat
+}
+
+function solidBatch(scene, n, shape, name, glass = false) {
+  const mat = chipMaterial(glass)
+  const pigment = buffer(n)
+  shape.setAttribute('pigment', pigment)
   const mesh = new T.InstancedMesh(shape, mat, n)
   mesh.name = name
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -301,8 +320,8 @@ function liquidBatch(scene, n) {
   }
 }
 
-export function particles({ scene, camera, mobile, tier, reduced, silhouette, rider }) {
-  const density = reduced ? 0.24 : tier === 0 ? 0.42 : mobile || tier === 1 ? 0.66 : 1
+export function particles({ scene, camera, renderer, mobile, tier, reduced, silhouette, rider }) {
+  const density = reduced ? 0.24 : tier === 0 ? 0.42 : mobile || tier === 1 ? 0.66 : metal ? 2 : 1
   const cap = (n) => Math.ceil(n * density)
   const chips = solidBatch(scene, cap(480), splinter(), 'Hytta splinters')
   const glass = solidBatch(scene, cap(100), splinter(), 'Hytta glass', true)
@@ -320,7 +339,9 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette, ri
   if (silhouette) {
     for (const b of [chips, glass, crumbs, morsels, liquid]) b.material.depthNode = silhouette.depthNode
   }
-  const random = samples()
+  const random = samples(metal ? 16384 : 512)
+  const shatter =
+    metal && !reduced ? fracture({ scene, camera, renderer, rider }, chipMaterial, random, tints) : null
   const lens = camera.position
   let dx, dy, ds, span
 
@@ -440,6 +461,8 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette, ri
     if (
       ribbons &&
       (kind === 'bell' ||
+        kind === 'kransekake' ||
+        kind === 'pepperkakehus' ||
         e.sweep ||
         kind === 'juletre' ||
         kind === 'gaver' ||
@@ -461,7 +484,9 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette, ri
     // The bell and chandelier bounds include several metres of suspension.
     const origin = kind === 'bell' || kind === 'chandelier' ? o.y + 0.54 : e.y
     if (t < 1) {
-      if (kind === 'julglass') pour(e, t, 0.88, soda)
+      if (kind === 'julebrus') pour(e, t, 1.25, soda)
+      else if (kind === 'kaffe') pour(e, t, 0.7)
+      else if (kind === 'julglass') pour(e, t, 0.88, soda)
       else if (kind === 'saus' || roast) pour(e, t, roast ? 0.83 : 1.34, gravy)
       else if (kind === 'kettle' || kind === 'thermos' || kind === 'cupstack')
         pour(e, t, kind === 'kettle' ? 1 : 0.7)
@@ -739,6 +764,7 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette, ri
       if (age > 1.51) break
       if (age >= 0) burst(e, age)
     }
+    shatter?.(run)
     for (const b of batches) b.flush()
   }
 }

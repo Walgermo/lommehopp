@@ -1,4 +1,5 @@
 import './ui.css'
+import { metal, extreme, profileUrl } from './profile.js'
 import { language } from '../../i18n.js'
 import { storage, sessionOnly } from '../../storage.js'
 import { bestKey } from './records.js'
@@ -19,6 +20,7 @@ const keys = {
   KeyD: 8,
 }
 const icons = {
+  gauge: 'M4 18a10 10 0 1 1 16 0H4zm8-4 5-6M7 11l-1-1m6-4V5',
   arrow: 'M21 12H3m8-8-8 8 8 8',
   play: 'M5 5l7 7-7 7m9-14 7 7-7 7',
   note: 'M9 17V5l12-2v12M9 9l12-2M9 17a3 2.6 0 1 1-6 0 3 2.6 0 1 1 6 0m12-2a3 2.6 0 1 1-6 0 3 2.6 0 1 1 6 0',
@@ -37,6 +39,9 @@ const cabin = say('Hytta', 'The Cabin')
 const bestLabel = say('Personlig rekord', 'Personal best')
 const replay = say('Reprise', 'Replay')
 const slow = say('Høydepunkt i sakte film', 'Slow-mo highlight')
+const stressLabel = say('Ekstrem', 'Extreme')
+const testTitle = say('Ytelsestest', 'Benchmark')
+const testBest = say('Lokal rekord', 'Local best')
 const medals = say('Medaljer', 'Medals')
 const intro = say(
   'Sikt mot julebordet. Hold ↑ eller ↓ helt til kanten for å velge vinkel. Så tar fysikken over!',
@@ -52,6 +57,11 @@ const menu = `
   <header>
     <a id="village" href="/krasj.html">${icon('arrow')}${say('Fjellbygda', 'Village')}</a>
     <button id="goals" aria-haspopup="dialog">${icon('cup')}<span></span></button>
+    <a id="metal" hidden title="${say('Flere knusbare ting og mer detaljert ødeleggelse · Mac med WebGPU', 'More breakable objects and detailed debris · Mac with WebGPU')}">
+      <strong>Metal Max</strong><span>${metal ? say('På', 'On') : say('Av', 'Off')}</span>
+    </a>
+    <button id="benchmark" aria-label="${testTitle}" title="${testTitle}">${icon('gauge')}<span>${testTitle}</span><strong hidden></strong></button>
+    <a id="stress" hidden>${stressLabel}<span>${extreme ? say('På', 'On') : say('Av', 'Off')}</span></a>
     <nav>
       ${action('music', 'note', say('Musikk', 'Music'))}
       ${action('audio', 'sound', say('Lyd', 'Sound'))}
@@ -64,6 +74,20 @@ const menu = `
     <div><h2 id="medalTitle">${medals}</h2>${action('closeGoals', 'close', say('Lukk', 'Close'))}</div>
     <ul></ul>
   </dialog>
+  <dialog id="benchmarkResult" aria-labelledby="benchTitle">
+    <header><h2 id="benchTitle">${testTitle}</h2>${action('closeBench', 'close', say('Lukk', 'Close'))}</header>
+    <div id="testDevice"></div>
+    <strong id="testPoints"></strong>
+    <div id="testRecord"></div>
+    <dl>
+      <div><dt>${say('Snitt', 'Average')}</dt><dd id="testAverage"></dd></div>
+      <div><dt>${say('Laveste 1 s', 'Slowest 1 s')}</dt><dd id="testLow"></dd></div>
+      <div><dt>${say('Bildetid P95', 'P95 frame')}</dt><dd id="testP95"></dd></div>
+    </dl>
+    <div id="testLoad"></div>
+    <p>${say('Poeng = 70 × snittet for to runder + 30 × laveste bildefrekvens over ett sekund.', 'Score = 70 × average fps over two runs + 30 × fps in the slowest second.')}</p>
+    <button id="repeatBench" class="primary">${icon('reset')}${say('Test igjen', 'Test again')}</button>
+  </dialog>
   <section id="intro">
     <h1>
       <small>${say('Krasj', 'Crash')}</small>
@@ -74,7 +98,7 @@ const menu = `
         <path fill="white" d="M12 68 28 47 24 60 49 48 34 64 50 66 27 72Z M64 8l15 2-15 10zM78 79l8-3-1 12z"/>
       </svg>
     </h1>
-    <p>${intro}</p>
+    <p>${metal ? say('Metal Max · Knus pepperkakehus, julebrus og kransekaker. Styr og velg vinkel før kanten!', 'Metal Max · Smash gingerbread houses, julebrus and ring cakes. Steer and set your angle before takeoff!') : intro}</p>
     ${controls}
     <button id="drop" class="primary" aria-keyshortcuts="Space">${icon('play')}${say('Slipp hopperen', 'Launch skier')}<kbd>Space</kbd></button>
     <div class="personal">${best}<button id="watchBest" hidden>${icon('play')}${say('Se rekord', 'Watch best')}</button></div>
@@ -259,6 +283,73 @@ export function createUI(actions) {
   $('pause').onclick = () => actions.pause()
   $('resume').onclick = () => actions.resume()
   $('reset').onclick = $('restart').onclick = $('again').onclick = () => actions.restart()
+  const report = $('benchmarkResult')
+  if (metal && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const link = $('stress')
+    link.hidden = false
+    link.href = profileUrl(true, !extreme)
+    link.title = extreme
+      ? say('Tilbake til vanlig Metal Max', 'Return to regular Metal Max')
+      : say(
+          'Ekstrem belastning · flere og mer detaljerte skår',
+          'Extreme load · denser, more detailed debris',
+        )
+    link.setAttribute('aria-label', link.textContent + ' · ' + link.title)
+  }
+  $('benchmark').onclick = actions.benchmark
+  $('closeBench').onclick = () => report.close()
+  $('repeatBench').onclick = () => {
+    report.close()
+    actions.benchmark()
+  }
+  function benchmarkBest(best) {
+    const value = $('benchmark').querySelector('strong')
+    value.hidden = !best
+    value.textContent = number(best)
+    const title = testTitle + (best ? ' · ' + testBest + ' ' + number(best) : '')
+    $('benchmark').title = title
+    $('benchmark').setAttribute('aria-label', title)
+  }
+  function benchmarkLabel(lap, fps) {
+    $('replaying').textContent = [
+      testTitle,
+      lap ? lap + '/2' : say('Varmer opp', 'Warming up'),
+      fps && fps + ' fps',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
+  function benchmarkReport(result, canvas) {
+    const { rendererBackend, graphicsTier } = canvas.dataset
+    const tier = {
+      metal: 'Metal Max',
+      extreme: 'Metal Max · ' + stressLabel,
+      ytelse: say('Ytelse', 'Performance'),
+      kvalitet: say('Kvalitet', 'Quality'),
+      ultra: 'Ultra',
+    }
+    $('testDevice').textContent = [
+      rendererBackend === 'webgpu' ? 'WebGPU' : 'WebGL',
+      tier[graphicsTier] ?? graphicsTier,
+      canvas.width + ' × ' + canvas.height,
+    ].join(' · ')
+    $('testPoints').textContent = number(result.points) + ' p'
+    $('testRecord').textContent =
+      result.best === null
+        ? say('Egendefinert test', 'Custom test')
+        : result.record
+          ? say('Ny lokal rekord!', 'New local best!')
+          : testBest + ' ' + number(result.best)
+    $('testAverage').textContent = factor(result.average) + ' fps'
+    $('testLow').textContent = result.lowest + ' fps'
+    $('testP95').textContent = factor(result.p95) + ' ms'
+    $('testLoad').textContent =
+      number(result.broken) +
+      say(' knust · ', ' smashed · ') +
+      factor(result.peak / 1e6) +
+      say(' mill. trekanter på topp', ' M peak triangles')
+    report.showModal()
+  }
   $('exitReplay').onclick = () => actions.stopReplay(replayFrom)
   $('watchBest').onclick = () => {
     replayFrom = 'ready'
@@ -329,7 +420,7 @@ export function createUI(actions) {
     button.oncontextmenu = (e) => e.preventDefault()
   }
   window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || phase === 'loading' || dialog.open) return
+    if (e.ctrlKey || e.metaKey || e.altKey || phase === 'loading' || dialog.open || report.open) return
     const code = e.code
     if (phase === 'run' && keys[code]) {
       e.preventDefault()
@@ -487,7 +578,10 @@ export function createUI(actions) {
   update(null, 'loading')
   return {
     update,
-    mask: () => phase === 'run' && !paddles.hidden ? bits : 0,
+    benchmarkBest,
+    benchmarkLabel,
+    benchmarkReport,
+    mask: () => (phase === 'run' && !paddles.hidden ? bits : 0),
     get muted() {
       return muted
     },
