@@ -33,6 +33,7 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
         const T = await import('/node_modules/three/build/three.webgpu.js')
         const { makeLens } = await import('/src/lens.js')
         const { compactLens } = await import('/src/gpu/compact-lens.js')
+        const { markSkyDome } = await import('/src/gpu/atmosphere-pass.js')
         const renderer = new T.WebGPURenderer({
           canvas: document.querySelector('canvas'),
           forceWebGL: backend === 'webgl',
@@ -55,7 +56,7 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
           scene.add(mesh)
           return mesh
         }
-        const dome = plane(0x1b528b, -20, 0, 64, 32)
+        const dome = markSkyDome(plane(0x1b528b, -20, 0, 64, 32))
         dome.name = 'skyDomeAtmosphereMesh'
         dome.material.name = 'skyDomeAtmosphere'
         dome.material.depthWrite = false

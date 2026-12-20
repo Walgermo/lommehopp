@@ -108,8 +108,18 @@ test('opaque rebind holds matrices without a second render', () => {
     getDrawingBufferSize(out) {
       return out.set(128, 72)
     },
+    mrt: null,
+    getMRT() {
+      return this.mrt
+    },
+    setMRT(next) {
+      this.mrt = next
+    },
     renderCalls: 0,
     render() {
+      // Colour and packed view-Z come out of the same draw.
+      assert.equal(target?.textures.length, 2)
+      assert.ok(this.mrt)
       this.renderCalls++
     },
   }
@@ -129,16 +139,17 @@ test('opaque rebind holds matrices without a second render', () => {
     nearFar: new T.Vector2(),
   }
   assert.equal(pass.capture(renderer, camera, bind), true)
-  // Opaque colour + linear view-Z override (no DepthTexture).
-  assert.equal(renderer.renderCalls, 2)
+  // One MRT draw: opaque colour + linear view-Z (no DepthTexture).
+  assert.equal(renderer.renderCalls, 1)
+  assert.equal(renderer.mrt, null)
   assert.equal(bind.depth.value?.isDepthTexture, undefined)
   const vp = bind.viewProj.clone()
   assert.equal(pass.rebind(bind), true)
-  assert.equal(renderer.renderCalls, 2)
+  assert.equal(renderer.renderCalls, 1)
   assert.equal(opaqueSceneStats.reuses, 1)
   assert.ok(bind.viewProj.equals(vp))
   assert.equal(pass.captureOrReuse(renderer, camera, bind, { capture: false, reuse: true, scale: 0.5 }), 'reused')
-  assert.equal(renderer.renderCalls, 2)
+  assert.equal(renderer.renderCalls, 1)
   pass.dispose()
 })
 
@@ -156,8 +167,18 @@ test('createScheduledOpaqueReflection captures then reuses', () => {
     getDrawingBufferSize(out) {
       return out.set(128, 72)
     },
+    mrt: null,
+    getMRT() {
+      return this.mrt
+    },
+    setMRT(next) {
+      this.mrt = next
+    },
     renderCalls: 0,
     render() {
+      // Colour and packed view-Z come out of the same draw.
+      assert.equal(target?.textures.length, 2)
+      assert.ok(this.mrt)
       this.renderCalls++
     },
   }
@@ -173,15 +194,15 @@ test('createScheduledOpaqueReflection captures then reuses', () => {
   }
   const a = scheduled.update(renderer, camera, 1, bind, { weight: 1 })
   assert.equal(a.result, 'captured')
-  assert.equal(renderer.renderCalls, 2)
+  assert.equal(renderer.renderCalls, 1)
   assert.equal(bind.depth.value?.isDepthTexture, undefined)
   const b = scheduled.update(renderer, camera, 1.01, bind, { weight: 1 })
   assert.equal(b.result, 'reused')
-  assert.equal(renderer.renderCalls, 2)
+  assert.equal(renderer.renderCalls, 1)
   scheduled.invalidate('weather')
   const c = scheduled.update(renderer, camera, 1.02, bind, { weight: 1 })
   assert.equal(c.result, 'captured')
-  assert.equal(renderer.renderCalls, 4)
+  assert.equal(renderer.renderCalls, 2)
   scheduled.dispose()
 })
 

@@ -19,10 +19,11 @@ import { boardingX, gondolaGlass, cableway, crossingLift, createDrop, dropFrame 
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 export async function makeView(canvas, tags, ownId = () => 'preview') {
+  // Keep canvas MSAA on every tier: split screen draws both halves straight
+  // to the canvas (lens tier 0) even when the solo view uses the lens target.
   const { renderer } = await createGameRenderer(canvas, {
     antialias: true,
     powerPreference: 'high-performance',
-    viewZ: true,
   })
   attachGpuTimestamps(renderer)
   // Share the scene and renderer, never the spring state between cameras.

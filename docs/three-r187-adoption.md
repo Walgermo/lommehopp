@@ -28,7 +28,7 @@ Lommehopp was already on the latest release. This change **adopts** r187 WebGPU 
 | Full `SSRNode` as pond default | Custom Swash-inspired opaque+guard SSR already default for kvalitet/ultra; swapping would fight LOM-13/22 water work and need MRT normals/roughness |
 | Stochastic GGX SSRNode lobe | Needs metalness/roughness/F0 MRT + temporal denoise; staged via `three-addons.js` for LOM-13 follow-up |
 | `SSGINode` / official GTAO as film AO | Lens shutter already has a cheap AO loop; GTAO needs normals RT and would change lav budgets |
-| `TRAANode` / `TAAUNode` | Needs velocity/history plumbing; shutter already does motion + CoC |
+| `TRAANode` / `TAAUNode` | Needs a sampled depth texture (Metal LOM-29), velocity history and camera jitter that the shutter's reprojection, sun and subject maths would have to undo. Kvalitet/ultra use 4× MSAA in the lens target instead (see render-pass-audit.md) |
 | `lensDirt` in shutter | No dirt atlas asset yet; bloom stays the lightweight radial loop |
 | `VisibilityBufferDrawingPipeline` / meshlets | Experimental; no meshlet content pipeline |
 | `ClusteredLighting` / `LightProbeGrid` / VXGI / LightMapper | Owned by LOM-14/15/16 GI stacks — do not double-count |

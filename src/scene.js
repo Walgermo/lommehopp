@@ -68,9 +68,14 @@ export async function makeScene(canvas, jump = false, mountain) {
     minSide: 570,
   })
   const surfaces = calderaReady('plaster', 'basalt', 'linen')
+  // Canvas MSAA only helps ytelse's direct path. Higher tiers draw through
+  // the lens target, which resolves its own MSAA.
+  // Same resolution as graphics.js. A later switch down to ytelse keeps the
+  // canvas it started with until the next load.
+  let startProfile = new URLSearchParams(location.search).get('grafikk') || storage.getItem('graphics')
+  if (!tiers.includes(startProfile)) startProfile = defaultQualityName(mobile, navigator.hardwareConcurrency)
   const { renderer } = await createGameRenderer(canvas, {
-    viewZ: true,
-    antialias: true,
+    antialias: startProfile === tiers[0],
     alpha: false,
     powerPreference: 'high-performance',
   })

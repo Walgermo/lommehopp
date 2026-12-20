@@ -4,7 +4,7 @@ import { calderaReady } from '../gpu/caldera.js'
 import { createGameRenderer } from '../gpu/renderer.js'
 import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
-import { hideSkyDomeAtmosphere, makeAtmospherePass } from '../gpu/atmosphere-pass.js'
+import { makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
 import { storage } from '../storage.js'
 import { makeSky } from '../sky.js'
@@ -424,7 +424,6 @@ export async function makeView(canvas) {
     sun.position.copy(sun.target.position).addScaledVector(sky.daylight.value, 48)
     atmosphere.capture(renderer, scene, camera)
     atmosphere.aimSun(camera, sky.solar.value, sky.night.value, sky.weather.value.x)
-    hideSkyDomeAtmosphere(scene)
     lens.draw(camera, pivot, photo ? 0.024 : 0.020, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })

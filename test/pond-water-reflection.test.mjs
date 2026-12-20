@@ -9,6 +9,7 @@ import {
   buildWaterMaterial,
 } from '../src/pond/water.js'
 import { mirrorsDisabled } from '../src/gpu/planar-mirror.js'
+import { markSkyDome } from '../src/gpu/atmosphere-pass.js'
 import { uniform, texture } from 'three/tsl'
 import * as T from 'three/webgpu'
 
@@ -67,9 +68,8 @@ test('sky and pond passes submit visible spray only once per view and restore hi
   const camera = new T.PerspectiveCamera(47, 16 / 9, 0.07, 5700)
   camera.position.set(0, 8, 5)
   const sun = new T.DirectionalLight()
-  const dome = new T.Mesh()
+  const dome = markSkyDome(new T.Mesh())
   dome.material.name = 'skyDomeAtmosphere'
-  dome.visible = false
   const sky = {
     uniforms: {
       solar: { value: new T.Vector3(0, 1, 0) },
@@ -103,10 +103,13 @@ test('sky and pond passes submit visible spray only once per view and restore hi
     setRenderTarget(next) {
       target = next
     },
-    render(object) {
+    render(object, view) {
       if (object !== scene) return
+      // Mirror Three: an object draws when visible and on a layer the camera sees.
       const visible = new Set()
-      object.traverseVisible((obj) => visible.add(obj))
+      object.traverseVisible((obj) => {
+        if (obj.layers.test(view.layers)) visible.add(obj)
+      })
       const surface = scene.getObjectByName('pondWater')
       draws.push({
         pass:
@@ -147,7 +150,9 @@ test('sky and pond passes submit visible spray only once per view and restore hi
     assert.equal(draws.at(-1).shadows, false)
     assert.equal(sun.shadow.autoUpdate, true)
     assert.equal(hidden.visible, false)
-    assert.equal(dome.visible, false)
+    // The true pond mirror fills misses with the dome; the scene passes never see it.
+    assert.deepEqual(passes(dome), ['planarMirrorColour', 'skyDepthless'])
+    assert.equal(dome.layers.test(camera.layers), false)
     assert.equal(renderer.autoClear, true)
     // At water level the overlay still draws, but needs no reflection capture.
     draws.length = 0

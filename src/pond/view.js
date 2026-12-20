@@ -3,7 +3,6 @@ import { compactLens } from '../gpu/compact-lens.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
 import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
-import { hideSkyDomeAtmosphere } from '../gpu/atmosphere-pass.js'
 import { attachGpuTimestamps, endPassFrame } from '../gpu/pass-timing.js'
 import {
   applySolarPenumbra,
@@ -120,8 +119,7 @@ export async function makeView(canvas) {
   const spray = createSpray(scene, { ...options, hemi, snow: preset.snow })
   const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys })
   await finishes
-  // Sky dome stays off warmCompile; depthStencil format is patched at renderer init.
-  hideSkyDomeAtmosphere(scene)
+  // The sky dome's own layer keeps it off warmCompile; depthStencil format is patched at renderer init.
   // r187 parallel pipeline compile — non-blocking; first frames may still hitch slightly.
   void warmCompile(renderer, scene, camera)
   let dirty = true

@@ -40,7 +40,7 @@ import { snowfall } from '../gi/snowfall.js'
 import { courseLighting } from '../gi/course-light.js'
 import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
-import { hideSkyDomeAtmosphere, makeAtmospherePass } from '../gpu/atmosphere-pass.js'
+import { makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
 import { positionReplay } from './replay-camera.js'
 import { powder } from './powder.js'
@@ -753,7 +753,6 @@ export async function makeView(canvas, history = pisteHistory()) {
     sun.position.copy(sun.target.position).addScaledVector(direction, 45)
     atmosphere.capture(renderer, scene, cam)
     atmosphere.aimSun(cam, uniforms.solar.value, uniforms.night.value, uniforms.weather.value.x)
-    hideSkyDomeAtmosphere(scene)
     lens.draw(cam, pivot.position, photo ? 0.024 : 0.019, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })

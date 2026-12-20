@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { releaseSkyDomes } from '../gpu/atmosphere-pass.js'
 import {
   Fn,
   Discard,
@@ -563,6 +564,7 @@ export function createWorld(scene, course, renderer, tier, reduced) {
     sky: uniforms,
     dispose() {
       scene.remove(root)
+      releaseSkyDomes(root)
       flakes?.dispose()
       lighting.dispose()
       scene.fog = previousFog
