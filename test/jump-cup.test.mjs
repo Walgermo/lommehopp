@@ -105,3 +105,82 @@ test('Two-jump cups carry a precise win target. A crash counts zero and rematche
     assert.equal(afterCrash.consistent, false)
   }
 })
+
+test('All gates offer a standing line and cup prompts have a demonstrated solution after round one', () => {
+  for (const hill of venues) {
+    for (const level of ['open', 'expert']) {
+      const cup = createCup(hill, level)
+      const lines = Array.from({ length: 19 }, (_, i) => cup.preview(i + 1))
+      for (const [i, line] of lines.entries()) {
+        assert.equal(line.gate, i + 1)
+        assert.ok(line.cm > 0 && line.total > 0)
+        assert.equal(line.frames.length, 0)
+        assert.equal(line, cup.preview(i + 1))
+      }
+      for (const first of [null, ...lines]) {
+        const { goal } = cup.jump({}, first)
+        if (goal.style) {
+          assert.ok(lines.every((line) => line.style >= goal.style))
+          assert.equal(goal.need, undefined)
+        } else {
+          assert.ok(first)
+          assert.equal(goal.need, cup.need)
+          assert.ok(cup.preview(goal.gate).total >= goal.need)
+        }
+        const second = lines[9]
+        const result = cup.jump(second, second)
+        assert.equal(result.total, (first?.total ?? 0) + second.total)
+        assert.equal(cup.goal, null)
+      }
+    }
+  }
+})
+
+test('Personal cup uses the saved jump on both rounds, even after a new PB', () => {
+  const pb = jump(short)
+  const ghost = restoreTape(short, JSON.stringify({ start: 0, inputs: pb.inputs }))
+  const cup = createCup(short, 'personal', ghost)
+  const next = jump(short, 0, 32)
+  assert.equal(cup.ghost.total, pb.score.total)
+  cup.jump(next.run, next.score)
+  assert.equal(cup.ghost.total, pb.score.total)
+  const result = cup.jump(next.run, next.score)
+  assert.ok(result.total > result.rival)
+  assert.equal(result.rival, 2 * pb.score.total)
+})
+
+test('Expert rivals have multiple winning gates without a universal input sequence', () => {
+  const targets = venues.map((h) => rival(h, 0, true).total + rival(h, 1, true).total)
+  const gates = venues.map(() => new Set())
+  const best = venues.map(() => 0)
+  const attempts = []
+  for (let start = -9; start <= 9; start++) {
+    for (let hold = 0; hold <= 45; hold++) {
+      for (const lift of [0, 1.2, 2.4, 4]) {
+        const scores = venues.map((hill, i) => {
+          const run = createJump(start, hill)
+          while (run.status === 'running') {
+            const input = run.took
+              ? run.airSteps < hold || run.air < lift
+                ? -1
+                : 0
+              : run.trigger === null && run.s >= EDGE - 1.25
+                ? 2
+                : 0
+            stepJump(run, input)
+          }
+          const points = jumpScore(run)?.total ?? 0
+          if (2 * points > targets[i]) gates[i].add(run.gate)
+          best[i] = Math.max(points, best[i])
+          return points
+        })
+        attempts.push(scores)
+      }
+    }
+  }
+  assert.ok(gates.every((g) => g.size >= 2))
+  // If even the best individual follow-up cannot put a line ahead
+  // everywhere, no pair of the sampled inputs can win all three cups.
+  const viable = attempts.filter((row) => row.every((score, i) => score + best[i] > targets[i]))
+  for (const a of viable) assert.ok(!viable.some((b) => a.every((score, i) => score + b[i] > targets[i])))
+})

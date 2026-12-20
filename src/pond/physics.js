@@ -14,6 +14,9 @@ export const GATES = Object.freeze(
 // Same five timing lines as Classic. Local events add two blue bank
 // alternatives. Each line pays once, even if both routes are in view.
 export const BANK_BONUS = 25
+// Open is the original local rule set. Ranked Classic never gets a variant.
+export const FORMATS = Object.freeze(['sprint', 'precision', 'YB', 'BY'])
+
 function fork(xs, first, banks) {
   return Object.freeze(
     GATES.map(({ s, half }, i) => {
@@ -66,9 +69,13 @@ export function slope(s) {
   return (1.15 * t * (1 - t)) / 2
 }
 
-export function courseRun(course) {
+export function courseRun(course, format = 'open') {
   gatesFor(course)
   const r = createRun()
+  if (format !== 'open') {
+    if (!EVENTS.includes(course) || !FORMATS.includes(format)) throw RangeError('Invalid pond event')
+    r.format = format
+  }
   if (course !== 'classic') r.course = course
   return r
 }
@@ -191,6 +198,8 @@ function skim(r, mask) {
     r.success = true
     r.danger = 0
     r.finishPoints = 600 + round(20 * r.v)
+    // Stop the sprint clock at the far bank, before the automated rollout.
+    if (r.format === 'sprint') r.finishPoints += sprintBonus(r.exitAt)
     r.score += r.finishPoints
     return
   }
@@ -204,7 +213,7 @@ function skim(r, mask) {
   }
 }
 
-export function gatePoints(hit, center, multiplier, bank) {
+export function gatePoints(hit, center, multiplier, bank = false) {
   return (center ? 250 : hit ? 150 : 0) * multiplier + (bank && hit ? BANK_BONUS : 0)
 }
 
@@ -212,11 +221,26 @@ export function nextMultiplier(multiplier) {
   return min(3, multiplier + 0.5)
 }
 
+export function sprintBonus(tick) {
+  return max(0, round(((12 * HZ - tick) * 500) / HZ))
+}
+
+export function forkBonus(r, index, bank, center) {
+  if (!r.format) return bank ? BANK_BONUS : 0
+  if (!center || r.format === 'sprint') return 0
+  const gates = gatesFor(r.course)
+  if (!gates[index].bank) return 0
+  if (r.format === 'precision') return bank ? 125 : 50
+  const fork = gates[index - 1].bank ? 1 : 0
+  return r.format[fork] === (bank ? 'B' : 'Y') ? 125 : 0
+}
+
 function passGate(r, offset, half, bank) {
   const hit = offset <= half
   const center = offset <= half / 3
   const multiplier = r.combo
-  const points = gatePoints(hit, center, multiplier, bank)
+  const points =
+    gatePoints(hit, center, multiplier) + (hit ? forkBonus(r, r.results.length, bank, center) : 0)
   r.results.push({ hit, center, points, tick: r.tick, multiplier })
   if (hit) r.hits++
   r.gatePoints += points

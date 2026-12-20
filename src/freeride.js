@@ -192,7 +192,8 @@ export const CHAIN_TICKS = 325
 export function stepFree(r, dir, m) {
   if (r.status !== 'running') return
   const from = r.s,
-    flight = r.flight
+    flight = r.flight,
+    popped = r.hopLaunch
   m.focus?.(r.x, r.s)
   step(r, dir, m)
   if (r.status === 'crash') return
@@ -203,11 +204,13 @@ export function stepFree(r, dir, m) {
   function award(name, base, skill) {
     if (m.endless && m.version >= 4) {
       // A pair of landings can start a line. Alternate skills to climb
-      // past ×1.25 and to keep ×2. The base award always counts in full.
+      // past ×1.25 and to keep ×2. Only short, repeated manual hops
+      // lose value under v5. Natural flights still pay the full award.
       const repeat = r.chain >= 2 && r.lastSkill === skill
       r.chain = repeat ? max(2, r.chain - 1) : min(5, r.chain + 1)
       r.lastSkill = skill
       r.repeated = repeat
+      if (m.version >= 5 && repeat && skill === 'air' && popped && flight < 18) base *= 0.35
     } else r.chain = min(5, r.chain + 1)
     r.award = round(base * (1 + 0.25 * (r.chain - 1)))
     r.points += r.award
@@ -239,6 +242,32 @@ export function stepFree(r, dir, m) {
     }
   }
   if (m.endless) {
+    if (m.version >= 5 && from < 182) scoreFork(r, m, from)
     if (r.tick >= m.limit) r.status = 'finished'
   } else if (r.status === 'finished') r.points += 100
+}
+
+// The summit fork is a single line choice. Carry a side lane between the
+// pennants, then settle the ski. A long drop may land beyond the second gate.
+export const forkEntry = 84,
+  forkExit = 124,
+  inner = 16,
+  outer = 42,
+  forkBonus = 300
+function scoreFork(r, m, from) {
+  if (r.s < forkEntry || r.exitTick) return
+  const side = abs(r.x) >= inner && abs(r.x) <= outer ? Math.sign(r.x) * m.wind : 0
+  if (from < forkEntry) r.line = side
+  if (!r.line || r.missedLine) return
+  if (r.line !== side || r.snowLoad > 0.38 || r.rockTap?.tick === r.tick) {
+    r.missedLine = true
+    return
+  }
+  if (r.s < forkExit || r.air) return
+  if (r.touchdown > 0.45 || r.v < 6) {
+    r.missedLine = true
+    return
+  }
+  r.exitTick = r.tick
+  r.points += forkBonus
 }

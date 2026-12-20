@@ -9,6 +9,7 @@ import { pisteHistory } from './snow.js'
 import { player } from './player.js'
 import { practiceJump } from './replay.js'
 import { english, scorecard } from './coach.js'
+import { releaseCoach } from './timing.js'
 import { meets } from './judges.js'
 import { todayOslo } from '../habit.js'
 import { makeAudio } from './audio.js'
@@ -26,7 +27,10 @@ const habitUi = bindHabitResults({
 translatePage(document, english)
 const $ = (id) => document.getElementById(id)
 const refreshCard = scorecard($)
-let day, card, practice
+let day,
+  card,
+  practice,
+  coach = releaseCoach()
 const num = new Intl.NumberFormat(language).format
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const audio = makeAudio()
@@ -35,7 +39,7 @@ if (silentHandoff)
   history.replaceState(
     history.state,
     '',
-    location.pathname + (location.hash === '#toppliste-stille' ? '#toppliste' : ''),
+    location.pathname + location.search + (location.hash === '#toppliste-stille' ? '#toppliste' : ''),
   )
 let muted = storage.getItem('sound') === 'off' || silentHandoff
 let r = createRun(),
@@ -172,6 +176,7 @@ async function begin() {
   if (ticket.taken) return edit(true, ticket.error)
   updateCard()
   inputs = []
+  coach = releaseCoach()
   elapsed = previousMask = 0
   change('run')
   document.activeElement.blur()
@@ -333,6 +338,28 @@ function landingLabel(result) {
   if (!result.backwards) return tr(result.quality)
   return tr(result.quality) + tr(' · Baklengs') + (result.switchBonus ? ' +' + result.switchBonus + ' %' : '')
 }
+function breakdown(j) {
+  if (!j.base) return ''
+  const base = j.variety ? '(' + num(j.base) + ' + 150)' : num(j.base)
+  return (
+    base +
+    ' × ' +
+    num(j.multiplier) +
+    ' × ' +
+    num(j.landingFactor) +
+    (j.switchBonus ? ' × ' + num(1 + j.switchBonus / 100) : '')
+  )
+}
+
+function feedback(j, i) {
+  if (j.quality === 'Perfekt') return '★ ' + tr('Perfekt slipp')
+  const advice = coach.advice[i]
+  if (!advice) return j.crash ? tr('Slipp pilene før landing') : ''
+  const { ms, alternative } = advice
+  const adjustment = ms < 0 ? tr('{0} ms for tidlig', '−' + -ms) : tr('{0} ms for sent', '+' + ms)
+  return (alternative ? tr('Prøv {0}', trickLabel(alternative)) + ' · ' : '') + adjustment
+}
+
 function practiceLabel() {
   const { index, lastRelease } = practice
   const previous =
@@ -344,7 +371,14 @@ function hud() {
   position()
   const i = r.results.length
   const pop = !r.air && lips[i] - r.s <= r.v * popWindow
-  $('pop').classList.toggle('hot', pop)
+  $('pop').classList.toggle('hot', pop || r.grabbed)
+  text('actionLabel', r.air ? (r.grabbed ? '✓ ' : '') + tr('Grep') : tr('Sats'))
+  const meter = practice && coach.meter(r)
+  $('releaseMeter').hidden = !meter
+  if (meter) {
+    $('releaseMeter').style.setProperty('--offset', meter.offset * 100 + '%')
+    $('releaseMeter').style.setProperty('--band', meter.width * 100 + '%')
+  }
   $('practiceMark').hidden = !practice
   if (practice) text('practiceMark', practiceLabel())
   text('score', num(practice ? r.results[practice.index]?.points || 0 : r.score))
@@ -353,12 +387,14 @@ function hud() {
   const recent = landed && r.tick - r.landedAt < HZ * 1.65
   $('trick').hidden = !r.air && !recent
   if (r.air) {
-    $('trick').className = r.ready ? 'good' : ''
+    const perfect = r.ready && r.grade === 'Perfekt'
+    $('trick').className = perfect ? 'good perfect' : r.ready ? 'good' : ''
     text('move', trickLabel(r.trick))
     text(
       'reward',
       r.pending
-        ? num(r.pending) +
+        ? (perfect ? '★ ' : '') +
+            num(r.ready ? r.preview : r.pending) +
             ' p · ' +
             (r.ready
               ? mask & 15
@@ -372,14 +408,24 @@ function hud() {
           : tr('I lufta'),
     )
   } else if (recent) {
-    $('trick').className = landed.crash ? 'miss' : landed.points ? 'good' : ''
+    $('trick').className = landed.crash
+      ? 'miss'
+      : landed.quality === 'Perfekt'
+        ? 'good perfect'
+        : landed.points
+          ? 'good'
+          : ''
     text('move', landingLabel(landed))
     text(
       'reward',
       landed.crash
         ? tr('Treff grønt før landing')
         : landed.points
-          ? '+' + num(landed.points) + ' p' + (landed.variety ? tr(' · Variasjon') : '')
+          ? '+' +
+            num(landed.points) +
+            ' p' +
+            (landed.quality === 'Perfekt' ? ' · ★ +25 %' : '') +
+            (landed.variety ? tr(' · Variasjon') : '')
           : tr('Prøv en salto!'),
     )
   }
@@ -389,7 +435,8 @@ function hud() {
   }
   let hint = ''
   if (recent) {
-    if (meets(card.line[i - 1], landed)) hint = '✓ ' + tr(card.line[i - 1])
+    if (landed.quality !== 'Perfekt' && coach.advice[i - 1]) hint = feedback(landed, i - 1)
+    else if (meets(card.line[i - 1], landed)) hint = '✓ ' + tr(card.line[i - 1])
   } else if (r.air) {
     if (!r.pending) hint = tr('Hold en pil for å rotere')
   } else if (i < lips.length) hint = tr('Hopp ') + (i + 1) + ' · ' + tr(card.line[i])
@@ -426,18 +473,33 @@ function finish() {
   habitUi.show(r.score, r.score > best)
   $('total').textContent = num(r.score) + ' p'
   card = refreshCard(playerKey(name), day, r.results)
+  // Highlight one useful retry while leaving all three attempts available.
+  const difficulty = (j, i) => (j.crash ? 8 : !j.points ? 4 : 0) + (!card.marks[i] ? 2 : 0) - j.landingFactor
+  const retry = r.results.reduce((a, j, i) => (difficulty(j, i) > difficulty(r.results[a], a) ? i : a), 0)
   $('jumps').replaceChildren(
     ...r.results.map((j, i) => {
       const item = row(
         trickLabel(j.label),
-        landingLabel(j) + ' · ×' + num(j.multiplier) + (j.variety ? tr(' · Variasjon') : ''),
+        [j.label !== j.quality && landingLabel(j), j.grabbed && tr('Grep'), j.variety && tr('Variasjon')]
+          .filter(Boolean)
+          .join(' · '),
         j.points,
       )
+      for (const content of [breakdown(j), j.quality === 'Perfekt' ? '' : feedback(j, i)]) {
+        if (!content) continue
+        const detail = document.createElement('i')
+        detail.textContent = content
+        item.querySelector('span').append(detail)
+      }
       const brief = document.createElement('i')
       brief.textContent = (card.marks[i] ? '✓ ' : '○ ') + tr(card.line[i])
       if (card.marks[i]) brief.className = 'stamped'
       item.querySelector('span').append(brief)
       const button = document.createElement('button')
+      if (i === retry && difficulty(j, i) > -1.25) {
+        button.className = 'suggested'
+        button.title = tr('Øv på hopp {0} igjen', i + 1)
+      }
       button.textContent = tr('Øv')
       button.ariaLabel = tr('Øv på hopp {0}', i + 1)
       button.onclick = () => startPractice(run, i)
@@ -479,6 +541,7 @@ function startPractice(run, index) {
   $('practiceResult').close()
   audio.unlock()
   const previous = practice
+  coach = releaseCoach()
   practice = practiceJump(run, inputs, index)
   if (previous) practice.lastRelease = previous.release
   r = practice.frame
@@ -503,6 +566,11 @@ function finishPractice() {
       (meets(card.line[index], landing) ? '✓ ' : '○ ') +
       tr(card.line[index]),
   )
+  text(
+    'practiceTiming',
+    feedback(landing, index) || (landing.points ? tr('Øv på timingen') : tr('Hold en pil for å rotere')),
+  )
+  text('practiceMath', breakdown(landing))
   $('practiceResult').showModal()
   $('practiceAgain').focus()
 }
@@ -573,7 +641,7 @@ async function showBoard(period = 'day') {
 $('leaders').onclick = $('ranking').onclick = () => showBoard()
 for (const b of document.querySelectorAll('[data-period]')) b.onclick = () => showBoard(b.dataset.period)
 $('board').onclose = () => {
-  if (location.hash === '#toppliste') history.replaceState(null, '', location.pathname)
+  if (location.hash === '#toppliste') history.replaceState(null, '', location.pathname + location.search)
 }
 if (location.hash === '#toppliste') showBoard()
 
@@ -595,8 +663,10 @@ function loop(now) {
       if (!practice && previousMask !== current) inputs.push([r.tick, current])
       previousMask = current
       const before = r.results.length
+      coach.beforeStep(r, current, practice)
       step(r, current)
       if (before !== r.results.length) {
+        coach.finish(r)
         markers[before].setAttribute('fill', r.results[before].points ? '#62edaf' : '#ff7152')
         pulse($('score'))
         pulse($('move'))
@@ -645,6 +715,7 @@ function setParkScene(name) {
   }
   ticket = { error: 'debug' }
   inputs = []
+  coach = releaseCoach()
   elapsed = previousMask = 0
   r = createRun()
   change('run')

@@ -16,7 +16,7 @@ const status = (text) => {
 }
 const playerKey = 'lh-player-v1'
 const dirty = 'lh-outfit-dirty'
-const recordNames = { ...disciplines, tur4: disciplines.tur, krasj2: disciplines.krasj }
+const recordNames = { ...disciplines, tur4: disciplines.tur, tur5: disciplines.tur, krasj2: disciplines.krasj }
 const oslo = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' })
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -61,7 +61,7 @@ function render() {
     const icon = document.querySelector(
       ['park', 'pond', 'krasj'].includes(sport) ? '#' + sport + 'Link svg' : '[data-sport="' + sport + '"] svg',
     )
-    const label = course === 'krasj' || course === 'tur' ? tr(name) + ' · Original' : tr(name)
+    const label = course === 'tur4' ? tr(name) + ' · v4' : course === 'krasj' || course === 'tur' ? tr(name) + ' · Original' : tr(name)
     row.append(icon.cloneNode(true), label, score)
     records.append(row)
   }

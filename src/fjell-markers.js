@@ -1,24 +1,24 @@
 import * as T from 'three/webgpu'
 import { height } from './physics.js'
-import { gates, rock, sample } from './fjell-lines.js'
+import { rock, sample } from './fjell-lines.js'
 
 // Practice markers are deliberately outside the collision world. They never
 // change the physics used to verify a Classic time.
-export function fjellMarkers(event, mount) {
+export function fjellMarkers(event, mount, marks) {
   const root = new T.Group()
   const group = new T.Group()
   const post = new T.CylinderGeometry(0.055, 0.075, 2.8, 6)
   const flag = new T.BoxGeometry(0.68, 0.52, 0.08)
   const white = new T.MeshBasicMaterial({ color: 0xf7fcff })
-  const orange = new T.MeshBasicMaterial({ color: 0xff4b19 })
-  const blue = new T.MeshBasicMaterial({ color: 0x0083db })
-  for (const [i, mark] of (event === 'gates' ? gates : event === 'rock' ? [rock] : []).entries()) {
+  const colors = marks.map((_, i) => (i % 2 ? 0x0083db : 0xff4b19))
+  const flags = colors.map((color) => new T.MeshBasicMaterial({ color }))
+  for (const [i, mark] of marks.entries()) {
     for (const dir of [-1, 1]) {
       const x = mark.x + dir * mark.radius
       const y = height(x, mark.s)
       const pole = new T.Mesh(post, white)
       pole.position.set(x, y + 1.25, -mark.s)
-      const pennant = new T.Mesh(flag, i % 2 ? blue : orange)
+      const pennant = new T.Mesh(flag, flags[i])
       pennant.position.set(x + dir * 0.3, y + 2.3, -mark.s)
       root.add(pole, pennant)
     }
@@ -35,7 +35,7 @@ export function fjellMarkers(event, mount) {
     foam.position.set(rock.x, height(rock.x, rock.s), -rock.s)
     foam.scale.set(rock.radius, rock.height, 1.2)
     root.add(foam)
-    const stripe = new T.Mesh(new T.BoxGeometry(rock.radius * 2, 0.12, 0.28), orange)
+    const stripe = new T.Mesh(new T.BoxGeometry(rock.radius * 2, 0.12, 0.28), flags[0])
     stripe.position.copy(foam.position)
     stripe.position.y += rock.height
     root.add(stripe)
@@ -62,8 +62,12 @@ export function fjellMarkers(event, mount) {
     ahead = []
   return {
     state(active) {
+      if (active) flags.forEach((material, i) => material.color.setHex(colors[i]))
       root.visible = active
       group.visible = false
+    },
+    crossed(i, clear) {
+      flags[i].color.setHex(clear ? 0x27e6ab : 0xb51643)
     },
     update(r, pb) {
       group.visible = !!pb && r.tick < pb.ticks
@@ -71,7 +75,12 @@ export function fjellMarkers(event, mount) {
       const [x, s, y] = sample(pb, r.tick, at)
       sample(pb, r.tick + 4, ahead)
       group.position.set(x, y + 0.08, -s)
-      group.rotation.set(Math.atan2(ahead[2] - y, ahead[1] - s), -Math.atan2(ahead[0] - x, ahead[1] - s), 0, 'YXZ')
+      group.rotation.set(
+        Math.atan2(ahead[2] - y, ahead[1] - s),
+        -Math.atan2(ahead[0] - x, ahead[1] - s),
+        0,
+        'YXZ',
+      )
       material.opacity = Math.min(0.54, Math.hypot(x - r.x, s - r.s) * 0.65)
     },
   }

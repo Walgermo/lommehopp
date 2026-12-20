@@ -22,7 +22,7 @@ function eventName(leg) {
 
 function cupGoal(leg) {
   if (leg === 1) return t('Treff flest mulig ting på rad. Ett cuppoeng per motspiller du slår i hver runde.')
-  if (leg === 2) return t('Treff midten av bjella til venstre eller kjelken på brygga til høyre.')
+  if (leg === 2) return t('Hold den gule streken i midten av måleren ved de to første passeringene (20 + 30 %). Treff midt på bjella eller kjelken (50 %).')
   return t('Knus for flest poeng. Flest cuppoeng til sammen vinner!')
 }
 
@@ -75,6 +75,7 @@ function standings(list) {
       if (result) labels.push(status)
       else text(score, status)
       if (state.leg) labels.push(by === 'cupPoints' ? mark(p, state.leg) : t('Cup · {0}', p.cupPoints))
+      if (result && state.leg === 2 && p.marks && !p.dnf) labels.push(p.marks.join(' + '))
       if (p.wins) labels.push(t('Seire · {0}', p.wins))
       text(hint, labels.join(' · '))
     }

@@ -613,3 +613,32 @@ body[data-practice] :is(#resultBest,#saved,#duelResult,#share,#habitNext,.habitE
   #lineBook { padding-inline: 6px; font-size: 13px; }
   #lineList li { padding: 8px 0; font-size: 13px; }
 }
+
+#shotMarks b {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50% 50% 50% 5px;
+  border: 2px solid white;
+  box-shadow: 0 2px 6px #041c4270;
+  text-align: center;
+  color: var(--ink);
+  background: var(--gold);
+  font: 700 15px/20px Barlow, sans-serif;
+}
+#shotMarks b + b { color: white; background: #0e5e90; }
+#shotReview {
+  position: absolute;
+  top: calc(var(--top) + 94px);
+  right: var(--right);
+  background: var(--glass);
+  border-radius: 10px;
+  color: var(--gold);
+  font-size: 15px;
+  text-align: center;
+  padding: 8px;
+  max-width: min(46vw, 244px);
+}
+#savedApproach { width: 100%; margin: 6px 0; }
+#trickReview { margin-bottom: 8px; }

@@ -2,7 +2,8 @@
 // enter a ranked ticket, a multiplayer room or an archived film.
 import { storage } from '../storage.js'
 import { OBJECTS } from './layout.js'
-import { HZ } from './physics.js'
+import { HZ, MAX_TICKS } from './physics.js'
+import { encodeRun, decodeRun } from './run.js'
 
 // Local side contest only. The bell defends its classic best against the
 // matching pier route, where one sled can sweep all three fish boxes.
@@ -66,6 +67,67 @@ export function risk(goal, run) {
   goal.stars = 0
 }
 
+// The root can be the window that launched the cart. Follow only impacts
+// that actually won the race to the next prop, never a scheduled launch.
+function launched(source, hit) {
+  return (
+    hit.secondary &&
+    source?.root === hit.root &&
+    source.launches.some((edge) => edge.id === hit.id && edge.tick === hit.tick)
+  )
+}
+
+function grand(goal, hit) {
+  if (hit.kind === 'cart' && !goal.cart) goal.cart = hit
+  if (hit.kind === 'rack' && launched(goal.cart, hit)) goal.rack = hit
+  if (hit.kind === 'table') {
+    if (launched(goal.cart, hit)) return 'table'
+    goal.blocked = OBJECTS[hit.root].kind
+  }
+  if (hit.kind === 'crate' && launched(goal.rack, hit)) return 'bank'
+}
+
+export function shotHint(goal, zone) {
+  if (goal.trick === 'bank') return 'Vogn → stativ → kasse!'
+  if (goal.trick === 'table') return 'Vogn → bord!'
+  if (goal.trick === 'tower') return 'Stokk → tårn!'
+  if (goal.lowCombo) return 'Treffene satt. Hold ×4 helt ut!'
+  if (zone === 'mill')
+    return goal.log ? 'Stokken bommet. Sikt midt på tårnet.' : 'Treff stokken foran tårnet.'
+  if (zone !== 'hotel') return 'Velg sagbruket eller Grand før torget.'
+  if (!goal.cart) return 'Bom på vogna. Sikt på midtvinduet.'
+  if (goal.rack) return 'Stativet bommet på kassa.'
+  if (goal.blocked === 'rack') return 'Stativet tok bordet. Treff vogna først.'
+  if (goal.blocked) return 'Bordet gikk først. Prøv via stativet.'
+  return 'Vogna bommet. Sikt litt til venstre på vogna.'
+}
+
+// Store one compact, local approach per rider. Loading a pin only ever
+// starts unranked practice, irrespective of the current signed ticket.
+const pinKey = (name) => key(name, 'practice')
+export function pinShot(name, inputs, retry, zone) {
+  if (!name || retry.kind !== 'shot') return
+  const film = encodeRun(inputs.filter(([tick]) => tick < retry.tick))
+  storage.setItem(pinKey(name), JSON.stringify([zone, retry.tick, film]))
+}
+export function pinnedShot(name) {
+  try {
+    const [zone, tick, film] = JSON.parse(storage.getItem(pinKey(name)) || '[]')
+    if (
+      !['mill', 'hotel', ''].includes(zone) ||
+      !Number.isInteger(tick) ||
+      tick <= 0 ||
+      tick + 2 * HZ >= MAX_TICKS
+    )
+      return null
+    const decoded = typeof film === 'string' && decodeRun(film)
+    if (!decoded || decoded.legacy) return null
+    return { zone, inputs: decoded.inputs, retry: { kind: 'shot', tick, target: tick + 2 * HZ } }
+  } catch {
+    return null
+  }
+}
+
 export function observe(goal, run) {
   if (goal.retry?.kind === 'combo' && run.tick === goal.retry.target) {
     goal.saved = run.combo >= goal.retry.lost
@@ -81,16 +143,22 @@ export function observe(goal, run) {
   if (!goal.shotAt && run.s >= (run.route[1] === 'mill' ? 244 : 236)) goal.shotAt = run.tick
   for (; goal.count < run.events.length; goal.count++) {
     const hit = run.events[goal.count]
-    if (!hit.secondary) continue
     const root = OBJECTS[hit.root]
-    if (root.zone === 'pier' && root.kind === 'sled' && hit.kind === 'fish') goal.crates++
-    if (!goal.riskAt || hit.multiplier !== 4 || hit.zone !== run.route[1]) continue
-    if (root.zone !== hit.zone) continue
-    if (
-      (hit.zone === 'mill' && root.kind === 'log' && hit.kind === 'tower') ||
-      (hit.zone === 'hotel' && root.kind === 'cart' && hit.kind === 'table')
-    )
+    if (hit.secondary && root.zone === 'pier' && root.kind === 'sled' && hit.kind === 'fish') goal.crates++
+    if (!goal.riskAt || goal.stars || hit.zone !== run.route[1]) continue
+    let trick
+    if (hit.zone === 'hotel') trick = grand(goal, hit)
+    if (hit.zone === 'mill') {
+      if (hit.kind === 'log') goal.log = hit
+      if (hit.secondary && root.kind === 'log' && hit.kind === 'tower') trick = 'tower'
+    }
+    if (!trick) continue
+    if (hit.multiplier !== 4) goal.lowCombo = true
+    else {
+      goal.trick = trick
+      goal.trickAt = run.tick
       goal.stars = 3
+    }
   }
 }
 

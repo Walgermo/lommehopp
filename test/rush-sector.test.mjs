@@ -14,7 +14,8 @@ test('Gold rewards active line choices, including on the hill that funnels an id
   assert.equal(run.result.rank, 1)
   assert.equal(trialRank(31000, 2, 0), 0)
   assert.equal(trialRank(31000, 0, 2), 0)
-  assert.equal(trialRank(31000, 1, 1), 1)
+  assert.equal(trialRank(31000, 1, 1), 0)
+  assert.equal(trialRank(31000, 1, 0), 1)
   assert.equal(trialRank(31001, 3, 2), 1)
   assert.equal(trialRank(45000, 0, 0), 2)
   assert.equal(trialRank(null, 4, 2), -1)
@@ -79,4 +80,76 @@ test('Sector gaps are not cumulative and challenge input is bounded', () => {
   for (const hash of ['#s2.123456.3.E_', '#s2.123456.0.E', '#s2.123456.2.X_', '#s2.123456.0.' + 'E_'.repeat(113)])
     assert.equal(readChallenge(hash), undefined)
   assert.equal(challengeLine(createCourse(123456), player, { tape: 'EA', sector: 1 }), undefined)
+})
+
+test('Mixed gold and deep-snow recovery reproduce both December 27 lines', () => {
+  const course = createCourse(547451)
+  // 10 Hz inputs recorded from the upper and lower shortcut pilots.
+  const upper = 'E_E_EnH_HZEdBXEdB_BZEXHXE_ENB7ERBRELB_BrE_E_EDHLELH_H_HVERHRE_E_E_E_EBHFELH_HlE7DS'
+  const lower = 'E_E_EtBLEpBFE1H7E1HXERHLEXHFE_ElB_B9ELBdELBRELBdEXBRE_ETBFELBdEFBXE_ENH_H_H_H_HrEpBFE_EfBFE_E_EJHFEdHFELH_HTE_E3Da'
+  for (const tape of [upper, lower]) {
+    const trial = startTrial(course, player, null)
+    trial.advance(3)
+    const [r] = trial.frame.riders
+    let falls = 0
+    for (const code of unpackTape(tape)) {
+      trial.control(readCode(code))
+      const previous = r.fall, safe = r.safeS
+      trial.advance(1 / 60)
+      if (r.fall && !previous) falls++
+      if (previous && !r.fall) {
+        assert.equal(r.s, safe)
+        assert.ok(Math.abs(r.x - course.line(safe)) <= 3)
+        assert.ok(trial.recovering)
+      }
+    }
+    assert.equal(trial.carves, 1)
+    assert.equal(trial.shortcuts, 1)
+    assert.equal(falls, tape === upper ? 0 : 1)
+    assert.equal(trial.splits[2], tape === upper ? 26213 : 33045)
+    assert.equal(trial.result.rank, tape === upper ? 0 : 1)
+  }
+})
+
+test('Old and new sector links replay their own recovery and rolling start rules', () => {
+  const course = createCourse(123456)
+  const run = startTrial(course, player, null)
+  run.advance(3)
+  run.control({ steer: 1 })
+  run.advance(2)
+  run.control({})
+  run.advance(120)
+  const { tape } = run.trace()
+  for (const version of [2, 3]) {
+    const link = sectorLink('https://example.org', course.seed, 2, tape, version)
+    const reference = challengeLine(course, player, readChallenge(new URL(link).hash))
+    assert.equal(reference.splits[2], version === 2 ? 39125 : 40936)
+    const practice = startTrial(course, player, null, null, { sector: 2, reference })
+    practice.advance(122)
+    assert.equal(practice.delta(), 0)
+    assert.equal(practice.goal.kind, 'ice')
+    assert.equal(practice.alternate, false)
+  }
+})
+
+test('A slower finish can earn an independently shareable sector without erasing a faster full run', () => {
+  let data
+  const store = { getItem: () => data, setItem: (_, value) => { data = value } }
+  const course = createCourse(123456)
+  const first = startTrial(course, player, store)
+  first.advance(123)
+  const second = startTrial(course, player, store)
+  second.advance(3)
+  second.control({ steer: 1 })
+  second.advance(1.2)
+  second.control({})
+  second.advance(120)
+  const best = trialBest(store, null, course.seed)
+  assert.equal(second.result.pb, false)
+  assert.equal(best.tape, first.trace().tape)
+  assert.ok(sectorTime(first.splits, 2) > sectorTime(second.splits, 2))
+  assert.deepEqual(best.sectors[2], second.result.sectors[2])
+  const challenge = challengeLine(course, player, { sector: 2, ...best.sectors[2] })
+  assert.deepEqual(challenge.splits, second.splits)
+  assert.equal(sectorTime(challenge.splits, 2), best.sectors[2].ms)
 })

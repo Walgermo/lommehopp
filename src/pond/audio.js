@@ -175,6 +175,11 @@ export function createAudio() {
       strike(ski.snow, 2.3, -pan, 1, 0.015, [3600, 710, 0.55])
       cheer(0.72 + (0.28 * r.hits) / GATES.length, r.v, r.x * 0.04)
     } else if (r.phase === 'finish' && !replay) {
+      if (r.results.every((g) => g.center)) {
+        chime([523, 659, 784, 1047, 1319, 1568, 2093])
+        chime([392, 523, 659], 0, 0.34)
+        return
+      }
       chime(r.hits === GATES.length ? [392, 523, 659, 784, 1047, 1568] : [523, 659, 784, 1047])
     }
   }
@@ -221,12 +226,12 @@ export function createAudio() {
     tick = r.tick
   }
 
-  function reset() {
+  function reset(start) {
     if (disposed) return
     hush()
-    passed = 0
-    tick = -1
-    phase = 'snow'
+    passed = start?.results.length ?? 0
+    tick = start?.tick ?? -1
+    phase = start?.phase ?? 'snow'
     mode = 'ready'
     sync()
   }

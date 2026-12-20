@@ -1,4 +1,21 @@
 import { t as tr } from './i18n.js'
+// Hill selectors are built before the player can mute. Read the latest
+// setting on activation, including when storage is blocked on this tab.
+export function hillLink(link, destination) {
+  const url = new URL(destination, location.href)
+  const options = new URLSearchParams(location.search)
+  for (const key of ['renderer', 'grafikk', 'vaer']) {
+    const value = options.get(key)
+    if (value) url.searchParams.set(key, value)
+  }
+  url.hash = 'fortsett'
+  link.href = url.href
+  link.addEventListener('click', (event) => {
+    if (!link.hasAttribute('href') || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    link.hash = document.getElementById('audio').dataset.enabled === 'false' ? 'fortsett-stille' : 'fortsett'
+  })
+}
+
 // The downhill start is already loaded behind the picker. Other modes use
 // the game menu links, including the current mute preference for standalone games.
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {

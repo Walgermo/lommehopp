@@ -272,3 +272,19 @@ body[data-multiplayer] :is(#intro,#brand,#help,#leaders,#pause,#results,#shade) 
   #party #partyStatus { margin: 4px 0; font-size: 14px; }
   #partyStart, #partyReady { min-height: 44px; font-size: 20px; }
 }
+
+/* The ski moves over the pale centre stripe. Outside the green band the
+   current line would miss. Reuse the chain meter to keep the slope clear. */
+body[data-cup-leg="2"] #streak > i {
+  height: 10px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #425e79 25%, #148073 25% 48%, white 48% 52%, #148073 52% 75%, #425e79 75%);
+}
+body[data-cup-leg="2"] #chain { box-shadow: 0 0 0 10px #031e35; }
+body[data-cup-leg="2"] #streak:has(#chain[hidden]) > i { visibility: hidden; }
+body[data-cup-leg="2"] #fork[data-aim="left"] span:first-child,
+body[data-cup-leg="2"] #fork[data-aim="right"] span:last-child {
+  background: var(--gold);
+  color: var(--ink);
+}
+body[data-cup-leg="2"] #fork svg { color: currentColor; }

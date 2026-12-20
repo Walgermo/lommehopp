@@ -28,7 +28,21 @@ try {
   })
   await p.addInitScript(() => {
     localStorage.sound = 'off'
-    window.requestAnimationFrame = (fn) => (window.paint = fn)
+    // The game, picker and rival generator may all schedule the next frame.
+    const callbacks = new Map()
+    let id = 0
+    window.requestAnimationFrame = (fn) => {
+      callbacks.set(++id, fn)
+      return id
+    }
+    window.cancelAnimationFrame = (key) => callbacks.delete(key)
+    window.paint = (now) => {
+      for (const key of [...callbacks.keys()]) {
+        const fn = callbacks.get(key)
+        callbacks.delete(key)
+        fn?.(now)
+      }
+    }
   })
   const frame = (n = 1, dt = 90) =>
     p.evaluate(
@@ -43,7 +57,10 @@ try {
     await p.waitForFunction(() => window.paint && document.body.dataset.mode === 'ready', null, {
       polling: 50,
     })
-    await frame(2)
+    await p.waitForFunction(() => {
+      window.paint((window.now = (window.now || performance.now()) + 16))
+      return window.__GAME__?.ready
+    }, null, { polling: 30 })
     await p.locator('#welcome').tap()
     if (await p.isVisible('#modePicker')) await p.locator('[data-preview=fjellside]').tap()
   }
@@ -120,7 +137,8 @@ try {
       assert.equal(await frame(62, 100), 'run')
       await tap('#stop')
       await tap('#pauseVisual')
-      await tap('#bank')
+      await p.keyboard.press('Escape')
+      await tap('#pauseMenu #bank')
     } else {
       for (let i = 0; i < 24 && (await frame(10)) !== 'result'; i++) {}
     }

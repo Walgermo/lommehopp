@@ -1,10 +1,13 @@
+import { hillLink } from './mode-picker.js'
 import { language, decimal } from './i18n.js'
 import { storage } from './storage.js'
 import { todayOslo } from './habit.js'
 import {
   crossing,
   dailyTrial,
-  gates,
+  dailyLayout,
+  layouts,
+  rockClearance,
   medal,
   medalTimes,
   passed,
@@ -15,6 +18,8 @@ import {
   trialPath,
   trials,
 } from './fjell-lines.js'
+import { rivals, buildRival } from './fjell-rivals.js'
+import { crossingReview } from './fjell-rock.js'
 import { fjellMarkers } from './fjell-markers.js'
 import { sectors, time } from './fjell-sectors.js'
 import './fjell.css'
@@ -35,9 +40,12 @@ const hints = {
 }
 const medals = ['', text('Bronse', 'Bronze'), text('Sølv', 'Silver'), text('Gull', 'Gold')]
 const position = (start) => (start * 8).toFixed(2).replace('.', decimal) + ' cm'
-const recordKey = (name) => 'fjell-v1-' + name
+const layoutsTitle = { original: 'Granskaret', west: text('Vest', 'West'), east: text('Øst', 'East') }
+const recordKey = (name, layout) =>
+  'fjell-v1-' + name + (name === 'gates' && layout !== 'original' ? '-' + layout : '')
+const rivalLabel = (index) => 'Rival ' + (index ? 'B' : 'A')
 
-function panelControls({ event, place, ghost, recall }) {
+function panelControls({ event, layout, place, ghost, recall, changeRival }) {
   const dialog = document.createElement('dialog')
   dialog.className = 'fjell-panel'
   dialog.setAttribute('aria-labelledby', 'fjell-heading')
@@ -62,6 +70,22 @@ function panelControls({ event, place, ghost, recall }) {
     <button id="fjell-ok" class="primary">${text('Ferdig', 'Done')}</button>
     <div id="fjell-options"></div>`
   document.body.append(dialog)
+  if (event) {
+    const choices = document.createElement('div')
+    choices.className = 'fjell-controls'
+    ghost.tapes.forEach(([x], i) => {
+      const button = document.createElement('button')
+      button.textContent = rivalLabel(i) + ' · ' + position(x)
+      button.onclick = () => {
+        changeRival(i)
+        place(x)
+        refresh()
+      }
+      choices.append(button)
+    })
+    choices.id = 'fjell-rivals'
+    $('fjell-unlock').after(choices)
+  }
   const slider = $('slider')
   let pin = storage.getItem('fjell-pin')
   const refresh = () => {
@@ -72,10 +96,21 @@ function panelControls({ event, place, ghost, recall }) {
       : '↩ ' + position(+pin)
     const pb = recall()
     $('fjell-unlock').hidden = !!pb
-    $('fjell-best').disabled = $('fjell-ghost').disabled = !pb
+    $('fjell-best').disabled = !pb
+    $('fjell-ghost').disabled = !event && !pb
+    if (event) {
+      for (const [i, b] of [...$('fjell-rivals').children].entries())
+        b.setAttribute('aria-pressed', ghost.on && !ghost.best && ghost.index === i)
+    }
     $('fjell-best').textContent = text('Rekord', 'Best') + (pb ? ' · ' + position(pb.start) : ' —')
     $('fjell-ghost').textContent =
-      text('Skygge', 'Ghost') + ' · ' + (ghost.on ? text('På', 'On') : text('Av', 'Off'))
+      text('Skygge', 'Ghost') +
+      ' · ' +
+      (ghost.on
+        ? event && !ghost.best
+          ? rivalLabel(ghost.index)
+          : text('Rekord', 'Best')
+        : text('Av', 'Off'))
     $('fjell-ghost').setAttribute('aria-pressed', ghost.on)
   }
   function nudge(dir) {
@@ -100,19 +135,25 @@ function panelControls({ event, place, ghost, recall }) {
     refresh()
   }
   $('fjell-best').onclick = () => {
+    if (event) {
+      ghost.on = ghost.best = true
+      storage.setItem(ghost.key, 'on')
+    }
     place(recall().start)
     refresh()
   }
   $('fjell-ghost').onclick = () => {
     ghost.on = !ghost.on
-    storage.setItem('fjell-ghost', ghost.on ? 'on' : 'off')
+    storage.setItem(ghost.key, ghost.on ? 'on' : 'off')
     refresh()
   }
   dialog.querySelector('.x').onclick = $('fjell-ok').onclick = () => dialog.close()
   const button = document.createElement('button')
   button.id = 'fjell-settings'
   button.setAttribute('aria-haspopup', 'dialog')
-  const today = dailyTrial(todayOslo())
+  const day = todayOslo()
+  const today = dailyTrial(day)
+  const rotation = dailyLayout(day)
   button.textContent = event
     ? names[event] + ' · ' + text('Uten rangering', 'Unranked') + ' ›'
     : text('Finjuster', 'Fine tune') + ' · ' + text('I dag', 'Today') + ' ' + names[today] + ' ›'
@@ -120,18 +161,25 @@ function panelControls({ event, place, ghost, recall }) {
     refresh()
     const list = $('fjell-options')
     list.replaceChildren()
-    for (const key of ['classic', today, ...trials.filter((k) => k !== today)]) {
+    const keys = ['classic', today, ...trials.filter((k) => k !== today)]
+    const patterns = [rotation, ...Object.keys(layouts).filter((k) => k !== rotation)]
+    for (const [key, pattern] of keys.flatMap((k) =>
+      k === 'gates' ? patterns.map((p) => [k, p]) : [[k, 'original']],
+    )) {
       const link = document.createElement('a')
-      link.href = (key === 'classic' ? '/' : trialPath(key, key === 'gates' ? 1 : 0)) + '#fortsett'
-      if (key === (event || 'classic')) link.setAttribute('aria-current', 'page')
-      const last = medals[+storage.getItem(recordKey(key) + '-medal')]
-      const prefix = key === today ? text('I dag · ', 'Today · ') : ''
+      const gate = key === 'gates'
+      hillLink(link, key === 'classic' ? '/' : trialPath(key, gate ? rivals[pattern][0][0] : 0, null, pattern))
+      if (key === (event || 'classic') && pattern === layout) link.setAttribute('aria-current', 'page')
+      const last = medals[+storage.getItem(recordKey(key, pattern) + '-medal')]
+      const prefix = key === today && (!gate || pattern === rotation) ? text('I dag · ', 'Today · ') : ''
       const targets = medalTimes[key]
+      const title = names[key] + (gate ? ' · ' + layoutsTitle[pattern] : '')
       link.innerHTML =
-        '<b>' + prefix + names[key] + (last ? ' · ' + last : '') + '</b><span>' + hints[key] + '</span>'
+        '<b>' + prefix + title + (last ? ' · ' + last : '') + '</b><span>' + hints[key] + '</span>'
       if (targets) {
         const limits = document.createElement('small')
-        limits.textContent = medals[3] + ' ≤ ' + time(targets[0]) + ' · ' + medals[2] + ' ≤ ' + time(targets[1])
+        limits.textContent =
+          medals[3] + ' ≤ ' + time(targets[0]) + ' · ' + medals[2] + ' ≤ ' + time(targets[1])
         link.append(limits)
       }
       list.append(link)
@@ -165,14 +213,37 @@ function invite(panel, url) {
   panel.append(btn)
 }
 
-export function setupFjell({ place, mount }) {
-  const { event, start, target } = trialFrom(new URL(location.href))
-  const key = recordKey(event || 'classic')
+export function setupFjell({ place, mount, resumePractice }) {
+  const { event, start, target, layout } = trialFrom(new URL(location.href))
+  const key = recordKey(event || 'classic', layout)
   let bestMs = +storage.getItem(event ? key + '-best' : 'granskaret-v2-best')
   let pb = readTrace(storage.getItem(key), bestMs)
-  const ghost = { on: storage.getItem('fjell-ghost') === 'on' }
-  let markers
-  panelControls({ event, place, ghost, recall: () => pb })
+  const ghost = {
+    key: event ? 'fjell-event-ghost' : 'fjell-ghost',
+    tapes: rivals[event === 'gates' ? layout : event],
+  }
+  ghost.on = event ? storage.getItem(ghost.key) !== 'off' : storage.getItem(ghost.key) === 'on'
+  const ghosts = []
+  function load(i) {
+    ghost.index = i
+    ghost.best = false
+    if (ghosts[i] === undefined) {
+      ghosts[i] = null
+      buildRival(ghost.tapes[i], (rival) => {
+        ghosts[i] = rival
+      })
+    }
+  }
+  function changeRival(i) {
+    ghost.on = true
+    storage.setItem(ghost.key, 'on')
+    load(i)
+  }
+  if (event) load(Math.floor(Date.parse(todayOslo()) / 86400000) % 2)
+  let markers,
+    checkpoint,
+    practising = false
+  panelControls({ event, layout, place, ghost, changeRival, recall: () => pb })
   const panel = document.createElement('div')
   panel.id = 'fjell-summary'
   $('results').querySelector('.actions').before(panel)
@@ -180,9 +251,12 @@ export function setupFjell({ place, mount }) {
   hint.id = 'fjell-live'
   hint.hidden = true
   $('hud').append(hint)
-  const marks = event === 'gates' ? gates : event === 'rock' ? [rock] : []
+  const marks = event === 'gates' ? layouts[layout] : event === 'rock' ? [rock] : []
   let next = 0,
     made = 0
+  let awardAtFinish = 0,
+    clearance = 0,
+    firstMiss = ''
   function showHint(value) {
     if (hint.textContent !== value) hint.textContent = value
   }
@@ -190,8 +264,9 @@ export function setupFjell({ place, mount }) {
     document.body.dataset.fjell = event
     const aim = document.createElement('small')
     aim.id = 'fjell-task'
-    aim.textContent = hints[event] + (target ? ' ' + text('Slå ', 'Beat ') + time(target) : '')
     $('fjell-settings').after(aim)
+    const label = event === 'gates' ? layoutsTitle[layout] + ' · ' : ''
+    aim.textContent = label + hints[event] + (target ? ' ' + text('Slå ', 'Beat ') + time(target) : '')
     document.querySelector('.record label').textContent = names[event]
     // The generic best label is refreshed later by main. Keep it separate.
     const local = document.createElement('span')
@@ -204,19 +279,50 @@ export function setupFjell({ place, mount }) {
     releaseOnly: event === 'drop',
     start,
     change(mode, replay) {
+      if (mode === 'ready') {
+        checkpoint = null
+        practising = false
+      }
       if (mode === 'run') {
-        next = made = 0
-        if (marks.length || (ghost.on && pb)) markers ??= fjellMarkers(event, mount)
+        next = made = awardAtFinish = clearance = 0
+        firstMiss = ''
+        if (marks.length || (ghost.on && (event || pb))) markers ??= fjellMarkers(event, mount, marks)
+        hint.classList.remove('ready')
         showHint(event === 'drop' ? names.drop + ' · ' + position(+$('slider').value) : hints[event] || '')
       }
       markers?.state(mode === 'run')
-      hint.hidden = mode !== 'run' || !event || replay
+      const celebrate = mode === 'coast' && !replay && awardAtFinish
+      hint.hidden = !celebrate && (mode !== 'run' || !event || replay)
+      if (celebrate) {
+        hint.classList.add('ready')
+        showHint((practising ? text('Øving · ', 'Practice · ') : '') + medals[awardAtFinish] + '!')
+      }
     },
-    update(r, frames) {
-      markers?.update(r, ghost.on ? pb : null)
+    update(r, frames, controls) {
+      const rival = ghosts[ghost.index]
+      markers?.update(r, ghost.on ? (event && !ghost.best ? rival : pb) : null)
+      if (practising) $('lapLabel').textContent = text('Øving', 'Practice')
+      if (event === 'rock' && !checkpoint && r.s >= 190 && r.status === 'running') checkpoint = { ...r }
+      if (event && r.status === 'finished') awardAtFinish = medal(event, frames, layout)
       if (!marks.length) return
       while (next < marks.length && r.s >= marks[next].s) {
-        if (passed(marks[next], crossing(frames, marks[next].s))) made++
+        const point = crossing(frames, marks[next].s)
+        const clear = passed(marks[next], point)
+        if (clear) made++
+        else if (event === 'gates' && point && !firstMiss) {
+          const dx = marks[next].x - point.x
+          const shift = (Math.abs(dx) - marks[next].radius) * 8
+          firstMiss =
+            text('Port ', 'Gate ') +
+            (next + 1) +
+            ' · ' +
+            (Math.ceil(shift * 10) / 10).toFixed(1).replace('.', decimal) +
+            ' cm ' +
+            (dx > 0 ? '→' : '←')
+        }
+        markers.crossed(next, clear)
+        if (event === 'rock' && clear)
+          clearance = ((point.air - rock.height) * 8).toFixed(1).replace('.', decimal)
         next++
       }
       if (event === 'gates') {
@@ -229,37 +335,60 @@ export function setupFjell({ place, mount }) {
                 : ' ←'
             : ''
         showHint(names.gates + ' · ' + made + '/4' + sign)
-      } else if (next) showHint(made ? text('Over!', 'Clear!') : text('Bom', 'Miss'))
-      else if (r.s >= 229 && r.s <= 240) showHint(text('Hopp nå!', 'Jump now!'))
-      else showHint(text('Steinhopp', 'Rock hop') + ' · ' + Math.ceil((rock.s - r.s) * 0.08) + ' m')
+      } else {
+        const lit = !next && rockClearance(r, controls)
+        hint.classList.toggle('ready', lit || !!made)
+        if (next) showHint(made ? text('Over!', 'Clear!') + ' +' + clearance + ' cm' : text('Bom', 'Miss'))
+        else if (lit) showHint(text('Hopp nå!', 'Jump now!'))
+        else if (r.s >= 215 && r.s < 241 && !r.hopLaunch && r.hopBuffer < 0)
+          showHint(text('Gjør deg klar', 'Get ready'))
+        else showHint(names.rock + ' · ' + Math.ceil((rock.s - r.s) * 0.08) + ' m')
+      }
     },
-    finish({ start, frames, personal }) {
+    finish({ start, frames, inputs, personal }) {
       panel.replaceChildren()
       const last = frames.at(-1)
       const run = trace(start, frames)
-      const award = medal(event, frames)
+      const award = medal(event, frames, layout)
+      const rival = ghosts[ghost.index]
       if (event) {
         const message = document.createElement('b')
         message.textContent =
           names[event] +
           ' · ' +
           (medals[award] ||
-            (last.status === 'finished' ? text('Bom · prøv igjen', 'Miss · try again') : text('Brutt', 'DNF')))
-        if (award && target)
+            (last.status === 'finished'
+              ? text('Bom · prøv igjen', 'Miss · try again')
+              : text('Brutt', 'DNF')))
+        const opponentMs = target || (ghost.on && !ghost.best && rival?.splits[2])
+        if (award && opponentMs)
           message.textContent +=
             ' · ' +
-            (last.ms === target
+            (last.ms === opponentMs
               ? text('Uavgjort', 'Tie')
-              : last.ms < target
-                ? text('Vant', 'Won')
-                : text('Bak', 'Behind')) +
-            ' ' +
-            time(Math.abs(target - last.ms))
+              : (last.ms < opponentMs ? text('Foran', 'Ahead') : text('Bak', 'Behind')) +
+                ' ' +
+                time(Math.abs(opponentMs - last.ms)))
         panel.append(message)
-        invite(panel, location.origin + trialPath(event, start, award ? last.ms : target))
-        if (award) storage.setItem(key + '-medal', Math.max(award, +storage.getItem(key + '-medal') || 0))
+        if (firstMiss) {
+          const advice = document.createElement('div')
+          advice.textContent = firstMiss
+          panel.append(advice)
+        }
+        if (event === 'rock' && checkpoint && !award) {
+          crossingReview(panel, frames, inputs, rival, () => {
+            practising = true
+            resumePractice({ run: { ...checkpoint }, prefix: frames.slice(0, checkpoint.tick) })
+          })
+        }
+        if (!practising) {
+          invite(panel, location.origin + trialPath(event, start, award ? last.ms : target, layout))
+          if (award) storage.setItem(key + '-medal', Math.max(award, +storage.getItem(key + '-medal') || 0))
+        } else $('resultLabel').textContent = text('Øving · uten rekord', 'Practice · no record')
       }
-      sectors(panel, run, pb)
+      if (rival && ghost.on && !ghost.best) sectors(panel, run, rival, rivalLabel(ghost.index), marks)
+      else sectors(panel, run, pb, undefined, marks)
+      if (practising) return
       if (
         personal ||
         (award && (!bestMs || last.ms < bestMs)) ||

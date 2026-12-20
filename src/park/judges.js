@@ -3,6 +3,10 @@
 const tests = {
   'Kun salto': (j) => j.flips && !j.turns,
   'Kun skru': (j) => !j.flips && j.turns,
+  'Skru med grep': (j) => !j.flips && j.turns && j.grabbed,
+  'Salto med grep': (j) => j.flips && !j.turns && j.grabbed,
+  'Sats og 540°': (j) => j.pop && Math.abs(j.spins) === 1.5,
+  'Kombinasjon med grep': (j) => j.flips && j.turns && j.grabbed,
   'Land baklengs': (j) => j.switchBonus > 0,
   'Skru begge veier': (j) => j.turns > Math.abs(j.spins),
   'Salto og skru': (j) => j.flips && j.turns,
@@ -11,14 +15,23 @@ const tests = {
   '720°': (j) => Math.abs(j.spins) === 2,
 }
 export const styles = Object.keys(tests)
+// Adjacent cards (including the wrap) start in mutually exclusive
+// families. Mirroring yesterday's tape can never complete today's line.
 const lines = [
-  ['Land baklengs', 'Skru begge veier', 'Perfekt kombinasjon'],
-  ['Kun skru', 'Salto og skru', 'Dobbel salto'],
-  ['Kun salto', 'Kun skru', 'Perfekt kombinasjon'],
-  ['Kun skru', 'Dobbel salto', 'Skru begge veier'],
+  ['Kun skru', 'Skru begge veier', 'Perfekt kombinasjon'],
+  ['Kun salto', 'Land baklengs', 'Kombinasjon med grep'],
+  ['Salto og skru', 'Salto med grep', '720°'],
+  ['Skru med grep', 'Sats og 540°', 'Dobbel salto'],
   ['Kun salto', 'Skru begge veier', '720°'],
-  ['Salto og skru', 'Kun salto', '720°'],
-  ['Kun skru', 'Land baklengs', 'Salto og skru'],
+  ['Kun skru', 'Dobbel salto', 'Skru begge veier'],
+  ['Salto med grep', 'Kun skru', 'Perfekt kombinasjon'],
+  ['Salto og skru', 'Skru begge veier', 'Salto med grep'],
+  ['Kun skru', 'Kombinasjon med grep', 'Dobbel salto'],
+  ['Kun salto', 'Skru med grep', 'Sats og 540°'],
+  ['Kombinasjon med grep', 'Land baklengs', '720°'],
+  ['Skru med grep', 'Salto og skru', 'Skru begge veier'],
+  ['Salto med grep', 'Kun skru', 'Dobbel salto'],
+  ['Salto og skru', 'Dobbel salto', 'Skru med grep'],
 ]
 
 export function judgeLine(day) {
@@ -39,13 +52,16 @@ export function judgeRecord(storage, key, day, results) {
     // A corrupt local record should not interrupt a run.
   }
   const collected = new Set(styles.filter((s) => previous?.styles?.includes?.(s)))
+  const line = judgeLine(day)
+  const keyToday = line.join('|')
   const record = {
     day,
-    best: previous?.day === day ? previous.best : 0,
+    line: keyToday,
+    best: previous?.day === day && previous.line === keyToday ? previous.best : 0,
     styles: [...collected],
   }
   if (!results) return record
-  const marks = judgeLine(day).map((target, i) => {
+  const marks = line.map((target, i) => {
     if (!meets(target, results[i])) return false
     collected.add(target)
     return true

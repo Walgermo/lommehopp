@@ -13,7 +13,7 @@ function mix(a, b, c) {
   x = imul(x ^ (x >>> 15), 0x846ca68b)
   return (x ^ (x >>> 16)) >>> 0
 }
-export const TOUR_VERSION = 4
+export const TOUR_VERSION = 5
 export const TOUR_BOARD = 'tur' + TOUR_VERSION
 export function createDescent(seed, version = TOUR_VERSION) {
   const alpine = version >= 3

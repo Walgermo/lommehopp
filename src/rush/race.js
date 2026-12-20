@@ -515,6 +515,13 @@ function recover(r, race) {
   const { course } = race
   const clearance = max(5, r.fallS - r.safeS + 2)
   r.s = r.safeS
+  // Solo sector links v3 use the groomed edge after a powder fall.
+  // Keep the downhill position and the full two-second time cost. Rooms
+  // and old challenge tapes retain their exact original restart point.
+  if (race.packedRecovery) {
+    const centre = course.line(r.s)
+    r.safeX = clamp(r.safeX, centre - 3, centre + 3)
+  }
   r.x = r.safeX
   const ahead = course.obstacles
   for (let i = 0; i <= course.width * 2; i++) {

@@ -1,6 +1,6 @@
 import { createRace, stepRace } from './race.js'
 import { checkpointTimes } from './checkpoints.js'
-import { inputCode, readCode, packTape, unpackTape } from './sector.js'
+import { inputCode, readCode, packTape, unpackTape, sectorTime, trialVersion } from './sector.js'
 
 const limit = 120
 export const intervals = 150
@@ -13,6 +13,7 @@ export function trialBest(store, owner, seed) {
   const best = records(store, owner).find((r) => r?.seed === seed)
   if (
     best?.seed !== seed ||
+    (best.version != null && ![2, trialVersion].includes(best.version)) ||
     !unpackTape(best.tape) ||
     !Array.isArray(best.splits) ||
     best.splits.length !== 3 ||
@@ -48,15 +49,15 @@ function records(store, owner) {
 
 export function trialRank(ms, carves, shortcuts) {
   if (ms == null) return -1
-  return medals.findIndex((limit, i) => ms <= limit && (i > 0 || carves >= 2 || shortcuts >= 2))
+  return medals.findIndex((limit, i) => ms <= limit && (i > 0 || carves + shortcuts >= 2))
 }
 
 // Decode a friend's line locally and derive the target from the simulation.
 // No time or checkpoint state from the link can be written to a record.
-export function challengeLine(course, player, { tape, sector }) {
+export function challengeLine(course, player, { tape, sector, version = trialVersion }) {
   const ticks = unpackTape(tape)
   if (!ticks) return
-  const replay = startTrial(course, player, null)
+  const replay = simulate(course, player, null, null, null, version)
   replay.advance(3)
   for (const code of ticks) {
     replay.control(readCode(code))
@@ -66,8 +67,44 @@ export function challengeLine(course, player, { tape, sector }) {
 }
 
 export function startTrial(course, player, store, owner, practice) {
+  return simulate(course, player, store, owner, practice, practice ? practice.reference.version ?? 2 : trialVersion)
+}
+
+// A slow run can still include a record sector. Keep the complete input
+// prefix for that sector so both players can take the same rolling start.
+export function fastestSector(best, sector) {
+  const saved = best.sectors?.[sector]
+  const ms = sectorTime(best.splits, sector)
+  if (saved && [2, trialVersion].includes(saved.version) && Number.isInteger(saved.ms) && saved.ms > 0 && saved.ms < ms && unpackTape(saved.tape))
+    return saved
+  return { ms, tape: best.tape, version: best.version ?? 2 }
+}
+
+// Compare the tracks at the gate itself. The second shortcut exits just past
+// split two, so checking the exit bonus would make a sector duel unwinnable.
+export function alternateLine(course, sector, reference) {
+  const gate = course.glades[sector]
+  const index = gate ? Math.round(gate.s / course.length * intervals) : intervals
+  const x = reference.line[index] / 100
+  if (!gate) {
+    const side = x < 0 ? 1 : -1
+    return { index, kind: 'ice', side, x: side * 14 }
+  }
+  if (Math.abs(x - gate.x) <= 4.5) return { index, kind: 'main', x: course.line(gate.s) }
+  return { index, kind: 'fork', x: gate.x, side: gate.side }
+}
+
+export function onAlternateLine(goal, line) {
+  if (line.length <= goal.index) return null
+  const x = line[goal.index] / 100
+  if (goal.kind === 'ice') return x * goal.side >= 7
+  return Math.abs(x - goal.x) <= (goal.kind === 'fork' ? 4.5 : 7)
+}
+
+function simulate(course, player, store, owner, practice, version) {
   const players = [player]
   const frame = { ...createRace(course, players), players, phase: 'countdown', seed: course.seed, remaining: 3 }
+  frame.packedRecovery = version >= 3
   const [r] = frame.riders
   const input = { steer: 0, tilt: 0, jump: false }
   const inputs = new Map([[r.id, input]])
@@ -75,8 +112,10 @@ export function startTrial(course, player, store, owner, practice) {
   const splits = clocks.sample(r, 0)
   const best = practice?.reference ?? (store && trialBest(store, owner, course.seed))
   const sector = practice?.sector ?? 2
+  const goal = best && alternateLine(course, sector, best)
   const ticks = []
   let lastCarve, lastShortcut, lastSteer = -Infinity, carves = 0, shortcuts = 0
+  let recoveryUntil = 0
   const pace = [0]
   const line = [Math.round(r.x * 100)]
   const spacing = course.length / intervals
@@ -84,7 +123,7 @@ export function startTrial(course, player, store, owner, practice) {
     countdown = practice ? 90 : 180,
     result
   function trace() {
-    return { seed: course.seed, splits, pace, line, tape: packTape(ticks) }
+    return { version, seed: course.seed, splits, pace, line, tape: packTape(ticks) }
   }
   // Replay to the first crossing, including ice, snow pressure, arm phase,
   // airtime and any ongoing tumble. All timing remains on the race clock.
@@ -103,11 +142,13 @@ export function startTrial(course, player, store, owner, practice) {
     if (frame.phase === 'race' && action.jump) input.jump = true
   }
   function step() {
+    const falling = r.fall
     ticks.push(inputCode(input))
     if (input.steer && !r.fall) lastSteer = r.s
     const last = r.s
     const lastX = r.x
     stepRace(frame, inputs)
+    if (falling && !r.fall) recoveryUntil = frame.tick + 120
     input.jump = false
     clocks.sample(r, frame.time)
     while (pace.length <= intervals && r.s >= pace.length * spacing) {
@@ -146,11 +187,25 @@ export function startTrial(course, player, store, owner, practice) {
       const pb = !!store && !practice && r.finish != null && (!prior || splits[2] < prior.splits[2])
       const rank = practice ? -1 : trialRank(splits[2], carves, shortcuts)
       result = { pb, splits, best: prior, rank, style: r.stats.style, speed: r.stats.speed }
-      if (pb) {
-        const older = records(store, owner)
-          .filter((v) => v?.seed !== course.seed)
-          .slice(0, 2)
-        store.setItem(key(owner), JSON.stringify([trace(), ...older]))
+      if (!practice && store && r.finish != null) {
+        const current = trace()
+        const sectors = splits.map((_, i) => {
+          const previous = prior && fastestSector(prior, i)
+          const ms = sectorTime(splits, i)
+          if (previous && previous.ms <= ms) return previous
+          return { ms, tape: current.tape, version }
+        })
+        result.sectors = sectors
+        const update = pb || sectors.some((s, i) => s.ms < fastestSector(prior, i).ms)
+        if (update) {
+          const record = pb ? current : prior
+          // Avoid copying a long tape when the full PB owns this split.
+          const saved = sectors.map(s => s.tape === record.tape && s.version === (record.version ?? 2) ? null : s)
+          const older = records(store, owner)
+            .filter((v) => v?.seed !== course.seed)
+            .slice(0, 2)
+          store.setItem(key(owner), JSON.stringify([{ ...record, sectors: saved }, ...older]))
+        }
       }
       frame.phase = 'results'
     }
@@ -169,6 +224,9 @@ export function startTrial(course, player, store, owner, practice) {
     trace,
     practice,
     startMs,
+    goal,
+    get alternate() { return goal && onAlternateLine(goal, line) },
+    get recovering() { return frame.tick < recoveryUntil },
     get carves() { return carves },
     get shortcuts() { return shortcuts },
     control,

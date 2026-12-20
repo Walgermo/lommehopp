@@ -360,6 +360,20 @@ export function createMap(container, onSelect) {
         const to = trial.practice ? from + intervals / 3 : intervals
         for (let i = from; i <= to; i++) c.lineTo(x(line[i] / 100), y(course.length * i / intervals))
         c.stroke()
+        // Show the alternative gate or open-water lead alongside the
+        // reference line. Resolved targets disappear once crossed.
+        if (trial.alternate === null) {
+          const { index, x: aim } = trial.goal
+          c.setLineDash([])
+          c.beginPath()
+          c.arc(x(aim), y(course.length * index / intervals), 7, 0, 2 * Math.PI)
+          c.strokeStyle = '#073557'
+          c.lineWidth = 5
+          c.stroke()
+          c.strokeStyle = '#ffda70'
+          c.lineWidth = 3
+          c.stroke()
+        }
         if (trial.practice) {
           const at = ghostPosition(trial)
           const i = Math.floor(at)

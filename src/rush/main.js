@@ -470,7 +470,15 @@ function raceCue(frame, r, rim, leading, watchingOther) {
   }
   if (r.skim) return t('På vannski!')
   if (r.s >= course.length) return r.s < rim && r.air < 0.06 ? t('På fjordisen!') : t('Mot vannet!')
-  if (r.fall) return t('På beina om ') + Math.ceil(r.fall) + ' s'
+  if (r.fall) return trial && frame.packedRecovery
+    ? t('Slipp styringen · {0} s', Math.ceil(r.fall))
+    : t('På beina om ') + Math.ceil(r.fall) + ' s'
+  if (trial?.recovering && frame.packedRecovery) {
+    const error = course.line(r.s + r.v * 0.6) - (r.x + r.vx * 0.6)
+    return Math.abs(error) < 2 ? t('Gli rett frem') : error < 0 ? t('← Til sporet') : t('Til sporet →')
+  }
+  if (trial?.goal?.kind === 'ice' && r.s >= 860 && r.s < 950 && !r.grind)
+    return trial.goal.side < 0 ? t('← Venstre råk') : t('Høyre råk →')
   const slide = frame.slides.some((q) => Math.abs(q.x - r.x) < q.r + 4 && r.s - q.s < 16 && q.s - r.s < 3)
   if (slide) return t('Skred!')
   const workshop = course.decks.find(d => d.rail && d.s > r.s && d.s - r.s < 58 && Math.abs(r.x - d.x) < 13)

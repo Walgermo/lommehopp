@@ -16,7 +16,7 @@ import { bindMultiplayer } from './multiplayer.js'
 const $ = (id) => document.getElementById(id)
 const hud = createHud()
 const board = bindBoard()
-const lines = bindLines(board)
+const lines = bindLines(board, practice)
 let goal, retry
 let photoDirty = false
 const photo = photoMode(
@@ -97,6 +97,7 @@ function sound() {
 function render() {
   hud.update(frame(), phase, muted, music)
   view.draw(frame(), film?.shot.time ?? time, phase, film?.shot, photo(), rivals)
+  lines.mark(frame(), goal, phase, view.projectTarget)
 }
 async function start() {
   if (party?.active || starting || !view || film || phase === 'run') return
@@ -123,11 +124,13 @@ async function start() {
   document.activeElement.blur()
   change('run')
 }
-function practice() {
-  if (phase !== 'result' || !retry || starting || party?.active) return
+function practice(pin) {
+  if (starting || party?.active || film || (phase !== 'result' && !(phase === 'ready' && pin))) return
+  if (pin) retry = pin.retry
+  if (!retry) return
   audio.unlock()
   document.activeElement.blur()
-  const restored = practiceFrom(inputs, retry.tick)
+  const restored = practiceFrom(pin?.inputs ?? inputs, retry.tick)
   inputs = restored.inputs
   run = restored.run
   time = run.tick / HZ
@@ -259,7 +262,15 @@ $('music').onclick = () => {
 $('lineBook').onclick = $('showLines').onclick = () => {
   if (!starting) lines.open()
 }
-$('practice').onclick = practice
+$('practice').onclick = () => practice()
+$('watchShot').onclick = () => {
+  if (!goal?.shotAt || !goal.riskAt || starting || phase !== 'result') return
+  play(false)
+  film.speed = 0.5
+  seek(goal.shotAt / HZ - 1.25)
+  filmUI()
+  render()
+}
 $('riskStars').onclick = () => {
   if (phase === 'run' && goal) risk(goal, run)
 }
@@ -370,7 +381,7 @@ function loop(now) {
     if (run.done) {
       if (goal) {
         retry ??= checkpoint(run, goal)
-        lines.result(run, goal, retry, ticket?.name ?? board.nickname())
+        lines.result(run, goal, retry, ticket?.name ?? board.nickname(), inputs)
       }
       change('result')
       board.finish(ticket, inputs, run)

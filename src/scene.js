@@ -40,7 +40,7 @@ import {
   landingFlex,
   takeoffFlex,
 } from './ski-motion.js'
-import { collision, beginFall } from './fall.js'
+import { collision, beginFall, fallHeight } from './fall.js'
 import { EDGE, HILL, styleMarks } from './jump.js'
 import { finishAzimuth } from './finish-camera.js'
 import { skateTime, slideAt, runoutTime } from './finish.js'
@@ -306,10 +306,10 @@ export async function makeScene(canvas, jump = false, mountain) {
     const f = followShot ? 1 : ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
     // Keep the deck above the deformed piste under the runners so groove
     // walls and eject berms cannot cut through the ski tops in photo mode.
-    let skiY = ready ? ground + 0.008 : y + 0.028 - r.sink * 0.48
+    let skiY = ready ? ground + 0.008 : hard ? fallHeight(r) : y + 0.028 - r.sink * 0.48
     const lift = gondola?.update(launch, x, ground, line)
     if (launch) skiY = ground + 0.496 + lift
-    else if (chasing && air) skiY += dropTail(tick / 120)
+    else if (chasing && air && !hard) skiY += dropTail(tick / 120)
     let skiPitch = pitch * (launch?.tilt ?? 1)
     if (!ready && air === 0 && !hard && !(jump && !r.took)) {
       const ahead = cos(pitch) * 0.94

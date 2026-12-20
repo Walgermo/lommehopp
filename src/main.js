@@ -282,7 +282,7 @@ for (const link of [...modes, $('reroll')]) {
 }
 const reviewing = params.has('review')
 const jumpPanel = jump && !reviewing ? jumpUI() : null
-const fjell = sport === 'race' && !reviewing ? setupFjell({ place, mount: scene.mountGuide }) : null
+const fjell = sport === 'race' && !reviewing ? setupFjell({ place, mount: scene.mountGuide, resumePractice }) : null
 const coach = endless && !reviewing ? freerideCoach(mountain, resumePractice, scene.mountGuide) : null
 // No competitive side effects for a local event or a rewind.
 const localRun = () => Boolean(fjell?.event || coach?.practising || venue.practice)
@@ -462,6 +462,7 @@ function place(v) {
   if (jump) {
     document.querySelector('.aim label').textContent = $('slider').ariaValueText =
       tr('Startbom ') + (10 + start) + tr(' av 19')
+    jumpPanel?.preview(10 + start)
   }
   r = createRun(start)
 }
@@ -1561,7 +1562,7 @@ function updateHud() {
   const side = jump ? -pitchInput() || steer() : steer()
   $('turnL').classList.toggle('held', side < 0)
   $('turnR').classList.toggle('held', side > 0)
-  if (!replay) fjell?.update(r, frames)
+  if (!replay) fjell?.update(r, frames, controls(side, pitchInput(), false))
   coach?.hud(r, replay)
 }
 function advance() {
@@ -1789,7 +1790,8 @@ function loop(now) {
   }
   resized = false
   const shot = broadcast?.shot ?? currentShot()
-  const lift = mode === 'run' && acc < 0
+  // Practice also holds the clock briefly, but the ski is already on the hill.
+  const lift = mode === 'run' && !r.tick && !coach?.practising && acc < 0
   let demo
   if (atPickerHome && !welcome.hidden && mode === 'ready' && !quietMotion.matches) {
     if (!showcase) {

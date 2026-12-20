@@ -110,3 +110,114 @@
     text-wrap: balance;
   }
 }
+
+#jumpHills.cup a {
+  min-height: 44px;
+}
+#jumpHills #cupLevels {
+  margin-top: 4px;
+  background: #071931;
+  border-radius: 10px;
+}
+#cupLevels button {
+  flex: auto;
+  color: #e6f5ff;
+  height: 44px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 10px;
+  box-shadow: none;
+  background: transparent;
+  font:
+    700 15px Barlow,
+    sans-serif;
+}
+#cupLevels button[aria-pressed='true'] {
+  background: #285885;
+  color: white;
+}
+#cupLevels button:focus-visible {
+  outline-color: white;
+  outline-offset: -3px;
+}
+#jumpHills.cup #cupLine {
+  color: #c3e7ff;
+  margin: 5px auto;
+  font-size: 14px;
+}
+#jumpHills.cup #cupLine.enough {
+  color: #80ffca;
+}
+#cupRematch {
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #cupLevels button {
+    transition: background-color 0.15s ease;
+  }
+}
+@media (max-width: 730px) and (orientation: portrait) {
+  body[data-mode='ready']:has(#jumpHills.cup) #wind {
+    top: calc(max(env(safe-area-inset-top), 3.6vh, 18px) + 246px);
+  }
+}
+@media (max-width: 730px) and (orientation: portrait) and (max-height: 695px) {
+  body[data-mode='ready']:has(#jumpHills.cup) #wind {
+    top: calc(max(env(safe-area-inset-top), 3.6vh, 18px) + 222px);
+    font-size: 12px;
+    gap: 4px;
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 800px) and (max-height: 430px) and (orientation: landscape) {
+  #jumpHills.cup p {
+    position: static;
+    max-width: none;
+    padding: 1px;
+    background: none;
+  }
+  #jumpHills.cup #cupLine {
+    margin: 0;
+    font-size: 12px;
+  }
+}
+@media (max-width: 355px) and (orientation: portrait) {
+  #jumpHills.cup {
+    top: calc(max(env(safe-area-inset-top), 3.6vh, 18px) + 56px);
+    padding: 2px;
+  }
+  #jumpHills.cup #cupLine {
+    margin: 1px auto;
+  }
+}
+@media (max-width: 800px) and (orientation: landscape) {
+  #jumpHills.cup {
+    width: clamp(220px, 40vw, 320px);
+  }
+  #jumpHills.cup a,
+  #cupLevels button {
+    font-size: clamp(12px, 2.1vw, 15px);
+  }
+  #jumpHills.cup a {
+    min-width: 44px;
+  }
+}
+@media (max-width: 819px), (max-height: 695px) {
+  #results[open]:has(#cupScore:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+  }
+  #results:has(#cupScore:not([hidden])) > * {
+    flex-shrink: 0;
+  }
+  #results:has(#cupScore:not([hidden])) :is(#resultLabel, #resultTitle, #cupScore, .actions) {
+    order: -1;
+  }
+  #results:has(#cupScore:not([hidden])) .actions {
+    margin: 5px 0 10px;
+  }
+  #results #cupScore {
+    font-size: 15px;
+  }
+}

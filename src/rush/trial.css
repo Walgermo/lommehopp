@@ -234,3 +234,21 @@ body.trial #trialSkill {
     margin: 7px 0;
   }
 }
+
+body.trial #trialSkill[data-marks='2'] {
+  color: #78f6cb;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #trialSkill[data-marks='1'] {
+    animation: mark-earned 280ms ease-out;
+  }
+  #trialSkill[data-marks='2'] {
+    animation: both-earned 280ms ease-out;
+  }
+  @keyframes mark-earned {
+    from { color: white; translate: 0 3px; }
+  }
+  @keyframes both-earned {
+    from { color: white; translate: 0 3px; }
+  }
+}
