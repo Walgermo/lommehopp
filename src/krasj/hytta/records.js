@@ -4,10 +4,11 @@ import { OBJECTS } from './layout.js'
 import { HZ, freshRun, step } from './physics.js'
 
 const say = (nb, en) => (language === 'en' ? en : nb)
-// The Christmas table has different colliders, payouts and input timing.
+// The launch course uses a different approach, controls and scoring.
 // Preserve the old scores on disk without comparing across courses.
-export const bestKey = 'hytta.jul.best'
-export const filmKey = 'hytta.jul.film.1'
+export const bestKey = 'hytta.launch.best'
+export const filmKey = 'hytta.launch.film.1'
+const medalsKey = 'hytta.launch.medals'
 const medals = [
   [
     'ribbe',
@@ -33,8 +34,8 @@ const medals = [
   ['bell', say('Ring med bjella', 'Ring the bell'), (_, kinds) => kinds.has('bell')],
   [
     'swing',
-    say('Spark ned lysekrona', 'Kick down the chandelier'),
-    (r) => r.events.some((e) => e.charged && OBJECTS[e.id].kind === 'chandelier'),
+    say('Knus lysekrona i svevet', 'Hit the chandelier in flight'),
+    (r) => r.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === 'chandelier'),
   ],
   [
     'bank',
@@ -54,8 +55,9 @@ export function achievements(r) {
 }
 
 export function goals(r) {
-  const cleared = new Set((storage.getItem('hytta.medals') || '').split(','))
+  const cleared = new Set((storage.getItem(medalsKey) || '').split(','))
   return medals.map(([key, title]) => ({
+    key,
     title,
     earned: cleared.has(key),
     fresh: r?.earned?.includes(key) ?? false,
@@ -63,9 +65,9 @@ export function goals(r) {
 }
 
 export function record(r, tape) {
-  const cleared = new Set((storage.getItem('hytta.medals') || '').split(',').filter(Boolean))
+  const cleared = new Set((storage.getItem(medalsKey) || '').split(',').filter(Boolean))
   r.earned = achievements(r).filter((key) => !cleared.has(key))
-  if (r.earned.length) storage.setItem('hytta.medals', [...cleared, ...r.earned].join(','))
+  if (r.earned.length) storage.setItem(medalsKey, [...cleared, ...r.earned].join(','))
   if (r.score > Number(storage.getItem(bestKey) || 0)) {
     storage.setItem(bestKey, String(r.score))
     storage.setItem(filmKey, JSON.stringify(tape))
@@ -80,7 +82,8 @@ export function bestFilm() {
     if (!Array.isArray(tape) || tape.length > 60 * HZ) return null
     const run = freshRun()
     for (const mask of tape) {
-      if (run.done || !Number.isInteger(mask) || mask < 0 || mask > 31) return null
+      if (run.done || !Number.isInteger(mask) || mask < 0 || mask > 15 || (run.jumpAt >= 0 && mask !== 0))
+        return null
       step(run, mask)
     }
     return run.done && run.score === Number(storage.getItem(bestKey)) ? tape : null

@@ -110,7 +110,8 @@ function joinery(scene, stock, random) {
         if (key === 'wool') light *= 1.94
       } else if (key === 'oak') {
         batch.uv.push(u0 + u * Math.max(w, d) * grain, v0 + (v * 0.89) / 13)
-        if (shape !== block) light *= 0.6 + 0.4 * Math.min(1, Math.min(v, 1 - v) * 6)
+        if (a.contact) light *= a.contact.getX(i)
+        else if (shape !== block) light *= 0.6 + 0.4 * Math.min(1, Math.min(v, 1 - v) * 6)
       } else if (key === 'floor') {
         // The sixteen courses in the scan start 7 texels below the edge.
         const row = Math.round((-z - 18) * 4 - 0.5)
@@ -161,16 +162,44 @@ function joinery(scene, stock, random) {
   return { wall, part, finish }
 }
 
+// Subdivide only around the feet of the decorations and bake their soft
+// contact shadows into the oak. No decals to sort at grazing angles.
+function sillTop(width, feet) {
+  if (!feet.length) return
+  const cuts = [-0.5, 0.5]
+  for (const [x, , r] of feet) {
+    for (const t of [-2, -1, 0, 1, 2]) cuts.push((x + t * r) / width)
+  }
+  cuts.sort((a, b) => a - b)
+  const box = new T.BoxGeometry(1, 1, 1, cuts.length - 1, 1, 9)
+  const { position, uv, normal } = box.attributes
+  const contact = new Float32Array(position.count).fill(1)
+  for (let i = 0; i < position.count; i++) {
+    const u = cuts[Math.round((position.getX(i) + 0.5) * (cuts.length - 1))]
+    position.setX(i, u)
+    if (!normal.getX(i)) uv.setX(i, 0.5 + (normal.getZ(i) < 0 ? -u : u))
+    if (normal.getY(i) <= 0) continue
+    for (const [x, z, rx, rz] of feet) {
+      const dx = (u * width - x) / rx
+      const dz = (0.27 + position.getZ(i) * 0.51 - z) / rz
+      contact[i] *= 1 - 0.93 * Math.exp(-(dx * dx + dz * dz))
+    }
+  }
+  return box.setAttribute('contact', new T.BufferAttribute(contact, 1))
+}
+
 export async function interior({ scene, mobile, tier }) {
   const compact = mobile || tier === 0
   const random = rng(2907)
-  const [stock, installFireplace, installKitchen, kit] = await Promise.all([
+  const [stock, installFireplace, installKitchen, kit, advent] = await Promise.all([
     materials(compact),
     fireplace(),
     kitchenWall(),
     new GLTFLoader().loadAsync('/hytta/fittings.glb'),
+    new GLTFLoader().loadAsync('/hytta/advent.glb'),
   ])
   const fittings = Object.fromEntries(kit.scene.children.map((m) => [m.name, m.geometry]))
+  const ornaments = Object.fromEntries(advent.scene.children.map((m) => [m.name, m.geometry]))
   const { wall, part, finish } = joinery(scene, stock, random)
   const rod = new T.CylinderGeometry(0.5, 0.5, 1, compact ? 7 : 10)
   const globe = new T.SphereGeometry(0.5, compact ? 6 : 10, compact ? 4 : 7)
@@ -205,11 +234,12 @@ export async function interior({ scene, mobile, tier }) {
   // Individual flat-weave rugs define the dining, reading and hearth
   // groups. The selvedges and borders are woven bands of the same wool.
   function runner(x, s, w, d, field, accent) {
-    const strip = (cx, cs, width, depth, tint) => part(tint, cx, 0.009, -cs, width, 1, depth, 'wool', rug)
+    // The 3 mm pile matches the miniature ski's floor clearance.
+    const strip = (cx, cs, width, depth, tint) => part(tint, cx, 0.003, -cs, width, 1, depth, 'wool', rug)
     const inset = 0.19
     const colors = [field, field, 0xf0dbc2, accent, field, accent, 0xf9e9d0, field, field]
     const widths = [0.14, 0.055, 0.016, 0.029, 0.035, 0.076, 0.021, 0.026, 0.115]
-    part(0x53473e, x, 0.004, -s, w + 0.034, 1, d + 0.034, plain, rug)
+    part(0x53473e, x, 0.001, -s, w + 0.034, 1, d + 0.034, plain, rug)
     for (const side of sides) {
       let edge = 0
       for (const [i, width] of [0.035, 0.018, 0.026, 0.021, 0.09].entries()) {
@@ -232,7 +262,7 @@ export async function interior({ scene, mobile, tier }) {
         part(
           0xf0e1ca,
           x + w * ((i + 0.5) / threads - 0.5),
-          0.007,
+          0.002,
           -s + side * (d / 2 + 0.033),
           (w * 0.67) / threads,
           1,
@@ -243,7 +273,7 @@ export async function interior({ scene, mobile, tier }) {
       }
     }
     const length = d - 2 * widths.reduce((a, b) => a + b, 0)
-    part(field, x, 0.009, -s, w - inset * 2, 1, length, 'wool', weave)
+    part(field, x, 0.003, -s, w - inset * 2, 1, length, 'wool', weave)
   }
   const weave = new T.PlaneGeometry(1, 1, 24, 32).rotateX(-pi / 2)
   runner(0, 29.875, 4.85, 20.65, 0x8d3431, 0x374a40)
@@ -314,7 +344,7 @@ export async function interior({ scene, mobile, tier }) {
     }
     for (let i = -9; i <= 9; i++) part(0xc5a68a, x + i * 0.051, 1.355, 0.418, 0.026, 0.124, 0.018, 'wool')
   }
-  function windowBay(x, short = false, corner = 0) {
+  function windowBay(x, short, corner, { arch, pots = [], star } = {}) {
     for (const side of sides) {
       part(trim, x + side * 2.16, 3.3, 0.175, 3.83, 0.24, 0.24, 'oak', undefined, pi / 2)
       part(band, x + side * 2.03, 3.3, 0.228, 0.055, 3.62, 0.12)
@@ -334,8 +364,26 @@ export async function interior({ scene, mobile, tier }) {
     part(iron, x, 3.3, 0.19, 4.14, 0.084, 0.083)
     part(band, x, 3.3, 0.234, 4.14, 0.031, 0.031)
     part(oak, x, 1.37, 0.27, corner ? 4.68 : 4.9, 0.14, 0.54, 'oak')
-    part(trim, x, 1.45, 0.27, corner ? 4.64 : 4.83, 0.033, 0.51, 'oak')
     part(iron, x, 5.43, 0.39, 0.06, 5.73, 0.06, plain, rod, pi / 2)
+    const width = corner ? 4.64 : 4.83
+    const sill = 1.4665
+    const feet = []
+    if (arch != null) {
+      part(iron, x + arch, sill, 0.38, 1, 1, 1, plain, ornaments.arch)
+      part(cream, x + arch, sill, 0.38, 1, 1, 1, plain, ornaments.flames, 0, 6.2)
+      for (const side of sides) feet.push([arch + 0.192 * side, 0.38, 0.05, 0.078])
+    }
+    for (const [dx, size] of pots) {
+      part(cream, x + dx, sill, 0.341, size, size, size, plain, ornaments.poinsettia)
+      feet.push([dx, 0.341, 0.11 * size, 0.11 * size])
+    }
+    if (star) {
+      const [y, size] = star
+      const top = y + 0.43 * size
+      part(brass, x, (top + 5.08) / 2, 0.305, 0.004, 5.08 - top, 0.004)
+      part(cream, x, y, 0.305, size, size, size, plain, ornaments.paper, 0, 2.1)
+    }
+    part(trim, x, 1.45, 0.27, width, 0.033, 0.51, 'oak', sillTop(width, feet))
   }
   function logs(width) {
     part(tar, 0, 3.5, -0.13, width, 7, 0.24)
@@ -354,8 +402,21 @@ export async function interior({ scene, mobile, tier }) {
     logs(32)
     if (side > 0) doorway(14.43, -1, true)
     hanging(side * (34 - trusses[2]), side > 0 ? 0x453735 : 0x3f5a59)
-    for (const s of [23, 30 + 1 / 3, 37 + 2 / 3, 45])
-      windowBay(side * (34 - s), side > 0 ? s < 31 : s > 30 && s < 38)
+    const ledges =
+      side > 0
+        ? [{ pots: [[0.96, 0.91]] }, {}, { star: [4.03, 1.1] }, { arch: -0.98 }]
+        : [
+            { star: [3.85, 0.89] },
+            {
+              arch: 0,
+              pots: [
+                [-1.16, 1],
+                [1.24, 0.78],
+              ],
+            },
+          ]
+    for (const [i, s] of [23, 30 + 1 / 3, 37 + 2 / 3, 45].entries())
+      windowBay(side * (34 - s), side > 0 ? s < 31 : s > 30 && s < 38, 0, ledges[i])
     for (const s of [18.4, ...trusses, 49.6]) {
       const x = side * (34 - s)
       part(oak, x, 3.5, 0.138, 7, 0.46, 0.33, 'oak', undefined, pi / 2)
@@ -404,7 +465,7 @@ export async function interior({ scene, mobile, tier }) {
   logs(20)
   for (let i = 0; i < 6; i++) part(oak, 0, 7.25 + i * 0.5, 0, 20 - (i * 10) / 3, 0.5, 0.2, 'oak', log)
   for (const side of sides) {
-    windowBay(side * 6, false, side)
+    windowBay(side * 6, false, side, side > 0 ? { star: [3.86, 1.07] } : { arch: 0.21, pots: [[1.19, 0.88]] })
     doorway(side * 9.024, side, side > 0)
     part(oak, side * 3.22, 3.5, 0.14, 7, 0.29, 0.33, 'oak', undefined, pi / 2)
     lamp(side * 3.22)

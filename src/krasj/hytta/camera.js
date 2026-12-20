@@ -1,0 +1,83 @@
+import { MathUtils } from 'three/webgpu'
+import { HZ, LIP, ground } from './physics.js'
+import { BODY_HEIGHT, SKI_LENGTH } from './scale.js'
+
+const { smoothstep: ease, clamp } = MathUtils
+const { max, min, sin, cos, hypot } = Math
+
+export function skid(r) {
+  return r.slideAt ? ease((r.tick - r.slideAt) / HZ, 0, 0.36) : 0
+}
+
+// The sled carrying the lens rides with the toy, but its pitch follows a
+// long chord of the slope. A ski-length sample would amplify every ripple.
+function chase(camera, r, focus, portrait, end, replay, reduced) {
+  const room = ease(r.s, LIP + 1, 20)
+  const speed = reduced ? 0 : ease(r.speed, 7, 26) * (1 - room)
+  const grade =
+    r.s > LIP ? 0 : max(0, (ground(r.s - 4, 0) - ground(r.s + 5, 0)) / 9) * (1 - ease(r.s, LIP - 4, LIP))
+  const back = (SKI_LENGTH * (2.24 - 0.36 * speed + 0.2 * portrait + 0.75 * room)) / hypot(1, grade)
+  const station = r.s - back
+  // Keep the live lens on the ski axis. A replay sweeps in from the side.
+  const offset = replay ? SKI_LENGTH * (1 - ease(r.s, -20, 8)) : 0
+  // Drop close to the binding in the compression to keep the sill in view.
+  const tuck = ease(r.s, -10, 7) * (1 - room)
+  const eye = BODY_HEIGHT * (1.9 + 1.1 * room - tuck - 0.6 * end)
+  camera.position.set(
+    r.x - offset,
+    max(ground(station, r.x - offset) + 0.052, r.y + grade * back + eye),
+    -station,
+  )
+  focus.set(
+    r.x,
+    r.y + BODY_HEIGHT * (0.81 - 0.48 * skid(r)),
+    -r.s - SKI_LENGTH * (0.22 + 0.28 * grade) * (1 - end),
+  )
+  camera.fov = (reduced ? 55 : 46 + 12 * speed + 8 * room - 5 * end) + portrait * 11
+}
+
+// Track from the side at place-setting height. Pull out to see the
+// spreading chain, then settle at floor level beside the fallen toy.
+function track(camera, r, focus, portrait, end, { kind, side, age }) {
+  const wide = kind === 'wide'
+  const impact = kind === 'impact'
+  const u = ease(age, 0, impact ? 0.52 : 1.16)
+  const arm = impact ? 2.73 + 1.28 * u : wide ? 5.7 : 3.95 - 1.52 * end
+  const angle = impact ? 1.21 - 0.54 * u : wide ? 0.67 - 0.45 * u : 0.43 + 0.59 * u
+  const radius = SKI_LENGTH * (arm + portrait * 0.52)
+  const x = clamp(r.x + side * radius * sin(angle), -9.57, 9.57)
+  // Spend any lateral distance lost at a wall behind the toy instead.
+  const back = Math.sqrt(max(0, radius ** 2 - (x - r.x) ** 2))
+  const station = max(18.33, r.s - back)
+  const height = impact ? 1.34 + 1.26 * u : wide ? 5.4 : 2.44 - 1.58 * end
+  camera.position.set(x, min(5.78, r.y + SKI_LENGTH * height), -station)
+  const lead = SKI_LENGTH * (1 - end) * (1 - portrait * 0.87) * (wide ? 0.97 : 0.37)
+  focus.set(r.x, r.y + BODY_HEIGHT * (0.54 - 0.29 * skid(r)), -r.s - lead)
+  camera.fov = (impact ? 44 + 5 * u : wide ? 47 : 47 - 7 * end) + portrait * 12
+  // Preserve horizontal space for the spinning ski on tall screens.
+  const horizontal = Math.tan(MathUtils.degToRad(17)) / camera.aspect
+  camera.fov = max(camera.fov, min(95, MathUtils.radToDeg(2 * Math.atan(horizontal))))
+}
+
+export function follow({ camera, reduced }, r, phase, focus, shot) {
+  const portrait = 1 - ease(camera.aspect, 0.55, 1.4)
+  const end = r.finishAt ? ease((r.tick - r.finishAt) / HZ, 0.08, 0.78) : 0
+  if (reduced || !shot || shot.kind === 'chase')
+    chase(camera, r, focus, portrait, end, phase === 'replay' && !reduced, reduced)
+  else track(camera, r, focus, portrait, end, shot)
+  // When a chair back passes the lens, clip it before it fills the frame.
+  // Keep a full ski length of foreground even in the shortest finish shot.
+  const margin = min(camera.position.y * 0.6, camera.position.distanceTo(focus) * 0.5)
+  camera.near = max(0.015, ease(r.s, 16, 19) * margin)
+  camera.lookAt(focus)
+  if (!reduced) {
+    const t = r.tick / HZ
+    const shock = r.shock ** 2
+    camera.fov += 2.4 * shock
+    camera.rotateZ(0.032 * shock * sin(57 * t) - 0.022 * r.lean)
+    camera.rotateX(0.014 * shock * cos(67 * t))
+    camera.rotateY(0.01 * shock * sin(39 * t))
+  }
+  camera.updateProjectionMatrix()
+  camera.updateMatrixWorld()
+}

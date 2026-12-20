@@ -3,7 +3,7 @@ import { language } from '../../i18n.js'
 import { storage, sessionOnly } from '../../storage.js'
 import { bestKey } from './records.js'
 import { OBJECTS, TABLE } from './layout.js'
-import { HZ } from './physics.js'
+import { HZ, LIP, START } from './physics.js'
 
 const say = (no, en) => (language === 'en' ? en : no)
 const number = new Intl.NumberFormat(language).format
@@ -17,7 +17,6 @@ const keys = {
   KeyA: 4,
   ArrowRight: 8,
   KeyD: 8,
-  Space: 16,
 }
 const icons = {
   arrow: 'M21 12H3m8-8-8 8 8 8',
@@ -29,7 +28,6 @@ const icons = {
   close: 'M5 5l14 14M5 19 19 5',
   cup: 'M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 6m11-6h4q0 7-5 6M12 14v6m-5 1h10',
   slow: 'M5 5l10 7-10 7zM20 5v14',
-  bolt: 'M15 2 3 14h7l-1 8 12-13h-8z',
 }
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[name]}"/></svg>`
 const action = (id, glyph, title) =>
@@ -37,20 +35,17 @@ const action = (id, glyph, title) =>
 
 const cabin = say('Hytta', 'The Cabin')
 const bestLabel = say('Personlig rekord', 'Personal best')
-const jump = say('Hopp', 'Jump')
-const boost = say('Spark', 'Kick')
-const dive = say('Stup', 'Slam')
 const replay = say('Reprise', 'Replay')
 const slow = say('Høydepunkt i sakte film', 'Slow-mo highlight')
 const medals = say('Medaljer', 'Medals')
 const intro = say(
-  'Finn din egen linje i løssnøen. Bruk tre kraftspark til å holde kjeden i gang.',
-  'Pick your line through the powder. Use three kicks to keep your combo alive.',
+  'Sikt mot julebordet. Hold ↑ eller ↓ helt til kanten for å velge vinkel. Så tar fysikken over!',
+  'Aim for the feast. Hold ↑ or ↓ to set your angle until takeoff. Then physics takes over!',
 )
 const controls = `<div class="keys">
   <span><kbd>← →</kbd> ${say('Styr', 'Steer')}</span>
-  <span><kbd>↑ ↓</kbd> ${say('Fart', 'Speed')}</span>
-  <span><kbd>Space</kbd> ${say('Hopp / spark', 'Jump / kick')}</span>
+  <span><kbd>↑ ↓</kbd> ${say('Høyt / lavt', 'High / low')}</span>
+  <span><kbd>R</kbd> ${say('Ny tur', 'Retry')}</span>
 </div>`
 const best = `<div class="best">${icon('cup')}${bestLabel} <span></span></div>`
 const menu = `
@@ -86,7 +81,7 @@ const menu = `
   </section>
   <section id="paused" class="panel">
     <h2>Pause</h2>
-    <p>${say('Sikt mot TV-stua til venstre, ribba på langbordet eller kjøkkenet og juletreet til høyre. Spark i lufta for å stupe, eller fra gulvet for å hoppe opp.', 'Aim left for the TV lounge, straight for the roast or right for the kitchen and Christmas tree. Kick in the air to slam down or on the floor to leap up.')}</p>
+    <p>${say('Styr mot TV-stua til venstre, ribba rett fram eller juletreet til høyre. Hold ↑ for et høyt hopp eller ↓ for et lavt. Du hopper automatisk på kanten. Derfra tar fysikken over.', 'Aim left for the TV lounge, straight for the roast or right for the tree. Hold ↑ for a high jump or ↓ for a low one. Takeoff is automatic. From there, physics takes over.')}</p>
     ${controls}
     <button id="resume" class="primary">${icon('play')}${say('Fortsett', 'Resume')}<kbd>Esc</kbd></button>
     <button id="restart">${icon('reset')}${say('Start på nytt', 'Restart')}<kbd>R</kbd></button>
@@ -94,6 +89,7 @@ const menu = `
   <section id="results" class="panel">
     <div id="total" aria-live="polite"><h2></h2><strong></strong></div>
     ${best}
+    <div id="takeoff"></div>
     <dl>
       <div><dt>${say('Knust', 'Smashed')}</dt><dd id="hits"></dd></div>
       <div><dt>${say('Følgetreff', 'Chain hits')}</dt><dd id="secondary"></dd></div>
@@ -107,7 +103,13 @@ const menu = `
     </div>
   </section>
   <section id="hud" aria-label="${say('Poeng', 'Score')}">
-    <div id="points">
+    <div id="approach">
+      <strong id="speed"></strong><span>km/h</span>
+      <b id="angle"></b>
+      <div id="distance"></div>
+      <div class="meter"><i id="progress"></i></div>
+    </div>
+    <div id="points" hidden>
       <strong id="score"></strong><b id="multiplier"></b>
       <div id="series"></div><div class="meter"><i id="chain"></i></div>
     </div>
@@ -117,9 +119,8 @@ const menu = `
   <div id="paddles">
     <button data-bit="4" aria-label="${say('Venstre', 'Left')}">${icon('arrow')}</button>
     <button data-bit="8" aria-label="${say('Høyre', 'Right')}">${icon('arrow')}</button>
-    <button data-bit="2" aria-label="${say('Brems', 'Brake')}">${icon('arrow')}</button>
-    <button data-bit="1" aria-label="${say('Mer fart', 'Accelerate')}">${icon('arrow')}</button>
-    <button data-bit="16" id="kick"><kbd>Space</kbd><b></b><span>${icon('bolt').repeat(3)}</span></button>
+    <button data-bit="2">${icon('arrow')}${say('Lavt', 'Low')}</button>
+    <button data-bit="1">${icon('arrow')}${say('Høyt', 'High')}</button>
   </div>`
 
 const callouts = {
@@ -168,25 +169,39 @@ function impact(reward, events) {
   reward.lastElementChild.textContent = '+' + number(points)
 }
 
-function hint(run) {
-  if (run.platters < TABLE.length)
+// Suggest a new line from the medals still in play. Once the easy sweep
+// is in the bag, teach the harder direct hits rather than repeating it.
+function hint(run, awards) {
+  const missing = (name) => awards.some(({ key, earned }) => key === name && !earned)
+  if (missing('ribbe'))
     return say(
-      'Knus alle seks ribbefatene for 2 500 ekstra poeng!',
-      'Smash all six ribbe platters for 2,500 extra points!',
+      'Sikt rett fram og hold ↓. Knus alle seks ribbefatene for 2 500 ekstra poeng!',
+      'Aim straight ahead and hold ↓. Smash all six ribbe platters for 2,500 bonus points!',
     )
-  if (!run.kicks)
+  if (missing('swing'))
     return say(
-      'Prøv høyresiden og send tønna inn på kjøkkenet.',
-      'Go right and send the barrel flying into the kitchen.',
+      'Hold ↑ til kanten. Et direktetreff i lysekrona gir både poeng og medalje!',
+      'Hold ↑ to the edge. Hit the chandelier directly for points and a medal!',
     )
-  if (!run.events.some((hit) => OBJECTS[hit.id].kind === 'bell'))
+  const hit = new Set(run.events.map((event) => OBJECTS[event.id].kind))
+  if (hit.has('chandelier') && missing('bell'))
     return say(
-      'Sikt mot bjella. Spark fra gulvet like før du når den!',
-      'Aim for the bell. Kick off the floor just before you reach it!',
+      'Prøv å snike deg forbi lysekrona. Et direktetreff i bjella gir ekstra poeng!',
+      'Try slipping past the chandelier. A direct hit on the bell pays extra!',
+    )
+  if (missing('tree') && !hit.has('juletre'))
+    return say(
+      'Sikt litt til høyre for langbordet. Velt juletreet for en ny medalje!',
+      'Aim just right of the table. Topple the tree to earn another medal!',
+    )
+  if (!hit.has('television'))
+    return say(
+      'Sving mot venstre. Et direktetreff i TV-en gir ekstra poeng!',
+      'Turn left. A direct hit on the TV pays extra!',
     )
   return say(
-    'Sving mot venstre og treff instrumentene i én kjede.',
-    'Head left and hit the instruments in one combo.',
+    'Sving inn på kjøkkenet til høyre. Klarer du å knuse både skapet og komfyren?',
+    'Turn right into the kitchen. Can you smash both the cupboard and the stove?',
   )
 }
 
@@ -204,8 +219,13 @@ export function createUI(actions) {
     series = $('series'),
     chain = $('chain')
   const reward = $('reward'),
-    kick = $('kick'),
-    verb = kick.querySelector('b')
+    points = $('points'),
+    paddles = $('paddles'),
+    approach = $('approach'),
+    speed = $('speed'),
+    angle = $('angle'),
+    distance = $('distance'),
+    progress = $('progress')
   const buttons = [...root.querySelectorAll('[data-bit]')]
   const silent = location.hash === '#fortsett-stille'
   const renderer = new URLSearchParams(location.search).get('renderer')
@@ -213,7 +233,8 @@ export function createUI(actions) {
   let muted = silent || storage.getItem('sound') === 'off'
   let music = storage.getItem('music') !== 'off'
   let phase, replayFrom, slowMotion, previousRun, previousResult
-  let lastScore, lastCombo, lastMultiplier, lastCount, lastChain, lastKicks
+  let lastScore, lastCombo, lastMultiplier, lastCount, lastChain
+  let lastSpeed, lastAngle, lastDistance
   let bestScore = Number(storage.getItem(bestKey)) || 0
 
   function sound() {
@@ -274,32 +295,27 @@ export function createUI(actions) {
       item.append((fresh ? say('Ny! ', 'New! ') : earned ? '✓ ' : '') + title)
       list.append(item)
     }
+    return awards
   }
 
   const held = new Map()
-  let bits = 0,
-    edge = false
+  let bits = 0
   function control(owner, bit) {
-    if (bit === 16 && !(bits & bit)) edge = true
     if (bit) held.set(owner, bit)
     else held.delete(owner)
     bits = 0
     for (const value of held.values()) bits |= value
     for (const button of buttons) button.classList.toggle('held', !!(bits & Number(button.dataset.bit)))
   }
-  function clear() {
-    held.clear()
+  function releasePointers() {
+    // Pointer capture ends when the controls disappear. Keyboard keys
+    // remain physically held across pause and retry until keyup or blur.
+    for (const owner of held.keys()) if (typeof owner === 'number') held.delete(owner)
     control()
-    edge = false
-  }
-  function mask() {
-    const value = (bits & 15) | (edge ? 16 : 0)
-    edge = false
-    return value
   }
   for (const button of buttons) {
     button.onpointerdown = (e) => {
-      if (e.button || phase !== 'run' || button.ariaDisabled === 'true') return
+      if (e.button || phase !== 'run' || paddles.hidden) return
       e.preventDefault()
       button.setPointerCapture(e.pointerId)
       control(e.pointerId, Number(button.dataset.bit))
@@ -317,7 +333,7 @@ export function createUI(actions) {
     const code = e.code
     if (phase === 'run' && keys[code]) {
       e.preventDefault()
-      if (!e.repeat) control(code, keys[code])
+      if (!paddles.hidden && !e.repeat) control(code, keys[code])
       return
     }
     if (e.repeat) return
@@ -340,7 +356,8 @@ export function createUI(actions) {
     if (held.has(e.code)) control(e.code, 0)
   })
   function blur() {
-    clear()
+    held.clear()
+    control()
     if (phase === 'run') actions.pause()
   }
   window.addEventListener('blur', blur)
@@ -356,6 +373,7 @@ export function createUI(actions) {
   }
   record()
   function result(run) {
+    const awards = goals(run)
     const high = run.score > bestScore
     if (high) {
       bestScore = run.score
@@ -364,10 +382,17 @@ export function createUI(actions) {
     $('total').firstElementChild.textContent = high ? say('Ny rekord!', 'New record!') : say('Poeng', 'Score')
     $('total').lastElementChild.textContent = number(run.score)
     $('results').querySelector('.best').hidden = high || !bestScore
+    $('takeoff').textContent =
+      say('Ved hoppkanten', 'At takeoff') +
+      ' · ' +
+      Math.round(run.speed * 3.6) +
+      ' km/h · ' +
+      Math.round(run.angle) +
+      '°'
     $('hits').textContent = run.events.length
     $('secondary').textContent = run.secondary
     $('topCombo').textContent = run.bestCombo
-    $('tip').textContent = hint(run)
+    $('tip').textContent = hint(run, awards)
   }
 
   function update(run, next) {
@@ -375,7 +400,7 @@ export function createUI(actions) {
     if (changed) {
       phase = next
       document.body.dataset.phase = phase
-      clear()
+      releasePointers()
       if (phase === 'paused') $('resume').focus({ preventScroll: true })
       if (phase === 'ready') {
         goals(null)
@@ -384,7 +409,6 @@ export function createUI(actions) {
       if (phase === 'run') document.activeElement?.blur()
       if (phase === 'replay') $('replaying').textContent = slowMotion ? slow : replay
       if (phase === 'result' && previousResult !== run) {
-        goals(run)
         result(run)
         previousResult = run
       }
@@ -392,7 +416,44 @@ export function createUI(actions) {
     if (phase !== 'run' && phase !== 'replay') return
     if (changed || run !== previousRun) {
       previousRun = run
-      lastScore = lastCombo = lastMultiplier = lastCount = lastChain = lastKicks = undefined
+      if (!changed && held.size) releasePointers()
+      lastScore = lastCombo = lastMultiplier = lastCount = lastChain = undefined
+      lastSpeed = lastAngle = lastDistance = undefined
+    }
+    // Hide steering immediately at the lip, but leave the final speed and
+    // angle visible until the first impact switches the HUD over to points.
+    const launched = run.jumpAt >= 0
+    if (paddles.hidden !== launched) {
+      paddles.hidden = launched
+      releasePointers()
+    }
+    const count = run.events.length
+    const scoring = count > 0 || (launched && run.tick - run.jumpAt >= HZ * 0.7)
+    if (approach.hidden !== scoring) {
+      approach.hidden = scoring
+      points.hidden = !scoring
+    }
+    if (!scoring) {
+      if (!reward.hidden) reward.hidden = true
+      const kmh = Math.round(run.speed * 3.6)
+      const degrees = Math.round(run.angle)
+      const metres = launched ? 0 : Math.max(1, Math.ceil(LIP - run.s))
+      if (kmh !== lastSpeed) {
+        lastSpeed = kmh
+        speed.textContent = kmh
+      }
+      if (degrees !== lastAngle) {
+        lastAngle = degrees
+        angle.textContent = degrees + '°'
+      }
+      if (metres !== lastDistance) {
+        lastDistance = metres
+        distance.textContent = launched
+          ? say('Av gårde!', 'Launched!')
+          : metres + say(' m til hoppet', ' m to takeoff')
+        progress.style.transform = 'scaleX(' + (1 - metres / (LIP - START)) + ')'
+      }
+      return
     }
     if (lastScore !== run.score) {
       lastScore = run.score
@@ -404,6 +465,7 @@ export function createUI(actions) {
     }
     if (lastCombo !== run.combo) {
       lastCombo = run.combo
+      points.classList.toggle('hot', lastCombo >= 45)
       series.textContent =
         say('Kjede', 'Combo') +
         ' ' +
@@ -415,30 +477,17 @@ export function createUI(actions) {
       lastChain = level
       chain.style.transform = 'scaleX(' + level / 100 + ')'
     }
-    const count = run.events.length
     if (lastCount !== count) {
       if (count) impact(reward, run.events)
       lastCount = count
     }
     const visible = count > 0 && run.tick - run.events[count - 1].tick < HZ
     if (reward.hidden === visible) reward.hidden = !visible
-    if (phase !== 'run') return
-    const label = run.s < 18 ? jump : run.y > 0.55 ? dive : boost
-    if (verb.textContent !== label) verb.textContent = label
-    const disabled =
-      run.finishAt > 0 || (run.s < 18 ? !!run.jumped : !run.kicks || run.tick - run.kickAt < HZ * 0.3)
-    // Keep receiving pointerup even when the cooldown begins mid-press.
-    if (kick.ariaDisabled !== String(disabled)) kick.ariaDisabled = String(disabled)
-    if (lastKicks !== run.kicks) {
-      lastKicks = run.kicks
-      kick.dataset.left = lastKicks
-      kick.querySelector('span').setAttribute('aria-label', say('Spark igjen ', 'Kicks left ') + lastKicks)
-    }
   }
   update(null, 'loading')
   return {
     update,
-    mask,
+    mask: () => phase === 'run' && !paddles.hidden ? bits : 0,
     get muted() {
       return muted
     },

@@ -28,6 +28,7 @@ const kits = [
   'feast',
   'presents',
   'jul',
+  'setting',
   'food',
   'coffee',
   'pottery',
@@ -48,7 +49,7 @@ const ease = (t) => (t >= 1 ? 1 : t * t * (3 - 2 * t))
 // Keep the artist's PBR values on named glTF materials unless a kit shares
 // a single vertex-paint material across physically different components.
 function finish(kind, part, mat) {
-  if (/runner|cushion|pillow|throw|scarf|mitten|blanket/.test(part)) return [0.91, 0, -1]
+  if (/runner|cushion|pillow|throw|scarf|mitten|blanket|linen/.test(part)) return [0.91, 0, -1]
   if (/chain|clapper|filigree|pendulum|hoop|rod|gooseneck|valve|utensil|^pan\d/.test(part))
     return [0.33, 0.83, 0]
   if (kind === 'television') {
@@ -375,6 +376,7 @@ function fragment(o, { origin, half, chain, liquid }, i) {
     liquid,
     start: start.add(new T.Vector3(o.x, o.y, -o.s)),
     half,
+    size,
     chain,
     rest,
     spin: (11 + 5 * cos(seed)) / (1 + size),
@@ -399,7 +401,8 @@ function submit(batch, first, distance) {
   else batch.closest = min(batch.closest, distance)
 }
 
-export async function props({ scene, camera, reduced, mobile, tier, silhouette }) {
+export async function props(ctx) {
+  const { scene, camera, reduced, mobile, tier, silhouette } = ctx
   const models = new Map()
   const loader = new GLTFLoader()
   const low = mobile || !tier
@@ -518,6 +521,31 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
   const rotation = new T.Quaternion()
   const swingAxis = new T.Vector3()
   const fragmentBounds = new T.Sphere()
+  const ray = new T.Vector3()
+  const probe = new T.Vector3()
+  const stride = new T.Vector3()
+  const box = new T.Box3()
+  const scale = new T.Vector3()
+  // A rotating tabletop can pass over the entire macro lens. Test the
+  // sightline in fragment space so long thin boards can still fly past.
+  // Shrink only the obstructing parts, preserving their ballistic paths.
+  function fragmentScale({ half, size }, since) {
+    rotation.invert()
+    probe.subVectors(camera.position, fragmentBounds.center).applyQuaternion(rotation)
+    // Leave room for the actual contact, extending the test under the toy
+    // as a piece comes to rest. Small crumbs can pass closer than planks.
+    const end = T.MathUtils.lerp(size > 0.18 ? 0.8 : 0.2, 1, ease(since / 0.52))
+    const steps = max(1, Math.ceil((ray.length() * end) / 0.06))
+    stride
+      .copy(ray)
+      .applyQuaternion(rotation)
+      .multiplyScalar(end / steps)
+    box.min.copy(half).negate()
+    box.max.copy(half)
+    let gap = box.distanceToPoint(probe)
+    for (let i = 0; i < steps && gap > 0.025; i++) gap = min(gap, box.distanceToPoint(probe.add(stride)))
+    return ease(max(0, gap - 0.025) / min(0.17, 0.035 + size * 0.4))
+  }
   const energy = reduced ? 0.58 : 1
   for (const { pieces, first, upright } of placed) {
     matrix.makeRotationFromQuaternion(upright)
@@ -548,6 +576,8 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
       b.closest = b.farClosest = Infinity
     }
     shadows.count = 0
+    ray.subVectors(ctx.rider.position, camera.position)
+    const reach = ray.length() + 0.2
 
     for (const { o, batch, first, pieces, upright, bounds, contacts } of placed) {
       const hit = hits[o.id]
@@ -623,15 +653,22 @@ export async function props({ scene, camera, reduced, mobile, tier, silhouette }
           second < 0 ? since * (bounce - 6.5 * since) : max(0, second * (0.36 * bounce - 6.5 * second))
         const y =
           since > 0 ? floor + ry + rise : max(floor + ry, reflect(y0 + t * (vy - 6.5 * t), floor, 7 - ry))
-        matrix.setPosition(x, y, -s).toArray(transforms, at)
         fragmentBounds.center.set(x, y, -s)
-        fragmentBounds.radius = half.length()
+        fragmentBounds.radius = p.size
+        const eyeDistance = fragmentBounds.center.distanceTo(camera.position)
+        const factor = eyeDistance < reach + p.size ? fragmentScale(p, since) : 1
+        if (factor === 0) {
+          matrix.makeTranslation(0, -100, 0).toArray(transforms, at)
+          continue
+        }
+        if (factor < 1) matrix.scale(scale.setScalar(factor))
+        matrix.setPosition(x, y, -s).toArray(transforms, at)
         if (!frustum.intersectsSphere(fragmentBounds)) continue
-        distance = min(distance, fragmentBounds.center.distanceTo(camera.position))
+        distance = min(distance, eyeDistance)
         const gap = y - ry - floor
         if (gap < 1.2) {
           const spread = gap * 0.72 + 0.046
-          strength.setX(shadows.count, (0.54 * (1 - gap / 1.2)) / (1 + gap * 5))
+          strength.setX(shadows.count, (factor * 0.54 * (1 - gap / 1.2)) / (1 + gap * 5))
           matrix.makeScale(rx * 3.2 + spread, 1, rz * 3.2 + spread).setPosition(x, floor + 0.018, -s)
           shadows.setMatrixAt(shadows.count++, matrix)
         }

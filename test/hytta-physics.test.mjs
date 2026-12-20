@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { freshRun, ground, HZ, step } from '../src/krasj/hytta/physics.js'
+import { freshRun, ground, HZ, START, LIP, step } from '../src/krasj/hytta/physics.js'
+import { direct, direction, motionFrames } from '../src/krasj/hytta/direction.js'
 import { OBJECTS, TABLE, SILL, LINTEL } from '../src/krasj/hytta/layout.js'
+import { SKI_LENGTH, BODY_HEIGHT, SKI_TIP } from '../src/krasj/hytta/scale.js'
 
 function play(input, watch) {
   const r = freshRun()
@@ -10,7 +12,8 @@ function play(input, watch) {
     watch?.(r)
   }
   assert.ok(r.done && r.finishAt && !r.tumbling && !r.air)
-  assert.ok(r.tick >= 8 * HZ && r.tick <= 16 * HZ)
+  assert.ok(r.tick >= 6 * HZ && r.tick <= 14 * HZ)
+  assert.equal(Math.hypot(r.v, r.vx, r.vy), 0)
   assert.equal(r.projectiles.length, 0)
   assert.equal(r.falling.length, 0)
   assert.equal(
@@ -26,20 +29,15 @@ function play(input, watch) {
   return r
 }
 
-// Update steering every 83 ms, using the current sideways drift. At the
-// first table choose an aisle, then cut back toward the hearth.
-function line(start, aisle, exit, taps, speed = 0) {
-  let steer = 0,
-    next = 0
+// Aim for a point across the hill. Initiate a final carve or raise
+// the nose a given number of ticks before reaching the lip.
+function line(x = 0, turn = 0, duration = 0, lift = 0) {
   return (r) => {
-    if (r.tick % 10 === 0) {
-      const target = r.s < 23 ? start : r.s < 36 ? aisle : exit
-      const error = target - r.x - r.vx * 0.14
-      steer = Math.abs(error) < 0.4 ? 0 : error < 0 ? 4 : 8
-    }
-    const tap = r.s >= taps[next]
-    if (tap) next++
-    return steer | speed | (tap ? 16 : 0)
+    if (r.jumpAt >= 0) return 0
+    const remaining = ((LIP - r.s) / r.v) * HZ
+    const dx = x - r.x - r.vx * 0.09
+    const steer = remaining <= duration ? turn : Math.abs(dx) < 0.14 ? 0 : dx < 0 ? 4 : 8
+    return steer | (lift <= 2 ? lift : remaining <= lift ? 1 : 0)
   }
 }
 
@@ -84,6 +82,20 @@ test('One continuous Christmas table seats 24 with six separate roast platters',
     assert.equal(count('julplate'), 4)
     assert.equal(count('julglass'), 4)
     assert.equal(count('saus'), 1)
+    for (const kind of ['fork', 'knife', 'napkin', 'satsuma']) assert.equal(count(kind), 4)
+  }
+})
+
+test('A ski fits on a dinner plate and clears the open window by centimetres', () => {
+  const size = (kind) => OBJECTS.find((o) => o.kind === kind)
+  assert.equal(size('julplate').w, 0.28)
+  assert.ok(size('fork').d < SKI_LENGTH && size('knife').d > SKI_LENGTH)
+  for (const side of [-1, 1]) {
+    const through = play(line(side * 1.52))
+    const clip = play(line(side * 1.74))
+    const pane = (r) => r.events.find((e) => OBJECTS[e.id].kind === 'window')
+    assert.equal(pane(through), undefined)
+    assert.ok(pane(clip))
   }
 })
 
@@ -93,26 +105,20 @@ test('A centre run catches the first ribbe with the ski, then fractures the tabl
   const bays = hits('banquet')
   assert.equal(r.events[0].source, -1)
   assert.equal(OBJECTS[r.events[0].id].kind, 'ribbe')
-  assert.deepEqual(
-    bays.map((e) => e.id),
-    TABLE.map((bay) => bay.id),
-  )
-  assert.ok(bays.at(-1).tick - bays[0].tick > HZ * 2)
+  assert.ok(bays.length >= 5)
+  assert.ok(bays.at(-1).tick - bays[0].tick > HZ / 2)
   assert.equal(r.platters, 6)
-  assert.equal(hits('julplate').length, 24)
-  assert.equal(hits('julglass').length, 24)
-  assert.ok(r.secondary >= 60)
+  assert.ok(hits('julplate').length >= 20)
+  assert.ok(hits('julglass').length >= 20)
+  assert.ok(r.secondary >= 80)
   assert.deepEqual(
     r.events.filter((e) => e.sweep),
     [hits('ribbe').at(-1)],
   )
   assert.ok(hits('ribbe').at(-1).points > 2500)
-  const edge = play(line(4.92, 4.92, 4.92, []))
+  const edge = play(line(0, 8, 32))
   assert.ok(edge.platters < 6 && !edge.events.some((e) => e.sweep))
-  assert.ok(edge.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === 'gaver'))
-  assert.ok(edge.events.some((e) => e.source >= 0 && OBJECTS[e.id].kind === 'juletre'))
-  const crossing = play(line(-9.45, 9.45, 0, [29, 44]))
-  assert.ok(crossing.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === 'juletre'))
+  assert.ok(edge.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === 'juletre'))
 })
 
 test('The television faces the sofas, and a left line can hit the screen directly', () => {
@@ -126,28 +132,34 @@ test('The television faces the sofas, and a left line can hit the screen directl
   assert.ok(tv.x < 0)
   for (const kind of ['cookstove', 'sink', 'juletre', 'gaver', 'pakke'])
     assert.ok(OBJECTS.find((o) => o.kind === kind).x > 0)
-  const r = play(line(-9.45, -4, 0, [20, 26, 40]))
+  const r = play(line(0, 4, 8))
   assert.ok(r.events.some((e) => e.id === tv.id && e.source < 0))
 })
 
-test('Both sides and all speeds clear the window, with more height from a timed jump', () => {
-  assert.equal(ground(0), 6)
-  assert.equal(ground(14), 0.6)
+test('Gravity accelerates the skier into automatic takeoff and every angle clears the sill', () => {
+  assert.ok(ground(START) - ground(LIP) > 32)
+  assert.equal(ground(LIP), 0.6)
   assert.equal(ground(18), 0)
-  for (const speed of [0, 1, 2]) {
-    for (const direction of [0, 4, 8]) {
-      function height(jump) {
-        const r = freshRun()
-        while (r.s < 18) {
-          step(r, speed | direction | (r.s >= jump ? 16 : 0))
-          assert.ok(Math.abs(r.x) < 4.5 && r.y >= ground(r.s, r.x))
+  for (const steer of [0, 4, 8]) {
+    const heights = []
+    for (const lift of [2, 0, 1]) {
+      const r = freshRun()
+      const speeds = []
+      while (r.s < 18) {
+        step(r, steer | lift)
+        if (r.tick % HZ === 0) speeds.push(r.speed)
+        assert.ok(Math.abs(r.x) < 4.5 && r.y >= ground(r.s, r.x))
+        assert.equal(r.jumpAt >= 0, r.s >= LIP)
+        if (r.jumpAt === r.tick) {
+          assert.ok(r.speed * 3.6 > 85 && r.speed * 3.6 < 100)
+          assert.ok(Math.abs(Math.hypot(r.v, r.vx, r.vy) - r.speed) < 0.15)
         }
-        assert.ok(r.air && r.y > SILL && r.y + 1.65 < LINTEL)
-        assert.equal(r.kicks, 3)
-        return r.y
       }
-      assert.ok(height(12.5) > height(Infinity) + 1)
+      assert.ok(speeds[0] < speeds[1] && speeds[1] < speeds[2])
+      assert.ok(r.air && r.y > SILL && r.y + BODY_HEIGHT < LINTEL)
+      heights.push(r.y)
     }
+    assert.ok(heights[0] < heights[1] && heights[2] > heights[0] + 1)
   }
 })
 
@@ -169,7 +181,9 @@ test('Only a side entry breaks glass, with a flat bonus and no change to motion 
         if (hit?.tick === r.tick && OBJECTS[hit.id].kind === 'window') {
           assert.ok(r.s >= 17.4 && r.s <= 19.2 && Math.abs(r.x) > 1.36)
           assert.equal(hit.source, -1)
-          assert.equal(hit.x, r.x)
+          assert.equal(hit.x, hit.contactX)
+          assert.ok(Math.abs(hit.x - r.x) <= SKI_TIP + Math.abs(r.vx) / HZ)
+          assert.ok(Math.abs(hit.x) >= 1.57)
           assert.ok(r.shock > 0)
           assert.equal(r.debris[hit.id], undefined)
         }
@@ -193,7 +207,7 @@ test('The snowman rebounds off the outside wall while the skier clears the openi
       const fragment = r.debris[snowman.id]
       if (!fragment) return
       assert.ok(fragment.s <= 18 - fragment.radius && fragment.s > 0)
-      assert.ok(Math.abs(fragment.s - previous) <= 16 / HZ)
+      assert.ok(Math.abs(fragment.s - previous) <= 22 / HZ)
       if (fragment.v < 0 && previous < fragment.s) bounced = true
       previous = fragment.s
     },
@@ -201,93 +215,112 @@ test('The snowman rebounds off the outside wall while the skier clears the openi
   assert.ok(bounced)
 })
 
-test('The dartboard accepts a direct wall hit and the trophy can be knocked down by flying skis', () => {
-  for (const speed of [0, 1, 2]) {
-    const r = play(line(-9.45, -9.45, -9.45, [], speed))
-    assert.ok(r.events.some((e) => e.source === -1 && OBJECTS[e.id].kind === 'dartboard'))
-  }
-  const bank = play(line(-9.45, -9.45, -9.45, []))
-  const trophy = bank.events.find((e) => OBJECTS[e.id].kind === 'trophy')
-  assert.ok(trophy && !trophy.fall && trophy.source >= 0)
-  assert.equal(OBJECTS[trophy.source].kind, 'skis')
+test('Pitch and entry direction select different targets and reward a cross-room chain', () => {
+  const idle = play(line())
+  const high = play(() => 1)
+  const bell = play(line(-2.65, 8, 1.5, 1))
+  const kitchen = play(line(0, 8, 32))
+  const cross = play(line(3, 4, 22, 2))
+  const hit = (r, kind) => r.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === kind)
+  assert.equal(high.angle, 22)
+  assert.ok(hit(high, 'chandelier') && !hit(idle, 'chandelier'))
+  assert.ok(hit(bell, 'bell') && !hit(high, 'bell'))
+  assert.ok(hit(kitchen, 'island'))
+  assert.ok(hit(cross, 'ribbe') && hit(cross, 'television'))
+  assert.ok(cross.score > idle.score)
+  const bank = play(line(0, 8, 8))
+  assert.ok(bank.events.some((e) => OBJECTS[e.id].kind === 'trophy' && !e.fall && e.source >= 0))
 })
 
-test('Crossing routes reward steering, and two timed jumps reach the chandelier and bell', () => {
-  const idle = play(() => 0)
-  const centre = play(line(0, 0, 0, [29, 45]))
-  for (const kind of ['chandelier', 'bell']) {
-    const hit = centre.events.find((e) => OBJECTS[e.id].kind === kind)
-    assert.ok(hit && hit.charged && hit.source === -1)
-    assert.ok(!idle.events.some((e) => e.id === hit.id))
-  }
-  assert.ok(centre.score > idle.score)
-  assert.ok(centre.spin > Math.PI * 4)
-  for (const [start, input] of [
-    ['kitchen', line(9.45, -9.45, 0, [])],
-    ['games', line(-9.45, 9.45, 0, [18.1, 29, 45])],
-  ]) {
-    const r = play(input)
-    const zones = r.events
-      .filter((e) => e.source < 0 && OBJECTS[e.id].kind !== 'window')
-      .map((e) => OBJECTS[e.id].zone)
-    assert.equal(zones[0], start)
-    assert.deepEqual(new Set(zones), new Set(['kitchen', 'feast', 'games', 'finale']))
-    assert.ok(r.score > idle.score && r.bestCombo >= 25)
-  }
-  assert.ok(play(line(0.5, -5, 0, [20, 26, 40], 1)).bestCombo >= 45)
-})
-
-test('The raised hearth stops the centre line before the two side walls', () => {
-  for (const x of [-6, 0, 6]) {
-    let finish
-    play(line(x, x, x, []), (r) => {
-      if (r.tick === r.finishAt) finish = r.s
-    })
-    assert.equal(finish, x === 0 ? 48.1 : 49.3)
-  }
-})
-
-test('Grazing opposite edges throws the table in opposite directions and the wall kicks the rider back', () => {
+test('Glancing impacts deflect the wood and a hard carom reverses the skier before settling', () => {
   for (const side of [-1, 1]) {
-    const x = side * 1.17
-    const { events } = play(line(x, x, x, []))
-    assert.equal(OBJECTS[events[0].id].kind, 'banquet')
-    assert.ok(events[0].vx * side < -2)
-    let banked = false
-    play(
-      () => (side < 0 ? 4 : 8),
-      (r) => {
-        if (r.tick === r.wallAt && !r.finishAt) {
-          assert.ok(r.air && r.vx * side < 0 && r.x * side > 9)
-          banked = true
-        }
-      },
-    )
-    assert.ok(banked)
+    const e = play(line(side * 1.17)).events.find((e) => OBJECTS[e.id].kind === 'banquet')
+    assert.ok(e.vx * side < -2)
+  }
+  for (const [input, limit] of [
+    [() => 1, 48.23],
+    [line(0, 4, 12, 2), 49.63],
+    [line(0, 4, 39), 9.63],
+  ]) {
+    let wall = 0
+    const r = play(input, (state) => {
+      if (wall || state.tick !== state.wallAt) return
+      if (limit === 9.63) {
+        assert.equal(state.x, -limit)
+        assert.ok(state.vx > 0)
+      } else {
+        assert.equal(state.s, limit)
+        assert.ok(state.v < 0)
+      }
+      wall = state.tick
+    })
+    assert.ok(wall && r.finishAt > wall && r.slideAt > 0)
+  }
+  assert.equal(play(line(0, 4, 8)).wallAt, -HZ)
+})
+
+test('No inputs can change the flight, crash, score or resting pose after takeoff', () => {
+  for (const approach of [line(), line(0, 4, 12, 2), line(0, 8, 32, 1)]) {
+    const clean = play(approach)
+    const mash = play((r) => (r.jumpAt < 0 ? approach(r) : r.tick % 32))
+    assert.deepEqual(mash, clean)
   }
 })
 
-test('A held slam costs one kick, aftertouch redirects the skier, and a fourth kick is ignored', () => {
+test('The camera cuts on simulation ticks and restores real time without touching the score', () => {
+  const shot = direction()
+  const reduced = direction()
+  const film = direction()
+  const steadyHighlight = direction()
+  const cuts = new Set()
+  const beats = []
+  let slow = false
+  const r = play(line(), (state) => {
+    direct(shot, state)
+    direct(film, state, false, 580)
+    direct(reduced, state, true)
+    direct(steadyHighlight, state, true, 580)
+    assert.equal(steadyHighlight.kind, 'chase')
+    if (state.tick === 580) assert.ok(steadyHighlight.rate < 0.3)
+    assert.equal(reduced.rate, 1)
+    assert.equal(reduced.kind, 'chase')
+    if (state.jumpAt < 0) assert.equal(shot.rate, 1)
+    if (state.tick === 580) assert.ok(film.rate < 0.3)
+    cuts.add(shot.kind)
+    if (!slow && shot.rate < 0.35) {
+      beats.push(state.tick)
+      slow = true
+    } else if (shot.rate === 1) slow = false
+  })
+  assert.deepEqual([...cuts], ['chase', 'impact', 'wide', 'finish'])
+  assert.ok(beats.length >= 2)
+  assert.equal(shot.rate, 1)
+  assert.deepEqual(r, play(line()))
+})
+
+test('Slow motion tracks sub-tick travel without breaking the first platter early', () => {
+  const motion = motionFrames()
   const r = freshRun()
-  while (r.s < 18) step(r, 0)
-  step(r, 16 | 4)
-  assert.ok(r.slam && r.vy < 0 && r.vx < 0)
-  for (let i = 0; i < HZ; i++) step(r, 16)
-  assert.equal(r.kicks, 2)
-  assert.ok(r.events.some((e) => e.charged))
-  for (let i = 0; i < 2; i++) {
-    for (let t = 0; t < HZ / 2; t++) step(r, 0)
-    const { score, expires } = r
-    step(r, 16 | 8)
-    assert.ok(r.vx > 0)
-    assert.ok(r.expires > expires)
-    assert.equal(r.score, score)
+  const shot = direction()
+  let previousS
+  while (!r.events.length) {
+    previousS = r.s
+    motion.before(r, shot)
+    step(r, 0)
+    direct(shot, r)
   }
-  assert.equal(r.kicks, 0)
-  const at = r.kickAt
-  for (let t = 0; t < HZ; t++) step(r, 0)
-  step(r, 16)
-  assert.equal(r.kickAt, at)
+  const hit = r.events[0]
+  assert.ok(shot.rate < 0.15)
+  for (const fraction of [0, 0.25, 0.5, 0.75]) {
+    const sampled = motion.sample(r, fraction)
+    assert.equal(sampled.tick, r.tick - 1 + fraction)
+    assert.equal(sampled.s, previousS + (r.s - previousS) * fraction)
+    assert.equal(sampled.broken[hit.id], 0)
+    assert.equal(r.broken[hit.id], 1)
+  }
+  motion.before(r, shot)
+  step(r, 0)
+  assert.equal(motion.sample(r, 0).broken[hit.id], 1)
 })
 
 test('Dishes fall from their own table and each projectile must physically reach its target', () => {
@@ -295,13 +328,10 @@ test('Dishes fall from their own table and each projectile must physically reach
     falling = false,
     deep = false
   const seen = new Set()
-  // Also bank off both walls. A line just inside the left wall can
-  // miss the dartboard after clipping the skis.
-  const lanes = Array.from({ length: 19 }, (_, i) => i - 9)
-  for (const x of [-9.45, ...lanes, 9.45]) {
-    for (const speed of [0, 1, 2]) {
-      for (const taps of [[], [18.1, 29, 45], [29, 45]]) {
-        const r = play(line(x, x, x, taps, speed))
+  for (const turn of [0, 4, 8]) {
+    for (const duration of turn ? [2, 5, 8, 12, 15, 22, 26, 32, 39, 48, 60] : [0]) {
+      for (const lift of [0, 1, 2, 5, 10, 15, 20, 25, 40]) {
+        const r = play(line(0, turn, duration, lift))
         const hits = new Map()
         for (const e of r.events) {
           const o = OBJECTS[e.id]
@@ -350,10 +380,10 @@ test('Mixed controls remain bounded and replay the same caroms, score and final 
       },
       (state) => {
         assert.ok(Math.abs(state.x) < 10 && state.s < 50)
-        assert.ok(state.y >= ground(state.s, state.x) && state.y + 1.65 < 10)
+        assert.ok(state.y >= ground(state.s, state.x) && (state.s < 18 || state.y + BODY_HEIGHT < 7))
         assert.ok(state.chain >= 0 && state.chain <= 1)
         assert.ok(state.multiplier >= 1 && state.multiplier <= 4)
-        assert.ok(state.kicks >= 0 && state.kicks <= 3)
+        assert.ok(state.angle >= 7 && state.angle <= 22)
       },
     )
     const replay = play(({ tick }) => inputs[tick])
@@ -366,7 +396,7 @@ test('Ungroomed approach has different left and right profiles and a continuous 
   assert.ok(Math.abs(ground(6, 3.4) - ground(6, -3.4)) > 0.04)
   for (let x = -4.32; x < 4.33; x += 0.12) {
     assert.ok(Math.abs(ground(13.999, x) - ground(14, x)) < 0.001)
-    for (let s = 0; s <= 14; s += 0.05) {
+    for (let s = START; s <= LIP; s += 0.05) {
       assert.ok(Math.abs(ground(s, x) - ground(s - 0.05, x)) < 0.09)
     }
   }
@@ -381,17 +411,15 @@ test('All ten medals can be earned and the highest scoring film survives weaker 
   storage.setItem('hytta.best', '999999')
   storage.setItem('hytta.film.1', '[1,2,3]')
   const earned = new Set()
+  storage.setItem('hytta.jul.best', '999999')
   for (const input of [
-    line(0, 0, 0, [29, 44]),
-    line(0, 0, 0, [29, 44], 1),
-    line(-4, 0, 0, [29, 44], 1),
-    line(-5.5, 1, 0, [20, 26, 40], 2),
-    line(2, 0, 0, [13, 20, 28, 44]),
-    line(4.92, 4.92, 4.92, []),
-    line(-9.45, -9.45, -9.45, []),
-    line(9.45, 9.45, 9.45, []),
-    line(-9.45, -9.45, -9.45, [22, 33, 44]),
-    line(0, 0, 0, [29, 44]),
+    line(),
+    () => 1,
+    line(-2.65, 8, 1.5, 1),
+    line(0, 4, 2, 2),
+    line(0, 8, 8),
+    line(3, 4, 22, 2),
+    line(),
   ]) {
     const tape = []
     const r = play((state) => {
@@ -412,9 +440,18 @@ test('All ten medals can be earned and the highest scoring film survives weaker 
   }
   assert.equal(storage.getItem('hytta.best'), '999999')
   assert.equal(storage.getItem('hytta.film.1'), '[1,2,3]')
+  assert.equal(storage.getItem('hytta.jul.best'), '999999')
   assert.equal(earned.size, 10)
   assert.ok(goals(null).every((medal) => medal.earned && !medal.fresh))
-  for (const corrupt of ['bad', '[0,32]', '[]', JSON.stringify(winner.slice(1))]) {
+  const aftertouch = winner.slice()
+  aftertouch[aftertouch.length - 1] = 1
+  for (const corrupt of [
+    'bad',
+    '[0,16]',
+    '[]',
+    JSON.stringify(winner.slice(1)),
+    JSON.stringify(aftertouch),
+  ]) {
     storage.setItem(filmKey, corrupt)
     assert.equal(bestFilm(), null)
   }

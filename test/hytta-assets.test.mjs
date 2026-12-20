@@ -36,3 +36,13 @@ test('The fireplace and window fixtures retain baked colours and texture coordin
     for (const name of names) assert.ok(pieces.get(name)?.uv != null, name)
   }
 })
+
+test('The miniature place settings and Advent decorations keep their individual meshes', () => {
+  const setting = kit('setting')
+  assert.equal(setting.get('fork__steel').surface, 'Gaffel')
+  assert.equal(setting.get('knife__steel').surface, 'Bordkniv')
+  assert.equal(setting.get('napkin__linen').surface, 'Julelin')
+  assert.equal(setting.get('satsuma__peel').surface, 'Klementin')
+  const advent = kit('advent')
+  for (const part of ['arch', 'flames', 'paper', 'poinsettia']) assert.ok(advent.has(part))
+})

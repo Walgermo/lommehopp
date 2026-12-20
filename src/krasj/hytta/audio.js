@@ -210,13 +210,16 @@ function sounds(ctx, ski) {
   tone(0.045, 1230, 0.16, 0.06, -1.84)
   layer(0.24, ski.latch, 0.54)
 
-  start('jump', 0.38)
-  layer(0, ski.latch, 0.74)
-  noise(0, 1.2, 0.073, 0.28, 0.021)
-  start('kick', 0.43)
-  layer(0.039, bank.thump, 0.81)
-  tone(0, 141, 0.35, 0.053, 4)
-  noise(0, 1.21, 0.084, 0.39, 0.042)
+  // The ski flexes off the lip, then the snow hiss drops away in flight.
+  start('jump', 0.34)
+  layer(0, ski.latch, 0.38, 0.86)
+  layer(0, ski.rubber, 0.7, 1.28)
+  noise(0.007, 1.35, 0.055, 0.41, 0.012)
+  // A short low punch underneath the brittle material-specific sounds.
+  start('crunch', 0.48)
+  layer(0, bank.thump, 0.67)
+  tone(0.008, 126, 0.42, 0.085, -1.52)
+  noise(0.017, 1.37, 0.073, 0.093, 0.028)
   start('window', 1.41)
   noise(0, 1.29, 0.31, 0.094, 0.19)
   noise(0.16, 0.47, 0.22, 0.37, 0.16)
@@ -279,6 +282,7 @@ export function createAudio(programme) {
     landed = -1,
     rewardAt = -HZ,
     chainAt = -HZ,
+    crunchAt = -HZ,
     duckUntil = 0
   const cues = new Set()
   const pool = []
@@ -340,7 +344,7 @@ export function createAudio(programme) {
       const gain = ctx.createGain()
       const pan = spatial(ctx, bus)
       gain.connect(pan)
-      pool.push({ gain, pan, end: 0, weight: 0 })
+      pool.push({ gain, pan, src: null })
     }
   }
 
@@ -365,28 +369,37 @@ export function createAudio(programme) {
     src.onended = () => cues.delete(src)
   }
 
-  function emit(e, sound, rate, gain, weight, t) {
+  function emit(e, sound, rate, gain, weight, t, pitch) {
     // Keep direct impacts and the bell over background clatter. After
     // the attack decays a slot can be reused for the next object.
     let slot,
+      overlap = 0,
       weakest = weight
     for (const p of pool) {
-      const strength = p.end <= t ? 0 : p.weight / (1 + 64 * (t - p.at) ** 2)
+      const strength = p.src ? p.weight / (1 + 64 * (t - p.at) ** 2) : 0
+      if (p.src && t - p.at < 0.16) overlap++
       if (strength < weakest) {
         slot = p
         weakest = strength
-        if (!strength) break
       }
     }
     if (!slot) return
     slot.src?.stop()
-    slot.gain.gain.value = gain
+    // Leave the first crack exposed. Lower subsequent voices before the
+    // compressor so a whole table breaking up still has distinct attacks.
+    slot.gain.gain.value = gain / Math.sqrt(1 + 0.55 * overlap)
     place(slot.pan, e.x, e.y, -e.s, t)
     slot.at = t
-    slot.end = t + sound.duration / rate
+    slot.rate = rate
     slot.weight = weight
     slot.id = e.id
-    slot.src = play(sound, slot.gain, rate)
+    const src = play(sound, slot.gain, rate * pitch)
+    slot.src = src
+    // Slow motion can start or end mid-fracture. The playback clock
+    // determines when the voice is free, even after a rate change.
+    src.onended = () => {
+      if (slot.src === src) slot.src = null
+    }
   }
 
   function hit(e, pitch, t) {
@@ -397,7 +410,7 @@ export function createAudio(programme) {
     const weight = bell ? 8 : e.charged ? 3 : e.source < 0 ? 2 : featured ? 1.35 : e.fall ? 0.48 : 1
     const sound = bank[kind] || bank[material] || bank.wood
     const size = unit((max(w, h, d) - 0.4) / 2)
-    const rate = bell ? 1 : pitch * (1.12 - size * 0.31 + 0.135 * sin(e.id * 73))
+    const rate = bell ? 1 : 1.12 - size * 0.31 + 0.135 * sin(e.id * 73)
     const force = 0.56 + 0.33 * unit(hypot(e.v, e.vx, e.vy) / 15)
     emit(
       e,
@@ -406,12 +419,14 @@ export function createAudio(programme) {
       force * (e.source < 0 || bell ? 1 : featured ? 0.78 : e.fall ? 0.43 : 0.64),
       weight,
       t,
+      pitch,
     )
   }
 
-  function followDebris(r, t) {
+  function followDebris(r, t, pitch) {
     for (const p of pool) {
-      if (t >= p.end) continue
+      if (!p.src) continue
+      p.src.playbackRate.setTargetAtTime(p.rate * pitch, t, 0.025)
       const piece = r.debris[p.id]
       if (piece) place(p.pan, piece.x, piece.y, -piece.s, t)
     }
@@ -419,7 +434,7 @@ export function createAudio(programme) {
 
   function hush() {
     landed = -1
-    rewardAt = chainAt = -HZ
+    rewardAt = chainAt = crunchAt = -HZ
     duckUntil = 0
     if (!ctx) return
     for (const bed of ski.beds) bed(0)
@@ -428,7 +443,6 @@ export function createAudio(programme) {
     for (const p of pool) {
       p.src?.stop()
       p.src = null
-      p.end = 0
     }
     hearth.gain.setTargetAtTime(0, ctx.currentTime, 0.01)
   }
@@ -465,29 +479,39 @@ export function createAudio(programme) {
   }
 
   function impacts(r, pitch, t) {
-    if (r.jumpAt > tick) cue(bank.jump, 0.86, pitch)
-    if (r.kickAt > tick) cue(bank.kick, 0.91, pitch * (r.slam ? 0.78 : 1.18))
-    if (r.landAt > tick) {
+    if (r.jumpAt > tick) {
+      cue(bank.jump, 0.72, pitch)
+      duckUntil = t + 0.19
+    }
+    if (r.landAt > tick && t - landed > 0.11) {
       landed = t
       cue(r.s >= 18 ? ski.wood : ski.rubber, 0.46 + 0.42 * r.shock, pitch * 0.86)
     }
-    if (r.wallAt > tick) cue(bank.thump, 0.89, pitch * 0.72)
+    if (r.hearthAt > tick) cue(bank.fire, 0.82, pitch)
     // The nearest jamb whistles past the ear and recedes behind us.
     if (s < 18 && r.s >= 18)
-      emit({ x: r.x < 0 ? -4.9 : 4.9, y: 2.5, s: 18 }, bank.window, pitch, 0.66, 0.4, t)
+      emit({ x: r.x < 0 ? -4.9 : 4.9, y: 2.5, s: 18 }, bank.window, 1, 0.66, 0.4, t, pitch)
     let combo = 0,
+      hard = r.wallAt > tick,
       chain = false
     for (let i = r.events.length - 1; i >= 0; i--) {
       const e = r.events[i]
       if (e.tick <= tick) break
       if (e.tick > r.tick) continue
       hit(e, pitch, t)
-      if (e.source < 0) duckUntil = t + 0.14
-      if (e.charged || e.depth >= 2) chain = true
+      if (e.source < 0) duckUntil = max(duckUntil, t + 0.14)
+      if (e.charged) hard = true
+      if (e.depth >= 2) chain = true
       if (e.combo > 1 && e.combo % 4 === 1) combo = max(combo, e.combo)
     }
-    if (chain && r.tick - chainAt > HZ * 0.37) {
-      cue(bank.fire, 0.58, pitch)
+    // A pile-up can trigger dozens of events on one tick. Give only the
+    // leading impact the bass accent, leaving the rest to the spatial pool.
+    if (hard && r.tick - crunchAt > HZ * 0.24) {
+      cue(bank.crunch, 0.64, pitch)
+      duckUntil = t + 0.24
+      crunchAt = r.tick
+    } else if (chain && r.tick - chainAt > HZ * 0.37 && r.tick - crunchAt > HZ * 0.12) {
+      cue(bank.thump, 0.52, pitch * 1.2)
       chainAt = r.tick
     }
     if (phase === 'run' && combo && r.tick - rewardAt > HZ * 0.22) {
@@ -496,7 +520,7 @@ export function createAudio(programme) {
     }
   }
 
-  function update(r, next, camera, dt = 0) {
+  function update(r, next, camera, dt = 0, rate = 1) {
     if (disposed) return
     const changed = next !== phase
     const ending = next === 'result' && phase === 'run'
@@ -512,17 +536,21 @@ export function createAudio(programme) {
       if (camera) listen(ctx.listener, camera, t)
       const replay = phase === 'replay'
       const moving = phase === 'run' || replay
-      const pitch = replay ? 0.84 : 1
+      // Compress the pitch range so the low end stays audible at quarter
+      // speed. The music keeps its beat but recedes under slowed impacts.
+      const pitch = moving ? Math.sqrt(max(0.32, rate)) : 1
       if (moving || ending) {
-        followDebris(r, t)
+        followDebris(r, t, pitch)
         if (!seek && r.tick > tick) impacts(r, pitch, t)
       }
       if (moving && !r.done) {
         const inside = unit((r.s - 16) / 4)
+        const speed = hypot(r.v, r.vx, r.vy)
+        const rush = unit((speed - 7) / 18)
         const lean = Math.tanh(r.vx / 7)
         ski.motion(
           landed,
-          1.55 * hypot(r.v, r.vx, r.vy),
+          speed,
           1 - 0.46 * inside,
           0,
           0.74 * inside,
@@ -534,7 +562,12 @@ export function createAudio(programme) {
           0.73,
           inside,
         )
-        wind((1 - inside) * 0.16, 340 + 80 * sin(r.s * 0.3), pitch, -0.4)
+        wind(
+          (1 - inside) * (0.026 + 0.2 * rush ** 2),
+          (230 + rush * 440 + 55 * sin(r.s * 0.3)) * pitch,
+          (0.64 + rush * 0.61) * pitch,
+          -0.37 * lean,
+        )
         hearth.gain.setTargetAtTime(inside * 0.67, t, 0.08)
       } else if (ending || (r.done && moving)) {
         for (const bed of ski.beds) bed(0)
@@ -542,7 +575,7 @@ export function createAudio(programme) {
         if (ending) [0.5, 0.75, 1, 1.26, 1.5, 2].forEach((note, i) => cue(bank.reward, 0.34, note, 0.072 * i))
       }
       const duck = t < duckUntil
-      score.gain.setTargetAtTime(musicOn ? level * (duck ? 0.58 : 1) : 0, t, duck ? 0.013 : 0.11)
+      score.gain.setTargetAtTime(musicOn ? level * pitch * (duck ? 0.58 : 1) : 0, t, duck ? 0.013 : 0.11)
       if (musicOn && level) soundtrack(r, t, phase, dt)
     }
     tick = r.tick

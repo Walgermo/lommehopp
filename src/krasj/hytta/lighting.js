@@ -19,8 +19,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { rng } from '../../alpine.js'
 import { applySolarPenumbra } from '../../gpu/architectural-light.js'
 import { billboardGeometry, particleCenter, softDisc } from '../../gpu/billboards.js'
-import { OBJECTS } from './layout.js'
-import { ground, HZ } from './physics.js'
+import { OBJECTS, TABLE } from './layout.js'
+import { ground, HZ, LIP, START } from './physics.js'
+import { BODY_HEIGHT, SKI_HALF_WIDTH, SKI_LENGTH, SKI_TAIL, SKI_TIP } from './scale.js'
 
 const bulbHeight = 5.35
 
@@ -211,7 +212,7 @@ function hearthBurst({ scene, reduced, mobile }) {
   return (r) => {
     // Compile the instanced ash in the real camera's first render pass.
     // Submit one offscreen flake, skipping the reflection probe at s=32.
-    if (!prepared && r.s === 0) {
+    if (!prepared && r.s === START) {
       prepared = true
       batch.visible = true
       batch.count = 1
@@ -219,9 +220,9 @@ function hearthBurst({ scene, reduced, mobile }) {
       batch.instanceMatrix.needsUpdate = true
       return 0
     }
-    const age = (r.tick - r.finishAt) / HZ
+    const age = (r.tick - r.hearthAt) / HZ
     const proximity = 1 - T.MathUtils.smoothstep(Math.abs(r.x), 1.3, 2.5)
-    batch.visible = !!r.finishAt && age < 1.52 && proximity > 0
+    batch.visible = !!r.hearthAt && age < 1.52 && proximity > 0
     if (!batch.visible) return 0
     batch.count = flakes.length
     for (let i = 0; i < flakes.length; i++) {
@@ -247,14 +248,16 @@ function keyLight({ scene, mobile, tier }) {
   const sun = new T.DirectionalLight()
   sun.castShadow = true
   const size = mobile || !tier ? 1024 : 2048
-  const span = 18
+  // At macro distance the 33 mm deck needs several shadow texels.
+  // Follow the rider with a tighter projection at the same map size.
+  const span = 6
   const texel = (2 * span) / size
   sun.shadow.mapSize.setScalar(size)
   Object.assign(sun.shadow.camera, { left: -span, right: span, bottom: -span, top: span, near: 1, far: 72 })
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.normalBias = texel * 0.85
-  sun.shadow.bias = -0.0001
-  applySolarPenumbra(sun, { tier, occluderDistance: 3.4 })
+  sun.shadow.bias = -0.00003
+  applySolarPenumbra(sun, { tier, occluderDistance: 0.9 })
   const direction = new T.Vector3(-1, 0.86, -0.5).normalize()
   const right = new T.Vector3().crossVectors(sun.up, direction).normalize()
   const up = new T.Vector3().crossVectors(direction, right)
@@ -272,7 +275,7 @@ function keyLight({ scene, mobile, tier }) {
   const snow = new T.Color(0xb3caff),
     timber = new T.Color(0xffb279)
   return (r) => {
-    target.set(r.x * 0.32, 2, -Math.min(38, r.s + 7))
+    target.set(r.x, r.y, -r.s - 1.25)
     snap(right)
     snap(up)
     sun.position.copy(target).addScaledVector(direction, 36)
@@ -290,7 +293,7 @@ function skiContact({ scene, rider }) {
   const material = new T.MeshBasicNodeMaterial({ color: 0x170f21, transparent: true, depthWrite: false })
   const opacity = uniform(0)
   material.opacityNode = softDisc().mul(opacity)
-  const mesh = new T.Mesh(new T.PlaneGeometry(0.96, 3.06, 1, 10).rotateX(-Math.PI / 2), material)
+  const mesh = new T.Mesh(new T.PlaneGeometry(1, 1, 1, 6).rotateX(-Math.PI / 2), material)
   mesh.name = 'Hytta · skiskygge'
   const positions = mesh.geometry.attributes.position.setUsage(T.DynamicDrawUsage)
   // When the toy tumbles, project two separate contact patches onto the
@@ -298,40 +301,68 @@ function skiContact({ scene, rider }) {
   const torsoOpacity = uniform(0)
   const shade = new T.MeshBasicNodeMaterial({ color: 0x100717, transparent: true, depthWrite: false })
   shade.opacityNode = softDisc().mul(torsoOpacity)
-  const body = new T.Mesh(new T.PlaneGeometry(1.14, 2.66).rotateX(-Math.PI / 2), shade)
+  const body = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shade)
   body.name = 'Hytta · kroppsskygge'
   const axis = new T.Vector3()
-  const binding = new T.Vector3()
+  const deck = new T.Vector3()
   let flat = true
   scene.add(mesh, body)
   return (r) => {
-    const y = ground(r.s, r.x)
-    const onFloor = rider && r.s >= 18
-    if (onFloor) {
-      binding.copy(rider.children[0].position).applyQuaternion(rider.quaternion).add(rider.position)
-      axis.set(0, 1, 0).applyQuaternion(rider.quaternion)
-      body.position.set(rider.position.x, 0.016, rider.position.z)
-      body.rotation.y = Math.atan2(axis.x, axis.z)
-      torsoOpacity.value = 0.81 * (1 - T.MathUtils.smoothstep(rider.position.y, 0.13, 0.87))
+    const snow = r.s < LIP
+    mesh.visible = body.visible = false
+    if (!snow && r.s < 18) return
+    axis.set(0, 0, 1).applyQuaternion(rider.quaternion)
+    deck
+      .copy(rider.children[0].position)
+      .multiply(rider.scale)
+      .applyQuaternion(rider.quaternion)
+      .add(rider.position)
+      .addScaledVector(axis, (SKI_TAIL - SKI_TIP) / 2)
+    // The woven rugs sit 3 mm above the floorboards.
+    let y = snow ? ground(-deck.z, deck.x) : 0.003
+    let weight = snow ? 1 - T.MathUtils.smoothstep(r.s, LIP - SKI_LENGTH, LIP) : 1
+    // Only fade at an exposed edge. Intact bays share a continuous top.
+    if (!snow) {
+      for (let i = 0; i < TABLE.length; i++) {
+        const bay = TABLE[i]
+        if (r.broken[bay.id] || deck.y < bay.y + bay.h - SKI_HALF_WIDTH) continue
+        const along = -deck.z - bay.s
+        let margin = bay.w / 2 - Math.abs(deck.x - bay.x)
+        if (margin <= 0 || Math.abs(along) > bay.d / 2) continue
+        const adjacent = TABLE[i + Math.sign(along)]
+        if (!adjacent || r.broken[adjacent.id]) margin = Math.min(margin, bay.d / 2 - Math.abs(along))
+        y = bay.y + bay.h
+        weight = T.MathUtils.smoothstep(margin, 0, SKI_LENGTH * 0.65)
+        break
+      }
     }
-    body.visible = !!onFloor && torsoOpacity.value > 0.012
-    const contact = Math.max(0, (onFloor ? binding.y : r.y) - y)
-    const lip = T.MathUtils.smoothstep(r.s, 13.3, 14)
-    const floor = T.MathUtils.smoothstep(r.s, 18, 18.8)
-    opacity.value = (0.48 * (1 - lip + floor)) / (1 + 3 * contact)
+    const contact = Math.max(0, deck.y - y)
+    const spread = Math.min(contact, SKI_LENGTH) * 0.75
+    opacity.value = (0.57 * weight) / (1 + contact / (SKI_HALF_WIDTH * 1.75)) ** 2
     mesh.visible = opacity.value > 0.012
-    if (!mesh.visible) return
-    mesh.position.set(onFloor ? binding.x : r.x, y + 0.018, onFloor ? binding.z : -r.s)
-    if (onFloor) axis.set(0, 0, 1).applyQuaternion(rider.quaternion)
-    mesh.rotation.y = onFloor ? Math.atan2(axis.x, axis.z) : -r.yaw
-    if (r.s >= 14 && flat) return
-    flat = r.s >= 14
+    mesh.position.set(deck.x, y + (snow ? 0.002 : 0.0005), deck.z)
+    mesh.rotation.y = Math.atan2(axis.x, axis.z)
+    const width = SKI_HALF_WIDTH * 4.5
+    mesh.scale.set(width + spread, 1, width + SKI_LENGTH * Math.hypot(axis.x, axis.z) + spread)
+    if (!snow) {
+      axis.set(0, 1, 0).applyQuaternion(rider.quaternion)
+      body.position.set(rider.position.x, y + 0.0005, rider.position.z)
+      body.rotation.y = Math.atan2(axis.x, axis.z)
+      body.scale.set(width, 1, width + BODY_HEIGHT * Math.hypot(axis.x, axis.z))
+      torsoOpacity.value =
+        0.77 * weight * (1 - T.MathUtils.smoothstep(rider.position.y - y, 0.012, BODY_HEIGHT))
+      body.visible = torsoOpacity.value > 0.012
+    }
+    if (!mesh.visible || (!snow && flat)) return
+    flat = !snow
     const sinYaw = Math.sin(mesh.rotation.y),
       cosYaw = Math.cos(mesh.rotation.y)
     for (let i = 0; i < positions.count; i++) {
-      const s = r.s + positions.getX(i) * sinYaw - positions.getZ(i) * cosYaw
-      const x = r.x + positions.getX(i) * cosYaw + positions.getZ(i) * sinYaw
-      positions.setY(i, r.s < 14 ? ground(s, x) - y : 0)
+      const dx = positions.getX(i) * mesh.scale.x
+      const dz = positions.getZ(i) * mesh.scale.z
+      const s = -deck.z + dx * sinYaw - dz * cosYaw
+      const x = deck.x + dx * cosYaw + dz * sinYaw
+      positions.setY(i, snow ? ground(s, x) - y : 0)
     }
     positions.needsUpdate = true
   }

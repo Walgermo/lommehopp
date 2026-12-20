@@ -389,22 +389,6 @@ def plate(name, w, d, h, steps):
         p.emit()
 
 
-def bevel(w, d, r, z):
-    return [
-        (x, y, z)
-        for x, y in [
-            (w, d - r),
-            (w - r, d),
-            (-w + r, d),
-            (-w, d - r),
-            (-w, -d + r),
-            (-w + r, -d),
-            (w - r, -d),
-            (w, -d + r),
-        ]
-    ]
-
-
 def sprig(p, t, length, green):
     for i in range(6):
         for side in (-1, 1):
@@ -656,45 +640,6 @@ def service():
         16,
     )
     p.emit()
-    for side, name in [(-1, "fork"), (1, "knife")]:
-        p = Piece("julplate__utensil_" + name, silver)
-        t = at(side * 231, 0, 0)
-        p.loft(
-            t,
-            [
-                (bevel(13, 102, 5, 0), "5e6672"),
-                (bevel(14, 102, 6, 7), "bd9955"),
-                (bevel(10, 99, 4, 11), "ffeaa8"),
-            ],
-        )
-        if side < 0:
-            p.loft(
-                t @ at(0, 94, 5),
-                [(bevel(19, 21, 4, 0), "78869a"), (bevel(19, 21, 4, 8), "e6f7ff")],
-            )
-            for x in [-16, -5, 5, 16]:
-                p.loft(
-                    t @ at(x, 135, 9),
-                    [(bevel(3, 24, 2, 0), "939d9f"), (bevel(2, 24, 1, 4), "ffffff")],
-                )
-        else:
-            p.loft(
-                t @ at(0, 128, 5),
-                [
-                    (
-                        [
-                            (-18, -52, z),
-                            (10, -52, z),
-                            (10, 49, z),
-                            (0, 49, z),
-                            (-14, 38, z),
-                        ],
-                        c,
-                    )
-                    for z, c in [(0, "657885"), (7, "f9f9fb")]
-                ],
-            )
-        p.emit()
 
 
 def goblet():
