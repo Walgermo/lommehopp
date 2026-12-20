@@ -1,23 +1,129 @@
 # Lommehopp
 
-**One rubber skier. One metal ski. First one in the fjord wins.**
+**One tiny ski jumper. One metal ski. A Norwegian mountain full of trouble.**
 
 [![Five toy skiers kick up snow as they race down to the fjord](docs/start.jpg)](https://lommehopp.com/)
 
 <p align="center">
   <strong><a href="https://lommehopp.com/">Play free in your browser</a></strong> ·
-  <a href="https://lommehopp.com/fjordrush.html">Race friends in Fjordrush</a> ·
+  <a href="#choose-a-run">Choose a run</a> ·
+  <a href="#how-to-play">Controls</a> ·
   <a href="#run-locally">Run locally</a> ·
   <a href="https://lommehopp.com/spillguide.html">Norsk spillguide</a>
 </p>
 
-Remember packing snow into a ramp, lining up the little Norwegian ski jumper and letting go? In Lommehopp you can steer it, stick a backwards landing or send it cartwheeling into the trees. There's even a leaderboard for the best crashes.
+Remember packing snow into a ramp, lining up a little Norwegian ski jumper and letting go? Here you can build your own jumper, race friends to the fjord or launch through a cabin window and see how far one flying plate can carry a chain reaction.
 
-**Play solo** on a keyboard or touchscreen with no account. **Race friends** online with 2–12 players or share a keyboard or touchscreen in split screen. Online racers need a verified email. On a shared screen, the second player can join as a guest.
+**Play solo** with a keyboard or touchscreen, no account needed. **Race with 2–12 players** in [Fjordrush](https://lommehopp.com/fjordrush.html) or **chase the highest crash score with 2–4 players** in [Krasj](https://lommehopp.com/krasj.html). Online multiplayer requires a verified email. In Fjordrush split screen, a guest can join on the same keyboard or touchscreen.
+
+## Choose a run
+
+Open any preview to play. For a first challenge, try beating **6.343 seconds** in Downhill without steering.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://lommehopp.com/duell/6343">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="docs/gameplay/fjellside.gif">
+          <img src="docs/gameplay/fjellside.jpg" width="420" alt="A red skier weaving between spruces at sunrise">
+        </picture><br>
+        <strong>Downhill</strong> · Fjellside
+      </a><br>
+      Pick a starting line and race the clock over 33.6 m.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://lommehopp.com/?hopp">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="docs/gameplay/hoppbakke.gif">
+          <img src="docs/gameplay/hoppbakke.jpg" width="420" alt="A toy jumper leaning forward in flight above the landing slope">
+        </picture><br>
+        <strong>Ski Jump</strong> · Hoppbakke
+      </a><br>
+      Choose one of 19 gates and time a single push.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://lommehopp.com/?fri">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="docs/gameplay/frikjoring.gif">
+          <img src="docs/gameplay/frikjoring.jpg" width="420" alt="A powder run high above the fjord">
+        </picture><br>
+        <strong>Freeride</strong> · Frikjøring
+      </a><br>
+      Find a new line on the daily mountain. Link turns and jumps for up to ten minutes.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://lommehopp.com/triksparken.html">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="docs/gameplay/triksparken.gif">
+          <img src="docs/gameplay/triksparken.jpg" width="420" alt="A flip under the northern lights">
+        </picture><br>
+        <strong>Trick Park</strong> · Triksparken
+      </a><br>
+      Land three tricks in a row to double the points on your final jump.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://lommehopp.com/vannsklie.html">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="docs/gameplay/vannsklie.gif">
+          <img src="docs/gameplay/vannsklie.jpg" width="420" alt="A metal ski leaving a spray of water between the buoys">
+        </picture><br>
+        <strong>Pond Skimming</strong> · Vannsklie
+      </a><br>
+      Thread five buoy gates and skim back onto snow.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://lommehopp.com/fjordrush.html">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="docs/gameplay/fjordrush.gif">
+          <img src="docs/gameplay/fjordrush.jpg" width="420" alt="A pack of colourful jumpers racing downhill together">
+        </picture><br>
+        <strong>Fjordrush</strong> · 1–12 players
+      </a><br>
+      Beat the pack to open water or chase a solo time.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://lommehopp.com/krasj.html">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="docs/gameplay/krasj.gif">
+          <img src="docs/gameplay/krasj.jpg" width="420" alt="A jumper smashing through the café window in Fjellvik">
+        </picture><br>
+        <strong>Crash</strong> · Krasj
+      </a><br>
+      Send a barrel through the village and keep the chain going.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://lommehopp.com/hytta.html">
+        <picture>
+          <source media="(prefers-reduced-motion: no-preference)" srcset="docs/gameplay/hytta.gif">
+          <img src="docs/gameplay/hytta.jpg" width="420" alt="A toy skier scattering the Christmas dinner in slow motion">
+        </picture><br>
+        <strong>The Cabin</strong> · Hytta
+      </a><br>
+      Aim before takeoff. Let physics handle Christmas dinner.
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>A hint, and a reliable way to crash</summary>
+
+An exact start 8 cm to the right finishes in 6.240 seconds in the current simulation. Try 40 cm to the right for a very short trip to a tree. Press **F** to see where it all went wrong.
+
+</details>
 
 ## Fjordrush · 1.0 beta
 
 [Join a race](https://lommehopp.com/fjordrush.html) and chase the pack down 84 metres of miniature Norwegian mountainside. The first skier to touch open water wins, even upside down. A loose ski crossing first doesn't count.
+
+<details>
+<summary>Obstacles, race formats and split screen</summary>
 
 | Grind a steel ruler | Dodge the picnic | Make a splash |
 | :--- | :--- | :--- |
@@ -28,6 +134,8 @@ Remember packing snow into a ramp, lining up the little Norwegian ski jumper and
 - **Public race** — Join the day's course. The first player can start when two are ready. Practise while you wait.
 - **Private room** — Send the invite link to friends. The countdown starts when two players are ready.
 - **Split screen** — Pick a single race or best of three. Steer with **A / D** and **← / →**. Jump with **Space** and **Enter**. On touchscreens each player has their own controls. Compare split times, replay the highlights or swap start lanes for a rematch.
+
+</details>
 
 <details>
 <summary>Course shortcuts, rail lengths and water physics</summary>
@@ -67,12 +175,8 @@ A lost connection reserves your seat for 15 seconds. A normal refresh in the sam
 
 ## Solo modes
 
-| [Fjellside](https://lommehopp.com/duell/6343) | [Hoppbakke](https://lommehopp.com/?hopp) | [Frikjøring](https://lommehopp.com/?fri) | [Triksparken](https://lommehopp.com/triksparken.html) |
-| :--- | :--- | :--- | :--- |
-| <a href="https://lommehopp.com/duell/6343"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fjellside.webp"><img src="public/modus/fjellside.webp" alt="Carving through the spruce forest at dawn"></picture></a> | <a href="https://lommehopp.com/?hopp"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/hoppbakke.webp"><img src="public/modus/hoppbakke.webp" alt="Taking off from a handmade snow ramp"></picture></a> | <a href="https://lommehopp.com/?fri"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fri.webp"><img src="public/modus/fri.webp" alt="Dropping into fresh powder above the fjord"></picture></a> | [![Flipping above the park](public/modus/triksparken.webp)](https://lommehopp.com/triksparken.html) |
-| **Downhill** · Race the clock through 33.6 m of snow, ice and trees in Granskaret. | **Ski jumping** · Pick one of 19 gates. Time a single push and land on your ski. | **Freeride** · Link turns, close passes and jumps above a fjord for up to ten minutes. | **Trick park** · Three jumps. Combine flips and spins and land all three tricks for double points on the last jump. |
-
-### Practice and personal challenges
+<details>
+<summary>Practice and personal challenges</summary>
 
 - **Fjellside** — Fine-tune your start with Shift and the arrow keys. Compare three splits, follow a rival through rotating slalom layouts or try hands off. In Rock Hop, hold your line when the jump prompt lights up. Retry the approach from the results.
 - **Hoppbakke** — Hold 15° in flight, then match the slope at ↘. Use the gate preview to choose between speed and a safer landing. Try a two-jump cup against an open or expert rival, or your local best.
@@ -81,27 +185,42 @@ A lost connection reserves your seat for 15 seconds. A normal refresh in the sam
 - **Vannsklie** — Choose a local layout and race your route ghost. Aim for speed, centre blue gates for precision or follow the two colours in order. Retry a costly gate without risking your record.
 - **Krasj** — Track eight routes. At ×4, bank a star or risk it on a chain reaction. Review the missing link and practise the approach. Private cups score longest chain, precision and damage in separate rounds. Precision awards up to 20, 30 and 50 points at successive targets.
 
-### Pond Skimming · Vannsklie
+</details>
 
-[![Carving between two buoys on a spring pond](public/modus/vannsklie.webp)](vannsklie.html)
+### [Pond Skimming · Vannsklie](https://lommehopp.com/vannsklie.html)
 
 Take a straight line across the 9.6 m pool or race through five buoy gates. Each gate earns 150 points, or 250 through the middle. Chain gates for up to 3×. A splash keeps your points. Reaching the snow adds 600 points plus a speed bonus. Watch the replay or try again against the daily, weekly and all-time Top 100.
 
-### Crash · Krasj v1.0 beta
-
-[![The toy skier smashing through Fjellvik](public/modus/krasj.webp)](krasj.html)
+## Crash · Krasj v1.0 beta
 
 Brake on the frozen creek under the timber bridge or launch into Kafé Sol. Cut across the market to the sawmill or Grand Hotel, then ring the bell or send the sled through the fish crates on the pier. Try a glancing hit to steer a barrel into the next target.
 
 Keep hitting objects before the chain expires. To unlock 4×, earn two bonuses in the same chain. Try hitting the café window in midair and crossing to the sawmill. Use **H** for highlights, **F** to replay the whole run and **R** to try a different line. The server replays your inputs to verify your score. Earlier records live in the archive and old replay links still open the original course.
 
-**[The Cabin · Hytta](hytta.html)** is the second, solo Krasj track. Press Space to start. Steer left or right on the steep approach. Hold up or down through the lip to launch high or low, or release for the default angle. Takeoff is automatic. The first collision starts continuous slow motion. Follow the skier and watch the live score, multiplier, broken objects and chain hits until the crash settles. Reduced motion uses a steady camera at half speed after contact. Press R for an immediate retry. The toy’s 20 cm mono-ski is about as long as a dinner knife. Crash through the 24 place settings at Christmas dinner, scattering cutlery, folded napkins and satsumas. Smashing all six platters of ribbe earns 2,500 extra points. Head left to crash through the TV lounge or bank the skis into the trophy. Go right through the kitchen and send the presents into the Christmas tree. The TV follows the game clock and goes silent when the screen breaks. The ten medals, score and best replay stay on this device. The new table has its own record. Use headphones for the positional effects. The original village keeps its own leaderboard and multiplayer cups.
+**Play with 2–4 people.** In [Krasj](https://lommehopp.com/krasj.html), choose **Multiplayer** to find opponents or create a private room. Share the link or six-character code. Each player needs a profile with a verified email. The host starts the round when everyone is ready.
 
-**[Metal Max](hytta.html?renderer=webgpu&grafikk=metal)** adds 320 breakable objects to Hytta on a Mac with native WebGPU. Try the gingerbread houses and kransekake, or send twelve julebrus bottles flying from a crate. The extra targets have separate gameplay records and replays. [Extreme](hytta.html?renderer=webgpu&grafikk=metal&stress=1) increases the cosmetic debris budget to 1.6 million pieces. The Mac stress preset shares the same physics and is unavailable with reduced motion.
+Everyone gets the same village and a fresh set of targets. Translucent rivals show other players’ lines without blocking yours. The highest score wins and ties share the win. Watch your highlights or full replay, then ready up for another round. Room results stay separate from the solo leaderboard.
+
+### [The Cabin · Hytta](https://lommehopp.com/hytta.html)
+
+On this solo Krasj course, your 20 cm ski is about as long as a dinner knife. There are 24 place settings on the Christmas table.
+
+Press **Space** to start. Steer with **← / →** on the approach. Hold **↑** or **↓** at the lip for a high or low launch. Release both for the default angle. Takeoff is automatic. From that moment until the jumper stops, the action plays in slow motion. The camera pulls back to follow the debris as the score, multiplier and chain hits climb. Reduced motion keeps the camera steady and plays the jump at half speed.
+
+- **Left** — Aim for the TV. Only a direct hit by the jumper triggers its surprise ending.
+- **Centre** — Smash all six platters of ribbe for 2,500 extra points. A high jump into the fireplace can earn the 5,000-point northern lights bonus.
+- **Right** — Cut through the kitchen and send presents flying into the Christmas tree.
+
+Press **R** to try another line. The cabin has ten medals to earn. Your medals, score and best replay stay on this device. The village has its own leaderboard and multiplayer cups.
+
+<details>
+<summary>Metal Max, Extreme, high-resolution displays and the Hytta benchmark</summary>
+
+**[Metal Max](https://lommehopp.com/hytta.html?renderer=webgpu&grafikk=metal)** adds 320 breakable objects to Hytta on a Mac with native WebGPU. Try the gingerbread houses and kransekake, or send twelve julebrus bottles flying from a crate. The extra targets have separate gameplay records and replays. [Extreme](https://lommehopp.com/hytta.html?renderer=webgpu&grafikk=metal&stress=1) increases the cosmetic debris budget to 1.6 million pieces. The Mac stress preset shares the same physics and is unavailable with reduced motion.
 
 Metal Max and Extreme project the cabin reflection onto its walls, floor and glazed objects using a single room capture. Large fragments have beveled rims, while the smallest pieces use a simpler closed mesh. Glass, food and wood bounce and slide differently. Extreme adds a lit smoke volume at the chimney and liquid sheets that stretch into drops. The benchmark keeps the new Metal results separate from earlier mesh workloads.
 
-**[Extreme on phones and tablets](hytta.html?grafikk=extreme)** is available from the Hytta launch screen. Tap **Extreme** (Ekstrem) to switch between the regular course and all 597 targets. Hold a direction and High or Low together to steer and set the takeoff angle. A straight high jump into the fireplace earns the 5,000-point northern lights bonus. Mobile Extreme uses the same scoring, medals and replay inputs as Metal Max, with device-local records. It works on WebGL 2 and WebGPU. Reduced motion keeps all the targets and skips the extra debris clouds.
+**[Extreme on phones and tablets](https://lommehopp.com/hytta.html?grafikk=extreme)** is available from the Hytta launch screen. Tap **Extreme** (Ekstrem) to switch between the regular course and all 597 targets. Hold a direction and High or Low together to steer and set the takeoff angle. Mobile Extreme uses the same scoring, medals and replay inputs as Metal Max, with device-local records. It works on WebGL 2 and WebGPU. Reduced motion keeps all the targets and skips the extra debris clouds.
 
 The portable renderer batches up to 14,336 extra cosmetic fragments into a single draw. It lowers resolution, distant mesh detail and spray density during sustained slow frames and restores them after sustained headroom. The portable benchmark locks the rendering budget for comparable runs and stores a separate record from the desktop stress preset.
 
@@ -111,22 +230,11 @@ The portable renderer batches up to 14,336 extra cosmetic fragments into a singl
 
 For repeatable profiling with Chrome on a Mac, run `npm run build` then `HEAVY=1 REPEATS=1 node tools/bench-hytta.mjs metal extreme`. Set `UNCAPPED=1` to compare rendering throughput without the browser refresh cap. These figures include the work submitted for offscreen passes and do not measure physical display refresh.
 
-**Play with 2–4 people.** In [Krasj](https://lommehopp.com/krasj.html), choose **Multiplayer** to find opponents or create a private room. Share the link or six-character code. Each player needs a profile with a verified email. The host starts the round when everyone is ready.
-
-Everyone gets the same village and a fresh set of targets. Translucent rivals show other players’ lines without blocking yours. The highest score wins and ties share the win. Watch your highlights or full replay, then ready up for another round. Room results stay separate from the solo leaderboard.
-
-**Your first challenge** · [Can you beat 6.343 seconds without steering?](https://lommehopp.com/duell/6343) That's the time from a dead-centre drop in Granskaret. Move the start a few centimetres and let gravity do the rest.
-
-<details>
-<summary>A hint, and a reliable way to crash</summary>
-
-An exact start 8 cm to the right finishes in 6.240 seconds in the current simulation. Try 40 cm to the right for a very short trip to a tree. Press **F** to see where it all went wrong.
-
 </details>
 
 ## How to play
 
-Open the game in a browser with WebGPU or WebGL 2 and tap the start screen or press **Enter**. Rendering uses Three.js WebGPURenderer (NodeMaterials); it falls back to the WebGL 2 backend when WebGPU is missing or software-only (`?renderer=webgpu|webgl|auto`). The game follows your browser language, with Norwegian for Norwegian locales and English otherwise. Choose a preview by tapping it or using the arrow keys and Enter. Direct links to a jump, mountain or challenge skip the picker. You can mute the game in the picker and use **Esc** to go back.
+Open the game in a browser with WebGPU or WebGL 2 and tap the start screen or press **Enter**. The game follows your browser language, with Norwegian for Norwegian locales and English otherwise. Choose a preview by tapping it or using the arrow keys and Enter. Direct links to a jump, mountain or challenge skip the picker. You can mute the game in the picker and use **Esc** to go back.
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
@@ -193,7 +301,11 @@ Self-hosters can use SQLite for guest play. [Configure Supabase Auth and email d
 - [Ski contact](src/physics.js) samples the snow under both edges. [Moving snow](src/sluff.js) can carry the toy downhill. During a crash, the [detached body](src/fall.js) leaves its own trail.
 - [Rolling clementines](src/rush/clementines.js) and skis press into the same [snow surface](src/rush/snow-bed.js). The [race simulation](src/rush/race.js) tracks uninterrupted grinds and decides who hits the water first.
 - [Seeded terrain](src/wild.js) generates the mountain in sections. The same six-digit code recreates the ridges, snow and cliffs for everyone on that version of the course.
-- [Three.js](src/scene.js) and [GLSL](src/snow.glsl) render snow, tracks and changing light. [Web Audio](src/sluff-sound.js) positions moving snow relative to the jumper.
+- **Rendering** — Three.js uses WebGPU where available and falls back to WebGL 2. Compare [WebGPU](https://lommehopp.com/?renderer=webgpu) and [WebGL 2](https://lommehopp.com/?renderer=webgl) on the same course.
+- **Materials** — The [Caldera packer](tools/pack-caldera.mjs) combines surface colour, occlusion, roughness and normal detail into [11 textures](public/caldera/). The [shared material code](src/gpu/caldera.js) brings out the grain of the cabin table, the weave of cloth and the glint of metal.
+- **Water** — The [pond](src/pond/water.js) stays still until the ski touches it. The [wake](src/pond/wake.js) then follows the path of the ski.
+- **Crash camera** — The [cabin camera](src/krasj/hytta/direction.js) slows playback independently of the simulation, so the same inputs produce the same score in a replay.
+- **Sound** — [Web Audio](src/sluff-sound.js) positions moving snow relative to the jumper.
 - [The server](server.mjs) replays signed attempts from the start position and timed inputs. It calculates scores independently and can hold unusual results for [review](SERVER.md#resultatkontroll).
 
 Press **T** at the start to see daily, weekly and all-time rankings. Every verified result is saved. Each leaderboard shows the best result per nickname for up to 100 players. Expand **All modes today** to see today’s runs by mode, counted in Oslo time. **D** shares a challenge without your nickname. To move your nickname to another browser, open the trophy, edit your nickname and choose **Transfer player to another device**. Keep the transfer code private and save it before clearing browser data.
@@ -247,6 +359,6 @@ The [Norwegian guide](docs/GUIDE.md) covers the simulation, graphics and Blender
 
 ## Credits and license
 
-Made by [Stian Walgermo](https://www.linkedin.com/in/walgermo/). The project draws on Gökay Aydoğan’s [shader-skills](https://github.com/gokayfem/shader-skills) and [glsl-studies](https://github.com/gokayfem/glsl-studies), with field recordings including Lydmakeren’s snow audio from Vossestrand.
+Made by [Stian Walgermo](https://www.linkedin.com/in/walgermo/). The project draws on Gökay Aydoğan’s [shader-skills](https://github.com/gokayfem/shader-skills), [glsl-studies](https://github.com/gokayfem/glsl-studies) and [Caldera](https://github.com/gokayfem/caldera), with field recordings including Lydmakeren’s snow audio from Vossestrand.
 
 The original code is [MIT licensed](LICENSE). The supplied music recordings have separate terms. See [third-party credits](THIRD_PARTY.md) and [license notices](public/NOTICE.txt) before reusing assets.
