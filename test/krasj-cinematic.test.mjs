@@ -3,6 +3,7 @@ import test from 'node:test'
 import { advance, freshRun, replay } from '../src/krasj/run.js'
 import { HZ, step, createRun } from '../src/krasj/physics.js'
 import { crashRate, sweep } from '../src/krasj/cinematic.js'
+import { impactField, recentImpacts } from '../src/krasj/impact-field.js'
 import { scoreSound } from '../src/krasj/score-sound.js'
 
 test('Krasj stays slow from takeoff through the finish, even after landing or seeking', () => {
@@ -52,4 +53,23 @@ test('A pile-up gets one rising tick and a two-note chain cue per audio window',
   sound.reset()
   sound.hit(0.21, 1, true)
   assert.equal(notes.length, 8)
+})
+
+test('The crash camera weights nearby hits without seeing the next tick or retaining a seek', () => {
+  const field = impactField()
+  const r = {
+    x: 0, s: 20, tick: HZ,
+    events: [
+      { tick: 0, x: -30, s: 0 },
+      { tick: HZ - 30, x: 2, s: 16 },
+      { tick: HZ - 28, x: 4, s: 18 },
+      { tick: HZ + 1, x: 50, s: 99 },
+    ],
+  }
+  const expected = { weight: 2, x: 3, s: 17 }
+  assert.deepEqual(recentImpacts(r, HZ, field), expected)
+  r.tick += HZ
+  assert.deepEqual(recentImpacts(r, HZ, field), { weight: 0, x: 0, s: 20 })
+  r.tick -= HZ
+  assert.deepEqual(recentImpacts(r, HZ, field), expected)
 })

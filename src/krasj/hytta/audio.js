@@ -1,3 +1,4 @@
+import { TV, OFF_AT, STATIC_AT, signoffPhase } from './signoff.js'
 import { scoreSound } from '../score-sound.js'
 import { createSkiMix, filter } from '../../ski-sound.js'
 import { storage } from '../../storage.js'
@@ -130,6 +131,16 @@ function sounds(ctx, ski) {
   layer(0.012, bank.glass, 0.46, 1.12)
   noise(0.045, 0.23, 0.12, 0.98, 0.036)
   splash(547, 0.49)
+
+  // Band-limited snow, then a relay clack and the collapsing CRT whine.
+  start('snowTV', OFF_AT - STATIC_AT)
+  noise(0, 0.68, 2.2, 0.83, 0.006)
+  tone(0, 100, 0.085, 0.62)
+  start('switchTV', 0.33)
+  layer(0, ski.latch, 0.53, 0.79)
+  tone(0, 153, 0.36, 0.055, -2)
+  tone(0.013, 2830, 0.12, 0.055, -1.8)
+  tone(0.079, 712, 0.09, 0.06, -0.96)
 
   // Hard screen crack, brief electrical sputter, then the console drops.
   start('television', 0.87)
@@ -342,9 +353,8 @@ export function createAudio(programme) {
     bank = sounds(ctx, ski)
     wind = ski.bed(ski.air, 0.74)
     if (programme && ctx.createMediaElementSource) {
-      const tv = OBJECTS.find((o) => o.kind === 'television')
       const speaker = spatial(ctx, bus)
-      place(speaker, tv.x, tv.y + 1.5, -tv.s, ctx.currentTime)
+      place(speaker, TV.x, TV.y + 1.5, -TV.s, ctx.currentTime)
       const gain = ctx.createGain()
       gain.gain.value = 0.53
       ctx
@@ -563,7 +573,8 @@ export function createAudio(programme) {
     if (scored) counter.hit(t, r.combo, secondary)
   }
 
-  function update(r, next, camera, dt = 0, rate = 1) {
+  let signal = null
+  function update(r, next, camera, dt = 0, rate = 1, cut = -1) {
     if (disposed) return
     const changed = next !== phase
     const ending = next === 'result' && phase === 'run'
@@ -574,9 +585,25 @@ export function createAudio(programme) {
     phase = next
     run = r
     if (changed) sync()
+    const stage = signoffPhase(cut)
+    if (!stage) signal = null
+    // Pausing during the insert must not consume the pending impact.
+    if (stage && silent()) return
     if (ctx && !silent()) {
       const t = ctx.currentTime
       if (camera) listen(ctx.listener, camera, t)
+      if (stage) {
+        if (!signal) {
+          hush()
+          score.gain.setTargetAtTime(0.04 * level * Number(musicOn), t, 0.03)
+          cue(ski.latch, 0.36, 1.3)
+        }
+        if (signal !== stage && stage === 'static') cue(bank.snowTV, 0.48)
+        if (signal !== stage && stage === 'off') cue(bank.switchTV, 0.68)
+        signal = stage
+        // Defer the scored TV fracture until the action resumes.
+        return
+      }
       const replay = phase === 'replay'
       const moving = phase === 'run' || replay
       // Compress the pitch range so the low end stays audible at quarter

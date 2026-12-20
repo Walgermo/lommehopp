@@ -258,12 +258,13 @@ export async function makeView(canvas, programme) {
   const animate = toy(ctx)
   const light = lighting(ctx)
   const [architecture, furniture, glass] = await Promise.all([interior(ctx), kit, windows(ctx)])
+  const tv = television(ctx)
   const updates = [
     light,
     exterior(ctx),
     architecture,
     glass,
-    television(ctx),
+    tv.update,
     particles(ctx),
     furniture,
     casements(ctx),
@@ -291,17 +292,18 @@ export async function makeView(canvas, programme) {
   const nightSky = nordlys(dome, ctx.reduced, tier)
   const lens = compactLens(renderer, tier, dome, cabinLens, 1.55 * TOY_SCALE)
   const viewport = compactViewport(renderer, camera, { tier, mobile, metal, budget })
-  function draw(r, time, phase, dt, shot, rate, benchmark) {
+  function draw(r, time, phase, dt, shot, rate, benchmark, cut = -1) {
     renderer.info.reset()
     budget?.sample(dt, phase === 'run' || phase === 'replay', benchmark)
     viewport.update()
-    follow(ctx, r, phase, focus, shot)
+    if (cut >= 0) tv.closeup(cut)
+    else follow(ctx, r, phase, focus, shot)
     const pivot = animate(r, time)
-    for (const update of updates) update(r, time, phase, dt, rate)
+    for (const update of updates) update(r, time, phase, dt, rate, cut)
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time
     const roof = nightSky(r, time)
-    lens.draw(camera, pivot, roof ? 0.001 : 0.022, (frame) => {
+    lens.draw(camera, cut >= 0 ? tv.screen : pivot, roof ? 0.001 : 0.022, (frame) => {
       renderer.setRenderTarget(frame)
       renderer.render(scene, camera)
     })

@@ -113,6 +113,25 @@ test('Hytta renders both entries, every room and the hearth without shader error
       assert.equal(await page.evaluate(() => window.__GAME__.state.tvPlaying), false)
       await press('#resume')
       await page.waitForFunction(() => window.__GAME__.state.tvPlaying)
+      // The lounge route hits the TV directly. Let the whole sign-off play,
+      // including pause/resume, then prove the same crash continues.
+      await page.waitForFunction(() => {
+        const r = __GAME__.state
+        return r.signoff === 'programme' && r.tvTime > 8.8 && r.tvTime < 11.9
+      })
+      const held = await page.evaluate(() => __GAME__.state)
+      await press('#pause')
+      assert.equal(await page.evaluate(() => __GAME__.state.tvPlaying), false)
+      await press('#resume')
+      for (const stage of ['static', 'off']) {
+        await page.waitForFunction((value) => __GAME__.state.signoff === value, stage)
+        const frozen = await page.evaluate(() => __GAME__.state)
+        assert.equal(frozen.tick, held.tick)
+        assert.equal(frozen.score, held.score)
+        assert.equal(frozen.tvPlaying, false)
+      }
+      await page.waitForFunction((tick) => __GAME__.state.tick > tick + 5, held.tick)
+      assert.equal(await page.evaluate(() => __GAME__.state.signoff), null)
       await page.evaluate(() => window.__GAME__.setScene('finale'))
       assert.equal(await page.evaluate(() => window.__GAME__.state.tvPlaying), false)
       // Commit the high line, then try to change it after takeoff.
