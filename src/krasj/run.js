@@ -1,28 +1,37 @@
-import { createRun, step, HZ, MAX_TICKS } from './physics.js'
-import { OBJECTS } from './layout.js'
+import { createRun, step, HZ, MAX_TICKS, groundSlope } from './physics.js'
+import { OBJECTS, crossSlope } from './layout.js'
+import * as original from './legacy/physics.js'
 
-export function freshRun() {
-  return { ...createRun(), trail: [] }
+export function freshRun(legacy = false) {
+  return { ...(legacy ? original.createRun() : createRun()), legacy, trail: [] }
 }
 
 export function advance(r, mask) {
-  step(r, mask)
+  if (r.legacy) original.step(r, mask)
+  else step(r, mask)
   const { x, s, y, air, lean, v, tick } = r
   const trail = (r.trail ??= [])
   if (trail.length >= 150) trail.shift()
-  trail.push({ x, s, y, air, lean, v, tick })
+  const point = { x, s, y, air, lean, v, tick }
+  if (!r.legacy) {
+    point.bank = crossSlope(s, x)
+    point.grade = groundSlope(s, x)
+  }
+  trail.push(point)
 }
 
 export function encodeRun(inputs) {
   return (
-    '#film1=' +
+    '#film2=' +
     btoa(inputs.map(([tick, mask]) => String.fromCharCode(tick >> 8, tick & 255, mask)).join(''))
       .replaceAll('+', '-')
       .replaceAll('/', '_')
   )
 }
 export function decodeRun(hash) {
-  if (!/^#film1=[a-zA-Z0-9_-]*$/.test(hash) || hash.length > 7 + MAX_TICKS * 4) return null
+  const legacy = hash.startsWith('#film1=')
+  const limit = legacy ? original.MAX_TICKS : MAX_TICKS
+  if (hash.length > 7 + limit * 4 || !/^#film[12]=[a-zA-Z0-9_-]*$/.test(hash)) return null
   const code = hash.slice(7)
   if (code.length % 4) return null
   const data = atob(code.replaceAll('-', '+').replaceAll('_', '/'))
@@ -30,18 +39,18 @@ export function decodeRun(hash) {
   for (let i = 0; i < data.length; i += 3) {
     const tick = (data.charCodeAt(i) << 8) + data.charCodeAt(i + 1)
     const mask = data.charCodeAt(i + 2)
-    if (tick >= MAX_TICKS || mask > 31 || tick <= (inputs.at(-1)?.[0] ?? -1)) return null
+    if (tick >= limit || mask > 31 || tick <= (inputs.at(-1)?.[0] ?? -1)) return null
     inputs.push([tick, mask])
   }
-  return inputs
+  return { inputs, legacy }
 }
 
-function player(inputs) {
-  let r = freshRun(),
+function player(inputs, legacy) {
+  let r = freshRun(legacy),
     cursor = 0
   return function seek(tick) {
     if (r.tick > tick) {
-      r = freshRun()
+      r = freshRun(legacy)
       cursor = 0
     }
     while (r.tick < tick && !r.done) {
@@ -52,28 +61,66 @@ function player(inputs) {
   }
 }
 
-export const watchRun = (inputs) => player(inputs)(MAX_TICKS)
+export function watchRun(inputs, legacy = false) {
+  return player(inputs, legacy)(legacy ? original.MAX_TICKS : MAX_TICKS)
+}
 
-// Select dense sequences, not just the three highest single awards.
-// Cut in time order so the viewer sees how the combo was built.
-export function replay(run, inputs, highlights) {
-  const end = run.tick / HZ
+// Prefer the start of a cascade. A row of impacts within one set piece
+// shouldn't crowd a different line or recovery out of the highlight reel.
+export function highlightMoments(run) {
+  const rewards = new Map()
+  for (const hit of run.events) {
+    const id = hit.root ?? hit.id
+    rewards.set(id, (rewards.get(id) ?? 0) + hit.points)
+  }
+  const moments = []
+  for (const hit of run.events) {
+    if (hit.secondary) continue
+    const { kind, zone } = OBJECTS[hit.id]
+    const family =
+      hit.bonus === 'brake'
+        ? 'brake'
+        : kind === 'support'
+          ? 'collapse'
+          : kind === 'glass'
+            ? 'window'
+            : kind === 'bell' || zone === 'pier'
+              ? 'finish'
+              : hit.charged
+                ? 'kick'
+                : hit.reaction || kind
+    const angle =
+      family === 'window'
+        ? 'follow'
+        : family === 'collapse'
+          ? 'high'
+          : family === 'kick'
+            ? 'close'
+            : hit.side < 0
+              ? 'right'
+              : 'left'
+    const value = rewards.get(hit.id) + (hit.bonus ? 300 : 0) + (kind === 'support' ? 500 : 0)
+    moments.push({ at: hit.tick / HZ, value, zone, family, angle })
+  }
+  moments.sort((a, b) => b.value - a.value)
   const chosen = []
-  if (highlights) {
-    const moments = run.events
-      .filter((e) => !e.secondary)
-      .map((e) => {
-        const nearby = run.events.filter((other) => Math.abs(other.tick - e.tick) < HZ * 0.46)
-        let value = nearby.reduce((v, other) => v + other.points, e.points)
-        if (OBJECTS[e.id].kind === 'glass') value += 350
-        return { at: e.tick / HZ, value }
-      })
-    moments.sort((a, b) => b.value - a.value)
+  for (const distinct of [true, false]) {
     for (const m of moments) {
-      if (chosen.every((t) => Math.abs(m.at - t) > 2.45)) chosen.push(m.at)
       if (chosen.length === 3) break
+      if (chosen.some((c) => Math.abs(c.at - m.at) <= 2.5)) continue
+      if (distinct && chosen.some((c) => c.family === m.family || c.zone === m.zone)) continue
+      if (chosen.some((c) => c.angle === m.angle)) {
+        m.angle = ['close', 'high', 'follow', 'left', 'right'].find((a) => !chosen.some((c) => c.angle === a))
+      }
+      chosen.push(m)
     }
   }
+  return chosen.sort((a, b) => a.at - b.at)
+}
+
+export function replay(run, inputs, highlights) {
+  const end = run.tick / HZ
+  const chosen = highlights && !run.legacy ? highlightMoments(run) : []
   const clips = []
   let duration = 0
   function add(from, to, rate, angle) {
@@ -81,15 +128,12 @@ export function replay(run, inputs, highlights) {
     duration += (to - from) / rate
   }
   if (!chosen.length) add(0, end, 1, 'follow')
-  chosen
-    .sort((a, b) => a - b)
-    .forEach((at, i) => {
-      const angle = ['left', 'close', 'right'][i]
-      add(Math.max(0, at - 1), at - 0.13, 1, angle)
-      add(at - 0.13, at + 0.41, 0.32, angle)
-      add(at + 0.41, Math.min(end + 0.6, at + 1.32), 0.9, angle)
-    })
-  const sample = player(inputs)
+  for (const { at, angle } of chosen) {
+    add(Math.max(0, at - 1), at - 0.13, 1, angle)
+    add(at - 0.13, at + 0.41, 0.32, angle)
+    add(at + 0.41, Math.min(end + 0.6, at + 1.32), 0.9, angle)
+  }
+  const sample = player(inputs, run.legacy)
   function seek(t, choice = 'auto', reduced = false) {
     const at = Math.min(duration, Math.max(0, t))
     const clip = clips.findLast((c) => c.start <= at)

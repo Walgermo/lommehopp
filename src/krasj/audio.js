@@ -1,7 +1,9 @@
 import { storage } from '../storage.js'
 import { createSkiMix, filter } from '../ski-sound.js'
 import { parkMusic } from '../park/music.js'
-import { HOUSES, OBJECTS } from './layout.js'
+import { HOUSES } from './layout.js'
+import * as legacy from './legacy/layout.js'
+import { creek } from './terrain.js'
 import { HZ } from './physics.js'
 
 const { abs, min, max, sin, tanh, hypot } = Math
@@ -105,6 +107,56 @@ function breakSounds(ctx, ski) {
   knock(0, ski.metal, 1)
   burst(0, 0.46, 0.055, 0.47)
   ring(0, 930, 0.18, 0.05, -1.6)
+
+  // Heavy logs knock against one another, then roll away with a decaying rumble.
+  start('log', 0.86)
+  knock(0, ski.rubber, 1.05, 0.88)
+  burst(0, 0.67, 0.026, 0.52)
+  for (const t of [0, 0.051, 0.143, 0.26, 0.406, 0.6]) {
+    knock(t, ski.wood, 0.92 - t, 0.64 + 0.08 * sin(t * 42))
+    ring(t, 92, 0.39 - t * 0.5, 0.056, -0.35)
+    burst(t, 0.42 - t * 0.5, 0.036, 0.13)
+  }
+  start('support', 0.58)
+  timber(0.84)
+  ring(0, 455, 0.27, 0.042, -3.1)
+  burst(0.09, 0.76, 0.082, 0.32, 0.041)
+  knock(0.22, ski.wood, 0.68, 0.73)
+  // The luggage cart rings like a brass rail above a chattering caster.
+  start('cart', 0.75)
+  knock(0, ski.metal, 0.91)
+  knock(0.032, ski.rubber, 0.76, 1.18)
+  ring(0, 645, 0.26, 0.12)
+  ring(0, 1543, 0.16, 0.078)
+  for (let i = 1; i <= 9; i++)
+    knock(i * (0.018 + 0.003 * i), ski.latch, 0.42 - i * 0.032, 0.65 + 0.19 * sin(i * 7))
+  // A thin crate, scattering ice and a wet slap on the dock.
+  start('fish', 0.7)
+  knock(0, ski.wood, 0.8, 1.42)
+  burst(0, 0.82, 0.05, 0.84)
+  for (let i = 1; i <= 16; i++) {
+    const t = 0.0015 * i * i
+    burst(t, 0.42 - t * 0.72, 0.013, 0.54)
+    ring(t, 360 + 210 * sin(i * 37), 0.21 - t * 0.41, 0.014, 14)
+  }
+  knock(0.24, ski.rubber, 0.72, 0.91)
+  burst(0.24, 0.74, 0.041, 0.38)
+
+  start('graze', 0.18)
+  burst(0, 0.69, 0.029, 0.9)
+  ring(0, 1475, 0.21, 0.027, -2.65)
+  start('snag', 0.29)
+  knock(0, ski.latch, 1.1, 1.18)
+  knock(0.037, ski.metal, 0.64, 0.58)
+  knock(0.054, ski.rubber, 0.74)
+  start('slide', 0.43)
+  knock(0, ski.rubber, 0.93, 0.72)
+  burst(0.02, 1.6, 0.091, 0.25, 0.035)
+  start('ice', 0.4)
+  burst(0, 0.71, 0.019, 0.85)
+  ring(0, 691, 0.22, 0.052, -1.8)
+  ring(0, 1280, 0.18, 0.043, -1.95)
+
   start('snowman', 0.57)
   knock(0, ski.rubber, 0.88, 0.84)
   burst(0, 1.1, 0.074, 0.25)
@@ -135,14 +187,16 @@ function breakSounds(ctx, ski) {
 }
 
 export function createAudio() {
-  let ctx, master, bus, ski, sounds, music, chime
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let ctx, master, bus, ski, sounds, music, chime, place
   let muted = storage.getItem('sound') === 'off'
   let musicOn = storage.getItem('music') !== 'off'
   let disposed = false,
     phase = 'ready',
     tick = -1,
     airborne = false,
-    lastLanding = -1
+    lastLanding = -1,
+    lastAward = -HZ
   const voices = new Set()
   const loading = new AbortController()
 
@@ -168,6 +222,7 @@ export function createAudio() {
     master.connect(ceiling).connect(ctx.destination)
     music = parkMusic(ctx, master)
     ski = createSkiMix(ctx, bus, comp)
+    place = ski.bed(ski.air, 3.4)
     sounds = breakSounds(ctx, ski)
     chime = ski.modes(0.67, [
       [523, 0.73, 0.092],
@@ -184,6 +239,7 @@ export function createAudio() {
   }
 
   function strike(buffer, level, pitch = 1, pan = 0, delay = 0) {
+    if (voices.size >= 24) return
     const src = ctx.createBufferSource()
     const gain = ctx.createGain()
     const side = ctx.createStereoPanner()
@@ -198,6 +254,8 @@ export function createAudio() {
   }
 
   function hush() {
+    lastAward = -HZ
+    lastLanding = -1
     if (!ctx) return
     for (const bed of ski.beds) bed(0)
     for (const voice of voices) voice.stop()
@@ -235,6 +293,21 @@ export function createAudio() {
     sync()
   }
 
+  // The cable station and shoreline never overlap. Reuse a single
+  // filtered channel and drive the sheaves and surf from simulation time.
+  function surroundings(r, pitch) {
+    if (!r.legacy && r.s > 310) {
+      const swell = 0.72 + 0.28 * sin((r.tick * 3.5) / HZ)
+      const surf = min(1, (r.s - 310) / 32) * (0.55 + 0.45 * tanh(r.x / 9))
+      place(0.24 * surf * swell, (240 + 145 * swell) * pitch, pitch, 0.61 - surf * 0.43)
+    } else if (!r.legacy && abs(r.s - 220) < 25) {
+      const dx = 2 + (reduced.matches ? 0 : 6 * sin((0.63 * r.tick) / HZ)) - r.x
+      const proximity = max(0, 1 - hypot(dx, r.s - 220) / 25)
+      const rollers = (0.5 + 0.5 * sin((r.tick * 44) / HZ)) ** 4
+      place(proximity ** 2 * (0.24 + 0.61 * rollers), (380 + rollers * 92) * pitch, pitch, dx / 12)
+    } else place(0)
+  }
+
   function update(r, next) {
     if (disposed) return
     const replay = next === 'replay'
@@ -250,46 +323,66 @@ export function createAudio() {
     if (cut) hush()
     if (ctx && !silent() && (moving || ending)) {
       const pitch = replay ? 0.81 : 1
+      const ice = r.legacy ? 0 : creek(r.s, r.x)
       if (!cut && tick < r.tick) {
-        if (r.jumpAt > tick && r.jumpAt <= r.tick) strike(sounds.jump, 0.58, pitch * (1 + 0.09 * sin(r.jumpAt)))
+        if (r.jumpAt > tick && r.jumpAt <= r.tick)
+          strike(sounds.jump, 0.58, pitch * (1 + 0.09 * sin(r.jumpAt)))
         if (r.kickAt > tick && r.kickAt <= r.tick) strike(sounds.kick, 0.91, pitch)
         if (airborne && !r.air) {
-          strike(ski.rubber, 0.54, pitch)
+          strike(ice > 0.5 ? sounds.ice : ski.rubber, 0.54, pitch)
           lastLanding = ctx.currentTime
         }
         // Events accumulate in tick order. Seek only within this draw's window.
+        let award
         for (let i = r.events.length - 1; i >= 0; i--) {
           const event = r.events[i]
           if (event.tick <= tick) break
           if (event.tick > r.tick) continue
-          const kind = OBJECTS[event.id].kind
+          const kind = r.legacy ? legacy.OBJECTS[event.id].kind : event.kind
           if (event.secondary && voices.size >= 12 && kind !== 'bell') continue
           const pan = tanh((event.x - r.x) / 4 + event.vx * 0.021) * 0.77
           const level = min(1, 0.54 + abs(event.v) * 0.018) * (event.secondary ? 0.48 : 0.92)
           const rate = kind === 'bell' ? 1 : 1 + sin(73 * event.id) * 0.13
-          strike(sounds[kind], level, rate * pitch, pan)
-          if (event.charged) strike(ski.rubber, 0.82, pitch * 0.75, pan)
-          if (!replay && event.combo % 4 === 0) {
-            const note = [1, 1.25, 1.5, 2, 2.5][min(4, event.combo / 4 - 1)]
-            strike(chime, 0.29, note, -pan, 0.084)
+          const graze = event.reaction === 'graze'
+          strike(sounds[kind], level * (graze ? 0.62 : 1), rate * pitch, pan)
+          if (!event.secondary && (graze || event.reaction === 'snag' || event.reaction === 'slide')) {
+            strike(sounds[event.reaction], 0.67, pitch, event.side * 0.41, 0.024)
           }
+          if (event.charged) strike(ski.rubber, 0.82, pitch * 0.75, pan)
+          if (event.bonus || (!award && event.combo % 4 === 0)) award = event
+        }
+        // A deliberate bonus wins over a combo note. Keep the award
+        // centred and leave the stereo field for the physical impacts.
+        if (!replay && award && award.tick - lastAward > HZ * 0.24 && voices.size < 16) {
+          if (award.bonus) {
+            const note = award.bonus === 'brake' ? 1 : award.bonus === 'route' ? 1.25 : 1.5
+            strike(chime, 0.26, note, 0, 0.07)
+            strike(chime, 0.24, note * 1.5, 0, 0.159)
+          } else {
+            const note = [1, 1.25, 1.5, 2, 2.5][min(4, award.combo / 4 - 1)]
+            strike(chime, 0.29, note, 0, 0.084)
+          }
+          lastAward = award.tick
         }
       }
       if (moving && !r.done) {
-        const inside = HOUSES.some((h) => r.s >= h.s && r.s < h.s + h.d && abs(r.x - h.x) < h.w / 2)
+        const houses = r.legacy ? legacy.HOUSES : HOUSES
+        const inside = houses.some((h) => r.s >= h.s && r.s < h.s + h.d && abs(r.x - h.x) < h.w / 2)
+        const bridge = !r.legacy && abs(r.x + 17) < 7 ? max(0, 1 - abs(r.s - 116) / 8) : 0
+        surroundings(r, pitch)
         ski.motion(
           lastLanding,
           hypot(r.v, r.vx, r.vy),
           inside ? 0.58 : 1,
           0,
-          inside ? 0.55 : 0,
+          inside ? 0.55 : ice,
           r.lean,
           pitch,
           r.s,
           !!r.air,
           r.lean * 0.55,
           0.5,
-          inside ? 1 : 0,
+          inside ? 1 : 0.9 * bridge,
         )
       } else {
         for (const bed of ski.beds) bed(0)

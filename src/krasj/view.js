@@ -9,15 +9,19 @@ import { makeSky } from '../sky.js'
 import { horizon } from '../alpine.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
-import { height, slope, HOUSES } from './layout.js'
-import { HZ } from './physics.js'
+import { height, crossSlope, routeX, HOUSES } from './layout.js'
+import { HZ, groundHeight, groundSlope } from './physics.js'
 import { hillside } from './hillside.js'
+import { landmarks } from './landmarks.js'
 import { lodges } from './lodges.js'
 import { props } from './props.js'
 import { impacts } from './impacts.js'
 
-const { smoothstep: ease, lerp } = T.MathUtils
-const { sin, cos, max, min } = Math
+const { smoothstep: ease, lerp, clamp } = T.MathUtils
+const { sin, cos, max, min, abs, atan } = Math
+const snowAt = (x, s) => groundHeight(s, x)
+const pulse = (t, peak, end) => ease(t, 0, peak) * (1 - ease(t, peak, end))
+const worldUp = new T.Vector3(0, 1, 0)
 
 function skier(scene, sky) {
   const rider = createJumper(sky, { obstacles: [] })
@@ -35,21 +39,35 @@ function skier(scene, sky) {
   ctx.fillRect(0, 0, 64, 64)
   const shadow = new T.Mesh(
     new T.PlaneGeometry(1.45, 3.6),
-    new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas), transparent: true, depthWrite: false }),
+    new T.MeshBasicMaterial({
+      map: new T.CanvasTexture(canvas),
+      transparent: true,
+      depthWrite: false,
+    }),
   )
   scene.add(shadow)
-  // The rigid toy revolves around the hips. Keep the helmet and both ends
-  // of the ski clear of the snow throughout a cartwheel, including on seeks.
+  // Local coordinates relative to the binding. The ski and body rotate
+  // around the hips during a snag, around the edge for a sideways washout.
   const contacts = [
     [0, 0, -1.31],
     [0, 0, 1.18],
-    [0, 1.52, -0.41],
-    [0, 0.86, 0],
+    [-0.12, 0, 0],
+    [0.12, 0, 0],
   ].map((p) => new T.Vector3(...p).add(rider.root.position))
-  const axis = new T.Vector3(),
-    joint = new T.Vector3()
-  const q = new T.Quaternion(),
-    angles = new T.Euler()
+  const axis = new T.Vector3()
+  const joint = new T.Vector3()
+  const q = new T.Quaternion()
+  const angles = new T.Euler()
+  const residue = {}
+  function clearance(point, radius = 0) {
+    axis.copy(point).applyQuaternion(pivot.quaternion).add(pivot.position)
+    return groundHeight(-axis.z, axis.x) - axis.y + radius
+  }
+  function bodyClearance(name, radius) {
+    const p = rider.joints[name]
+    joint.copy(p.position).applyQuaternion(p.parent.quaternion).add(p.parent.position).add(rider.root.position)
+    return clearance(joint, radius)
+  }
   let dirty = true
   window.addEventListener('wardrobechange', () => {
     dirty = true
@@ -61,23 +79,48 @@ function skier(scene, sky) {
       rider.setColor(color)
       dirty = false
     }
-    const grade = Math.atan(slope(r.s))
+    const gx = crossSlope(r.s, r.x)
+    const gs = groundSlope(r.s, r.x)
+    const grade = atan(gs * cos(r.yaw) + gx * sin(r.yaw))
+    const bank = atan((gx * cos(r.yaw) - gs * sin(r.yaw)) * cos(grade))
     const flight = ease(r.air, 0, 1.1)
-    const spin = Math.sin(r.spin * 0.5) ** 2
-    const bend = min(1, r.shock + 0.24 * Math.abs(r.lean) + (r.lastMask & 1 ? 0.45 : 0))
-    rider.pose(r.lean, flight, time, r.shock, bend, bend)
-    // Let the arms lag under angular acceleration instead of spinning the
-    // entire toy as one rigid piece. pose() restores the bind joints first.
-    const reach = min(1, spin + flight * 0.64 + r.shock * 0.38)
+    const spin = sin(r.spin * 0.5) ** 2
+    // Absolute timestamps make every pose reproducible on a backwards seek.
+    const kickAge = time - r.kickAt / HZ
+    const compress = pulse(kickAge, 0.057, 0.14)
+    const extend = pulse(kickAge - 0.05, 0.105, 0.4)
+    // Keep a washout's recovery alive through intervening table hits.
+    let graze = 0
+    let slide = 0
+    for (let i = r.events.length - 1; i >= 0; i--) {
+      const hit = r.events[i]
+      const age = time - hit.tick / HZ
+      if (age >= 0.65) break
+      if (hit.secondary) continue
+      if (hit.reaction === 'slide') slide += hit.side * pulse(age, 0.16, 0.65)
+      if (hit.reaction === 'graze') graze += hit.side * pulse(age, 0.095, 0.41)
+    }
+    // Blend opposite hits through neutral and let a snag take over smoothly.
+    slide = clamp(slide, -1, 1) * (1 - spin)
+    graze = clamp(graze, -1, 1) * (1 - abs(slide)) * (1 - spin)
+    const lean = r.lean * (1 - abs(slide) - 0.75 * abs(graze)) + slide + 0.75 * graze
+    const bend = min(1, r.shock + 0.24 * abs(lean) + (r.lastMask & 1 ? 0.45 : 0) + compress + 0.7 * spin)
+    const stroke = bend * (1 - extend)
+    rider.pose(lean, flight, time, r.shock, stroke, stroke * (1 - flight), stroke + extend)
+    // One hand braces the graze. Both arms trail the kick, then flare
+    // outward during rotation. pose() restores the bind joints first.
+    const reach = min(1, spin + flight * 0.64 + r.shock * 0.38 + extend + abs(graze) + abs(slide))
     if (reach > 0.005) {
       const { parts, joints } = rider
       for (const id of ['L', 'R']) {
-        const side = id === 'L' ? -1 : 1
+        const dir = id === 'L' ? -1 : 1
+        const brace = max(0, dir * (slide + graze))
         joint
           .copy(joints['shoulder' + id].position)
           .applyQuaternion(parts.torso.quaternion)
           .add(parts.torso.position)
-        q.setFromEuler(angles.set(reach * (0.79 + 0.44 * sin(time * 9 + side)), 0, side * reach))
+        const sweep = reach * (0.61 + 0.35 * sin(time * 9 + dir)) + brace * 0.63 - extend * 1.42
+        q.setFromEuler(angles.set(sweep, 0, dir * (reach * 0.9 - brace * 0.95)))
         for (const limb of ['arm', 'forearm']) {
           const part = parts[limb + id]
           part.position.sub(joint).applyQuaternion(q).add(joint)
@@ -85,45 +128,79 @@ function skier(scene, sky) {
         }
       }
     }
-    // Twist the skis across the picture as they come up over the head.
-    pivot.rotation.set(
-      r.pitch - r.spin,
-      -r.yaw + 0.68 * sin(r.spin),
-      r.roll + spin * 0.57 * cos(r.spin * 0.5),
-      'YXZ',
-    )
-    pivot.position.set(
-      r.x,
-      r.y + 0.8 * cos(grade) + 0.24 * sin(grade),
-      -r.s + 0.8 * sin(grade) - 0.24 * cos(grade),
-    )
+    const yaw = -r.yaw + graze * 0.25 - slide * 0.74
+    const roll = lerp(bank + r.lean * 0.3 * (1 - abs(slide)), r.roll, flight) - 0.17 * graze - 1.08 * slide
+    const pitch = lerp(grade, r.pitch, flight) + extend * 0.26 - compress * 0.11
+    // Keep the bindings planted while carving. During a cartwheel the
+    // unspun pose fixes the hip position, leaving the ski free to swing.
+    pivot.rotation.set(pitch, yaw, roll, 'YXZ')
+    axis.copy(rider.root.position).applyQuaternion(pivot.quaternion)
+    pivot.position.set(r.x, r.y, -r.s).sub(axis)
+    if (r.tumbling) {
+      pivot.rotation.set(
+        pitch - r.spin,
+        yaw + 0.68 * sin(r.spin),
+        roll + spin * 0.57 * cos(r.spin * 0.5),
+        'YXZ',
+      )
+    }
     if (r.air < 1.6) {
       let rise = 0
-      for (const p of contacts) {
-        axis.copy(p).applyQuaternion(pivot.quaternion).add(pivot.position)
-        rise = max(rise, height(-axis.z) - axis.y)
+      for (const p of contacts) rise = max(rise, clearance(p))
+      if (r.tumbling || slide) {
+        rise = max(
+          rise,
+          bodyClearance('head', 0.18),
+          bodyClearance('hipL', 0.09),
+          bodyClearance('hipR', 0.09),
+          bodyClearance('wristL', 0.065),
+          bodyClearance('wristR', 0.065),
+        )
       }
       pivot.position.y += rise
     }
-    sky.toySky.snowNormal.value.set(0, cos(grade), sin(grade))
-    rider.snowContact(r, time, (_, s) => height(s))
-    shadow.position.set(r.x, height(r.s) + 0.037, -r.s)
-    shadow.rotation.x = grade - Math.PI / 2
+    const normal = sky.toySky.snowNormal.value.set(-gx, 1, gs).normalize()
+    residue.crash = r.tumbling || abs(slide) > 0.45
+    residue.s = r.s
+    residue.air = r.air
+    residue.lean = lean
+    const indoors = HOUSES.some((h) => r.s >= h.s && r.s < h.s + h.d && abs(r.x - h.x) < h.w / 2)
+    rider.snowContact(residue, time, snowAt, r.shock, !indoors)
+    shadow.position.set(r.x, groundHeight(r.s, r.x) + 0.042, -r.s)
+    shadow.quaternion.setFromUnitVectors(worldUp, normal)
+    shadow.rotateY(yaw)
+    shadow.rotateX(-Math.PI / 2)
     shadow.material.opacity = 0.46 / (1 + r.air * 3)
   }
+}
+
+// Read the bend from the route geometry, including the merge after each
+// fork. Weight both routes near the centre so a steering correction never
+// snaps the view to the other path.
+function direction(x, s, preview) {
+  const left = routeX(s, -1)
+  const right = routeX(s, 1)
+  const mid = (left + right) * 0.5
+  const blend = ease(x, mid - 5, mid + 5)
+  const tangent = lerp(routeX(s + 15, -1) - left, routeX(s + 15, 1) - right, blend) / 15
+  if (!preview) return tangent
+  const centre = (routeX(s + 46, -1) + routeX(s + 46, 1)) * 0.5
+  return lerp(tangent, (centre - x) / 46, preview * (1 - ease(abs(x - mid), 4, 11)))
 }
 
 function position(cam, target, r, time, phase, angle, reduced, photo) {
   const { s, x, vx } = r
   const portrait = 1 - ease(cam.aspect, 0.55, 1.3)
   const launch = phase === 'ready'
-  const base = height(s),
+  const base = height(s, x),
     jump = min(4, max(0, r.y - base))
   let room = 0
   for (const h of HOUSES) {
     room = max(
       room,
-      ease(s, h.s - 15, h.s + 1) * (1 - ease(s, h.s + 18, h.s + 30)) * (1 - ease(Math.abs(x - h.x), 5, 9)),
+      ease(s, h.s - 15, h.s + 1) *
+        (1 - ease(s, h.s + h.d - 1, h.s + h.d + 11)) *
+        (1 - ease(abs(x - h.x), h.w / 2, h.w / 2 + 4)),
     )
   }
   const impact = reduced ? 0 : r.shock
@@ -134,7 +211,11 @@ function position(cam, target, r, time, phase, angle, reduced, photo) {
     const reach = 5.2 * cos(elevation)
     const z = reach * cos(azimuth) - s
     target.set(x, r.y + 0.86, -s)
-    cam.position.set(x + reach * sin(azimuth), max(height(-z) + 0.48, target.y + 5.2 * sin(elevation)), z)
+    cam.position.set(
+      x + reach * sin(azimuth),
+      max(groundHeight(-z, x + reach * sin(azimuth)) + 0.48, target.y + 5.2 * sin(elevation)),
+      z,
+    )
     cam.fov = 45 + portrait * 14
   } else if (launch) {
     // Keep the skier clear of the title block in both orientations.
@@ -146,18 +227,41 @@ function position(cam, target, r, time, phase, angle, reduced, photo) {
     const close = angle === 'close'
     const high = angle === 'high'
     const shoulder = angle === 'left' ? -1 : angle === 'right' ? 1 : 0
-    const distance = (close ? 4.15 : high ? 7.4 : shoulder ? 4.8 : 6.45) + portrait * 0.9 - room * 0.55
-    const side = shoulder * lerp(5.5, 2.45, room) - min(1.7, max(-1.7, vx * 0.107))
-    const y =
-      max(height(s - distance) + 1.25, base + lerp(high ? 8.8 : close ? 2.9 : 4.3, 3.55, room)) + jump * 0.55
+    // Lift and widen on approach, before the last viable turn. Stay
+    // lower through doors and at the timber bridge underpass.
+    const preview = max(
+      1 - ease(s, 47, 75),
+      ease(s, 132, 165) * (1 - ease(s, 189, 214)),
+      ease(s, 257, 281) * (1 - ease(s, 307, 332)),
+    )
+    const follow = !shoulder && !close && !high
+    const wide = follow ? preview * (1 - room) : 0
+    const distance =
+      (close ? 4.15 : high ? 7.4 : shoulder ? 4.8 : 6.45) +
+      portrait * 0.48 -
+      room * 0.55 +
+      wide * (1.1 - portrait * 0.75)
+    const heading = follow ? direction(x, s, wide) * (1 - room) : 0
+    const steer = min(1.6, max(-1.6, vx * 0.085))
+    const side = shoulder * lerp(5.5, 2.45, room) - steer - heading * 2.4
+    // Enter the building with the lens below the lintel, even as the
+    // café ramp lifts the ski. Duck under the outdoor market canvas too.
+    const canopy = ease(s, 151, 171) * (1 - ease(s, 199, 215))
+    const clearance = groundHeight(s - distance, x + side) + 1.35
+    const outdoor = lerp((high ? 8.8 : close ? 2.9 : 4.6) + wide * (2.05 - portrait * 0.65), 3.8, canopy)
+    const eye = lerp(outdoor, 2.94, room)
+    const y = max(clearance, base + eye + jump * lerp(0.5, 0.13, max(room, canopy)))
     cam.position.set(
       x + side + impact * 0.095 * sin(time * 64),
       y + impact * 0.155 * sin(time * 50),
       distance - s,
     )
-    const ahead = shoulder || close ? 0.5 : lerp(3.1, 1.55, room)
-    target.set(x + vx * 0.064, base + 1.16 + jump * 0.75 + 0.46 * (height(s + ahead) - base), -s - ahead)
-    cam.fov = (close ? 58 : high ? 62 : 66) + portrait * 12 + boost * 6 - impact * 2
+    const ahead = shoulder || close ? 0.5 : lerp(3.65 + wide * 2.7, 1.55, room)
+    const aimX = x + steer * 0.67 + heading * ahead * 0.6
+    const dip = height(s + ahead, aimX) - base
+    target.set(aimX, base + 1.16 + jump * 0.75 + 0.59 * dip, -s - ahead)
+    cam.fov =
+      (close ? 58 : high ? 62 : 66) + portrait * 12 + wide * (1.5 + portrait * 7.5) + boost * 6 - impact * 2
   }
   cam.lookAt(target)
   if (!photo && !launch && !reduced) cam.rotateZ(-0.045 * r.lean + impact * 0.017 * sin(time * 47))
@@ -209,6 +313,7 @@ export async function makeView(canvas) {
   const updates = await Promise.all([
     hillside(scene, options),
     lodges(scene, options),
+    landmarks(scene, options),
     props(scene, options),
     impacts(scene, options),
   ])
@@ -229,7 +334,7 @@ export async function makeView(canvas) {
     for (const update of updates) update(r, time, camera)
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time
-    sun.target.position.set(r.x, height(r.s + 6), -r.s - 6)
+    sun.target.position.set(r.x, height(r.s + 6, r.x), -r.s - 6)
     sun.position.copy(sun.target.position).addScaledVector(sky.daylight.value, 48)
     atmosphere.capture(renderer, scene, camera)
     atmosphere.aimSun(camera, sky.solar.value, sky.night.value, sky.weather.value.x)

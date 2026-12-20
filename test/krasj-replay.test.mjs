@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeRun, encodeRun, replay, watchRun } from '../src/krasj/run.js'
+import { decodeRun, encodeRun, highlightMoments, replay, watchRun } from '../src/krasj/run.js'
 import { HZ, MAX_TICKS } from '../src/krasj/physics.js'
 
 const controls = [
@@ -17,10 +17,10 @@ const controls = [
 test('Krasj film links preserve every input edge, including a hands-off run', () => {
   for (const inputs of [[], controls, [[MAX_TICKS - 1, 31]]]) {
     const film = encodeRun(inputs)
-    assert.match(film, /^#film1=[a-zA-Z0-9_-]*$/)
-    assert.deepEqual(decodeRun(film), inputs)
+    assert.match(film, /^#film2=[a-zA-Z0-9_-]*$/)
+    assert.deepEqual(decodeRun(film), { inputs, legacy: false })
   }
-  for (const hash of ['#film2=', '#film1=AB', '#film1=xx*=', '#film1=' + 'A'.repeat(MAX_TICKS * 4 + 4)]) {
+  for (const hash of ['#film3=', '#film1=AB', '#film1=xx*=', '#film1=' + 'A'.repeat(MAX_TICKS * 4 + 4)]) {
     assert.equal(decodeRun(hash), null)
   }
   for (const inputs of [
@@ -66,5 +66,24 @@ test('Krasj highlights visit successive impacts and respect reduced motion and c
     assert.equal(film.seek(t, 'auto', true).angle, 'follow')
     assert.equal(film.seek(t, 'high').angle, 'high')
   }
-  assert.deepEqual([...angles], ['left', 'close', 'right'])
+  assert.equal(angles.size, highlightMoments(run).length)
+  assert.ok(angles.size >= 2)
+})
+
+test('Original links still use the frozen village, including narrow timing windows', () => {
+  for (const [code, points] of [
+    ['', 8033],
+    ['AAAFACkB', 7901],
+    ['AAAFACoB', 19506],
+    ['AAAFACsB', 9604],
+  ]) {
+    const { inputs, legacy } = decodeRun('#film1=' + code)
+    assert.ok(legacy)
+    const r = watchRun(inputs, legacy)
+    assert.equal(r.score, points)
+    const film = replay(r, inputs, false)
+    film.seek(film.duration)
+    film.seek(0.1)
+    assert.deepEqual(film.seek(Infinity).frame, r)
+  }
 })

@@ -2,6 +2,7 @@ import { language, t, translatePage } from '../i18n.js'
 import words from './en.json' with { type: 'json' }
 import { HZ, kickWindow } from './physics.js'
 import { LENGTH, OBJECTS } from './layout.js'
+import { OBJECTS as legacyObjects } from './legacy/layout.js'
 
 const $ = (id) => document.getElementById(id)
 const number = new Intl.NumberFormat(language).format
@@ -13,25 +14,94 @@ const callouts = {
   bell: 'Full klaff!',
   rack: 'Skisalat!',
   snowman: 'Slaps!',
+  crate: 'Plankehaug!',
+  chair: 'Stolleken!',
   sled: 'Kanefart!',
   barrel: 'Tønnerull!',
   sign: 'Skiltet gikk!',
+  log: 'Tømmerstokk!',
+  cart: 'Bagasjekaos!',
+  fish: 'Fiskesuppe!',
+  support: 'Stolpen gikk!',
 }
 
-function describe(hit) {
-  if (hit.switchBonus) return 'Linjeskift!'
+const places = {
+  creek: 'Juvet',
+  cafe: 'Kafé Sol',
+  mill: 'Sagbruket',
+  hotel: 'Grand',
+  bell: 'Bjella',
+  pier: 'Brygga',
+}
+const forks = [[places.creek, places.cafe], [places.mill, places.hotel], [places.bell, places.pier], ['Brems i juvet!']]
+
+// Give both choices before the last viable turn, even while tumbling.
+// Leave the screen clear inside the buildings and across the finish.
+function guide(r) {
+  if (!r.banked && r.s >= 68 && r.s < 114 && r.x < -7) return forks[3]
+  if (r.s < 79) return forks[0]
+  if (r.s >= 129 && r.s < 216) return forks[1]
+  if (r.s >= 254 && r.s < 329) return forks[2]
+  return null
+}
+
+function describe(hit, legacy) {
+  if (hit.bonus === 'brake') return 'Bremsebonus!'
+  if (hit.bonus === 'route' || (legacy && hit.switchBonus)) return 'Linjeskift!'
   if (hit.charged) return 'Kraftspark!'
+  if (hit.bonus === 'setup') return 'Treff på hoppet!'
   if (hit.secondary) return 'Kjedereaksjon!'
-  return callouts[OBJECTS[hit.id].kind] ?? 'Krasj!'
+  const kind = (legacy ? legacyObjects : OBJECTS)[hit.id].kind
+  return callouts[kind] ?? 'Krasj!'
 }
 
-function nextRunTip(events) {
-  if (!events.some(hit => hit.switchBonus)) return 'Bytt spor midt i serien for å få bonus!'
-  if (!events.some(hit => hit.charged)) return 'Spark rett før et treff for 50 % ekstra!'
-  const bell = events.find(hit => OBJECTS[hit.id].kind === 'bell')
-  if (bell?.multiplier === 4) return 'Full uttelling på bjella! ×4'
-  if (!bell) return 'Sikt på bjella midt på torget til slutt!'
-  return 'Prøv å treffe bjella med firedoble poeng!'
+function nextRunTip({ events, route }) {
+  const [upper, lower, finish] = route
+  if (upper === 'creek' && !events.some((hit) => hit.bonus === 'brake'))
+    return 'Brems idet du treffer noe under brua for å få bonus.'
+  if (!upper) return 'Sikt på hoppet til høyre og fly inn på Kafé Sol!'
+  if (upper === 'creek' && lower !== 'hotel') return 'Bytt side på torget og treff bagasjevogna på Grand.'
+  if (upper === 'cafe' && lower !== 'mill') return 'Bytt side på torget og treff tømmeret ved sagbruket.'
+  if (!finish) return 'Sving til venstre mot bjella før mål.'
+  if (!events.some((hit) => hit.charged))
+    return lower === 'hotel' ? 'Gi bagasjevogna på Grand et spark!' : 'Treff stolpen ved sagbruket og løsne tømmeret!'
+  return finish === 'bell'
+    ? 'Ta til høyre før mål og send fiskekassene til sjøs!'
+    : 'Sikt på bjella til venstre og treff den med ×4!'
+}
+
+// Keep the cause visible as its fragments land. Reconstruct from the
+// event log on each new contact so reverse seeks give the same subtotal.
+function showImpact(reward, r, lastCause) {
+  const events = r.events
+  let i = events.length - 1
+  // Give a newly scored bonus half a second to read, even when the
+  // next doorway or loose chair is just a few metres away.
+  if (!r.legacy) {
+    while (i > 0 && events[i].secondary) i--
+    for (let j = i; j >= 0 && events[i].tick - events[j].tick < HZ * 0.5; j--) {
+      if (events[j].bonus) {
+        i = j
+        break
+      }
+    }
+  }
+  const hit = events[i]
+  const cause = hit.root ?? hit.id
+  let count = 0,
+    points = 0
+  if (r.legacy) while (i > 0 && events[i - 1].tick === hit.tick) i--
+  for (let j = i; j < events.length; j++) {
+    const event = events[j]
+    if (!r.legacy && event.root !== cause) continue
+    points += event.points
+    count++
+  }
+  write(reward.children[0], t(describe(hit, r.legacy)))
+  write(reward.children[1], '+' + number(points))
+  write(reward.children[2], count > 1 ? t('{0} treff', count) : '')
+  if (cause !== lastCause) reward.dataset.pop = reward.dataset.pop === '1' ? '0' : '1'
+  return cause
 }
 
 function write(node, value) {
@@ -48,7 +118,9 @@ export function createHud() {
   const special = document.querySelector('[data-bit="16"]')
   const reward = $('reward')
   const progress = $('route').firstElementChild
-  let currentPhase, lastHit, lastMuted, music
+  const fork = $('fork')
+  const signs = fork.querySelectorAll('b')
+  let currentPhase, lastHit, lastCause, lastFork, lastMuted, music
   function update(r, phase, muted, musicOn = true) {
     if (lastMuted !== muted) {
       lastMuted = muted
@@ -62,14 +134,15 @@ export function createHud() {
     if (currentPhase !== phase) {
       currentPhase = phase
       document.body.dataset.phase = phase
-      lastHit = null
+      lastHit = lastCause = lastFork = null
+      fork.hidden = true
       if (phase === 'result') {
         $('total').textContent = number(r.score) + ' p'
         $('hits').textContent = r.hits
         $('secondary').textContent = r.secondary
         $('bestCombo').textContent = r.bestCombo
-        $('tip').textContent = t(nextRunTip(r.events))
-        $('verdict').textContent = t('Krasj i Fjellvik')
+        $('tip').textContent = t(nextRunTip(r))
+        $('verdict').textContent = r.route.map((zone) => t(places[zone] ?? 'Midten')).join('  ›  ')
         $('results').scrollTop = 0
       }
       if (phase === 'run') {
@@ -86,23 +159,24 @@ export function createHud() {
     const hit = r.events.at(-1)
     const visible = !!hit && r.tick - hit.tick < HZ * 0.76
     if (reward.hidden === visible) reward.hidden = !visible
-    if (visible && lastHit !== hit.tick) {
-      lastHit = hit.tick
-      // Group simultaneous breaks and keep the strongest cause on screen.
-      let points = 0, winner = hit
-      for (let i = r.events.length - 1; i >= 0 && r.events[i].tick === hit.tick; i--) {
-        const event = r.events[i]
-        points += event.points
-        if (event.points > winner.points) winner = event
-      }
-      write(reward.firstElementChild, t(describe(winner)))
-      write(reward.lastElementChild, '+' + number(points))
-      reward.dataset.pop = reward.dataset.pop === '1' ? '0' : '1'
+    if (visible && lastHit !== hit) {
+      lastCause = showImpact(reward, r, lastCause)
+      lastHit = hit
     }
     if (phase === 'replay') return
+    const turn = guide(r)
+    if (turn !== lastFork) {
+      lastFork = turn
+      fork.hidden = !turn
+      if (turn) {
+        fork.classList.toggle('brake', turn.length === 1)
+        write(signs[0], t(turn[0]))
+        write(signs[1], turn[1] ? t(turn[1]) : '')
+      }
+    }
     const boost = kickWindow(r)
     const hot = boost && r.kick >= 1
-    const command = t(boost ? hot ? 'Spark!' : 'Lader' : 'Hopp')
+    const command = t(boost ? (hot ? 'Spark!' : 'Lader') : 'Hopp')
     for (const pad of [action, special]) {
       write(pad.children[1], command)
       scale(pad.lastElementChild, r.kick)

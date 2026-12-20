@@ -1,10 +1,11 @@
 import { t as tr } from './i18n.js'
 import { recordFinishedRun, markDoneForToday, downloadReminder } from './habit.js'
 
-// Shared result-panel habit CTAs for standalone park and pond pages.
-export function bindHabitResults({ mode, getScore, path }) {
+// Shared result-panel actions for standalone courses.
+export function bindHabitResults({ mode, getScore, path, version }) {
   const $ = (id) => document.getElementById(id)
-  const beat = Number(new URLSearchParams(location.search).get('beat'))
+  const params = new URLSearchParams(location.search)
+  const beat = version && params.get('v') !== version ? 0 : Number(params.get('beat'))
   const target = Number.isFinite(beat) && beat > 0 ? beat : 0
   if (target) {
     const banner = document.createElement('p')
@@ -55,7 +56,7 @@ export function bindHabitResults({ mode, getScore, path }) {
   $('share')?.addEventListener('click', async () => {
     const score = getScore()
     if (!(score > 0)) return
-    const url = location.origin + path + '?beat=' + score
+    const url = location.origin + path + '?beat=' + score + (version ? '&v=' + version : '')
     const challenge = {
       url,
       title: 'Lommehopp',
