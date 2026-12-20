@@ -149,6 +149,14 @@ def napkin():
     # Three rolled-over hems. The dark gaps in the ends reveal the layers.
     p = Piece("napkin__linen", 0.91)
     cream = "ffe9bc"
+
+    def fold(x, y, z):
+        # A diagonal crease and a slight twist in the free ends. Keep the
+        # bottom in contact and carry the embroidery with the top fold.
+        v, f = y / 95, z / 35
+        curl = 2.7 * v*v + .043 * x * v + 1.25 * sin(4*v + .025*x)
+        return x + 1.9*sin(3*v), y + .055*x*f, z + f*curl
+
     for j, (cx, width, end, color) in enumerate(
         [
             (0, 49, 95, "94192b"),
@@ -171,22 +179,23 @@ def napkin():
         p.sweep(
             [
                 (
-                    [(cx + width * x, y, 5.8 + 11.5 * j + z + bend) for x, z in profile],
+                    [fold(cx + width * x, y, 5.8 + 11.5 * j + z) for x, z in profile],
                     lambda i, k=k: tint(color, k * (0.64 if i < 5 else 1.0)),
                 )
-                for y, bend, k in [
-                    (end, 0, 0.76),
-                    (end - 5, 0, 1),
-                    (0, 0.8, 1),
-                    (-end + 6, 0, 1),
-                    (-end, 0, 0.71),
+                for y, k in [
+                    (end, .76),
+                    (end - 5, 1),
+                    (32, 1.04),
+                    (-24, .93),
+                    (-end + 6, 1),
+                    (-end, .71),
                 ]
             ]
         )
 
     # Woven ivory hems and eight-point Selbu stars, raised just above the cloth.
     def stitch(coords):
-        p.face(p.ring([(x, y, 35 + 0.8 * (1 - abs(y) / 83)) for x, y in coords], cream))
+        p.face(p.ring([fold(x, y, 35.7) for x, y in coords], cream))
 
     for y in (-78, -73, 72, 77):
         stitch([(-31, y), (33, y), (33, y + 1.8), (-31, y + 1.8)])
@@ -209,15 +218,15 @@ def satsuma():
         [
             (
                 [
-                    (r * cos(a) * f, r * sin(a) * f, z + 0.45 * sin(7 * a))
+                    (r * cos(a) * f, r * sin(a) * f, z + .45*sin(7*a) + .026*r*cos(3*a+.2))
                     for a in circle(16)
-                    for f in [1 + 0.014 * cos(9 * a)]
+                    for f in [1 + .014*cos(9*a) + .029*sin(3*a + .05*z)]
                 ],
                 lambda i, c=c: tint(c, rng.uniform(0.92, 1.06)),
             )
             for z, r, c in [
                 (1.8, 4, "be4905"),
-                (0.5, 11, "dd5609"),
+                (0.72, 11, "dd5609"),
                 (6, 23, "ea6111"),
                 (17, 32, "fb7404"),
                 (32, 35.5, "fa800c"),
@@ -230,7 +239,8 @@ def satsuma():
     )
     p.sweep(
         [
-            ([(cos(a) * r, sin(a) * r, z) for a in circle(7)], c)
+            ([(cos(a) * r * gain, sin(a) * r * gain, z) for a in circle(7)
+              for gain in [1 + (.43*cos(3*a) if z == 56 else 0)]], c)
             for z, r, c in [
                 (56, 8, "53421c"),
                 (59, 6, "65712a"),

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { CHIMNEY_BONUS, FINALE } from '../src/krasj/hytta/chimney.js'
 import { freshRun, ground, HZ, START, LIP, step } from '../src/krasj/hytta/physics.js'
 import { direct, direction, motionFrames } from '../src/krasj/hytta/direction.js'
 import { OBJECTS, TABLE, SILL, LINTEL } from '../src/krasj/hytta/layout.js'
@@ -16,10 +17,7 @@ function play(input, watch) {
   assert.equal(Math.hypot(r.v, r.vx, r.vy), 0)
   assert.equal(r.projectiles.length, 0)
   assert.equal(r.falling.length, 0)
-  assert.equal(
-    r.score,
-    r.events.reduce((sum, e) => sum + e.points, 0),
-  )
+  assert.equal(r.score, r.events.reduce((sum, e) => sum + e.points, 0) + (r.chimneyAt ? CHIMNEY_BONUS : 0))
   assert.equal(r.secondary, r.events.filter((e) => e.source >= 0).length)
   assert.equal(r.events.length, new Set(r.events.map((e) => e.id)).size)
   assert.equal(
@@ -238,7 +236,7 @@ test('Glancing impacts deflect the wood and a hard carom reverses the skier befo
     assert.ok(e.vx * side < -2)
   }
   for (const [input, limit] of [
-    [() => 1, 48.23],
+    [() => 0, 48.23],
     [line(0, 4, 12, 2), 49.63],
     [line(0, 4, 39), 9.63],
   ]) {
@@ -454,5 +452,54 @@ test('All ten medals can be earned and the highest scoring film survives weaker 
   ]) {
     storage.setItem(filmKey, corrupt)
     assert.equal(bestFilm(), null)
+  }
+})
+
+test('a straight high launch earns a single chimney bonus and a complete rooftop replay', () => {
+  const shot = direction()
+  const tape = []
+  const live = play(
+    (r) => {
+      const input = r.jumpAt < 0 ? 1 : 0
+      tape.push(input)
+      return input
+    },
+    (r) => {
+      direct(shot, r)
+      if (r.chimneyAt) {
+        assert.equal(r.hearthAt, r.finishAt)
+        assert.equal(r.chimneyAt, r.finishAt)
+        assert.equal(r.events.reduce((sum, e) => sum + e.points, 0) + CHIMNEY_BONUS, r.score)
+        if (r.tick === r.chimneyAt) assert.equal(shot.kind, 'firebox')
+      }
+    },
+  )
+  assert.ok(live.chimneyAt > 0 && live.tick - live.chimneyAt >= FINALE * HZ)
+  assert.equal(shot.kind, 'nordlys')
+  const replay = freshRun()
+  const steady = direction()
+  for (const input of tape) {
+    step(replay, input)
+    direct(steady, replay, true)
+    if (replay.chimneyAt) assert.equal(steady.rate, 1)
+  }
+  assert.deepEqual(replay, live)
+  assert.equal(steady.kind, 'nordlys')
+})
+
+test('the firebox catches the swept ski, but the sill, lintel and stone cheeks rebound', () => {
+  for (const [x, y, inside] of [
+    [0, 0.31, true],
+    [0, 0.29, false],
+    [0, 2.3, false],
+    [1.53, 1, false],
+    [-1.54, 1, false],
+  ]) {
+    const r = freshRun()
+    Object.assign(r, { tick: 600, jumpAt: 400, s: 48.227, x, y, v: 22, vy: -4, air: true })
+    step(r, 0)
+    assert.equal(!!r.chimneyAt, inside)
+    if (inside) assert.equal(r.v, 0)
+    else assert.ok(r.v < 0)
   }
 })

@@ -2,6 +2,7 @@ import * as T from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { kitchenWall } from './kitchenwall.js'
 import { fireplace } from './fireplace.js'
+import { oilFinish, tapestry } from './cabin-surface.js'
 import { rng } from '../../alpine.js'
 
 const sides = [-1, 1]
@@ -30,7 +31,7 @@ async function materials(compact) {
       return t
     }
     const [map, normalMap, roughnessMap] = await Promise.all([load('diff'), load('nor_gl'), load('rough')])
-    return new T.MeshStandardMaterial({
+    return new T.MeshStandardNodeMaterial({
       vertexColors: true,
       map,
       normalMap,
@@ -40,11 +41,13 @@ async function materials(compact) {
     })
   }
   const [oak, floor, slate, wool] = await Promise.all([
-    surface('wood', 0.48, 0.83),
-    surface('floor', 0.62, 0.84),
+    surface('wood', 0.87, 0.88),
+    surface('floor', 0.85, 0.78),
     surface('stone', 0.78, 1),
-    surface('wool', 0.52, 1),
+    surface('wool', 0.73, 1),
   ])
+  if (!compact) oilFinish(oak, floor)
+  tapestry(wool)
   return {
     oak,
     floor,
@@ -59,6 +62,51 @@ async function materials(compact) {
   }
 }
 
+// A small radius catches grazing light on the jambs, moulding and posts.
+// Build in unit space, compensating for the later non-uniform scale.
+function easedBlock(w, h, d) {
+  const shape = new T.BoxGeometry(1, 1, 1, 3, 3, 3)
+  const { position, normal, uv } = shape.attributes
+  const radius = Math.min(0.005, 0.17 * Math.min(w, h, d))
+  const outer = (x) => (Math.abs(x) > 0.4 ? Math.sign(x) : 0)
+  const round = (x, r, k) => Math.sign(x) * (0.5 - r * (1 - Math.abs(outer(x)) * k))
+  const inset = (u, r) => (u === 0 || u === 1 ? u : u < 0.5 ? r : 1 - r)
+  // Keep a flat projection axis for the grain on each face.
+  shape.userData.face = normal.clone()
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      y = position.getY(i),
+      z = position.getZ(i)
+    const k = 1 / Math.hypot(outer(x), outer(y), outer(z))
+    position.setXYZ(i, round(x, radius / w, k), round(y, radius / h, k), round(z, radius / d, k))
+    uv.setXY(
+      i,
+      inset(uv.getX(i), radius / (normal.getX(i) ? d : w)),
+      inset(uv.getY(i), radius / (normal.getY(i) ? d : h)),
+    )
+    normal.setXYZ(i, outer(x) * w, outer(y) * h, outer(z) * d)
+  }
+  return shape
+}
+
+function tassel(side, random, compact) {
+  const tuft = new T.PlaneGeometry(1, 1, compact ? 1 : 2, compact ? 2 : 3).rotateX(-pi / 2)
+  const { position } = tuft.attributes
+  const contact = new Float32Array(position.count)
+  const bend = random() - 0.5
+  for (let i = 0; i < position.count; i++) {
+    const t = 0.5 + side * position.getZ(i)
+    const x = position.getX(i)
+    const knot = Math.sin(t * pi)
+    const rise = 0.002 * (1 - t) + 0.0007 * knot
+    position.setX(i, x * (1 - 0.25 * knot - 0.42 * t ** 3) + bend * t ** 2)
+    position.setY(i, 0.0002 + rise * (1 - 0.6 * Math.abs(x)))
+    contact[i] = (0.6 + 0.4 * Math.min(t * 3, 1)) * (compact ? 0.84 : 1 - 0.62 * Math.abs(x))
+  }
+  tuft.computeVertexNormals()
+  return tuft.setAttribute('contact', new T.BufferAttribute(contact, 1))
+}
+
 // Each wall is built in local metres, with positive Z facing the room.
 // All objects using the same set of scans share one indexed drawing.
 function joinery(scene, stock, random) {
@@ -68,6 +116,8 @@ function joinery(scene, stock, random) {
     p = new T.Vector3(),
     tint = new T.Color()
   const batches = new Map()
+  const courses = rng(2191)
+  const mouldings = new Map()
   const block = new T.BoxGeometry()
   function wall(x, s, angle = 0) {
     frame.position.set(x, 0, -s)
@@ -76,12 +126,18 @@ function joinery(scene, stock, random) {
   }
   function part(color, x, y, z, w, h, d, surface = plain, shape = block, angle = 0, glow = 0) {
     const key = glow ? lamps : surface
+    if (key === 'oak' && shape === block && y < 7) {
+      const dimensions = [w, h, d].join()
+      if (!mouldings.has(dimensions)) mouldings.set(dimensions, easedBlock(w, h, d))
+      shape = mouldings.get(dimensions)
+    }
     if (!batches.has(key))
       batches.set(key, {
         position: [],
         normal: [],
         color: [],
         uv: [],
+        weave: [],
         index: [],
       })
     const batch = batches.get(key)
@@ -97,39 +153,48 @@ function joinery(scene, stock, random) {
     // Select one of the 13 sawn boards, then offset and flip the grain.
     const u0 = random(),
       v0 = (Math.floor(random() * 13) + 0.055) / 13
-    const grain = (random() > 0.5 ? 1 : -1) / (3.45 + 0.85 * random())
+    const grain = (random() > 0.5 ? 1 : -1) / (2.72 + 0.61 * random())
+    const floorRow = key === 'floor' ? Math.floor(courses() * 16) : 0
+    const span = key === 'floor' ? (courses() > 0.5 ? -w : w) / (3.52 + courses() * 0.62) : 0
+    const field = shape.userData.field
+    const across = Math.round(w / 0.58),
+      along = Math.round(d / 0.58)
     for (let i = 0; i < a.position.count; i++) {
       p.fromBufferAttribute(a.position, i).applyMatrix4(piece.matrix)
       batch.position.push(p.x, p.y, p.z)
       const u = a.uv.getX(i),
         v = a.uv.getY(i)
       let light = glow || 1
+      if (key === 'wool') batch.weave.push(u * across, v * along, field ? 1 : 0)
       if (a.color) {
         // The Blender kit has authored linen coordinates and patina.
         batch.uv.push(u, v * (key === 'wool' ? h / 5.22 : 1))
         if (key === 'wool') light *= 1.94
       } else if (key === 'oak') {
-        batch.uv.push(u0 + u * Math.max(w, d) * grain, v0 + (v * 0.89) / 13)
+        // Turn the grain along the ridge beam and let sawn ends expose
+        // short sections of grain instead of stretching a whole beam.
+        const face = shape.userData.face ?? a.normal
+        const faceX = Math.abs(face.getX(i)) > 0.99
+        const faceY = Math.abs(face.getY(i)) > 0.99
+        const ridge = d > w && d > 1
+        const run = ridge && faceY ? v : u
+        const cross = ridge && faceY ? u : v
+        batch.uv.push(u0 + run * (faceX || (ridge && faceY) ? d : w) * grain, v0 + (cross * 0.89) / 13)
         if (a.contact) light *= a.contact.getX(i)
-        else if (shape !== block) light *= 0.6 + 0.4 * Math.min(1, Math.min(v, 1 - v) * 6)
+        else if (shape !== block && !shape.userData.face)
+          light *= 0.6 + 0.4 * Math.min(1, Math.min(v, 1 - v) * 6)
       } else if (key === 'floor') {
         // The sixteen courses in the scan start 7 texels below the edge.
-        const row = Math.round((-z - 18) * 4 - 0.5)
-        batch.uv.push(u0 + (u * w) / 5.8, 1 - 7 / 1024 - ((row % 16) + 1 - v) / 16)
+        batch.uv.push(u0 + u * span, 1 - 7 / 1024 - (floorRow + 0.978 - 0.956 * v) / 16)
+        light *= a.contact.getX(i)
       } else if (key === 'wool') {
-        if (h > 1.2 || shape === block) batch.uv.push((u * w) / 0.88, (v * h) / 0.88)
+        if (h > 1.2 || shape === block) batch.uv.push((u * w) / 0.34, (v * h) / 0.34)
         else {
-          batch.uv.push(p.x / 1.4, -p.z / 1.4)
-          if (d > 1 && w > 1) {
-            // Tonal diamonds woven into the field, leaving the narrow
-            // borders intact. Repeating fibres pick up their own light.
-            const a = Math.abs((Math.round(24 * u) % 8) - 4)
-            const b = Math.abs((Math.round(32 * v) % 8) - 4)
-            const stitch = Math.abs(a + b - 4)
-            light *= (stitch === 0 ? 1.18 : stitch === 1 ? 0.89 : 1) * (0.94 + random() * 0.12)
-          }
+          batch.uv.push(p.x / 0.37, -p.z / 0.37)
+          if (a.contact) light *= a.contact.getX(i)
+          if (field) light *= 0.9 + 0.2 * random()
         }
-        light *= 1.9
+        light *= 2.13
       } else batch.uv.push(u, v)
       if (!glow) {
         const edge = Math.min(10 - Math.abs(p.x), 50 + p.z)
@@ -153,6 +218,7 @@ function joinery(scene, stock, random) {
       geo.setIndex(batch.index)
       for (const attr of ['position', 'normal', 'color', 'uv'])
         geo.setAttribute(attr, new T.Float32BufferAttribute(batch[attr], attr === 'uv' ? 2 : 3))
+      if (batch.weave.length) geo.setAttribute('weave', new T.Float32BufferAttribute(batch.weave, 3))
       const mesh = new T.Mesh(geo, stock[name])
       mesh.name = 'Hytta · ' + name
       mesh.receiveShadow = name !== lamps
@@ -215,7 +281,21 @@ export async function interior({ scene, mobile, tier }) {
     }
     return sheet
   }
-  const floor = board(1).rotateX(-pi / 2)
+  // Close to the toy, a printed groove reads as a stripe. Sink the
+  // shoulders of each board by 1.2 mm and shade the lip of the joint.
+  const floor = board(5).rotateX(-pi / 2)
+  const edge = new Float32Array(floor.attributes.position.count)
+  for (let i = 0; i < edge.length; i++) {
+    const row = Math.floor(i / 4)
+    const v = [0, 0.01, 0.024, 0.976, 0.99, 1][row]
+    const side = Math.min(row, 5 - row)
+    floor.attributes.position.setY(i, [-0.0012, -0.0002, 0][side])
+    floor.attributes.position.setZ(i, v - 0.5)
+    floor.attributes.uv.setY(i, 1 - v)
+    edge[i] = [0.42, 0.91, 1][side]
+  }
+  floor.setAttribute('contact', new T.BufferAttribute(edge, 1))
+  floor.computeVertexNormals()
   const rug = new T.PlaneGeometry().rotateX(-pi / 2)
   const log = board(6)
   // Broad hand-hewn centre, rounded shoulders and a narrow chink.
@@ -228,18 +308,24 @@ export async function interior({ scene, mobile, tier }) {
   wall(0, 0)
   // Visible hairlines, backed by the dark subfloor so there are no cracks
   // to the sky at a grazing angle when the player tumbles.
-  part(0x433329, 0, -0.006, -34, 20, 1, 32, plain, floor)
-  for (let i = 0; i < 128; i++) part(0xefeef4, 0, 0, -18 - (i + 0.5) / 4, 20, 1, 0.245, 'floor', floor)
+  part(0x433329, 0, -0.004, -34, 20, 1, 32, plain, rug)
+  const spacing = 1 / 6
+  for (let i = 0; i < 192; i++)
+    part(0xefeef4, 0, 0, -18 - (i + 0.5) * spacing, 20, 1, spacing - 0.0012, 'floor', floor)
 
   // Individual flat-weave rugs define the dining, reading and hearth
   // groups. The selvedges and borders are woven bands of the same wool.
+  const fringe = rng(8841)
+  const tufts = new Map(
+    sides.map((side) => [side, Array.from({ length: 8 }, () => tassel(side, fringe, compact))]),
+  )
   function runner(x, s, w, d, field, accent) {
     // The 3 mm pile matches the miniature ski's floor clearance.
     const strip = (cx, cs, width, depth, tint) => part(tint, cx, 0.003, -cs, width, 1, depth, 'wool', rug)
     const inset = 0.19
     const colors = [field, field, 0xf0dbc2, accent, field, accent, 0xf9e9d0, field, field]
     const widths = [0.14, 0.055, 0.016, 0.029, 0.035, 0.076, 0.021, 0.026, 0.115]
-    part(0x53473e, x, 0.001, -s, w + 0.034, 1, d + 0.034, plain, rug)
+    part(0x53473e, x, 0.001, -s, w + 0.009, 1, d + 0.009, plain, rug)
     for (const side of sides) {
       let edge = 0
       for (const [i, width] of [0.035, 0.018, 0.026, 0.021, 0.09].entries()) {
@@ -257,18 +343,19 @@ export async function interior({ scene, mobile, tier }) {
         strip(x, s + side * (d / 2 - edge - depth / 2), w - inset * 2, depth, colors[i])
         edge += depth
       }
-      const threads = compact ? 42 : 96
+      const threads = Math.round(w / (compact ? 0.048 : 0.024))
       for (let i = 0; i < threads; i++) {
+        const length = 0.068 + 0.033 * fringe()
         part(
-          0xf0e1ca,
-          x + w * ((i + 0.5) / threads - 0.5),
-          0.002,
-          -s + side * (d / 2 + 0.033),
-          (w * 0.67) / threads,
+          fringe() < 0.5 ? 0xe5d6c4 : 0xf0e1ca,
+          x + w * ((i + 0.43 + fringe() * 0.14) / threads - 0.5),
+          0,
+          -s + side * (d / 2 + length / 2 - 0.004),
+          (w * 0.73) / threads,
           1,
-          0.073 + 0.032 * random(),
+          length,
           'wool',
-          rug,
+          tufts.get(side)[Math.floor(fringe() * 8)],
         )
       }
     }
@@ -276,6 +363,7 @@ export async function interior({ scene, mobile, tier }) {
     part(field, x, 0.003, -s, w - inset * 2, 1, length, 'wool', weave)
   }
   const weave = new T.PlaneGeometry(1, 1, 24, 32).rotateX(-pi / 2)
+  weave.userData.field = true
   runner(0, 29.875, 4.85, 20.65, 0x8d3431, 0x374a40)
   runner(-5.93, 23.5, 4.63, 4.78, 0xbfbcb3, 0x565d61)
   runner(-6.12, 29.48, 6.14, 5.62, 0xb0a290, 0x586362)

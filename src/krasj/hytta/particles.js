@@ -1,12 +1,11 @@
+import { spills } from './spills.js'
 import { fracture } from './fracture.js'
 import { metal } from './profile.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
   attribute,
-  cameraPosition,
   cameraProjectionMatrix,
-  cross,
   dot,
   float,
   max as tMax,
@@ -15,7 +14,6 @@ import {
   normalView,
   positionGeometry,
   positionViewDirection,
-  positionWorld,
   smoothstep,
   uv,
   varying,
@@ -58,12 +56,9 @@ const spark = new T.Color(0xff9519).multiplyScalar(3.5)
 const flash = new T.Color(0xffdb7c).multiplyScalar(2.1)
 const glint = new T.Color(0xc6eeff).multiplyScalar(2.2)
 const foil = colors(0xffc13f, 0x10dfcb, 0xff3349, 0xffdf67)
-const potatoes = colors(0xffdb76, 0xe9b544, 0xffe6a1, 0xf2c257)
+const potatoes = colors(0xdbad5e, 0xac642e, 0xc8924d, 0xad7436)
 const crackling = colors(0x973e11, 0xd66a16, 0xf89325, 0x82360e)
 const cabbage = colors(0x780834, 0xac1d5d, 0x740f51, 0xca3264)
-const coffee = new T.Color(0x532008)
-const gravy = new T.Color(0x783512)
-const soda = new T.Color(0xa9001c)
 const roasts = OBJECTS.filter((o) => o.kind === 'ribbe')
 const targets = OBJECTS.filter((o) => o.kind === 'bell' || o.kind === 'chandelier')
 
@@ -267,69 +262,28 @@ function solidBatch(scene, n, shape, name, glass = false) {
   }
 }
 
-// Bend a sphere along the stream. The head stays round while the neck
-// stretches and pinches off. Short, unbent instances are the falling beads.
-function liquidBatch(scene, n) {
-  const start = buffer(n),
-    length = buffer(n),
-    tint = buffer(n, 3)
-  const g = new T.InstancedBufferGeometry().copy(new T.SphereGeometry(1, 6, 9))
-  g.setAttribute('pour', start)
-  g.setAttribute('jet', length)
-  g.setAttribute('liquidColor', tint)
-  const mat = new T.NodeMaterial()
-  const surface = varying(vec3(), 'liquidSurface')
-  mat.positionNode = Fn(() => {
-    const p = positionGeometry
-    const origin = attribute('pour', 'vec4')
-    const jet = attribute('jet', 'vec4')
-    const u = p.y.mul(0.5).add(0.5)
-    const lift = u.mul(u.oneMinus()).mul(4).mul(jet.w)
-    const axis = jet.xyz.sub(vec3(0, p.y.mul(4).mul(jet.w), 0)).normalize()
-    const side = cross(vec3(0, 1, 0), axis).normalize()
-    const radial = side.mul(p.x).add(cross(side, axis).mul(p.z))
-    const neck = smoothstep(0, 0.05, jet.w)
-    const profile = p.y.mul(9).sin().mul(0.29).add(p.y.mul(p.y).mul(1.55)).sub(0.29)
-    const r = origin.w.mul(profile.mul(neck).add(1))
-    const tip = p.y.mul(mix(float(1), p.y.mul(p.y).mul(0.5), neck))
-    surface.assign(radial.add(axis.mul(tip)))
-    return origin.xyz
-      .add(jet.xyz.mul(u))
-      .add(vec3(0, lift, 0))
-      .add(radial.mul(r))
-  })()
-  mat.fragmentNode = Fn(() => {
-    const n = surface.normalize()
-    const view = cameraPosition.sub(positionWorld).normalize()
-    const edge = dot(view, n).abs().oneMinus()
-    const ray = view.negate().reflect(n)
-    const highlight = smoothstep(0.77, 0.97, dot(ray, vec3(-0.54, 0.65, 0.53)))
-    const line = smoothstep(0.03, 0.19, ray.y.sub(0.31).abs()).oneMinus()
-    const liquid = attribute('liquidColor', 'vec3').mul(edge.mul(edge).mul(6).add(1)).min(1.25)
-    return vec4(liquid.add(vec3(2.4, 1.61, 0.83).mul(highlight.add(line.mul(0.48)))), 1)
-  })()
-  return {
-    ...batch(scene, 'Hytta liquid', g, mat, [start, length, tint]),
-    draw(x, y, s, dx, dy, ds, radius, bend, color) {
-      if (g.instanceCount >= n || radius < 0.001) return
-      const i = g.instanceCount++
-      start.setXYZW(i, x, y, -s, radius)
-      length.setXYZW(i, dx, dy, -ds, bend)
-      tint.setXYZ(i, color.r, color.g, color.b)
-    },
-  }
-}
-
 export function particles({ scene, camera, renderer, mobile, tier, reduced, silhouette, rider }) {
   const density = reduced ? 0.24 : tier === 0 ? 0.42 : mobile || tier === 1 ? 0.66 : metal ? 2 : 1
   const cap = (n) => Math.ceil(n * density)
   const chips = solidBatch(scene, cap(480), splinter(), 'Hytta splinters')
   const glass = solidBatch(scene, cap(100), splinter(), 'Hytta glass', true)
   const crumbs = solidBatch(scene, cap(320), new T.IcosahedronGeometry(0.5), 'Hytta crumbs')
-  const morsels = solidBatch(scene, cap(110), new T.IcosahedronGeometry(0.5, 1), 'Hytta potatoes')
+  // Dented, browned skin with soft normals instead of identical facets.
+  const tuber = new T.IcosahedronGeometry(0.5, 1)
+  const skin = tuber.getAttribute('position')
+  for (let i = 0; i < skin.count; i++) {
+    const x = skin.getX(i),
+      y = skin.getY(i),
+      z = skin.getZ(i)
+    const d = 1 + 0.1 * sin(7 * x + 3 * y) * cos(10 * z) + 0.047 * sin(16 * y + 5 * z)
+    skin.setXYZ(i, x * d, y * d, z * d)
+  }
+  const morsels = solidBatch(scene, cap(110), tuber, 'Hytta potatoes')
   const spray = sprayBatch(scene, cap(384))
-  const liquid = liquidBatch(scene, cap(176))
-  const batches = [chips, glass, crumbs, morsels, spray, liquid]
+  const random = samples(metal ? 16384 : 512)
+  const lens = camera.position
+  const { air, wet, pour } = spills({ scene, lens, cap, reduced, random, clear, buffer, batch })
+  const batches = [chips, glass, crumbs, morsels, spray, air, wet]
   const ribbons = reduced ? null : ribbonBatch(scene, cap(18))
   if (ribbons) {
     if (silhouette) ribbons.material.depthNode = silhouette.depthNode
@@ -337,12 +291,10 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
   }
   // The shared rider depth also protects the tips and hands during flips.
   if (silhouette) {
-    for (const b of [chips, glass, crumbs, morsels, liquid]) b.material.depthNode = silhouette.depthNode
+    for (const b of [chips, glass, crumbs, morsels, air]) b.material.depthNode = silhouette.depthNode
   }
-  const random = samples(metal ? 16384 : 512)
   const shatter =
     metal && !reduced ? fracture({ scene, camera, renderer, rider }, chipMaterial, random, tints) : null
-  const lens = camera.position
   let dx, dy, ds, span
 
   // Leave a tapered corridor from the lens to the full-height skier.
@@ -356,54 +308,6 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
     const depth = s + lens.z - ds * k
     const gap = sqrt(side * side + above * above + depth * depth)
     return sat((k - 0.1) * 4) * sat(max((gap - 1.6 * SKI_HALF_WIDTH * k) * 22, (k - 0.97) * 15))
-  }
-
-  function pour(e, t, scale, color = coffee) {
-    const v = e.v * 0.57
-    const vx = e.vx * 0.45
-    const vessel = OBJECTS[e.id]
-    const y0 = vessel.y + vessel.h * 0.85
-    const drink = color === soda
-    const sign = (drink ? e.x : e.vx) > 0 ? 1 : -1
-    const lift = (reduced ? 0.55 : 1) * (0.9 + random[e.id & 511].h * 0.3)
-    // Two diverging tongues rise from the vessel, one breaking earlier.
-    for (let i = 0; i < (drink ? 1 : 2); i++) {
-      const rise = (i ? 2.1 : 3.5) * lift
-      const spread = (i ? -1.7 : 2.2) * sign
-      const fade = sat(((i ? 0.21 : 0.33) - t) * 12)
-      if (!fade) continue
-      const x = e.x + vx * t,
-        y = y0 + t * (rise * 0.48 - 6.5 * t)
-      const s = e.s + v * t
-      const radius = scale * fade * (i ? 0.006 : 0.011)
-      const size = clear(x + spread * t * 0.5, y + rise * t * 0.4, s)
-      liquid.draw(
-        x,
-        y,
-        s,
-        spread * (t + 0.01),
-        rise * t * 0.52,
-        t * 0.6,
-        radius * size,
-        t * rise * 0.29,
-        color,
-      )
-    }
-    for (let i = 0; i < cap(drink ? 13 : 34); i++) {
-      const b = random[(e.id * 59 + i) & 511]
-      const a = t - b.h * 0.13
-      if (a < 0) continue
-      const main = drink || i % 3
-      const rise = ((main ? 3.5 : 2.1) + b.z * 0.88) * lift
-      const spread = (main ? 2.2 : -1.7) * sign + b.x * 1.14
-      const x = e.x + vx * t + a * spread
-      const y = y0 + a * (rise - a * 6.5)
-      const s = e.s + v * t + a * (b.p * 3 - 0.9)
-      if (y < 0.009 || abs(x) > 9.9 || s > 49.9) continue
-      const r = scale * (0.0017 + b.q ** 2 * 0.006) * sat((1 - t) * 5) * clear(x, y, s)
-      liquid.draw(x, y - r, s, r * 0.23, r * (2 + b.r), 0, r, 0, color)
-      if (!reduced && i % 5 === 1) spray.draw(x, y + r * 0.6, s - r, flash, -0.7, r * 5)
-    }
   }
 
   function beckon(run, o) {
@@ -483,14 +387,7 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
     const size = min(1, max(o.d, o.w) * 0.7)
     // The bell and chandelier bounds include several metres of suspension.
     const origin = kind === 'bell' || kind === 'chandelier' ? o.y + 0.54 : e.y
-    if (t < 1) {
-      if (kind === 'julebrus') pour(e, t, 1.25, soda)
-      else if (kind === 'kaffe') pour(e, t, 0.7)
-      else if (kind === 'julglass') pour(e, t, 0.88, soda)
-      else if (kind === 'saus' || roast) pour(e, t, roast ? 0.83 : 1.34, gravy)
-      else if (kind === 'kettle' || kind === 'thermos' || kind === 'cupstack')
-        pour(e, t, kind === 'kettle' ? 1 : 0.7)
-    }
+    pour(e, t)
     // Spend the largest spray on the serving platters. Glass stems and
     // plates often break four at a time along both edges of the table.
     const pieces = roast ? 62 : plate ? 25 : kind === 'julglass' ? 13 : 0
@@ -535,7 +432,7 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
             spin * 0.8,
             b.a + spin,
             potatoes[i % 4],
-            0.16,
+            0.048,
           )
         } else if (part === 1 || part === 2) {
           const d = (0.018 + b.q * 0.047) * visibility

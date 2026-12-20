@@ -1,3 +1,4 @@
+import { ROOF_CUT, ERUPT, APEX, chimneyPosition } from './chimney.js'
 import { metal } from './profile.js'
 import { MathUtils } from 'three/webgpu'
 import { HZ, LIP, ground } from './physics.js'
@@ -71,8 +72,37 @@ function track(camera, r, focus, portrait, end, { kind, side, age }) {
   camera.fov = max(camera.fov, min(95, MathUtils.radToDeg(2 * Math.atan(horizontal))))
 }
 
+function chimneyShot(camera, r, focus, portrait, reduced) {
+  const t = (r.tick - r.chimneyAt) / HZ
+  if (t < ROOF_CUT) {
+    const rise = ease(t, 0.12, ROOF_CUT)
+    camera.position.set(r.x - 0.31, max(0.59, r.y + 0.19), -47.48)
+    focus.set(r.x * (1 - 0.27 * rise), r.y + 0.105 + 1.38 * rise, -48.55)
+    camera.fov = 43 + 11 * portrait
+  } else {
+    const u = ease(t, ERUPT, APEX - 0.25)
+    const arc = reduced ? 0.72 : 0.78 + 0.55 * u
+    const radius = (1.71 - 1.23 * u) * (1 + portrait * 0.16)
+    chimneyPosition(t, focus)
+    // Let the skier break clear of the rim before the camera catches up.
+    // Offset the arc so the first sparks read against the mountains.
+    const rise = max(0, focus.y - 11.08)
+    focus.y = 11.08 + rise * (0.51 + 0.49 * ease(t, ERUPT, ERUPT + 0.31))
+    camera.position.set(focus.x - radius * sin(arc), focus.y + 0.29 - 0.401 * u, focus.z + radius * cos(arc))
+    focus.y += 0.09 - 0.065 * u
+    camera.fov = 48 - 6 * u + 15 * portrait
+  }
+  camera.near = 0.015
+  camera.lookAt(focus)
+  // Leave room below the rider for the portrait score card.
+  camera.rotateX(-0.32 * (1 - ease(camera.aspect, 0.74, 0.8)) * ease(t, APEX, APEX + 0.42))
+  camera.updateProjectionMatrix()
+  camera.updateMatrixWorld()
+}
+
 export function follow({ camera, reduced }, r, phase, focus, shot) {
   const portrait = 1 - ease(camera.aspect, 0.55, 1.4)
+  if (r.chimneyAt) return chimneyShot(camera, r, focus, portrait, reduced)
   const end = r.finishAt ? ease((r.tick - r.finishAt) / HZ, 0.08, 0.78) : 0
   if (reduced || !shot || shot.kind === 'chase')
     chase(camera, r, focus, portrait, end, phase === 'replay' && !reduced, reduced)

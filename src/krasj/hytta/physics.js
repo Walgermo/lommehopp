@@ -1,5 +1,6 @@
 // Play and replay share this fixed clock. All scored motion, including the
 // largest flying piece of each prop, lives here, independent of the renderer.
+import { CHIMNEY_BONUS, FINALE } from './chimney.js'
 import { SKI_TIP, SKI_TAIL, SKI_HALF_WIDTH, BODY_HEIGHT } from './scale.js'
 import { OBJECTS, TABLE, SILL, LINTEL } from './layout.js'
 
@@ -60,6 +61,7 @@ export function freshRun() {
     slideAt: 0,
     wallAt: -HZ,
     hearthAt: 0,
+    chimneyAt: 0,
     finishAt: 0,
     done: false,
     score: 0,
@@ -365,9 +367,25 @@ function fly(r, dt) {
   const hearth = abs(r.x) < 2.7
   const wall = hearth ? 48.23 : 49.63
   if (r.s > wall) {
+    const overshoot = r.s - wall
     r.s = wall
     if (r.v > 0) {
       if (hearth) r.hearthAt = r.tick
+      // Firebrick jambs, the 302 mm slate sill and the iron lintel in
+      // fireplace.py. Intersect the opening at the crossing, not a
+      // full tick later when a passing ski can be 20 cm farther on.
+      const late = overshoot / r.v
+      const x = r.x - late * r.vx
+      const y = r.y - late * (r.vy + 0.5 * gravity * late)
+      if (hearth && Math.abs(x) < 1.55 - SKI_TIP && y >= 0.302 && y + BODY_HEIGHT < 2.386) {
+        r.x = x
+        r.y = y
+        r.chimneyAt = r.finishAt = r.tick
+        r.score += CHIMNEY_BONUS
+        r.v = r.vx = r.vy = r.lean = 0
+        r.air = false
+        return
+      }
       rebound(r, r.v)
       r.v *= -0.55
     }
@@ -484,5 +502,9 @@ export function step(r, mask) {
   if (r.trail.length > HZ / 2) r.trail.shift()
   // Let the last bank shot pay out while the skier settles. A rolling
   // fragment can outlive the initial bounce off the back wall.
-  r.done = !!r.finishAt && r.tick - r.finishAt >= HZ * 0.85 && !r.projectiles.length && !r.falling.length
+  r.done =
+    !!r.finishAt &&
+    r.tick - r.finishAt >= HZ * (r.chimneyAt ? FINALE : 0.85) &&
+    !r.projectiles.length &&
+    !r.falling.length
 }

@@ -1,3 +1,8 @@
+import { mix, positionGeometry, smoothstep, uniform, vec2, vec3 } from 'three/tsl'
+import { fb3 } from '../../gpu/noise.js'
+import { ROOF_CUT, ERUPT, chimneyPosition } from './chimney.js'
+import { chimneyFX } from './chimney-fx.js'
+import { nordlys } from './nordlys.js'
 import { metal, extreme, profileUrl } from './profile.js'
 import * as T from 'three/webgpu'
 import { compactLens } from '../../gpu/compact-lens.js'
@@ -33,6 +38,17 @@ function toy(ctx) {
   const { model, color, outfit } = playableWardrobe()
   skier.setType(model, outfit)
   skier.setColor(color)
+  // Attach soot to the mould, so the speckling turns with each limb
+  // and clears in the slipstream. Only the local skier uses this finish.
+  const soot = uniform(0)
+  const finishes = new Set()
+  skier.root.traverse(({ material }) => {
+    if (!material?.colorNode || finishes.has(material)) return
+    finishes.add(material)
+    const grain = fb3(vec2(positionGeometry.x.add(positionGeometry.z.mul(0.71)), positionGeometry.y).mul(18))
+    const ash = smoothstep(0.18, 0.72, grain).mul(soot)
+    material.colorNode = mix(material.colorNode.rgb, vec3(0.008, 0.005, 0.004), ash)
+  })
   const hips = new T.Group()
   // Keep the rig, accessories and animation in their native Blender coordinates.
   hips.scale.setScalar(TOY_SCALE)
@@ -113,7 +129,8 @@ function toy(ctx) {
     hips.rotation.x -= r.spin
     // Let the ski carve across a somersault, keeping the helmet and
     // mittens visible when the base would otherwise face the lens.
-    hips.rotation.y += twist * 0.82 * (1 - ease(r.s, 46, 49))
+    const lensSide = T.MathUtils.clamp((camera.position.x - r.x) / 0.18, -1, 1)
+    hips.rotation.y -= twist * lensSide * 0.86 * (1 - ease(r.s, 46, 49))
     helmet
       .copy(joints.head.position)
       .applyQuaternion(joints.head.parent.quaternion)
@@ -156,6 +173,28 @@ function toy(ctx) {
     hips.position.x -= Math.sign(r.x) * inset
     hips.position.z += forward
     hips.position.y += lerp(max(0, lift), lift + r.y, slide)
+    soot.value = 0
+    hips.visible = true
+    if (r.chimneyAt) {
+      const age = (r.tick - r.chimneyAt) / HZ
+      soot.value = ease(age, 0.08, 0.31) * (1 - 0.86 * ease(age, ERUPT + 0.23, ERUPT + 1.28))
+      if (age < ROOF_CUT) {
+        const draft = ease(age, 0.12, 0.55)
+        hips.position.lerp(offset.set(r.x * 0.54, 2.28, -49.06), draft)
+        hips.position.z -= 0.09 * sin(Math.PI * ease(age, 0, 0.5))
+        hips.rotation.x += draft * (ctx.reduced ? 1.4 : 5.4)
+      } else {
+        chimneyPosition(age, hips.position)
+        const flip = ease(age, ERUPT, ERUPT + 0.96)
+        hips.rotation.set(
+          1.36 - 1.61 * flip + (ctx.reduced ? 0 : Math.PI * 2 * flip),
+          -0.61 + flip * 0.45,
+          -0.21 + 0.47 * sin(3 * age),
+          'YXZ',
+        )
+      }
+      hips.visible = age < 0.51 || age >= ERUPT - 0.018
+    }
     silhouette.update(camera, hips, helmet, binding, tips)
     return hips.position
   }
@@ -212,6 +251,7 @@ export async function makeView(canvas, programme) {
     particles(ctx),
     furniture,
     casements(ctx),
+    chimneyFX(ctx),
   ]
   indirect(ctx)
   // Convolve the actual cabin once, before the skier enters. Glossy metal
@@ -230,6 +270,7 @@ export async function makeView(canvas, programme) {
   scene.environment = env.texture
   scene.environmentIntensity = 0.3
   pmrem.dispose()
+  const nightSky = nordlys(dome, ctx.reduced, tier)
   const lens = compactLens(renderer, tier, dome, cabinLens, 1.55 * TOY_SCALE)
   let width, height
   function draw(r, time, phase, dt, shot, rate) {
@@ -251,7 +292,8 @@ export async function makeView(canvas, programme) {
     for (const update of updates) update(r, time, phase, dt, rate)
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time
-    lens.draw(camera, pivot, 0.022, (frame) => {
+    const roof = nightSky(r, time)
+    lens.draw(camera, pivot, roof ? 0.001 : 0.022, (frame) => {
       renderer.setRenderTarget(frame)
       renderer.render(scene, camera)
     })

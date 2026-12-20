@@ -1,5 +1,6 @@
 import { createSkiMix, filter } from '../../ski-sound.js'
 import { storage } from '../../storage.js'
+import { ROOF_CUT, ERUPT, APEX } from './chimney.js'
 import { OBJECTS } from './layout.js'
 import { HZ } from './physics.js'
 import { music } from './music.js'
@@ -228,6 +229,31 @@ function sounds(ctx, ski) {
   layer(0, bank.thump, 0.61, 0.79)
   noise(0, 1.92, 0.113, 0.13, 0.038)
   for (let i = 0; i < 29; i++) noise(0.001 * i + 0.00062 * i * i, 0.48 - 0.013 * i, 0.006, 0.8)
+
+  // The mono ski rattles up the flue, then blows the cap off with a
+  // low pop and a rising whistle. Leave a beat of quiet on the roof.
+  start('flue', ROOF_CUT)
+  for (const at of [0.11, 0.31, 0.45, 0.55, 0.62]) {
+    layer(at, ski.metal, 0.62 - 0.35 * at, 0.55 + at * 1.53)
+    layer(at + 0.023, ski.latch, 0.38, 0.7 + at)
+  }
+  start('launch', 0.84)
+  layer(0, bank.thump, 0.79, 0.89)
+  layer(0.017, ski.metal, 0.47, 0.82)
+  tone(0, 147, 0.55, 0.082, -1.18)
+  noise(0.012, 1.62, 0.126, 0.32, 0.023)
+  tone(0.07, 294, 0.14, 0.127, 2.15)
+
+  // Softly beating octaves above the game's D-major fiddle tune.
+  start('aurora', 1.16)
+  for (const hz of [293.66, 440, 587.33, 739.99]) {
+    tone(0, hz, 0.19, 0.21)
+    tone(0.013, hz * 2 + 2, 0.071, 0.16)
+  }
+  for (const [i, hz] of [1174.66, 1760, 2349.32, 2959.96].entries()) {
+    tone(i * 0.058, hz, 0.15, 0.12)
+    tone(i * 0.058 + 0.034, hz + 6, 0.052, 0.14)
+  }
 
   bank.reward = ski.modes(0.58, [
     [587.33, 0.65, 0.085],
@@ -487,6 +513,22 @@ export function createAudio(programme) {
       landed = t
       cue(r.s >= 18 ? ski.wood : ski.rubber, 0.46 + 0.42 * r.shock, pitch * 0.86)
     }
+    if (r.chimneyAt) {
+      // Crossings in simulation time keep the launch and apex in sync
+      // through slow motion. No delayed cues to survive a seek or pause.
+      const crossed = (age) => tick < r.chimneyAt + age * HZ && r.tick >= r.chimneyAt + age * HZ
+      if (r.chimneyAt > tick) {
+        cue(bank.fire, 0.82, pitch)
+        cue(bank.flue, 0.72, pitch)
+      }
+      if (crossed(ERUPT)) cue(bank.launch, 0.96, pitch)
+      if (crossed(APEX - 0.95)) cue(bank.reward, 0.23, 1)
+      if (crossed(APEX - 0.59)) cue(bank.reward, 0.24, 1.5)
+      if (crossed(APEX - 0.32)) cue(bank.reward, 0.26, 1.68)
+      if (crossed(APEX - 0.14)) cue(bank.reward, 0.27, 2)
+      if (crossed(APEX)) cue(bank.aurora, 0.68)
+      return
+    }
     if (r.hearthAt > tick) cue(bank.fire, 0.82, pitch)
     // The nearest jamb whistles past the ear and recedes behind us.
     if (s < 18 && r.s >= 18)
@@ -544,7 +586,8 @@ export function createAudio(programme) {
         if (!seek && r.tick > tick) impacts(r, pitch, t)
       }
       if (moving && !r.done) {
-        const inside = unit((r.s - 16) / 4)
+        const age = (r.tick - r.chimneyAt) / HZ
+        const inside = r.chimneyAt && age >= ROOF_CUT ? 0 : unit((r.s - 16) / 4)
         const speed = hypot(r.v, r.vx, r.vy)
         const rush = unit((speed - 7) / 18)
         const lean = Math.tanh(r.vx / 7)
@@ -562,19 +605,27 @@ export function createAudio(programme) {
           0.73,
           inside,
         )
-        wind(
-          (1 - inside) * (0.026 + 0.2 * rush ** 2),
-          (230 + rush * 440 + 55 * sin(r.s * 0.3)) * pitch,
-          (0.64 + rush * 0.61) * pitch,
-          -0.37 * lean,
-        )
+        if (r.chimneyAt) {
+          const suction = age < ROOF_CUT ? age / ROOF_CUT : 0
+          const flight = age < ERUPT ? 0 : unit((APEX - age) / (APEX - ERUPT))
+          const gust = suction + flight
+          wind(0.021 + 0.58 * gust ** 2, (230 + 1320 * gust) * pitch, pitch, (flight - suction) * 0.44)
+        } else {
+          wind(
+            (1 - inside) * (0.026 + 0.2 * rush ** 2),
+            (230 + rush * 440 + 55 * sin(r.s * 0.3)) * pitch,
+            (0.64 + rush * 0.61) * pitch,
+            -0.37 * lean,
+          )
+        }
         hearth.gain.setTargetAtTime(inside * 0.67, t, 0.08)
       } else if (ending || (r.done && moving)) {
         for (const bed of ski.beds) bed(0)
-        hearth.gain.setTargetAtTime(0.34, t, 0.1)
-        if (ending) [0.5, 0.75, 1, 1.26, 1.5, 2].forEach((note, i) => cue(bank.reward, 0.34, note, 0.072 * i))
+        hearth.gain.setTargetAtTime(r.chimneyAt ? 0 : 0.34, t, 0.1)
+        if (ending && !r.chimneyAt)
+          [0.5, 0.75, 1, 1.26, 1.5, 2].forEach((note, i) => cue(bank.reward, 0.34, note, 0.072 * i))
       }
-      const duck = t < duckUntil
+      const duck = t < duckUntil || (moving && r.chimneyAt)
       score.gain.setTargetAtTime(musicOn ? level * pitch * (duck ? 0.58 : 1) : 0, t, duck ? 0.013 : 0.11)
       if (musicOn && level) soundtrack(r, t, phase, dt)
     }

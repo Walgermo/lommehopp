@@ -190,8 +190,9 @@ def roast(p, t, width, depth, height, nx, ny, edge=0):
         # Rendered fat domes in the middle and curls up at the scored edges.
         return (
             0.86
-            - 0.115 * v * v
-            - 0.05 * u * u
+            - 0.165 * v * v
+            - 0.064 * u * u
+            - 0.059 * edge * u
             + 0.024 * sin(7 * v + u + phase)
             + 0.018 * cos(9 * u - 3 * v + phase)
         )
@@ -200,11 +201,11 @@ def roast(p, t, width, depth, height, nx, ny, edge=0):
         return (
             w
             * (
-                u * (1 - 0.092 * abs(v) ** 5)
-                + 0.07 * sin(4 * v + phase)
+                u * (1 - 0.124 * abs(v) ** 5)
+                + 0.092 * sin(4 * v + phase)
                 + 0.022 * cos(12 * v)
             ),
-            d * (v * (1 - 0.075 * abs(u) ** 5) + 0.019 * cos(5 * u + phase)),
+            d * (v * (1 - 0.116 * abs(u) ** 5) + 0.047 * cos(5 * u + phase)),
         )
 
     # The exposed end is caramelized. The interior cut faces have pale
@@ -242,16 +243,19 @@ def roast(p, t, width, depth, height, nx, ny, edge=0):
         "883504",
         "361402",
     ]
-    n = 51 if hero else 29
+    n = 44 if hero else 28
     for j, z in enumerate(levels):
         points = []
         paint = []
         for a in circle(n):
-            u = signpow(cos(a), 0.35)
-            v = signpow(sin(a), 0.35)
-            crust = abs(v) > 0.983 or edge * u > 0.91
+            # Sample by polar angle so the cut faces retain fibres across
+            # the middle rather than bunching them all into the corners.
+            norm = (cos(a)**6 + sin(a)**6)**(-1/6)
+            u, v = norm*cos(a), norm*sin(a)
+            crust = abs(v) > .945 + .025*sin(7*u+phase) or edge * u > 0.91
             span = widths[j] * (
-                1.033 + 0.026 * sin(4 * a + phase + z * 4) + rng.uniform(-0.026, 0.026)
+                1.015 + 0.042 * sin(4 * a + phase + z * 4)
+                + 0.081 * sin(3.85*z) + rng.uniform(-0.026, 0.026)
             )
             x, y = bend(u * span, v * span)
             fat = (
@@ -266,26 +270,42 @@ def roast(p, t, width, depth, height, nx, ny, edge=0):
                 # Tiny longitudinal streaks at the cut ends suggest pulled fibres.
                 tint = sin(16 * a + 4 * z + phase)
                 shade = color(shade, 0.87 + 0.23 * tint)
-            if crust and rng.random() < 0.4:
-                shade = rng.choice(["381301", "ed952d", "702708"])
+            if crust:
+                # A dark, sticky edge and a streak of rendered fat descend
+                # from each scored cut. Keep the sear away from the flesh.
+                glaze = cos(3*pi*u+phase+.63*sin(z*8))
+                shade = color(shade, 1.08 + .28*glaze)
+                if j in (8, 9, 10) and glaze > .81:
+                    shade = "eb9650"
             if (
                 not crust
                 and j in (3, 4, 5, 9, 10)
                 and sin(3 * a + phase + z * 8) < -0.4
             ):
                 shade = cut[j - 2]
-            paint.append(color(shade, rng.uniform(0.55, 1.27)))
+            paint.append(color(shade, rng.uniform(0.73, 1.19)))
         rings.append((points, lambda k, paint=paint: paint[k]))
     p.loft(t, rings)
+    # Small islands of blistered, caramelised fat along the two ends.
+    # Anchor on the deformed surface instead of the nominal cuboid.
+    for side in (-1, 1):
+        for j in (4, 8, 10):
+            for offset in (-3, 0, 3):
+                k = (side*n//4 + offset + j%3) % n
+                center = rings[j][0][k]
+                r = w*rng.uniform(.041, .091)
+                tr = t @ at(*center) @ tilt(-side*pi/2, "X")
+                blister(p, tr, r*1.35, r*.69, r*.67, "6e2206",
+                        rng.choice(["ea8431", "b54d08", "f5b465"]))
     # Each knife cut has irregular shoulders around a deep brown groove.
     # Smaller bubbles sit proud of the skin, even along the outside edges.
     for i in range(nx):
         for j in range(ny):
             u = (i + 0.5) * 2 / nx - 1
             v = (j + 0.5) * 2 / ny - 1
-            crown = rng.uniform(0.093, 0.182)
-            turn = rng.uniform(-0.08, 0.08)
-            shift = rng.uniform(-0.07, 0.07)
+            crown = rng.uniform(0.067, 0.134)
+            turn = rng.uniform(-0.12, 0.12)
+            shift = rng.uniform(-0.12, 0.12)
             pale = rng.choice(
                 ["eea04b", "f6ae48", "efa433", "b6530c", "dd7118", "b94904"]
             )
@@ -294,12 +314,13 @@ def roast(p, t, width, depth, height, nx, ny, edge=0):
             def point(q, r, z):
                 ux = u + (q + turn * r + 0.052 * sin(j + i)) / nx
                 vy = v + (r + shift * q + 0.061 * cos(i + j)) / ny
+                vy += .126 * ux * (1 - vy * vy)
                 x, y = bend(0.978 * ux, 0.967 * vy)
                 return x, y, height * (top(ux, vy) + z * crown)
 
             layers = []
             for radius, z, c in [
-                (1.08, -0.54, "501907"),
+                (1.08, -1.13, "501907"),
                 (1.025, 0.06, "6c2204"),
                 (0.965, 0.62, mid),
                 (0.77, 0.92, pale),
@@ -314,7 +335,7 @@ def roast(p, t, width, depth, height, nx, ny, edge=0):
                     cols.append(color(c, rng.uniform(0.53, 1.19)))
                 layers.append((pts, lambda k, cols=cols: cols[k]))
             p.loft(t, layers)
-            for _ in range(4 if hero else 2):
+            for _ in range(3 if hero else 2):
                 q, r = rng.uniform(-0.81, 0.81), rng.uniform(-0.81, 0.81)
                 loc = point(q, r, 0.985 - 0.22 * max(abs(q), abs(r)) ** 2)
                 size = rng.uniform(0.07, 0.29) * w / nx
@@ -407,28 +428,27 @@ def sprig(p, t, length, green):
 
 
 def cabbage(p, t, size, n):
-    p.berry(t, size, size * 0.82, size * 0.53, ["300217", "530a2a", "661035", "6d0c40"])
+    # Purple cabbage falls into a tangle of folded ribbons. Thin, bright
+    # cut edges break up the silhouette and curl down the sides of the heap.
+    p.berry(t, size*.9, size*.72, size*.47, ["300217", "530a2a", "661035", "6d0c40"])
     for j in range(n):
         a = 2.4 * j
-        r = size * 0.62 * (j / n) ** 0.5
-        tr = t @ at(r * cos(a), r * 0.86 * sin(a), size * (0.55 - 0.2 * j / n), a + 1.5)
-        p.loft(
-            tr,
-            [
-                (
-                    [
-                        (
-                            k * 0.44 * size,
-                            size * (0.21 * sin(4 * k + j) + w),
-                            size * (0.06 * cos(2 * k + j) + z),
-                        )
-                        for w, z in [(0, -0.055), (0.085, 0.036), (-0.085, 0.068)]
-                    ],
-                    rng.choice(["ae1545", "cd2559", "801234", "df4275"]),
-                )
-                for k in [-1, 0, 1]
-            ],
-        )
+        r = size * .83 * (j / n) ** .5
+        tr = t @ at(r*cos(a), r*.86*sin(a), size*(.58-.4*(j/n)**2), a+1.5)
+        length = rng.uniform(.31, .56) * size
+        width = rng.uniform(.038, .092) * size
+        shade = rng.choice(["781033", "ad1849", "9d1234", "5e072b"])
+        # A triangular profile keeps a visible edge even seen end-on.
+        layers = []
+        for k in (-1, -.5, 0, .5, 1):
+            y = size * (.15*sin(4*k+j) + .13*k*k)
+            z = size * (.105*cos(3*k+j) - .15*k*k)
+            roll = .81 * sin(k*2.3+j)
+            layers.append(([
+                (k*length, y+width*cos(roll+b), z+width*sin(roll+b))
+                for b in (-.12, .12, pi)
+            ], lambda i, k=k: color(shade, (1.45 if i==1 else .96) * (1-.18*k*k))))
+        p.loft(tr, layers)
 
 
 def sausage(p, t, length, radius):
@@ -447,7 +467,10 @@ def sausage(p, t, length, radius):
         "601c09",
         "752007",
     ]
-    # A crimp on both ends and oblique score marks around the browned casing.
+    # A crimp on both ends. Only score the upper half of the casing,
+    # opening pale seams of meat inside toasted lips of puckered skin.
+    arch = rng.uniform(.49,.92)
+    phase = rng.random() * tau
     for i, (f, r) in enumerate(
         [
             (0, 0.19),
@@ -474,16 +497,31 @@ def sausage(p, t, length, radius):
         pts = []
         cols = []
         for k, a in enumerate(circle(12)):
-            dx = 0.049 * cos(a) if 0.17 < f < 0.80 else 0
+            opening = max(0, sin(a+.16*sin(phase))) ** 1.5
+            dx = .052 * cos(a) if .17 < f < .80 else 0
+            if i in (5, 8, 11):
+                dx -= .013 * opening
+            if i in (7, 10, 13):
+                dx += .013 * opening
+            radius_gain = 1 + .023*sin(4*a+phase+f*7) + .014*cos(7*a+f*31)
+            if i in (6, 9, 12):
+                radius_gain -= .17 * opening
+            if i in (5, 7, 8, 10, 11, 13):
+                radius_gain += .036 * opening
+            rr = r * radius * radius_gain
             pts.append(
                 (
                     (f + dx) * length,
-                    r * radius * cos(a) + sin(f * pi) * radius * 0.67,
-                    r * radius * sin(a) + 0.2 * sin(pi * f) * radius,
+                    rr * cos(a) + sin(f * pi) * radius * arch,
+                    rr * sin(a) + 0.2 * sin(pi * f) * radius,
                 )
             )
-            c = "612005" if i in (6, 9, 12) and sin(a) > 0 else colors[k]
-            cols.append(color(c, rng.uniform(0.65, 1.2)))
+            c = colors[k]
+            if opening > .19:
+                c = "ffc184" if i in (6, 9, 12) else "a54112"
+            if opening > .25 and i in (5, 7, 8, 10, 11, 13):
+                c = "692207"
+            cols.append(color(c, rng.uniform(.8, 1.2)))
         layers.append((pts, lambda k, cols=cols: cols[k]))
     p.loft(t, layers)
 
@@ -557,10 +595,10 @@ def platter():
         # Fan the outside cut slightly away from the main roast and rest
         # its upper edge against the next slice.
         x, y, z, yaw, pitch, h = [
-            (-222, -19, 40, -0.285, -0.24, 217),
-            (-86, 6, 34, -0.095, -0.065, 268),
+            (-222, -19, 40, -0.285, -0.24, 176),
+            (-86, 6, 34, -0.095, -0.065, 258),
             (54, 22, 41, -0.035, 0.069, 280),
-            (191, 5, 37, 0.109, 0.172, 239),
+            (191, 5, 37, 0.109, 0.172, 202),
         ][i]
         t = at(x, y, z, yaw) @ tilt(pitch)
         roast(p, t, 143, 343, h, 3, 6, -1 if i == 0 else 1 if i == 3 else 0)
@@ -590,8 +628,8 @@ def platter():
 
     p.emit()
     p = Piece("ribbe__julepoelse", baked)
-    sausage(p, at(-162, -245, 83, 0.085), 310, 48)
-    sausage(p, at(-118, -252, 148, -0.15), 278, 44)
+    sausage(p, at(-162, -271, 75, 0.085), 310, 48)
+    sausage(p, at(-118, -234, 155, -0.15) @ tilt(.11), 278, 44)
     p.emit()
     p = Piece("ribbe__roedkaal", baked)
     cabbage(p, at(-83, 203, 94), 115, 15)

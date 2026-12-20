@@ -2,6 +2,7 @@ import { metal } from './profile.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
+  If,
   attribute,
   ivec2,
   length,
@@ -11,7 +12,6 @@ import {
   normalView,
   positionViewDirection,
   positionLocal,
-  mix,
   normalMap,
   smoothstep,
   texture,
@@ -22,6 +22,7 @@ import {
 } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { tableFinish, tableLinen } from './prop-surface.js'
 import { OBJECTS } from './layout.js'
 import { HZ } from './physics.js'
 
@@ -109,10 +110,13 @@ function readKit(scene, models) {
     g.applyMatrix4(mesh.matrixWorld)
     const paint = new T.BufferAttribute(new Float32Array(position.count * 3), 3)
     const surface = new T.BufferAttribute(new Float32Array(position.count * 4), 4)
-    const [roughness, metalness, grain] = finish(kind, part, mesh.material)
+    const [roughness, metalness, grain, crust = 0] =
+      tableFinish(kind, part, mesh.material.name) ?? finish(kind, part, mesh.material)
+    const gNormal = g.attributes.normal
     const base = mesh.material.color
-    // Negative values in the emission channel describe browned food.
-    const toasted = mesh.material.name === 'Stekeskorpe' ? (/^(cut|svor)/.test(part) ? 1 : 0.47) : 0
+    const pastry = mesh.material.name === 'baked' && crust > 0
+    const roast = kind === 'ribbe' && part.startsWith('cut')
+    const gilded = part.startsWith('rim') || mesh.material.name === 'glaze' || kind === 'kule'
     const lamp = part.startsWith('glow')
     const flame = part.startsWith('flame') || part.startsWith('bough')
     for (let i = 0; i < position.count; i++) {
@@ -123,7 +127,16 @@ function readKit(scene, models) {
       const lit = lamp || (flame && r >= 0.99 && g >= 0.7 && b >= 0.06)
       // The upholstered seat and its pine frame share one detachable mesh.
       if (kind === 'chair' && g < b && r > 4 * g) surface.setXYZW(i, 0.89, 0, -1, 0)
-      else surface.setXYZW(i, roughness, lit ? 0 : metalness, grain, lit ? 1 : -toasted)
+      // The gilt borders and scallops are painted into the ceramic mesh.
+      else if (gilded && g > 0.17 && g < r * 0.86 && b < g * 0.57) surface.setXYZW(i, 0.21, 0.83, 0, 0)
+      // Icing has less relief than the porous dough. On roast, keep the
+      // blistering on top, leaving the cut faces and fat smoother.
+      else if (pastry && b > 0.55 * r && g > 0.17) surface.setXYZW(i, 0.34, 0, 0, -0.18)
+      else {
+        const browning = roast ? 0.31 + 0.69 * max(0, gNormal.getY(i)) : crust
+        // Negative emission holds the edible surface's pore strength.
+        surface.setXYZW(i, roughness, lit ? 0 : metalness, grain, lit ? 1 : -browning)
+      }
     }
     g.setAttribute('color', paint)
     g.setAttribute('surface', surface)
@@ -133,16 +146,28 @@ function readKit(scene, models) {
 
 // Project in metres along each piece's long axis before it moves. Wrapping
 // around the sides keeps the grain continuous over a board's bevels.
-function grainUV(g, half, index) {
+function grainUV(g, half, index, kind) {
   const { position, surface, color, normal } = g.attributes
   const coords = new T.BufferAttribute(new Float32Array(position.count * 2), 2)
   const axis = half.x > max(half.y, half.z) ? 0 : half.y > half.z ? 1 : 2
+  const fine = /^(kransekake|pepperkakehus|satsuma)$/.test(kind)
+  const brushed = kind === 'knife' || kind === 'fork'
   for (let i = 0; i < position.count; i++) {
-    const scale = surface.getW(i) < 0 ? 1 / 0.12 : surface.getZ(i) < 0 ? 1 / 0.27 : 1 / 1.89
+    const scale =
+      surface.getW(i) < 0
+        ? 1 / (fine ? 0.058 : 0.12)
+        : surface.getZ(i) < 0
+          ? 1 / 0.256
+          : surface.getZ(i) > 0
+            ? 1 / 1.89
+            : 1 / 0.18
     const a = position.getComponent(i, axis)
     const b = position.getComponent(i, (axis + 1) % 3)
     const c = position.getComponent(i, (axis + 2) % 3)
-    coords.setXY(i, (a + (b - c) * 0.045) * scale + index * 0.131, (b + c) * scale + index * 0.293)
+    // Keep the brushing parallel to the forging. The metal scratch
+    // map is stretched lengthwise on each handle and blade.
+    const along = brushed ? a / 7 : a + (b - c) * 0.045
+    coords.setXY(i, along * scale + index * 0.131, (b + c) * scale + index * 0.293)
     // Slightly burnished edges expose the lighter grain under the stain.
     if (surface.getZ(i) > 0) {
       const face = max(abs(normal.getX(i)), abs(normal.getY(i)), abs(normal.getZ(i)))
@@ -243,7 +268,7 @@ function fit(parts, object) {
   )
   const merged = mergeGeometries(
     geometries.map(({ g }, i) => {
-      grainUV(g, geometries[i].half, i)
+      grainUV(g, geometries[i].half, i, object.kind)
       g.setAttribute(
         'partIndex',
         new T.BufferAttribute(new Float32Array(g.attributes.position.count).fill(i), 1),
@@ -272,7 +297,8 @@ function fit(parts, object) {
     geometry,
     crystal,
     near: crystal ? geometry.index.count : merged.index.count,
-    parts: geometries.map(({ origin, half, chain, liquid }) => ({
+    parts: geometries.map(({ origin, half, chain, liquid, name }) => ({
+      runner: name.startsWith('runner'),
       liquid,
       origin,
       half,
@@ -284,9 +310,10 @@ function fit(parts, object) {
 function surfaceMaps(low) {
   const loader = new T.TextureLoader()
   const names = ['wood_diff', 'wool_diff']
-  if (!low) names.push('wood_nor_gl', 'wool_nor_gl', 'svor')
+  if (!low) names.push('wood_nor_gl', 'linen', 'svor')
   return Promise.all(
     names.map(async (name) => {
+      if (name === 'linen') return tableLinen()
       const map = await loader.loadAsync('/hytta/textures/' + name + (name === 'svor' ? '.png' : '.webp'))
       map.wrapS = map.wrapT = T.RepeatWrapping
       if (name.endsWith('_diff')) map.colorSpace = T.SRGBColorSpace
@@ -297,18 +324,29 @@ function surfaceMaps(low) {
 }
 
 // Each instance selects its first matrix. The vertex selects a part within it.
-function paint(matrices, silhouette, [wood, wool, woodNormal, woolNormal, rind]) {
+function paint(matrices, silhouette, [wood, wool, woodNormal, linen, rind]) {
   const material = new T.MeshStandardNodeMaterial()
   material.positionNode = Fn(() => {
     const row = attribute('firstPart', 'float').add(attribute('partIndex', 'float')).toInt()
+    const right = textureLoad(matrices, ivec2(0, row)).toVar()
+    const up = textureLoad(matrices, ivec2(1, row)).toVar()
     const transform = mat4(
-      textureLoad(matrices, ivec2(0, row)),
-      textureLoad(matrices, ivec2(1, row)),
+      right,
+      up,
       textureLoad(matrices, ivec2(2, row)),
       textureLoad(matrices, ivec2(3, row)),
     ).toVar()
+    // Reuse the spare affine row to bend a loose panel and all its
+    // stitched overlays together. Keep the normal tangent to the fold.
+    const point = positionLocal.toVar()
+    If(right.w.greaterThan(0), () => {
+      const wave = point.z.mul(10).add(point.x.mul(4)).sub(up.w)
+      const slope = wave.cos().mul(right.w).mul(normalLocal.y)
+      point.y.addAssign(wave.sin().mul(right.w))
+      normalLocal.subAssign(vec3(4, 0, 10).mul(slope))
+    })
     normalLocal.assign(mat3(transform).mul(normalLocal))
-    return transform.mul(positionLocal).xyz
+    return transform.mul(point).xyz
   })()
   const surface = attribute('surface', 'vec4')
   const pigment = attribute('color', 'vec3')
@@ -316,24 +354,35 @@ function paint(matrices, silhouette, [wood, wool, woodNormal, woolNormal, rind])
   const cloth = surface.z.negate().max(0)
   // Both texture sheets have a linear green mean near 0.18. Use their
   // contrast without overwriting the rosemaling and dyed wool patterns.
-  const grain = texture(wood).g.sub(0.185).mul(2.75).clamp(-0.56, 0.52)
+  const grain = texture(wood).g.sub(0.185).mul(3.4).clamp(-0.62, 0.58)
   const weave = texture(wool).g.sub(0.18).mul(2.1).clamp(-0.37, 0.37)
   material.colorNode = pigment.mul(grain.mul(timber).add(weave.mul(cloth)).add(1))
-  material.roughnessNode = surface.x
-    .sub(grain.mul(timber).mul(0.22))
-    .add(weave.mul(surface.y.add(cloth)).mul(0.29))
-    .clamp(0.14, 0.97)
+  let roughness = surface.x.sub(grain.mul(timber).mul(0.22)).add(weave.mul(surface.y.add(cloth)).mul(0.29))
   material.metalnessNode = surface.y
   if (woodNormal) {
-    const relief = mix(texture(woodNormal).xyz, texture(woolNormal).xyz, cloth)
+    const thread = texture(linen, uv().mul(8))
+    const nap = thread.b.sub(0.563).mul(cloth)
     const food = surface.w.negate().max(0)
     const crust = texture(rind)
     const toast = crust.b.sub(0.5).mul(food)
-    material.colorNode = material.colorNode.mul(toast.mul(1.53).add(1))
-    material.roughnessNode = material.roughnessNode.sub(toast.mul(0.39)).sub(food.mul(0.085)).max(0.14)
-    const bump = mix(relief, vec3(crust.rg, 1), food)
-    material.normalNode = normalMap(bump, vec2(timber.mul(0.59).add(cloth.mul(0.7)).add(food)))
+    const polished = timber.add(cloth).add(food).oneMinus().max(0)
+    const tooth = thread.a.sub(0.5).mul(polished)
+    material.colorNode = material.colorNode
+      .mul(nap.mul(0.91).add(1))
+      .mul(toast.mul(vec3(1.17, 1.5, 1.7)).add(1))
+    roughness = roughness
+      .sub(toast.mul(0.4))
+      .sub(food.mul(0.07))
+      .sub(nap.mul(0.17))
+      .add(tooth.mul(surface.y.mul(0.17).add(0.08)))
+    const relief = texture(woodNormal)
+      .rg.sub(0.5)
+      .mul(timber.mul(0.78))
+      .add(thread.rg.sub(0.5).mul(cloth.mul(0.82)))
+      .add(crust.rg.sub(0.5).mul(food.add(polished.mul(0.045))))
+    material.normalNode = normalMap(vec3(relief.add(0.5), 1), vec2(1))
   }
+  material.roughnessNode = roughness.clamp(0.1, 0.97)
   material.emissiveNode = pigment.mul(surface.w.max(0)).mul(vec3(2.9, 2.2, 1.3))
   if (silhouette) material.depthNode = silhouette.depthNode
   return material
@@ -354,7 +403,7 @@ function glassware(opaque, low) {
     // A few thin glasses would force a full-frame HDR copy with mipmaps.
     // Use grazing opacity and the room probe for the reflective rim.
     const grazing = normalView.dot(positionViewDirection).abs().oneMinus()
-    glass.opacityNode = grazing.pow(3).mul(0.78).add(0.11)
+    glass.opacityNode = grazing.saturate().pow(3).mul(0.84).add(0.065)
   } else {
     glass.transmission = 1
     glass.thickness = 0.012
@@ -362,7 +411,7 @@ function glassware(opaque, low) {
   return glass
 }
 
-function fragment(o, { origin, half, chain, liquid }, i) {
+function fragment(o, { origin, half, chain, liquid, runner }, i) {
   const start = origin.clone().applyAxisAngle(new T.Vector3(0, 1, 0), o.angle)
   const seed = o.id * 77.3 + i * 9.82
   const side = abs(start.x) > 0.08 ? Math.sign(start.x) : (i + o.id) % 2 ? 1 : -1
@@ -377,6 +426,7 @@ function fragment(o, { origin, half, chain, liquid }, i) {
   )
   return {
     liquid,
+    runner,
     start: start.add(new T.Vector3(o.x, o.y, -o.s)),
     half,
     size,
@@ -667,6 +717,11 @@ export async function props(ctx) {
         }
         if (factor < 1) matrix.scale(scale.setScalar(factor))
         matrix.setPosition(x, y, -s).toArray(transforms, at)
+        if (p.runner && !reduced) {
+          // Flutter with the launch, flattening before the cloth touches down.
+          transforms[at + 3] = 0.037 * ease(age / 0.12) * ease(max(0, flight - age) / 0.21)
+          transforms[at + 7] = age * 16 + p.scatter
+        }
         if (!frustum.intersectsSphere(fragmentBounds)) continue
         distance = min(distance, eyeDistance)
         const gap = y - ry - floor

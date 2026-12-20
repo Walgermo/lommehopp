@@ -426,6 +426,9 @@ dd {
   font-size: 36px;
   color: var(--gold);
 }
+#reward[data-cue='sky'] strong {
+  color: #81ffcf;
+}
 #replaying {
   position: absolute;
   bottom: var(--bottom);
@@ -645,6 +648,14 @@ body:not([data-phase='ready'], [data-phase='result']) #goals {
   }
   body:is([data-phase='run'], [data-phase='replay']) :is(#audio, #music) {
     display: none;
+  }
+}
+@media (max-aspect-ratio: 4/5) {
+  #results.nordlys {
+    top: auto;
+    max-height: 50dvh;
+    left: 50%;
+    transform: translateX(-50%);
   }
 }
 @media (max-aspect-ratio: 4/5) and (min-height: 541px), (max-width: 680px) and (min-height: 541px) {

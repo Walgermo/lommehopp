@@ -1,3 +1,4 @@
+import { CHIMNEY_BONUS, ROOF_CUT } from './chimney.js'
 import './ui.css'
 import { metal, extreme, profileUrl } from './profile.js'
 import { language } from '../../i18n.js'
@@ -196,6 +197,13 @@ function impact(reward, events) {
 // Suggest a new line from the medals still in play. Once the easy sweep
 // is in the bag, teach the harder direct hits rather than repeating it.
 function hint(run, awards) {
+  if (run.chimneyAt)
+    return say('Gjennom pipa! Nordlysbonus', 'Up the chimney! Aurora bonus') + ' +' + number(CHIMNEY_BONUS)
+  if (run.hearthAt)
+    return say(
+      'Hold ↑ helt til hoppkanten og sikt rett inn i peisen!',
+      'Keep straight and hold ↑ until takeoff to land in the fireplace!',
+    )
   const missing = (name) => awards.some(({ key, earned }) => key === name && !earned)
   if (missing('ribbe'))
     return say(
@@ -422,9 +430,9 @@ export function createUI(actions) {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || phase === 'loading' || dialog.open || report.open) return
     const code = e.code
-    if (phase === 'run' && keys[code]) {
+    if ((phase === 'run' || phase === 'ready') && keys[code]) {
       e.preventDefault()
-      if (!paddles.hidden && !e.repeat) control(code, keys[code])
+      if ((phase === 'ready' || !paddles.hidden) && !e.repeat) control(code, keys[code])
       return
     }
     if (e.repeat) return
@@ -483,6 +491,7 @@ export function createUI(actions) {
     $('hits').textContent = run.events.length
     $('secondary').textContent = run.secondary
     $('topCombo').textContent = run.bestCombo
+    $('results').classList.toggle('nordlys', !!run.chimneyAt)
     $('tip').textContent = hint(run, awards)
   }
 
@@ -506,6 +515,7 @@ export function createUI(actions) {
     }
     if (phase !== 'run' && phase !== 'replay') return
     if (changed || run !== previousRun) {
+      delete reward.dataset.cue
       previousRun = run
       if (!changed && held.size) releasePointers()
       lastScore = lastCombo = lastMultiplier = lastCount = lastChain = undefined
@@ -567,6 +577,20 @@ export function createUI(actions) {
     if (lastChain !== level) {
       lastChain = level
       chain.style.transform = 'scaleX(' + level / 100 + ')'
+    }
+    if (run.chimneyAt) {
+      // Don't let delayed debris steal the bonus callout during the launch.
+      const sky = run.tick - run.chimneyAt >= ROOF_CUT * HZ
+      const cue = sky ? 'sky' : 'hearth'
+      if (reward.dataset.cue !== cue) {
+        reward.dataset.cue = cue
+        reward.firstElementChild.textContent = sky
+          ? say('Nordlysbonus', 'Aurora bonus')
+          : say('Rett i peisen!', 'Into the fire!')
+        reward.lastElementChild.textContent = '+' + number(CHIMNEY_BONUS)
+        reward.hidden = false
+      }
+      return
     }
     if (lastCount !== count) {
       if (count) impact(reward, run.events)
