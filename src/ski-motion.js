@@ -39,6 +39,20 @@ export function landingMotion(air, closing, age = Infinity, weight = 1, turn = 0
   }
 }
 
+// The boots share a single fixed binding, so the skier balances with the
+// arms. A clean landing earns a held, symmetrical finish. A missed pitch
+// gets a shorter counter-swing towards the unloaded end of the board.
+export function jumpSettle(motion, age, landing, error) {
+  const clean = smooth((landing - 4) / 5)
+  const hold = smooth((age - 0.035) / 0.19) * (1 - smooth((age - 0.24 - 0.17 * clean) / 0.42))
+  const catchArm = (1 - clean) * smooth(age / 0.095) * (1 - smooth((age - 0.11) / 0.24))
+  const pose = motion ?? landingMotion(0, 0)
+  pose.shoulders += hold * (0.32 + clean * 0.76)
+  pose.spread = hold * (0.38 + clean * 0.86) + catchArm * 0.44
+  pose.correct = catchArm * Math.max(-1, Math.min(1, error / 0.12))
+  return pose
+}
+
 // The tip and tail take the load before the knees bottom out. Keep the
 // unloaded edge at its scored position at t=0, even on hard landings.
 export function landingFlex(peak, age, resting = 0, weight = 1) {

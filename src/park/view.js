@@ -6,6 +6,9 @@ import {
   vec2,
   vec3,
   diffuseColor,
+  normalView,
+  positionViewDirection,
+  dot,
   positionLocal,
   texture,
   uniform,
@@ -441,11 +444,24 @@ function gestures({ parts, joints }) {
 
 // Bend only the park rider's copy. The other modes share the original
 // Blender meshes. Keep the bindings flat and lift the tail ~half a nose.
-function twinTips(ski) {
+function twinTips(ski, evening) {
   if (ski.userData.twinTips) return
   ski.userData.twinTips = true
   ski.traverse((mesh) => {
     if (!mesh.isMesh) return
+    const { material } = mesh
+    if (material.name === 'Lacquer' && material.map && !material.colorNode) {
+      // A side-on park camera sees the print across only a few pixels.
+      // Keep anisotropic filtering but favour a finer mip of the ink.
+      material.colorNode = texture(material.map).bias(-0.55).rgb.mul(uniform(material.color))
+      // Cut bright grazing glare in daylight. In the floodlit park that
+      // reflection separates the curved tips from the dark blue valley.
+      if (!evening) {
+        const facing = tslAbs(dot(normalView, positionViewDirection))
+        const varnish = smoothstep(0.08, 0.58, facing).mul(0.78).add(0.22)
+        material.emissiveNode = material.emissiveNode.mul(varnish)
+      }
+    }
     const geometry = (mesh.geometry = mesh.geometry.clone())
     const { position, normal } = geometry.attributes
     const n = new T.Vector3()
@@ -553,7 +569,7 @@ export async function makeView(canvas, history = pisteHistory()) {
     if (outfitChanged && (phase === 'ready' || (phase === 'run' && !r.tick))) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)
-      twinTips(rider.parts.ski)
+      twinTips(rider.parts.ski, evening)
       rider.setColor(color)
       effects.rider(rider.root)
       outfitChanged = false

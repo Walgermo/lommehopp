@@ -3,9 +3,9 @@ import test from 'node:test'
 import data from '../rig-data.json' with { type: 'json' }
 import { physicsRig } from '../src/rig.js'
 import { fallPose } from '../src/fall.js'
-import { createJump, jumpField, stepJump } from '../src/jump.js'
+import { createJump, jumpField, stepJump, styleMarks } from '../src/jump.js'
 import { createRun, slope, step, HZ } from '../src/park/physics.js'
-import { landingFlex, landingMotion, landingStroke, skiLift, takeoffFlex } from '../src/ski-motion.js'
+import { jumpSettle, landingFlex, landingMotion, landingStroke, skiLift, takeoffFlex } from '../src/ski-motion.js'
 
 test('camera, helmet, shoulders and knees anticipate real low, clean, switch and missed landings in order', () => {
   for (const mode of ['low', 'clean', 'switch', 'miss']) {
@@ -79,4 +79,42 @@ test('ski flex rebounds from takeoff and peaks before the knees without moving t
   assert.equal(landingFlex(1, 0.4, 0.25), 0.25)
   for (const z of [-1.59, 1.06]) assert.ok(skiLift(z) * landingFlex(1, early) >= 0.01)
   for (const z of [-0.53, 0, 0.53]) assert.equal(skiLift(z) * landingFlex(1, early), 0)
+})
+
+test('jump marks drive a held finish or a pitch correction with both boots locked', () => {
+  function landed(ticks) {
+    const run = createJump(-9)
+    while (run.status === 'running') stepJump(run, run.took && run.airSteps < ticks ? -1 : 0)
+    return run
+  }
+  const clean = landed(20)
+  const tail = landed(220)
+  const nose = landed(0)
+  // All three nearly saturate the ordinary shock animation. They must still look different.
+  for (const hit of [clean, tail, nose]) assert.ok(hit.shock > 0.95)
+  const cue = (r, t) => jumpSettle(null, t, styleMarks(r).landing, r.error)
+  assert.ok(cue(clean, 0.35).spread > 1)
+  assert.ok(cue(tail, 0.35).spread < 0.4)
+  assert.ok(cue(tail, 0.1).correct > 0)
+  assert.ok(cue(nose, 0.1).correct < 0)
+  for (const mould of Object.values(data)) {
+    const rig = physicsRig(mould)
+    function pose(r, t) {
+      rig.pose(0, 0, 1, 0, 0, 0, r ? cue(r, t) : null)
+      return fallPose(rig)
+    }
+    const rest = pose()
+    for (const hit of [clean, tail, nose]) {
+      const finish = pose(hit, 0.24)
+      for (const side of ['L', 'R']) {
+        const length = (p) => p['wrist' + side].distanceTo(p['shoulder' + side])
+        assert.ok(Math.abs(length(finish) - length(rest)) < 1e-6)
+        assert.deepEqual(finish['ankle' + side], rest['ankle' + side])
+        assert.deepEqual(finish['tip' + side], rest['tip' + side])
+      }
+      assert.deepEqual(pose(hit, 0.84), rest)
+      assert.deepEqual(pose(hit, 0), rest)
+      assert.deepEqual(pose(hit, 0.24), finish)
+    }
+  }
 })

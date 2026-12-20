@@ -1,6 +1,5 @@
 import * as T from 'three/webgpu'
-import { clamp, dot, length, max as high, mix, positionView, smoothstep, uniform, uv } from 'three/tsl'
-import { keepSightline } from '../forest.js'
+import { length, smoothstep, uv } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { OBJECTS, crossSlope, slope } from './layout.js'
@@ -39,24 +38,7 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette 
   // Keep flying surfaces off the skier's silhouette, including in close
   // replay angles. The fragments still cast their full moving shadows.
   const debris = material.clone()
-  // Project the animated helmet and binding once per frame. Following this
-  // segment keeps the opening on the skier through sideways tumbles.
-  const head = uniform(new T.Vector3())
-  const boots = uniform(new T.Vector3())
-  const inverse = new T.Quaternion()
-  function project(point, world, camera) {
-    point.copy(world).sub(camera.position).applyQuaternion(inverse)
-    const depth = max(0.01, -point.z)
-    point.set(point.x / depth, point.y / depth, depth)
-  }
-  const depth = positionView.z.negate()
-  const axis = head.xy.sub(boots.xy)
-  const offset = positionView.xy.div(high(depth, 0.01)).sub(boots.xy)
-  const t = clamp(dot(offset, axis).div(high(dot(axis, axis), 0.00001)), 0, 1)
-  const distance = mix(boots.z, head.z, t)
-  const along = smoothstep(distance.sub(0.21), distance, depth)
-  const across = smoothstep(0.34, 0.51, length(offset.sub(axis.mul(t))).mul(distance))
-  keepSightline(debris, high(along, across))
+  if (silhouette) debris.depthNode = silhouette.depthNode
   const pane = new T.MeshPhongNodeMaterial({
     vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false,
     side: T.DoubleSide, shininess: 88, specular: 0xadbcc4,
@@ -89,6 +71,9 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette 
   // Clone before fitting and centering either the trolley or the stack.
   const luggage = kit.children.filter(({ name }) => name.startsWith('cart_case'))
     .map(({ name, geometry }) => ({ name: name.replace('cart_', 'luggage_'), geometry: geometry.clone() }))
+  // The navy frame used to merge visually with the underside of the
+  // ski in a tumble. Anodised blue stays distinct in moonlight too.
+  const trim = new T.Color(0x3787a6)
   for (const first of OBJECTS) {
     const { w, h, d } = first
     const kind = model(first)
@@ -102,6 +87,13 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette 
       bounds.union(geometry.boundingBox)
       if (name === 'glass_pane') glazing = geometry
       else {
+        if (kind === 'glass') {
+          const color = geometry.attributes.color
+          for (let i = 0; i < color.count; i++) {
+            if (color.getZ(i) > color.getX(i) * 2)
+              color.setXYZ(i, trim.r, trim.g, trim.b)
+          }
+        }
         geometry.name = name.slice(kind.length + 1)
         parts.push(geometry)
       }
@@ -166,11 +158,6 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette 
     for (const batch of batches) batch.count = 0
     broken.fill(null)
     for (const event of r.events) if (event.tick <= r.tick) broken[event.id] = event
-    if (silhouette) {
-      inverse.copy(cam.quaternion).invert()
-      project(head.value, silhouette.head, cam)
-      project(boots.value, silhouette.boots, cam)
-    }
     const camera = cam.position
     const ds = -camera.z - r.s
     const dx = camera.x - r.x

@@ -85,7 +85,7 @@ export function makeRig(template) {
     }
   }
 
-  function spotLanding({ gaze, shoulders, turn }) {
+  function spotLanding({ gaze, shoulders, turn, spread, correct }) {
     // Open the chest about the hip line. Carry the entire upper chain
     // together, including both shoulder anchors used by the park gestures.
     const open = 0.24 * shoulders
@@ -99,6 +99,24 @@ export function makeRig(template) {
       swing(parts.armR)
       swing(parts.forearmL)
       swing(parts.forearmR)
+    }
+    // Rotate each moulded arm in the chest frame. Both pieces pivot at
+    // the same shoulder so their elbow seam stays closed throughout.
+    if (spread || correct) {
+      for (const side of ['L', 'R']) {
+        const sign = side === 'L' ? -1 : 1
+        anchor.copy(joints['shoulder' + side].position).applyQuaternion(torso.quaternion).add(torso.position)
+        axis.set(0, 0, 1).applyQuaternion(torso.quaternion)
+        bend.setFromAxisAngle(axis, sign * spread)
+        swing(parts['arm' + side])
+        swing(parts['forearm' + side])
+        if (correct) {
+          axis.set(1, 0, 0).applyQuaternion(torso.quaternion)
+          bend.setFromAxisAngle(axis, (0.63 + sign * 0.25) * correct)
+          swing(parts['arm' + side])
+          swing(parts['forearm' + side])
+        }
+      }
     }
     // Spot the runout before opening, keeping the gaze steady as the
     // chest comes up. Turn around the collar when landing switch.

@@ -16,6 +16,7 @@ import { HZ, groundHeight, groundSlope } from './physics.js'
 import { hillside } from './hillside.js'
 import { landmarks } from './landmarks.js'
 import { lodges } from './lodges.js'
+import { sightline } from './sightline.js'
 import { props } from './props.js'
 import { gulls } from './gulls.js'
 import { mist } from './mist.js'
@@ -83,7 +84,7 @@ function skier(scene, sky, light, reduced, silhouette) {
   window.addEventListener('wardrobechange', () => {
     dirty = true
   })
-  return (r, time) => {
+  return (r, time, camera) => {
     if (dirty) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)
@@ -200,8 +201,7 @@ function skier(scene, sky, light, reduced, silhouette) {
       }
       pivot.position.y += rise
     }
-    silhouette.head.copy(bodyPoint('head')).applyQuaternion(pivot.quaternion).add(pivot.position)
-    silhouette.boots.copy(rider.root.position).applyQuaternion(pivot.quaternion).add(pivot.position)
+    silhouette.update(camera, pivot, bodyPoint('head'), rider.root.position, contacts)
     const normal = sky.toySky.snowNormal.value.set(-gx, 1, gs).normalize()
     residue.crash = r.tumbling || abs(slide) > 0.45
     residue.s = r.s
@@ -360,7 +360,7 @@ export async function makeView(canvas) {
   const hemi = new T.HemisphereLight(preset.ambient, preset.bounce, preset.fill + (evening ? 0.6 : 0.27))
   balanceSunSky({ sun, hemi }, { evening })
   scene.add(sun, sun.target, hemi)
-  const silhouette = { head: new T.Vector3(), boots: new T.Vector3() }
+  const silhouette = sightline()
   const options = { mobile, tier, evening, reduced, sky, light, silhouette }
   const updates = await Promise.all([
     light.update,
@@ -387,8 +387,8 @@ export async function makeView(canvas) {
     }
     if (opponents && !rivals) rivals = rivalBatch(scene, classicMould())
     rivals?.(r, phase === 'run' && !photo ? opponents : null)
-    const pivot = animate(r, time)
     position(camera, target, r, time, phase, angle, reduced.matches, photo)
+    const pivot = animate(r, time, camera)
     for (const update of updates) update(r, time, camera)
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time
@@ -397,7 +397,7 @@ export async function makeView(canvas) {
     atmosphere.capture(renderer, scene, camera)
     atmosphere.aimSun(camera, sky.solar.value, sky.night.value, sky.weather.value.x)
     hideSkyDomeAtmosphere(scene)
-    lens.draw(camera, pivot, photo ? 0.024 : 0.016, (frame) => {
+    lens.draw(camera, pivot, photo ? 0.024 : 0.020, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })
       renderer.autoClear = false

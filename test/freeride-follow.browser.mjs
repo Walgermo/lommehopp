@@ -23,7 +23,7 @@ test('Frikjøring keeps the bindings in frame when seeking through a Følge repl
     const { recordSnowFrame } = await import('/src/edge-spray.js')
     const { createDescent } = await import('/src/wild.js')
     const { startFree, stepFree } = await import('/src/freeride.js')
-    const { Vector3 } = await import('/node_modules/three/build/three.webgpu.js')
+    const { Euler, Vector3 } = await import('/node_modules/three/build/three.webgpu.js')
     const mountain = createDescent(123456)
     const r = startFree(0, mountain)
     const frames = []
@@ -47,7 +47,16 @@ test('Frikjøring keeps the bindings in frame when seeking through a Følge repl
       camera.updateMatrixWorld()
       const p = new Vector3(rider.x, rider.y, -rider.s).project(camera)
       const ground = new Vector3(rider.x, mountain.height(rider.x, rider.s), -rider.s).project(camera)
-      return [(1 + p.x) / 2, (1 - p.y) / 2, (1 - ground.y) / 2]
+      // Project an inner 2.4 units of the 2.65-unit deck. The side view
+      // must show separate ends even where the ski points down the lens.
+      const axis = new Vector3(0, 0, -1.2).applyEuler(
+        new Euler(rider.pitch, -rider.yaw, rider.roll, 'YXZ'),
+      )
+      const origin = new Vector3(rider.x, rider.y, -rider.s)
+      const tip = origin.clone().add(axis).project(camera)
+      const tail = origin.sub(axis).project(camera)
+      const span = Math.abs(tip.x - tail.x) * innerWidth / 2
+      return [(1 + p.x) / 2, (1 - p.y) / 2, (1 - ground.y) / 2, span]
     }
   })
   for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
@@ -75,6 +84,7 @@ test('Frikjøring keeps the bindings in frame when seeking through a Følge repl
           // Both the ski and its shadow must fit above the bottom controls.
           for (const view of [live, replay]) {
             assert.ok(view[2] > view[1] + 0.12 && view[2] < 0.89, label)
+            if (reducedMotion === 'no-preference') assert.ok(view[3] > 24, label)
           }
         }
       }

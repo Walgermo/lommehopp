@@ -600,7 +600,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     )
     timePass('sim', () => wake.update(r))
     // Keep the mirror, shadow and underwater offsets on the same buoy pose.
-    if (r.entryAt) updateBuoys?.(wake.buoys)
+    if (r.entryAt) updateBuoys?.(wake.buoys, r.crash ? GATES.length : r.results?.length)
     for (let i = 0; i < gateUniforms.length; i++) {
       const left = wake.buoys[2 * i]
       const right = wake.buoys[2 * i + 1]

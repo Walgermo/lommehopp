@@ -162,7 +162,7 @@ function glassPool(low, evening, sky, light) {
   return new T.InstancedMesh(geometry, material, low ? 76 : 156)
 }
 
-export function impacts(scene, { mobile, tier, evening, reduced, sky, light }) {
+export function impacts(scene, { mobile, tier, evening, reduced, sky, light, silhouette }) {
   const low = mobile || tier === 0
   const print = skiPrint(scene, evening)
   const haze = dust(scene, low ? 76 : 172, evening)
@@ -188,6 +188,7 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light }) {
   shards.name = 'glassShards'
   const pools = [chips, flakes, shards]
   for (const pool of pools) {
+    if (silhouette) pool.material.depthNode = silhouette.depthNode
     pool.frustumCulled = false
     pool.instanceMatrix.setUsage(T.DynamicDrawUsage)
     if (pool !== shards) {

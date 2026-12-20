@@ -1,0 +1,54 @@
+import * as T from 'three/webgpu'
+import {
+  Fn, cameraNear, cameraFar, clamp, dot, max, mix, positionView, smoothstep,
+  uniform, viewZToPerspectiveDepth, viewZToReversedPerspectiveDepth,
+} from 'three/tsl'
+
+// Keep the silhouette in front of flying pieces without a stippled cutout.
+// Compress only their depth just behind the moving body and board. The
+// depth test then resolves the exact edges of the toy, including the
+// upturned tip. Illumination, shadows and scoring use original positions.
+export function sightline() {
+  const head = uniform(new T.Vector3())
+  const boots = uniform(new T.Vector3())
+  const tip = uniform(new T.Vector3())
+  const tail = uniform(new T.Vector3())
+  const inverse = new T.Quaternion()
+  const depth = positionView.z.negate()
+  const ray = positionView.xy.div(max(depth, 0.01))
+
+  function clearance(a, b, radius) {
+    const axis = b.xy.sub(a.xy)
+    const offset = ray.sub(a.xy)
+    const t = clamp(dot(offset, axis).div(max(dot(axis, axis), 0.00001)), 0, 1)
+    const distance = mix(a.z, b.z, t)
+    const delta = offset.sub(axis.mul(t)).mul(distance)
+    const zone = smoothstep(radius * radius, 4 * radius * radius, dot(delta, delta)).oneMinus()
+    return max(0, distance.add(0.55).sub(depth)).mul(zone)
+  }
+  const depthNode = Fn((_, builder) => {
+    const push = max(clearance(boots, head, 0.5), clearance(tail, tip, 0.28))
+    const project = builder.renderer.reversedDepthBuffer
+      ? viewZToReversedPerspectiveDepth : viewZToPerspectiveDepth
+    // Leave 4% of the original depth span so nearby pieces retain
+    // their mutual order even where both cover the binding.
+    return project(depth.add(push.mul(0.96)).negate(), cameraNear, cameraFar)
+  })()
+
+  function project(point, local, pivot, camera) {
+    point.copy(local).applyQuaternion(pivot.quaternion).add(pivot.position)
+      .sub(camera.position).applyQuaternion(inverse)
+    const z = Math.max(0.01, -point.z)
+    point.set(point.x / z, point.y / z, z)
+  }
+  return {
+    depthNode,
+    update(camera, pivot, helmet, binding, contacts) {
+      inverse.copy(camera.quaternion).invert()
+      project(head.value, helmet, pivot, camera)
+      project(boots.value, binding, pivot, camera)
+      project(tip.value, contacts[0], pivot, camera)
+      project(tail.value, contacts[1], pivot, camera)
+    },
+  }
+}

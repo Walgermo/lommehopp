@@ -292,11 +292,18 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       const glide = cut ? 1 : 1 - Math.exp(-(weight > railShot ? 14 : 7) * max(0, time - lastTime))
       railShot = reduced.matches || action || clip ? 0 : railShot + (weight - railShot) * glide
       cam.fov -= railShot * 4
-      const d = pullback * (1 - railShot * (far ? 0.14 : 0.29)) + (r.fall ? 1.6 : 0) + 1.45 * soar
+      // Look past the binding from a slight rear quarter. Reveal the tail
+      // against the snow and preserve the vanishing point down the line.
+      // Ramp out at rail and jump cameras, keep portrait paths central.
+      const chase = action || clip
+        ? 0
+        : T.MathUtils.smoothstep(s, 0, 16) * (1 - railShot) * (1 - soar)
+      const shoulder = chase * (far ? 0.51 : close ? 0.79 : 1.28)
+      const d = (pullback - chase * (close ? 0.19 : 0.69)) * (1 - railShot * (far ? 0.14 : 0.29)) + (r.fall ? 1.6 : 0) + 1.45 * soar
       const side =
         clip?.kind === 'fall'
           ? 4
-          : railShot * (far ? 1.28 : 2.05) - d * sin(heading) - (reduced.matches ? 0 : bank * 0.27 + soar * (far ? 0.45 : 1.1))
+          : shoulder + railShot * (far ? 1.28 : 2.05) - d * sin(heading) - (reduced.matches ? 0 : bank * 0.27 + soar * (far ? 0.45 : 1.1))
       const back = d * cos(heading)
       const here = course.height(x, min(s, course.length))
       const ahead = course.height(x + 14 * sin(heading), min(course.length, s + 14))
@@ -319,14 +326,23 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       const chatter = reduced.matches || r.air || r.fall ? 0 : fast * 0.01 * sin(s * 1.8)
       const eye =
         max(y + (action ? 1.65 : close ? 2.15 : 3.1), ground + (action ? 1.3 : close ? 1.51 : 1.94)) +
-        chatter + 0.53 * soar - railShot * 0.64
+        chatter + chase * (close ? 0.41 : 0.69) + 0.53 * soar - railShot * 0.64
       cam.position.set(x + side, eye, -s + back)
       const look = action ? 3 : (6 + 2.3 * fast) * (1 - 0.74 * railShot)
       target.set(
-        x - 0.52 * railShot + look * sin(heading) + soar * (far ? 0.42 : 0.95),
+        x - 0.8 * shoulder * look / d - 0.52 * railShot + look * sin(heading) + soar * (far ? 0.42 : 0.95),
         y + 0.93 - 0.42 * railShot + min(0.65, grade) - look * grade - min(1.3, r.air * 0.3),
         -s - look,
       )
+      // At low speed the ski reaches the ice while the camera is still
+      // above the pier. Reserve the lower part of the frame for the tail.
+      if (!action && !clip && s > course.length - 14) {
+        const drop = Math.atan2(eye - y, Math.hypot(side, back))
+        const margin = Math.atan(0.4 * Math.tan(cam.fov * Math.PI / 360))
+        const reach = Math.hypot(target.x - cam.position.x, back + look)
+        const limit = eye - reach * Math.tan(drop - margin)
+        target.y -= max(0, target.y - limit) * T.MathUtils.smoothstep(s, course.length - 14, course.length - 2)
+      }
     }
     // Frame the cable car and pull back to the exact chase camera before
     // the gate opens. Share a single gantry and never change simulation poses.
@@ -418,6 +434,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       tier: split ? 0 : tier,
       tunnelSpeed: moving && !r.fall ? r.v : 0,
       firstPerson: first,
+      fieldCurve: first || rival || scout || wet || clip || preview ? 0 : 0.43,
       sprayRider: surface === 'snow' || surface === 'powder' ? r : null,
       fjordFilm: film && tier > 0,
       lamp,
@@ -427,7 +444,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       clock: time,
       macro: first ? 0
         : rival || state.coverage?.angle === 'action' ? 0.011
-        : wet || preview || clip ? 0.019 : 0.016,
+        : wet || preview || clip ? 0.019 : 0.021,
       splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
     })
     let used = 0

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Euler, PerspectiveCamera, Quaternion, Vector3 } from 'three'
-import { HZ, createRun, height, step } from '../src/pond/physics.js'
+import { HZ, GATES, createRun, height, step } from '../src/pond/physics.js'
 import {
   POND_CHASE_FOV_BOOST,
   POND_CHASE_PITCH_DEG,
@@ -174,4 +174,20 @@ test('wide water chase leaves room to see the wake before the balance bar', () =
       assert.equal(replay.ski, shot.ski)
     }
   }
+})
+
+test('skim shows the ski nose without disguising a first-gate miss', () => {
+  const run = runTo(81)
+  const { camera } = posedShot(run, 'play', 1280, 720)
+  const tip = new Vector3(0, 0.1, -1.57).applyEuler(new Euler(run.pitch, 0, 0))
+  tip.add(new Vector3(run.x, run.y, -run.s))
+  const boot = new Vector3(run.x, run.y, -run.s)
+  const pixels = (tip.project(camera).x - boot.project(camera).x) * 640
+  assert.ok(pixels > 11, `nose offset ${pixels} px`)
+
+  const approach = runTo(58)
+  const shot = posedShot(approach, 'play', 1280, 720)
+  const gate = GATES[0]
+  const right = new Vector3(gate.x + gate.half, 0.5, -gate.s).project(shot.camera)
+  assert.ok(right.x < 0, 'straight misses should keep the first pair to the left')
 })
