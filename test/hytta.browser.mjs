@@ -1,0 +1,69 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+test('Hytta renders both entries, every room and the hearth without shader errors', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { host: '127.0.0.1', port: 0, hmr: false },
+  })
+  t.after(() => server.close())
+  await server.listen()
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--mute-audio', '--enable-unsafe-webgpu'],
+  })
+  t.after(() => browser.close())
+  for (const backend of ['webgpu', 'webgl']) {
+    await t.test(backend, async (t) => {
+      const touch = backend === 'webgl'
+      const page = await browser.newPage({
+        viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 720 },
+        hasTouch: touch,
+        isMobile: touch,
+        reducedMotion: touch ? 'reduce' : 'no-preference',
+      })
+      t.after(() => page.close())
+      const errors = []
+      page.on('pageerror', (e) => errors.push(e.message))
+      page.on('console', (msg) => {
+        if (msg.type() === 'error' || /GL_INVALID|validation error/i.test(msg.text()))
+          errors.push(msg.text().slice(0, 240))
+      })
+      await page.goto(server.resolvedUrls.local[0] + 'hytta.html?debug=1&renderer=' + backend)
+      await page.waitForFunction(() => window.__GAME__?.ready)
+      assert.equal(await page.evaluate(() => window.__GAME__.perf.backend), backend)
+      const states = await page.evaluate(async () => {
+        const g = window.__GAME__
+        g.setPaused(true)
+        const result = {}
+        for (const name of g.scenes) {
+          g.setScene(name)
+          await new Promise(requestAnimationFrame)
+          result[name] = { ...g.state, triangles: g.perf.render.triangles }
+        }
+        g.setScene('ready')
+        g.setPaused(false)
+        return result
+      })
+      for (const r of Object.values(states)) assert.ok(r.triangles > 10000)
+      assert.equal(states.window.broken, 0)
+      assert.equal(states.side.broken, 1)
+      assert.ok(states.feast.secondary > 0)
+      assert.ok(states.result.done)
+      assert.equal(await page.evaluate(() => localStorage.getItem('hytta.best')), null)
+      const press = (id) => (touch ? page.tap(id) : page.click(id))
+      await press('#drop')
+      await page.waitForFunction(() => window.__GAME__.state.s > 2)
+      await press('#pause')
+      const tick = await page.evaluate(() => window.__GAME__.state.tick)
+      await page.waitForTimeout(100)
+      assert.equal(await page.evaluate(() => window.__GAME__.state.tick), tick)
+      await press('#resume')
+      await page.waitForFunction((t) => window.__GAME__.state.tick > t, tick)
+      assert.deepEqual(errors, [])
+    })
+  }
+})

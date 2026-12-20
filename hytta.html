@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#102843" />
+    <title>Krasj – Hytta | Lommehopp</title>
+    <meta name="description" content="Kjør gjennom løssnøen og sett i gang en kjedereaksjon i Hytta." />
+    <link rel="canonical" href="https://lommehopp.com/hytta.html" />
+    <meta property="og:image" content="https://lommehopp.com/hytta/opening.webp" />
+    <link rel="icon" href="/favicon.svg" />
+    <style>
+      body {
+        margin: 0;
+        background: #102843;
+      }
+      #arrival {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: grid;
+        align-content: end;
+        justify-items: center;
+        gap: 18px;
+        padding: 0 12px max(8vh, 36px);
+        background:
+          linear-gradient(transparent 38%, #09162dec), radial-gradient(ellipse at 50% 18%, #38628a, #102843);
+        color: white;
+        font: 700 18px system-ui;
+      }
+      #arrival a {
+        color: inherit;
+      }
+      #arrival progress {
+        width: min(300px, 70vw);
+        height: 6px;
+        accent-color: #ff492e;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view" aria-label="Krasj i Hytta"></canvas>
+    <div id="arrival" role="status">
+      <noscript><a href="/krasj.html">Slå på JavaScript for å spille.</a></noscript>
+      <span>Hytta</span>
+      <progress></progress>
+    </div>
+    <script type="module" src="/src/krasj/hytta/main.js"></script>
+  </body>
+</html>

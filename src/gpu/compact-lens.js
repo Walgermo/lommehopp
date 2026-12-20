@@ -7,12 +7,13 @@ import { primeDepthAttachment } from './metal-depth-stencil.js'
 // coverage in the spare alpha of opaque colour, avoiding both a second scene
 // draw and Metal depth texture reads. Glass and particles keep their normal
 // alpha blending, pulling the composite towards sharp with their opacity.
-export function compactLens(renderer, tier, horizon) {
+export function compactLens(renderer, tier, horizon, optics) {
   if (!tier) return { draw: (_, __, ___, picture) => picture(null), dispose() {} }
   // Only this target needs MSAA. Tier zero still multisamples its canvas.
   const frame = new T.RenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 })
   frame.texture.name = 'miniature'
   const colour = texture(frame.texture)
+  const coating = optics?.(colour)
   const resolution = uniform(new T.Vector2())
   const subject = uniform(new T.Vector2())
   const depth = uniform(1)
@@ -56,7 +57,7 @@ export function compactLens(renderer, tier, horizon) {
         }
         rgb.divAssign(weight)
       })
-      return vec4(rgb, 1)
+      return vec4(coating ? coating.finish(rgb, st) : rgb, 1)
     })(),
   )
   function draw(camera, pivot, macro, picture) {
@@ -81,6 +82,7 @@ export function compactLens(renderer, tier, horizon) {
   }
   function dispose() {
     renderer.contextNode = previous
+    coating?.dispose()
     film.dispose()
     frame.dispose()
   }

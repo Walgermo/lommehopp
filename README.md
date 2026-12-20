@@ -95,6 +95,8 @@ Brake on the frozen creek under the timber bridge or launch into Kafé Sol. Cut 
 
 Keep hitting objects before the chain expires. To unlock 4×, earn two bonuses in the same chain. Try hitting the café window in midair and crossing to the sawmill. Use **H** for highlights, **F** to replay the whole run and **R** to try a different line. The server replays your inputs to verify your score. Earlier records live in the archive and old replay links still open the original course.
 
+**[The Cabin · Hytta](hytta.html)** is the second, solo Krasj track. Start in fresh powder. Use the arrow keys to steer, tuck or brake. Space jumps outside. Inside, three kicks let you leap from the floor or dive out of the air. Hit the chandelier and the brass bell, or bank a piece of furniture into the trophy. The eight medals, score and replay of your best run stay on this device. Use headphones for the positional effects. The original village keeps its own leaderboard and multiplayer cups.
+
 **Play with 2–4 people.** In [Krasj](https://lommehopp.com/krasj.html), choose **Multiplayer** to find opponents or create a private room. Share the link or six-character code. Each player needs a profile with a verified email. The host starts the round when everyone is ready.
 
 Everyone gets the same village and a fresh set of targets. Translucent rivals show other players’ lines without blocking yours. The highest score wins and ties share the win. Watch your highlights or full replay, then ready up for another round. Room results stay separate from the solo leaderboard.
