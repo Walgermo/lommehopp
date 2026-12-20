@@ -4,6 +4,8 @@ from pathlib import Path
 from random import Random
 
 import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 rng = Random(1952)
@@ -18,7 +20,7 @@ def tint(color, light):
     return tuple(min(1, v * light) for v in color)
 
 
-pine, oak, dark, bark, wax = map(rgb, ("dc9859", "bb6e35", "844124", "5e301f", "f2b96f"))
+pine, oak, dark, bark, wax = map(rgb, ("bd8455", "92562f", "66391e", "5e301f", "f2b96f"))
 oxide, lake, straw, brass = map(rgb, ("8d2426", "235358", "ffe8b5", "e6a540"))
 red, wine, coral, ink = map(rgb, ("b81e30", "711529", "f46949", "173447"))
 
@@ -86,27 +88,7 @@ class Part:
 
     def plank(self, x, y, w, h, d, color):
         self.beam(x, y-h/2, 0, w, h, d, color, .012)
-        # Long flame-shaped grain follows the saw cuts, swelling around a knot.
-        k = rng.uniform(-d*.29, d*.29)
-        for line in range(10):
-            cx = x + w * (.078 * line - .35)
-            first = rng.uniform(-d*.46, d*.14)
-            length = min(rng.uniform(d*.15, d*.46), d*.48-first)
-            width = rng.uniform(.002, .008)
-            dye = tint(color, rng.choice((.70, .84, 1.22)))
-            for i in range(8):
-                t = i / 7
-                z = first + t*length
-                bend = .021 / (1 + ((z-k)*9)**2)
-                dx = cx + sin(z*7+line)*.004 + (bend if line > 4 else -bend)
-                half = width*(.08+sin(t*tau/2))
-                pair = ((dx-half, y+.001, z), (dx+half, y+.001, z))
-                if i:
-                    self.face(dye, prev[0], *pair, prev[1])
-                prev = pair
-        for j, (sx, sz, light) in enumerate(((.018, .052, .55), (.013, .044, .9), (.01, .022, .42))):
-            self.face(tint(color, light), *((x+sx*cos(i*tau/10), y+.001+j*.0005,
-                                             k-sz*sin(i*tau/10)) for i in range(10)))
+        # End pegs are flush with the oak. The scanned grain wraps the bevels.
         for sign in signs:
             self.lathe(x, sign*(d/2-.092), [(y-.003, .015, bark), (y+.001, .015, bark),
                                              (y+.003, .011, dark)], 8)
@@ -213,7 +195,7 @@ def longboards(bench):
     for i in range(n):
         board = Part(f"{kind}__board{i}")
         board.plank(w*((i+.5)/n-.5), h, w/n-.002, .066 if bench else .10, d,
-                    tint(pine, (1, .86, .98, .87, 1.05, .91, .98, .86)[i]))
+                    tint(rgb("a36543"), (1, .86, .98, .87, 1.05, .91, .98, .86)[i]))
         board.build()
     trestles(bench)
     if not bench:
@@ -330,10 +312,41 @@ def spruce():
     star.build()
 
 
+def joint_shade(kind):
+    """Bake the short-range shadows between rails, stretchers and feet."""
+    meshes = [o.data for o in bpy.data.objects if o.name.startswith(kind + "__")]
+    points, faces = [], []
+    for m in meshes:
+        faces.extend(tuple(j + len(points) for j in face.vertices) for face in m.loop_triangles)
+        points.extend(v.co.copy() for v in m.vertices)
+    tree = BVHTree.FromPolygons(points, faces, all_triangles=True)
+    rays = []
+    for i in range(20):
+        t = (i + .5) / 20
+        rays.append(Vector((t**.5*cos(2.4*i), t**.5*sin(2.4*i), (1-t)**.5)))
+    for mesh in meshes:
+        if "runner" in mesh.name:
+            continue
+        dye = mesh.color_attributes["Dye"].data
+        for poly in mesh.polygons:
+            orient = poly.normal.to_track_quat("Z", "Y")
+            for j in poly.loop_indices:
+                pos = mesh.vertices[mesh.loops[j].vertex_index].co
+                origin = pos.lerp(poly.center, .036) + poly.normal*.002
+                gain = 1
+                for ray in rays:
+                    distance = tree.ray_cast(origin, orient @ ray, .19)[3]
+                    if distance is not None:
+                        gain -= .039*(1-distance/.19)
+                dye[j].color = (*tint(dye[j].color[:3], gain), 1)
+
+
 spruce()
 longboards(False)
 longboards(True)
 chair()
+for name in ("banquet", "chair", "bench"):
+    joint_shade(name)
 path = Path(__file__).resolve().parents[2] / "public" / "hytta" / "feast.glb"
 path.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB",

@@ -5,7 +5,7 @@ export const LINTEL = 5.9
 export const BAY_LENGTH = 3.2
 const sizes = {
   banquet: [2.28, 0.91, BAY_LENGTH, 'wood', 95],
-  ribbe: [1.12, 0.42, 0.84, 'food', 320],
+  ribbe: [1.12, 0.34, 0.84, 'food', 320],
   julplate: [0.5, 0.14, 0.42, 'ceramic', 55],
   julglass: [0.16, 0.31, 0.16, 'glass', 40],
   jullys: [0.62, 0.54, 0.49, 'metal', 120],

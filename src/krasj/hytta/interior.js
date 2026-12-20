@@ -1,4 +1,6 @@
 import * as T from 'three/webgpu'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { fireplace } from './fireplace.js'
 import { rng } from '../../alpine.js'
 
 const sides = [-1, 1]
@@ -11,7 +13,6 @@ const cream = 0xe4c898,
   brass = 0xd3a067,
   iron = 0x332e2b
 const plain = 'hardware',
-  stone = 'slate',
   lamps = 'glass and lamps'
 const pi = Math.PI
 
@@ -48,7 +49,11 @@ async function materials(compact) {
     floor,
     slate,
     wool,
-    hardware: new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.58, roughness: 0.42 }),
+    hardware: new T.MeshStandardMaterial({
+      vertexColors: true,
+      metalness: 0.58,
+      roughness: 0.42,
+    }),
     [lamps]: new T.MeshBasicMaterial({ vertexColors: true }),
   }
 }
@@ -70,7 +75,14 @@ function joinery(scene, stock, random) {
   }
   function part(color, x, y, z, w, h, d, surface = plain, shape = block, angle = 0, glow = 0) {
     const key = glow ? lamps : surface
-    if (!batches.has(key)) batches.set(key, { position: [], normal: [], color: [], uv: [], index: [] })
+    if (!batches.has(key))
+      batches.set(key, {
+        position: [],
+        normal: [],
+        color: [],
+        uv: [],
+        index: [],
+      })
     const batch = batches.get(key)
     const first = batch.position.length / 3
     const a = shape.attributes
@@ -91,7 +103,11 @@ function joinery(scene, stock, random) {
       const u = a.uv.getX(i),
         v = a.uv.getY(i)
       let light = glow || 1
-      if (key === 'oak') {
+      if (a.color) {
+        // The Blender kit has authored linen coordinates and patina.
+        batch.uv.push(u, v * (key === 'wool' ? h / 5.22 : 1))
+        if (key === 'wool') light *= 1.94
+      } else if (key === 'oak') {
         batch.uv.push(u0 + u * Math.max(w, d) * grain, v0 + (v * 0.89) / 13)
         if (shape !== block) light *= 0.6 + 0.4 * Math.min(1, Math.min(v, 1 - v) * 6)
       } else if (key === 'floor') {
@@ -112,21 +128,22 @@ function joinery(scene, stock, random) {
           }
         }
         light *= 1.9
-      } else if (key === stone) {
-        const front = Math.abs(a.normal.getZ(i)) > 0.5
-        const horizontal = Math.abs(a.normal.getY(i)) > 0.5
-        batch.uv.push((front || horizontal ? p.x : p.z) / 2.5, (horizontal ? p.z : p.y) / 2.5)
-        light *= 0.86 + 0.14 * Math.min(1, Math.abs(p.x) * 0.4 + p.y * 0.13)
       } else batch.uv.push(u, v)
       if (!glow) {
         const edge = Math.min(10 - Math.abs(p.x), 50 + p.z)
         light *= 0.61 + 0.39 * Math.max(0, Math.min(1, edge * 1.35 + Math.min(p.y, 7 - p.y) * 1.35))
       }
-      batch.color.push(tint.r * light, tint.g * light, tint.b * light)
+      if (a.color) batch.color.push(a.color.getX(i) * light, a.color.getY(i) * light, a.color.getZ(i) * light)
+      else batch.color.push(tint.r * light, tint.g * light, tint.b * light)
       p.fromBufferAttribute(a.normal, i).applyNormalMatrix(normal)
       batch.normal.push(p.x, p.y, p.z)
     }
-    for (const index of shape.index.array) batch.index.push(first + index)
+    const indices = shape.index.array
+    // Mirroring the left tieback also reverses its winding.
+    if (w < 0) {
+      for (let i = 0; i < indices.length; i += 3)
+        batch.index.push(first + indices[i], first + indices[i + 2], first + indices[i + 1])
+    } else for (const index of indices) batch.index.push(first + index)
   }
   function finish() {
     for (const [name, batch] of batches) {
@@ -146,10 +163,15 @@ function joinery(scene, stock, random) {
 export async function interior({ scene, mobile, tier }) {
   const compact = mobile || tier === 0
   const random = rng(2907)
-  const { wall, part, finish } = joinery(scene, await materials(compact), random)
+  const [stock, installFireplace, kit] = await Promise.all([
+    materials(compact),
+    fireplace(),
+    new GLTFLoader().loadAsync('/hytta/fittings.glb'),
+  ])
+  const fittings = Object.fromEntries(kit.scene.children.map((m) => [m.name, m.geometry]))
+  const { wall, part, finish } = joinery(scene, stock, random)
   const rod = new T.CylinderGeometry(0.5, 0.5, 1, compact ? 7 : 10)
   const globe = new T.SphereGeometry(0.5, compact ? 6 : 10, compact ? 4 : 7)
-  const cone = new T.CylinderGeometry(0.17, 0.5, 1, compact ? 12 : 24)
   // Only the last metre at each end needs extra vertices to darken
   // the joint with the wall. Grain and light are sampled per fragment.
   function board(rows) {
@@ -165,30 +187,13 @@ export async function interior({ scene, mobile, tier }) {
   const floor = board(1).rotateX(-pi / 2)
   const rug = new T.PlaneGeometry().rotateX(-pi / 2)
   const log = board(6)
-  const curtain = new T.PlaneGeometry(1, 1, compact ? 15 : 28, 10)
-  const leftCurtain = curtain.clone()
-  for (const shape of [log, curtain, leftCurtain]) {
-    const a = shape.attributes.position
-    for (let i = 0; i < a.count; i++) {
-      const x = a.getX(i),
-        y = a.getY(i)
-      if (shape === log) {
-        // Broad hand-hewn centre, rounded shoulders and a narrow chink.
-        const v = [0.5, 0.435, 0.33, 0, -0.33, -0.435, -0.5][Math.round((0.5 - y) * 6)]
-        a.setXYZ(i, x, v, 0.5 - 0.43 * (2 * v) ** 6)
-      } else {
-        const tie = Math.exp(-((y + 0.115) ** 2) * 26)
-        const fold = Math.cos(10 * pi * x + 0.29 * Math.sin(y * 9))
-        a.setXYZ(
-          i,
-          x * (1 - 0.57 * tie) + (shape === curtain ? 0.22 : -0.22) * tie,
-          y + 0.006 * fold + 0.006 * Math.sin(pi * x),
-          fold * (1 - tie * 0.53),
-        )
-      }
-    }
-    shape.computeVertexNormals()
+  // Broad hand-hewn centre, rounded shoulders and a narrow chink.
+  const a = log.attributes.position
+  for (let i = 0; i < a.count; i++) {
+    const v = [0.5, 0.435, 0.33, 0, -0.33, -0.435, -0.5][Math.round((0.5 - a.getY(i)) * 6)]
+    a.setXYZ(i, a.getX(i), v, 0.5 - 0.43 * (2 * v) ** 6)
   }
+  log.computeVertexNormals()
   wall(0, 0)
   // Visible hairlines, backed by the dark subfloor so there are no cracks
   // to the sky at a grazing angle when the player tumbles.
@@ -246,13 +251,8 @@ export async function interior({ scene, mobile, tier }) {
   runner(0, 43.76, 6.8, 6.72, 0xe0c8a8, 0x873c2f)
   function lamp(x) {
     part(iron, x, 3.46, 0.36, 0.2, 0.63, 0.12)
-    part(brass, x, 3.3, 0.53, 0.075, 0.065, 0.4)
-    part(brass, x, 3.39, 0.68, 0.34, 0.13, 0.34, plain, rod)
-    part(0xffc87e, x, 3.67, 0.68, 0.26, 0.49, 0.26, plain, globe, 0, 3.7)
-    part(iron, x, 3.98, 0.68, 0.42, 0.19, 0.42, plain, cone)
-    part(brass, x, 3.89, 0.68, 0.415, 0.03, 0.415, plain, rod)
-    part(brass, x, 4.11, 0.68, 0.067, 0.14, 0.067, plain, rod)
-    for (const side of sides) part(iron, x + side * 0.151, 3.65, 0.68, 0.025, 0.54, 0.025)
+    part(iron, x, 0, 0, 1, 1, 1, plain, fittings.sconce)
+    part(cream, x, 0, 0, 1, 1, 1, plain, fittings.chimney, 0, 3.6)
   }
   // The thresholds are above the skirting, with the leaves recessed
   // behind two wide jambs. Only a sliver of light escapes the hallway.
@@ -322,13 +322,12 @@ export async function interior({ scene, mobile, tier }) {
       part(band, x + side * 0.68, 3.3, 0.231, 0.03, 3.5, 0.039)
       part(brass, x + side * 2.89, 5.43, 0.39, 0.12, 0.12, 0.12, plain, globe)
       if (side === corner) continue
-      const drape = side > 0 ? curtain : leftCurtain
       // Cropped linen over the worktop and bookcases leaves the tops clear.
       const height = short ? 2.92 : 5.22
-      const tie = 5.415 - 0.615 * height
-      part(0xcac4bc, x + side * 2.18, 5.415 - height / 2, 0.46, 1.02, height, 0.132, 'wool', drape)
-      part(0x80654c, x + side * 2.405, tie, 0.46, 0.521, 0.099, 0.21, 'wool')
-      part(brass, x + side * 2.32, tie - 0.215, 0.59, 0.081, 0.223, 0.081, plain, cone)
+      const cx = x + side * 2.18
+      part(cream, cx, 5.37, 0.46, side, height, 1, 'wool', fittings.folds)
+      part(brass, cx, 5.37, 0.46, side, 1, 1, plain, fittings.rings)
+      part(brass, cx + side * 0.23, 5.37 - 0.615 * height, 0.46, side, 1, 1, plain, fittings.cord)
     }
     part(iron, x, 3.3, 0.19, 4.14, 0.084, 0.083)
     part(band, x, 3.3, 0.234, 4.14, 0.031, 0.031)
@@ -396,17 +395,8 @@ export async function interior({ scene, mobile, tier }) {
     part(band, 0, 6.87, -s, 0.61, 0.56, 0.53)
   }
 
-  // Turned copper shade, rolled rim, diffuser and suspension rod.
-  part(iron, 0, 7.78, -24, 0.042, 3.5, 0.042, plain, rod)
-  part(brass, 0, 6.11, -24, 0.35, 0.26, 0.35, plain, rod)
-  part(0xd57035, 0, 5.77, -24, 1.74, 0.55, 1.74, plain, cone)
-  part(brass, 0, 5.475, -24, 1.8, 0.078, 1.8, plain, rod)
-  part(0xffb958, 0, 5.42, -24, 1.65, 0.046, 1.65, plain, rod, 0, 2.4)
-  part(0xffdd96, 0, 5.35, -24, 0.53, 0.31, 0.53, plain, globe, 0, 3.4)
-  for (let i = 0; i < 24; i++) {
-    const a = (i * pi) / 12
-    part(brass, 0.79 * Math.cos(a), 5.58, -24 + 0.79 * Math.sin(a), 0.064, 0.064, 0.064, plain, globe)
-  }
+  part(brass, 0, 0, -24, 1, 1, 1, plain, fittings.pendant)
+  part(cream, 0, 0, -24, 1, 1, 1, plain, fittings.opal, 0, 5.2)
 
   wall(0, 50)
   logs(20)
@@ -417,45 +407,7 @@ export async function interior({ scene, mobile, tier }) {
     part(oak, side * 3.22, 3.5, 0.14, 7, 0.29, 0.33, 'oak', undefined, pi / 2)
     lamp(side * 3.22)
   }
-  // A single course of masonry wraps the opening and the tapering flue.
-  // Continuous world-space UVs keep the mortar aligned across the lintel.
-  function masonry(x, y, width, height, depth, topWidth = width) {
-    const shape = new T.BoxGeometry(1, 1, 1, compact ? 6 : 12, compact ? 5 : 10, 3)
-    const a = shape.attributes.position
-    for (let i = 0; i < a.count; i++) {
-      const u = a.getX(i),
-        v = a.getY(i),
-        z = a.getZ(i)
-      const edge = Math.abs(u) > 0.499
-      const face = z > 0.499
-      const chip =
-        face && Math.abs(v) < 0.499 ? 0.013 * Math.sin((x + width * u) * 17 + y + height * v * 9) : 0
-      a.setXYZ(
-        i,
-        u * (width + (v + 0.5) * (topWidth - width) - (face ? 0.043 : 0)),
-        v * height,
-        z * depth - (face && edge ? 0.024 : 0) + chip,
-      )
-    }
-    shape.computeVertexNormals()
-    part(0xe4e5ef, x, y, depth * 0.5, 1, 1, 1, stone, shape)
-  }
-  part(0x241f1e, 0, 1.4, 0.255, 3.22, 2.25, 0.037)
-  part(0x9c9996, 0, 0.119, 0.79, 5.26, 0.238, 1.56, stone)
-  part(0x504a48, 0, 0.266, 0.81, 5.34, 0.068, 1.62)
-  for (const side of sides) {
-    masonry(side * 2.065, 1.4, 0.93, 2.2, 1.1)
-    part(iron, side * 1.616, 1.4, 1.082, 0.073, 2.19, 0.1)
-    part(iron, side * 1.08, 0.56, 1.11, 0.068, 0.53, 0.068, plain, rod)
-    part(brass, side * 1.08, 0.86, 1.11, 0.143, 0.143, 0.143, plain, globe)
-    part(iron, side * 1.08, 0.39, 0.77, 0.12, 0.09, 0.85)
-  }
-  part(iron, 0, 2.5, 1.092, 3.32, 0.093, 0.1)
-  masonry(0, 2.78, 5.06, 0.56, 1.1)
-  part(oak, 0, 3.17, 0.67, 5.5, 0.23, 1.32, 'oak')
-  part(trim, 0, 3.32, 0.71, 5.74, 0.087, 1.4, 'oak')
-  masonry(0, 4.51, 4.76, 2.3, 0.89, 2.81)
-  masonry(0, 7.67, 2.81, 4.02, 0.89)
+  installFireplace(scene, stock)
   // Split antlers on a dark pine escutcheon above the mantel.
   const tine = new T.CylinderGeometry(0.018, 0.5, 1, 8)
   part(tar, 0, 4.54, 1.03, 1.03, 1.31, 0.24, plain, globe)

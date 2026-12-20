@@ -247,7 +247,7 @@ export async function makeView(canvas) {
   probe.y = 0
   camera.position.set(0, 3, -16)
   camera.updateMatrixWorld()
-  for (const update of updates) update(probe, 0, 'ready', 0)
+  for (const update of updates) update(probe, 0, 'probe', 0)
   const pmrem = new T.PMREMGenerator(renderer)
   const env = pmrem.fromScene(scene, 0, 0.12, 65, {
     size: mobile ? 128 : 256,
