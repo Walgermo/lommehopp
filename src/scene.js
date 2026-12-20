@@ -17,6 +17,7 @@ import { rockSnow } from './rock-snow.js'
 import { powderFX } from './spray.js'
 import * as T from 'three/webgpu'
 import { createGameRenderer } from './gpu/renderer.js'
+import { attachGpuTimestamps } from './gpu/pass-timing.js'
 import {
   alpinePixelRatio,
   nativeRequested,
@@ -79,6 +80,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     alpha: false,
     powerPreference: 'high-performance',
   })
+  // ?gpuStamp=1 benches read GPU render time through __LOMMEHOPP_PASS__.
+  attachGpuTimestamps(renderer)
   const impact = {}
   const lens = makeLens(renderer, mobile, terrain, !!mountain)
   const settings = {
