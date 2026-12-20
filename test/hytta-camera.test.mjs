@@ -12,7 +12,7 @@ test('Hytta tracks the toy continuously through side impacts, banks and long cha
     const focus = new Vector3()
     const projected = new Vector3()
     const previous = new Quaternion()
-    for (const turn of [-54, -18, 0, 8, 32, 48]) {
+    for (const turn of [-54, -18, -16, -6, 0, 8, 32, 48]) {
       for (const pitch of [0, 1, 2]) {
         const run = freshRun()
         const shot = direction()

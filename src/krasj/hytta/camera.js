@@ -61,7 +61,8 @@ function revealChain(camera, r, focus, portrait, side, age, end) {
   // Look back along the banquet in portrait and across it in landscape.
   // Move towards the centre aisle on a side line, clear of the walls.
   const wide = 1.55 + 2.28 * reach
-  const reverse = ease(age, 0.32, 0.78) * (1 - ease(age, 1.08, 2.12))
+  // Turn away from the back wall before closing in on fast hearth approaches.
+  const reverse = ease(age, 0.32, 0.78) * (1 - ease(age, 1.08, 2.12)) * (1 - ease(r.s, 40, 46))
   const eye = camera.position
   eye.x = MathUtils.lerp(eye.x, clamp(r.x + side * wide * (1 - 0.45 * portrait * reverse), -9.57, 9.57), open)
   eye.y = MathUtils.lerp(eye.y, min(5.78, r.y + 0.86 * wide + 0.55), open)
