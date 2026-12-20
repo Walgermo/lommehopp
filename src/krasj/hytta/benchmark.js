@@ -63,8 +63,8 @@ export function crashMeter() {
 export function benchmarkKey(canvas, reduced) {
   const { rendererBackend, graphicsTier } = canvas.dataset
   return [
-    // Separate the new faceted fragment workload from the old sphere meshes.
-    graphicsTier === 'extreme' || graphicsTier === 'metal' ? 'hytta.benchmark.3' : 'hytta.benchmark.1',
+    // A continuous slow-motion camera changes the measured workload.
+    'hytta.benchmark.4',
     rendererBackend,
     graphicsTier,
     canvas.width,

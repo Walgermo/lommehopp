@@ -45,6 +45,9 @@ test('Hytta renders both entries, every room and the hearth without shader error
           await new Promise(requestAnimationFrame)
           result[name] = { ...g.state, triangles: g.perf.render.triangles }
         }
+        g.setScene('cascade')
+        const counter = (id) => Number(document.getElementById(id).textContent.replace(/\D/g, ''))
+        result.hud = [counter('score'), counter('broken'), counter('liveSecondary')]
         g.setScene('nordlys')
         return result
       })
@@ -60,15 +63,19 @@ test('Hytta renders both entries, every room and the hearth without shader error
         window.__GAME__.setScene('ready')
         window.__GAME__.setPaused(false)
       })
-      for (const r of Object.values(states)) assert.ok(r.triangles > 10000)
+      const { hud, ...rendered } = states
+      assert.deepEqual(hud, [states.cascade.score, states.cascade.broken, states.cascade.secondary])
+      for (const r of Object.values(rendered)) assert.ok(r.triangles > 10000)
       assert.ok(states.ready.s < -30)
       assert.equal(states.lip.launched, false)
       assert.ok(states.window.launched && states.window.speed > 23)
       assert.equal(states.impact.shot, touch ? 'chase' : 'impact')
       assert.equal(states.cascade.shot, touch ? 'chase' : 'wide')
       assert.equal(states.result.shot, touch ? 'chase' : 'finish')
-      if (touch) assert.equal(states.impact.rate, 1)
+      if (touch) assert.equal(states.impact.rate, 0.5)
       else assert.ok(states.impact.rate < 0.4)
+      assert.equal(states.window.rate, 1)
+      assert.ok(states.cascade.rate <= 0.5 && states.nordlys.rate <= 0.5)
       assert.equal(states.window.broken, 0)
       assert.equal(states.side.broken, 1)
       assert.equal(states.impact.platters, 1)

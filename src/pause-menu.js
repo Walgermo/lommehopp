@@ -61,6 +61,18 @@ function modeChoice(current, muted) {
   })
 }
 
+// Solo touch HUDs keep restart next to pause. Each mode owns its restart
+// rules, including practice sessions and creating a new scored run.
+export function quickRetry(restart) {
+  const button = document.createElement('button')
+  button.id = 'quickRetry'
+  button.title = text('Start på nytt', 'Restart')
+  button.setAttribute('aria-label', button.title)
+  button.innerHTML = '<svg aria-hidden="true"><use href="#redo"/></svg>'
+  button.onclick = restart
+  $('pause').before(button)
+}
+
 // Keep the original buttons as the only owners of sound, restart and resume.
 // Every game retains its own pause and multiplayer timing rules.
 export function bindPause(mode, muted, soundtrack) {

@@ -1,4 +1,5 @@
 @import '../large-display.css';
+@import '../ski-pad.css';
 @import '@fontsource/barlow/latin-600.css';
 @import '@fontsource/barlow/latin-700.css';
 @import '@fontsource/barlow-condensed/latin-800-italic.css';
@@ -484,20 +485,6 @@ li.me {
   kbd {
     display: none;
   }
-  #controls {
-    justify-content: space-between;
-    gap: 5px;
-  }
-  #controls button {
-    flex-direction: column;
-    padding: 9px 2px;
-    gap: 4px;
-    font-size: 14px;
-    width: clamp(55px, 17vw, 100px);
-  }
-  #pop {
-    margin-inline: auto;
-  }
   #hint {
     bottom: calc(var(--bottom) + 80px);
     font-size: 15px;
@@ -590,16 +577,6 @@ li.me {
   #hint {
     display: none;
   }
-  #controls button {
-    min-height: 44px;
-    min-width: 44px;
-    flex-direction: row;
-    padding: 6px;
-    width: auto;
-  }
-  #controls {
-    justify-content: center;
-  }
 }
 @media (max-width: 540px) and (max-height: 650px) {
   #intro {
@@ -607,11 +584,6 @@ li.me {
   }
   #trick {
     top: calc(var(--top) + 70px);
-  }
-  #controls button {
-    flex-direction: column;
-    min-width: 54px;
-    font-size: 12px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -637,16 +609,6 @@ body:has(#photo[open])::before {
 @media (max-width: 540px) and (max-height: 650px) {
   #trick {
     max-width: 96%;
-  }
-}
-@media (max-width: 360px) {
-  #controls button {
-    font-size: 12px;
-    min-width: 0;
-    flex: 1;
-  }
-  #pop {
-    margin-inline: 0;
   }
 }
 #nameError {
@@ -1035,4 +997,13 @@ body[data-phase='replay']::before {
 #jumps button.suggested {
   background: #12345a;
   color: white;
+}
+
+@media (pointer: coarse), (max-width: 850px) {
+  #controls.ski-pad :is(.pad-left, .pad-right) {
+    flex-direction: column;
+    font-size: clamp(12px, 3vw, 14px);
+  }
+  #controls.ski-pad { z-index: 2; }
+  #controls.ski-pad #pop.hot { background: #ff3821; outline: 3px solid var(--gold); }
 }
