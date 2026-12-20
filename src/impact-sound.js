@@ -16,3 +16,34 @@ export function reaction(r, contact) {
     separate: contact.separate,
   }
 }
+
+export function makeRockImpact({ modes, air }) {
+  // A ski striking stone. The edge snaps, then the base flexes under load.
+  // Bake the short, uneven chatter into the same hit for nearby riders too.
+  const rock = modes(0.2, [
+    [122, 0.35, 0.028],
+    [219, 0.27, 0.021],
+    [376, 0.18, 0.015],
+    [851, 0.17, 0.009],
+    [1823, 0.14, 0.006],
+    [3247, 0.09, 0.004],
+  ])
+  const stone = rock.getChannelData(0)
+  const grit = air.getChannelData(0)
+  for (const [time, level, decay] of [
+    [0, 0.5, 0.007],
+    [0.013, 0.33, 0.011],
+    [0.037, 0.22, 0.008],
+    [0.064, 0.16, 0.007],
+    [0.108, 0.09, 0.005],
+  ]) {
+    const start = Math.round(time * rock.sampleRate)
+    const damp = Math.exp(-1 / (decay * rock.sampleRate))
+    let grain = 0
+    for (let i = start, gain = level; gain > 0.0001 && i < stone.length; i++, gain *= damp) {
+      grain += 0.42 * (grit[i] - grain)
+      stone[i] += gain * grain
+    }
+  }
+  return rock
+}

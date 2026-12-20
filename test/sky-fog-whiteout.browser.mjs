@@ -13,7 +13,7 @@ function dist(a, b) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 }
 
-test('Sky dome with fog=false keeps colour under FogExp2; fog=true whitewashes', async (t) => {
+async function skyProbe(t) {
   const server = await createServer({
     configFile: false,
     optimizeDeps: { noDiscovery: true },
@@ -35,6 +35,11 @@ test('Sky dome with fog=false keeps colour under FogExp2; fog=true whitewashes',
   )
   await page.goto(server.resolvedUrls.local[0] + 'probe')
 
+  return { page, errors }
+}
+
+test('Sky dome with fog=false keeps colour under FogExp2; fog=true whitewashes', async (t) => {
+  const { page, errors } = await skyProbe(t)
   const result = await page.evaluate(async () => {
     const T = await import('/node_modules/three/build/three.webgpu.js')
     const { makeSky } = await import('/src/sky.js')
@@ -118,4 +123,47 @@ test('Sky dome with fog=false keeps colour under FogExp2; fog=true whitewashes',
     clearVsFogged > 20,
     `fog off vs on should differ (dist=${clearVsFogged.toFixed(1)})`,
   )
+})
+
+test('Snøvær preserves rock and snow contrast across the horizon', async (t) => {
+  const { page, errors } = await skyProbe(t)
+  for (const backend of ['webgpu', 'webgl']) {
+    const result = await page.evaluate(async (backend) => {
+      const T = await import('/node_modules/three/build/three.webgpu.js')
+      const { makeSky } = await import('/src/sky.js')
+      const { skies } = await import('/src/graphics.js')
+      const { horizon } = await import('/src/alpine.js')
+      const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl' })
+      await renderer.init()
+      const camera = new T.PerspectiveCamera(50, 2, 0.08, 5700)
+      camera.lookAt(0, -0.12, -1)
+      const target = new T.RenderTarget(256, 128)
+      const { uniforms } = makeSky(renderer)
+      const { cloud, dusk, snow } = skies.sno
+      uniforms.weather.value.set(cloud, dusk, snow)
+      const ranges = {}
+      for (const alpine of [false, true]) {
+        const scene = new T.Scene()
+        const dome = horizon(scene, true, uniforms, alpine)
+        // Exclude water, sky and clear pixels so only the terrain can supply contrast.
+        if (alpine) dome.userData.fjord.visible = false
+        renderer.setRenderTarget(target)
+        renderer.render(scene, camera)
+        renderer.setRenderTarget(null)
+        const data = await renderer.readRenderTargetPixelsAsync(target, 0, 0, 256, 128)
+        const green = data.filter((v, i) => i % 4 === 1 && v > 0).sort()
+        ranges[alpine ? 'coast' : 'summits'] =
+          green[Math.floor(green.length * 0.9)] - green[Math.floor(green.length * 0.1)]
+      }
+      const gpu = !!renderer.backend.isWebGPUBackend
+      target.dispose()
+      renderer.dispose()
+      return { gpu, ranges }
+    }, backend)
+    assert.deepEqual(errors, [])
+    assert.equal(result.gpu, backend === 'webgpu')
+    // The old 95% white blend left just 4–6 levels between the 10th and 90th percentiles.
+    for (const [name, range] of Object.entries(result.ranges))
+      assert.ok(range > 25, `${backend} ${name} has only ${range} levels of contrast in Snøvær`)
+  }
 })
