@@ -45,7 +45,7 @@ test('Hopperen speiler aktiv himmel og lokal snøflate uten å endre lyskildene'
       const camera = new T.PerspectiveCamera(37, 1, 0.05, 100)
       camera.position.set(2.12, 1.39, -2.1)
       camera.lookAt(0, 0.76, -0.37)
-      const { uniforms, setNight } = makeSky(renderer)
+      const { uniforms, setLighting } = makeSky(renderer)
       const jumper = createJumper(uniforms, { obstacles: [] })
       scene.add(jumper.root, new T.HemisphereLight(0xa7caff, 0xd7e4ff, 1.94))
       const target = new T.RenderTarget(192, 192)
@@ -58,13 +58,13 @@ test('Hopperen speiler aktiv himmel og lokal snøflate uten å endre lyskildene'
       }
       uniforms.toySky.capture()
       const day = await sample()
-      setNight(true)
+      setLighting({ night: true })
       uniforms.toySky.capture()
       const night = await sample()
       uniforms.toySky.snowNormal.value.set(0, 1, -0.8).normalize()
       const slope = await sample()
       uniforms.toySky.snowNormal.value.set(0, 1, 0)
-      setNight(false)
+      setLighting()
       uniforms.toySky.capture()
       return [day, night, slope, await sample()]
     }),
@@ -123,4 +123,65 @@ test('Iris wet / metal / immersion diverge under fixed lights (optics imports)',
   assert.notEqual(wetDielectric, dryDielectric)
   assert.notEqual(dryMetal, dryDielectric)
   assert.notEqual(immersed, dryDielectric)
+})
+
+test('The pond reflects the active sky and scattering follows the course light', async (t) => {
+  await withProbe(t, async (page) => {
+    for (const backend of ['webgpu', 'webgl']) {
+      const result = await page.evaluate(async (backend) => {
+        const T = await import('/node_modules/three/build/three.webgpu.js')
+        const { makeSky } = await import('/src/sky.js')
+        const { skies } = await import('/src/graphics.js')
+        const { createWater } = await import('/src/pond/water.js')
+        const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl' })
+        await renderer.init()
+        const direction = new T.Vector3(0.05, 0.18, -0.982)
+        const sky = makeSky(renderer, { direction })
+        const { uniforms, setLighting } = sky
+        const low = uniforms.scatterMap.value
+        const park = { direction: new T.Vector3(0.76, 0.52, -0.36), yaw: 1.66 }
+        const maps = new Set()
+        for (let i = 0; i < 20; i++) {
+          setLighting(i % 2 ? park : { direction, preset: skies.sno })
+          maps.add(uniforms.scatterMap.value)
+        }
+        const high = uniforms.scatterMap.value
+        const sameSun = uniforms.daylight.value.equals(uniforms.solar.value)
+        const scene = new T.Scene()
+        const camera = new T.PerspectiveCamera(36, 1, 0.07, 100)
+        camera.position.set(0, 5, -60)
+        camera.lookAt(0, 0, -68)
+        const sun = new T.DirectionalLight()
+        const target = new T.RenderTarget(64, 64)
+        async function sample(night) {
+          const preset = night ? skies.natt : skies.sol
+          setLighting({ night, preset, direction })
+          uniforms.toySky.capture()
+          scene.fog = new T.FogExp2(preset.haze, 0.0033)
+          sun.position.copy(uniforms.daylight.value)
+          sun.intensity = preset.power
+          const water = createWater(scene, { renderer, camera, sky, sun, tier: 0 })
+          water.update({ x: 0, s: 42, tick: 0, phase: 'snow' }, 0)
+          renderer.setRenderTarget(target)
+          renderer.render(scene, camera)
+          renderer.setRenderTarget(null)
+          const pixels = await renderer.readRenderTargetPixelsAsync(target, 0, 0, 64, 64)
+          water.dispose()
+          return pixels.reduce((sum, v, i) => sum + (i % 4 === 1 ? v : 0), 0) / (64 * 64)
+        }
+        const day = await sample(false)
+        const night = await sample(true)
+        const gpu = !!renderer.backend.isWebGPUBackend
+        target.dispose()
+        sky.dispose()
+        renderer.dispose()
+        return { day, night, gpu, sameSun, count: maps.size, reused: low === uniforms.scatterMap.value && low !== high }
+      }, backend)
+      assert.equal(result.gpu, backend === 'webgpu')
+      assert.equal(result.sameSun, true)
+      assert.equal(result.count, 2)
+      assert.equal(result.reused, true)
+      assert.ok(result.night > 0 && result.day > result.night * 3, JSON.stringify(result))
+    }
+  })
 })

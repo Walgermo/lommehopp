@@ -37,6 +37,8 @@ import {
   greaterThan,
 } from 'three/tsl'
 import { createPondWake } from './wake.js'
+import { skyReflectionUV } from '../toy-reflection.js'
+import { skyPreset } from '../graphics.js'
 import { ENTRY, EXIT, HALF_WIDTH, GATES, HZ } from './physics.js'
 import { createWaveFieldCPU, createWaveFieldGPU, pondWaveGrid } from '../gpu/wave-field.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
@@ -282,6 +284,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const transmission = beerTransmittance(vec3(0.94, 0.255, 0.29), path)
     const deep = vec3(0.001, 0.1, 0.18).mul(float(0.32).add(pools.mul(0.92)))
     const water = mix(deep, bed, transmission)
+      .mul(uniforms.fill)
       .mul(float(0.53).add(float(0.47).mul(smoothstep(0, 1.25, bank))))
       .mul(float(0.36).add(float(0.64).mul(smoothstep(0.3, 1.08, tslLength(buoy.add(uniforms.sun.xz.mul(0.38)))))))
       .mul(
@@ -293,8 +296,11 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       )
       .toVar()
 
-    const skyCol = mix(vec3(0.47, 0.71, 0.95), vec3(0.063, 0.27, 0.64), smoothstep(0, 0.78, ray.y)).toVar()
-    const reflection = skyCol.toVar()
+    // Reuse the rider's weather-graded sky. No extra capture or scrolling
+    // noise on the still sheet, including the low-cost Ytelse path.
+    const skyCol = (uniforms.sky
+      ? uniforms.sky.sample(skyReflectionUV(ray)).rgb
+      : mix(vec3(0.47, 0.71, 0.95), vec3(0.063, 0.27, 0.64), smoothstep(0, 0.78, ray.y))).toVar()
     // Baked fjord / buoy paint — base for SSR misses and when planar is off.
     const uCoord = float(0.5).add(atan(ray.x, ray.z.negate()).div(3.6)).toVar()
     If(uCoord.greaterThan(0).and(uCoord.lessThan(1)), () => {
@@ -302,9 +308,10 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       const range = max(50, dot(coast, vec2(256, 1)).mul(255 / 16))
       const elevation = atan(max(0, ray.y).add(float(394).div(range)), tslLength(ray.xz))
       const atlas = peaksMap.sample(vec2(uCoord, elevation))
-      const land = mix(vec3(0.026, 0.082, 0.17), vec3(0.62, 0.79, 0.96), atlas.b)
+      const land = mix(vec3(0.026, 0.082, 0.17), vec3(0.62, 0.79, 0.96), atlas.b).mul(uniforms.tint)
       skyCol.assign(mix(skyCol, land, atlas.a.mul(smoothstep(0, 0.12, min(uCoord, float(1).sub(uCoord))))))
     })
+    const reflection = vec3(skyCol).toVar()
     // Procedural buoy wedges only for lav/sky — SSR already captures real buoys and
     // the paint stretches into triangles under wavy normals.
     If(uniforms.ssrWeight.lessThan(0.28), () => {
@@ -313,7 +320,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       const dist = tslLength(buoy.add(ray.xz.mul(along))).add(hLift.mul(0.44))
       const paint = mix(vec3(0.79, 0.044, 0.003), vec3(0.89, 0.46, 0.01), smoothstep(0.045, 0.21, hLift))
       reflection.assign(
-        mix(skyCol, paint, float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(9, 36, d)))),
+        mix(skyCol, paint.mul(uniforms.fill), float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(9, 36, d)))),
       )
     })
     // TSL exposes render targets with V=0 at the top on both backends.
@@ -396,7 +403,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     )
     col.assign(mix(col, vec3(0.81, 0.94, 1), froth))
     const haze = float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000011)))
-    col.assign(mix(col, vec3(0.34, 0.56, 0.7), haze.mul(disturbed.mul(0.65).add(0.04))))
+    col.assign(mix(col, vec3(0.34, 0.56, 0.7).mul(uniforms.tint), haze.mul(disturbed.mul(0.65).add(0.04))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
     // Fade shore alpha to true zero over the snow bed so no gray plane lip remains
     // (Mac 2be634b: 0.12 floor + overhang still read as a hard clip / gray border).
@@ -505,7 +512,15 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
   ssrDepthPlaceholder.needsUpdate = true
   const reflection = pondWaterReflectionMode(tier)
   const useSsr = reflection === 'ssr'
+  // The atlas and water bed were painted for Vintersol. Scale that palette
+  // by the course haze in linear light, leaving the physical captures alone.
+  const day = new T.Color(skyPreset('sol').haze)
+  const haze = scene.fog?.color ?? day
+  const tint = new T.Vector3(haze.r / day.r, haze.g / day.g, haze.b / day.b)
   const uniforms = {
+    sky: sky?.uniforms?.toySky?.value ? texture(sky.uniforms.toySky.value) : null,
+    tint: uniform(tint),
+    fill: uniform(tint.clone().lerp(new T.Vector3(1, 1, 1), 0.2)),
     field: texture(field.map),
     size: uniform(new T.Vector2(field.cols, field.rows)),
     fieldScale: uniform(new T.Vector2(grid.dx / field.cols, -grid.ds / field.rows)),

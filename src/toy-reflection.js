@@ -204,6 +204,9 @@ export function toySky(renderer, sky) {
     // Always a valid texture so NodeMaterials can bind before the first capture.
     value: target.texture,
     snowNormal: uniform(new T.Vector3(0, 1, 0)),
+    dispose() {
+      target.dispose()
+    },
     capture(rotation = 0) {
       domeRotation.value.setFromMatrix4(new T.Matrix4().makeRotationY(-rotation))
       seconds.value = 0
@@ -218,6 +221,13 @@ export function toySky(renderer, sky) {
     },
   }
 }
+
+// Inverse of the hemisphere projection in toySkyFragment. Rays below
+// the horizon clamp to the rim of the same map used by the pond.
+export const skyReflectionUV = Fn(([ray]) => {
+  const oct = ray.xz.div(abs(ray.x).add(max(0, ray.y)).add(abs(ray.z)).add(0.00001))
+  return vec2(oct.x.add(oct.y), oct.x.sub(oct.y)).mul(0.5).add(0.5)
+})
 
 /** @type {WeakMap<object, Set<(tex: import('three').Texture | null) => void>>} */
 const skyValueListeners = new WeakMap()
@@ -292,8 +302,7 @@ export function applyToyReflection(material, sky, trees, options = {}) {
     // Wet (glsl-studies Materials / Liquid film): tighter lobe; GGX alpha floor 0.045.
     const drySpread = materialRoughness
     const spread = mix(drySpread, max(float(0.045), drySpread.mul(0.42)), wetAmt)
-    const oct = ray.xz.div(abs(ray.x).add(max(0, ray.y)).add(abs(ray.z)).add(0.00001))
-    const skyUV = vec2(oct.x.add(oct.y), oct.x.sub(oct.y)).mul(0.5).add(0.5)
+    const skyUV = skyReflectionUV(ray)
     // Legacy toy-reflection.glsl: textureLod(toySky, skyUV, spread*6). RT is 128² with mips.
     const lod = clamp(spread.mul(6), 0, 7)
     const skyLight = textureLevel(toySkyMap, skyUV, lod).rgb

@@ -544,12 +544,13 @@ function underwaterTint(u) {
   mat.depthWrite = false
   mat.depthTest = false
 
-  // Full-screen quad in NDC; hide when above water via clip push.
-  mat.positionNode = Fn(() => {
+  // Clip space, independent of the finish's world position and scene fog.
+  mat.fog = false
+  mat.vertexNode = Fn(() => {
     uvV.assign(uv())
     const lens = positionLocal.xy.add(lensShift).div(lensScale)
     rayV.assign(transpose(mat3(cameraViewMatrix)).mul(vec3(lens, -1)))
-    return select(cameraPosition.y.lessThan(0), vec3(positionLocal.xy, 0), vec3(2, 2, 2))
+    return vec4(positionLocal.xy, 0, 1)
   })()
 
   mat.fragmentNode = Fn(() => {
@@ -564,10 +565,13 @@ function underwaterTint(u) {
     const shafts = smoothstep(0.4, 0.87, rays).mul(smoothstep(-0.2, 0.8, dot(v, sun)))
     const vignette = length(uvV.sub(0.5))
     const col = mix(vec3(0.003, 0.135, 0.256), vec3(0.026, 0.45, 0.57), smoothstep(-0.72, 0.65, v.y))
-    return vec4(col.add(vec3(0.07, 0.23, 0.25).mul(shafts)), float(0.25).add(float(0.41).mul(vignette)))
+    const submerged = smoothstep(0, 0.24, cameraPosition.y.negate())
+    const opacity = float(0.1).add(vignette.mul(0.31)).mul(submerged)
+    return vec4(col.add(vec3(0.07, 0.23, 0.25).mul(shafts)), opacity)
   })()
 
   const tint = new T.Mesh(new T.PlaneGeometry(2, 2), mat)
+  tint.name = 'underwaterTint'
   tint.frustumCulled = false
   tint.renderOrder = 100
   tint.onBeforeRender = (renderer, scene, camera) => {
@@ -631,6 +635,8 @@ export function createWater(scene, course, daylight, tier = 1) {
   // Cache named FX so the mirror pass does not re-traverse the scene.
   let sparks
   let wisps
+  const fallback = u.nearBank.value
+  const base = coarse ? [256, 320, 384][tier] : [320, 480, 640][tier]
   const pass = makePlanarMirrorPass({
     scene,
     getHide() {
@@ -638,14 +644,9 @@ export function createWater(scene, course, daylight, tier = 1) {
       wisps ??= scene.getObjectByName('slipstream')
       return [...surfaces, sparks, wisps]
     },
-    // Solo: reuse colour between captures. Split-screen alternates cameras; the pass
-    // re-captures whenever the camera object changes so shared uniforms stay correct.
     getInterval: () => (tier === 2 ? (coarse ? 0.028 : 0.016) : tier === 1 ? 0.033 : 0.05),
-    getLimit() {
-      const base = coarse ? [256, 320, 384][tier] : [320, 480, 640][tier]
-      // Softer weight (higher camera) → smaller RT; still readable near the bank.
-      return Math.round(base * (0.55 + 0.45 * u.localWeight.value))
-    },
+    getLimit: () => base * (0.55 + 0.45 * u.localWeight.value),
+    sizeStep: 32,
   })
 
   function reflectNear(renderer, camera, time) {
@@ -658,7 +659,12 @@ export function createWater(scene, course, daylight, tier = 1) {
     })
   }
   return {
+    releaseMirrors() {
+      u.nearBank.value = fallback
+      pass.releaseViews()
+    },
     update(riders, time, renderer, camera) {
+      tint.visible = camera?.position.y < 0
       sea.geometry = camera?.position.y < 126 ? nearGrid : farGrid
       reflectNear(renderer, camera, time)
       u.seconds.value = time
@@ -704,6 +710,7 @@ export function createWater(scene, course, daylight, tier = 1) {
       crowns.dispose()
       u._edge.dispose()
       pass.dispose()
+      fallback.dispose()
       for (const mesh of surfaces) {
         scene.remove(mesh)
         mesh.material.dispose()

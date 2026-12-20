@@ -1,3 +1,4 @@
+import { probeViewZ } from './view-z-target.js'
 import { WebGPURenderer, PCFShadowMap, REVISION } from 'three/webgpu'
 import { preferWebGPU, rendererPreference, webgpuAvailable, rememberWebGPUFailure } from './detect.js'
 import { verifyWebGPUDraw, watchRendererLoss } from './renderer-recovery.js'
@@ -88,6 +89,7 @@ export async function createGameRenderer(canvas, options = {}) {
   // Also cover Three's own initialization fallback.
   else if (!forceWebGL && preference === 'auto') rememberWebGPUFailure()
   watchRendererLoss(renderer, canvas)
+  if (options.viewZ) await probeViewZ(renderer)
 
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap

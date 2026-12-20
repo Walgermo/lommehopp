@@ -50,6 +50,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     minSide: 570,
   })
   const { renderer } = await createGameRenderer(canvas, {
+    viewZ: true,
     antialias: true,
     alpha: false,
     powerPreference: 'high-performance',
@@ -79,7 +80,9 @@ export async function makeScene(canvas, jump = false, mountain) {
   sun.shadow.bias = -0.00028
   sun.shadow.normalBias = 0.035
   applySolarPenumbra(sun, { tier: mobile ? 0 : 1, occluderDistance: 22 })
-  const sky = makeSky(renderer),
+  // Keep the sun low over the fall line, clear of the gondola and ridge.
+  const winterSun = new T.Vector3(-0.22, 0.145, -0.965)
+  const sky = makeSky(renderer, { direction: winterSun }),
     skyUniforms = sky.uniforms
   const hemi = new T.HemisphereLight(0xa7caff, 0xd7e4ff, 1.91)
   const lamp = new T.SpotLight(0xfff3db, 0, 55, 0.585, 0.74, 2)
@@ -150,18 +153,10 @@ export async function makeScene(canvas, jump = false, mountain) {
   function setSky(name) {
     if (name === skyName) return
     skyName = name
-    const { index, light, power, ambient, bounce, fill, haze, density, cloud, dusk, snow } = skyPreset(name)
+    const preset = skyPreset(name)
+    const { light, power, ambient, bounce, fill, haze, density } = preset
     const n = name === 'natt'
-    sky.setNight(n, index)
-    skyUniforms.weather.value.set(cloud, dusk, snow)
-    // sky.json azimuth sits behind the gondola from the lobby lens, and the
-    // chase camera then loses a 9.6° sun off the top. Keep a low winter sun
-    // down the fall line so the disc stays in open sky and matches the light.
-    if (!n && name !== 'blaatime') {
-      skyUniforms.daylight.value.set(-0.22, 0.145, -0.965).normalize()
-    }
-    // Readable disc stays on the lighting sun (see draw).
-    if (!n) skyUniforms.solar.value.copy(skyUniforms.daylight.value)
+    sky.setLighting({ night: n, preset, direction: n || name === 'blaatime' ? null : winterSun })
     skyUniforms.toySky.capture()
     sun.color.setHex(light)
     sun.intensity = power
@@ -227,6 +222,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   addEventListener('resize', resize)
   resize()
   const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0, intro = 0, photo = null, launch = null, demo = null) => {
+    renderer.info.reset()
     setSky(demo?.sky ?? selectedSky)
     camera.clearViewOffset()
     const paused = mode === 'paused'
@@ -263,7 +259,12 @@ export async function makeScene(canvas, jump = false, mountain) {
     // The gondola shot already moves into the chase view. Pulling back to
     // show the full gate again would lose skiers at the edges on phones.
     const chasing = !jump && !replay && (mode === 'run' || demo || launch)
-    const f = chasing ? 1 : ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
+    // Følge and the follow segments of Auto have no explicit replay shot.
+    // Share their framing with live play without enabling the live ski mount.
+    const cut = ease((s - LENGTH + 17) / 16)
+    const followShot = chasing || (replay && mode === 'run' && !shot)
+    const freeride = !!mountain && followShot && cut === 0 && !demo && !photo && !tumble && !crash && !won
+    const f = chasing || freeride ? 1 : ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
     // Keep the deck above the deformed piste under the runners so groove
     // walls and eject berms cannot cut through the ski tops in photo mode.
     let skiY = ready ? ground + 0.008 : y + 0.028 - r.sink * 0.48
@@ -287,7 +288,6 @@ export async function makeScene(canvas, jump = false, mountain) {
       skiPitch = contact + (pitch - contact) * ease(air / 0.45)
     }
     const fall = crash && !hard ? ease(post * 2.9) : 0
-    const cut = ease((s - LENGTH + 17) / 16)
 
     jumper.polish(r, frames, post)
     jumper.root.position.set(launch ? boardingX(x, launch) : x, skiY, -s)
@@ -385,7 +385,6 @@ export async function makeScene(canvas, jump = false, mountain) {
     const nearX = -x
     // A finite, exponentially damped history follows the slope, not each bump.
     // Sample simulation time so replay seeks and uneven frame rates agree.
-    const freeride = !!mountain && chasing && cut === 0 && !demo && !photo && !tumble && !crash && !won
     const close = settings.camera !== 'wide' && !jump
     let heading = yaw,
       bank = lean,
@@ -408,7 +407,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     const playY = close
       ? max(y + 1.68, uphill + 1.61, y + 2.24 - air * 0.25)
       : max(ground + 3.34 + min(air, 0.95), uphill + 2.18, y + 2.32)
-    const side = replay ? 1.45 * sin(s * 0.051) : 0
+    const side = replay && !freeride ? 1.45 * sin(s * 0.051) : 0
     camera.position.set(
       x + nearX * (1 - f) + f * (side + followX - x),
       (ground + startY) * (1 - f) + (playY + (alpine ? (freeride ? 0.44 : 1.62) : 0)) * f,
@@ -488,7 +487,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     if (!reduced.matches && !tumble && !ready) {
       for (let i = tick - 1; i >= Math.max(tick - 52, 1); i--) {
         const hit = frames[i]
-        if (hit?.shock > 0.15 && !hit.air && frames[i - 1]?.air > 0) {
+        if (hit?.snowContact === 'landing' && hit.shock > 0.15) {
           const elapsed = (tick - i - 1) / 120 + post * (won ? 0.25 : 1)
           const kick = 0.13 * hit.shock * Math.exp(-12 * elapsed) * sin(34 * elapsed)
           camera.position.y -= kick
@@ -673,7 +672,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       skiView(camera, x, skiY, s, yaw, skiPitch, grade, heading, bank, fast, reduced.matches)
       camera.updateProjectionMatrix()
     }
-    if (snowHit) {
+    if (snowHit && !replay) {
       camera.rotateX(-snowHit.pitch * (first ? 0.52 : 1))
       camera.rotateZ(snowHit.roll * (first ? 0.52 : 1))
     }
@@ -691,10 +690,6 @@ export async function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       weather.density * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = weather.power * (1 - (0.08 + 0.15 * cloud) * front)
-    // Keep the readable disc on the lighting sun. Camera-film aim walked the
-    // mesh/sky disc off the true direction, and the lens fallback then painted
-    // a second sticker at a fixed UV (gondola roof, valley haze).
-    if (skyName !== 'natt') skyUniforms.solar.value.copy(skyUniforms.daylight.value)
     contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
     // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.
     sun.target.position.copy(focus).add(new T.Vector3(0, -1.6, -16))
@@ -742,7 +737,11 @@ export async function makeScene(canvas, jump = false, mountain) {
         tunnelSpeed: !jump && mode === 'run' && !replay && !tumble ? velocity : 0,
         firstPerson: first,
         snowHit,
-        sprayRider: chasing && mode === 'run' && !demo && !launch && !tumble && !crash && !won && !photo && !reduced.matches ? r : null,
+        sprayFrames: frames,
+        sprayRider:
+          followShot && !jump && mode === 'run' && !demo && !launch && !tumble && !crash && !won && !photo && !reduced.matches
+            ? r
+            : null,
         sun,
         lamp,
         sky: skyUniforms,

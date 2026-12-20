@@ -7,7 +7,7 @@ import { makeLens } from '../lens.js'
 import { storage } from '../storage.js'
 import { sceneryReady } from './banks.js'
 import { createWorld } from './world.js'
-import { createRiders } from './riders.js'
+import { createRiders, skiSide } from './riders.js'
 import { waterline } from './buoyancy.js'
 import { drift } from './waves.js'
 import { createIce } from './ice.js'
@@ -18,7 +18,11 @@ import { boardingX, cableway, crossingLift, createDrop, dropFrame } from '../dro
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 export async function makeView(canvas, tags, ownId = () => 'preview') {
-  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  const { renderer } = await createGameRenderer(canvas, {
+    antialias: true,
+    powerPreference: 'high-performance',
+    viewZ: true,
+  })
   attachGpuTimestamps(renderer)
   // Share the scene and renderer, never the spring state between cameras.
   const views = [0, 1].map(() => ({
@@ -124,10 +128,13 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
   function draw(state, focusId, mode, clip, shift = false, index = 0) {
     // A shared finish replay uses the full canvas between split draws.
     if (split && clip) {
+      water.releaseMirrors()
       split = false
       setFilm(film)
       resize()
     }
+    // Include bank captures and both halves of a split draw in frame stats.
+    if (index === 0) renderer.info.reset()
     const { cam, tagNodes, lastId, lastTime, previous } = views[index]
     let { heading, bank, grade, soar, railShot } = views[index]
     const width = split ? innerWidth / 2 : innerWidth
@@ -221,8 +228,11 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
         target.set((left + right) / 2, 0.45, -(near + deep) / 2)
         cam.position.set(target.x + d * sin(a), 0.82 + d * 0.48, target.z - d * cos(a))
       } else if (t >= 0.32 && t < 0.92) {
-        cam.position.set(x + 1.65, -2.16, -s - 2)
-        target.set(x, -0.82, -s)
+        // Look across the swimmer toward the sinking ski. Leave room for
+        // the feet at entry and the horizontal body as it floats back up.
+        const back = max(1, 0.62 / ratio)
+        cam.position.set(x - skiSide(r) * 1.85 * back, -2.16, -s - 2.2 * back)
+        target.set(x, -1.18 + 0.58 * T.MathUtils.smoothstep(t, 0.4, 0.92), -s)
       } else {
         const a = 1.1 + min(3, max(0, t - 1) * 0.33)
         cam.position.set(x + cos(a) * 6, 1.4 + min(1.5, t * 0.6), -s - sin(a) * 6)

@@ -1,5 +1,6 @@
 /**
- * The lens composites the sky where viewZ≈0. Its direct path draws the dome first.
+ * The lens composites the sky behind the scene using scene alpha. Its direct
+ * path draws the dome first.
  * Coast/summit/fjord stay in the main depth-bearing scene; Metal depthStencil
  * format is guaranteed by patchMetalDepthStencilFormat (LOM-29).
  */

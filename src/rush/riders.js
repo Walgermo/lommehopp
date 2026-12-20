@@ -254,12 +254,17 @@ export const ridersReady = Promise.all([
   custom && loadWorkshop(),
 ])
 
+// Keep the finish camera on the clear side of the detached ski.
+export function skiSide(r) {
+  return r.id.charCodeAt(0) % 2 === 0 ? -1 : 1
+}
+
 // Closed-form damped response keeps immersion, breakup and recovery identical
 // when watching a replay or jumping directly to a point in the finish clip.
 function waterPose(r, time, racers, ski) {
   const t = max(0, time - r.finish / 1000)
   const power = min(1, (r.stats?.splash ?? 150) / 240)
-  const side = r.id.charCodeAt(0) % 2 === 0 ? -1 : 1
+  const side = skiSide(r)
   const spread = 1 - exp(-t * 1.6)
   const x = r.x + (ski ? side * 1.85 * spread : 0)
   const s = (r.finishS ?? r.s) + drift(r, t) + (ski ? 1.12 * spread : 0)

@@ -26,6 +26,7 @@ import { photoMode } from './photo.js'
 import { setupRideMusic } from './music.js'
 import { createShowcase } from './showcase.js'
 import { makeScene } from './scene.js'
+import { recordSnowFrame } from './edge-spray.js'
 import { dropFrame } from './drop.js'
 import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField } from './jump.js'
 import { models } from './models.js'
@@ -1541,7 +1542,7 @@ function updateHud() {
 function advance() {
   if (replay) {
     r = frames[r.tick]
-    return
+    return r
   }
   const input = jump
     ? trigger
@@ -1562,7 +1563,9 @@ function advance() {
     dir -= 16
   }
   if (dir === 2) dir = 0
-  frames.push({ ...r, support: null, windTime: elapsed })
+  const frame = recordSnowFrame(r, frames.at(-1), elapsed)
+  frames.push(frame)
+  return frame
 }
 function coast() {
   // Persist before the crash camera or finish animation can be skipped or closed.
@@ -1678,20 +1681,19 @@ function loop(now) {
     acc += (dt * rate) / SECOND
     if (!jump && !replay) $('lapLabel').textContent = free ? tr('Poeng') : tr('Tid')
     while (acc >= DT && r.status === 'running') {
-      const airborne = r.air > 0
       const onTable = jump && !r.took
-      advance()
+      const frame = advance()
       if (r.rockTap?.tick === r.tick) sound.rockGlide(r.rockTap.force, r.lean)
       if (onTable && r.took) sound.releaseSki(r)
       for (const e of r.brushes) if (e.tick === r.tick) sound.branch(e)
       // Detect touchdown in the 120 Hz loop. Several steps can be batched
       // into one animation frame and the last jump step ends the run.
-      if (airborne && r.air === 0) {
+      if (frame.snowContact === 'landing') {
         pad.clear()
         for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
         if (r.status !== 'crash') {
           sound.land(r, slow)
-          if (!quietMotion.matches) navigator.vibrate?.(r.shock > 0.55 ? 16 : 8)
+          if (!replay && !quietMotion.matches) navigator.vibrate?.(r.shock > 0.55 ? 16 : 8)
         }
       }
       acc -= DT
@@ -1936,7 +1938,7 @@ async function review() {
     step(run, control)
     if (control >= 11) control -= 16
     if (control === 2) control = 0
-    frames.push({ ...run, support: null, windTime: tick * DT * SECOND * 2 })
+    frames.push(recordSnowFrame(run, frames.at(-1), tick * DT * SECOND * 2))
   }
   if (endless && run.status === 'running') Object.assign(frames.at(-1), { status: 'finished', manual: true })
   if (frames.at(-1).status === 'running') throw Error(tr('Spillversjonen er endret.'))

@@ -447,11 +447,11 @@ export function createWorld(scene, course, renderer, tier) {
   const hemi = new T.HemisphereLight(0xb4c8ff, 0xf3d8db, 1.69)
   balanceSunSky({ sun, hemi }, { evening: false })
   root.add(sun, sun.target, hemi)
-  const { uniforms } = makeSky(renderer)
+  const { uniforms, dispose: disposeSky } = makeSky(renderer, {
+    direction: light,
+    preset: { cloud: 0.04, dusk: 0.11 },
+  })
   uniforms.quality.value = tier
-  uniforms.daylight.value.copy(light)
-  uniforms.solar.value.copy(light)
-  uniforms.weather.value.set(0.04, 0.11, 0)
   const backdrop = horizon(root, mobile, uniforms, true)
   // Reuse solo's fjord relief in a fixed reference frame at sea level.
   // Water is rendered separately to meet the ski jump and receive splashes.
@@ -515,6 +515,7 @@ export function createWorld(scene, course, renderer, tier) {
       })
       terrain.dispose()
       sun.shadow.dispose()
+      disposeSky()
       for (const resource of resources) resource.dispose()
     },
   }

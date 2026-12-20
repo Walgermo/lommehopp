@@ -420,27 +420,23 @@ export async function makeView(canvas, history = pisteHistory()) {
   const scene = new T.Scene()
   const skyName = resolveWeatherName(params, storage.getItem('light'))
   const evening = skyName === 'natt' || skyName === 'blaatime'
-  const { index, light, power, ambient, bounce, fill, haze, density, cloud, dusk, snow } = skyPreset(skyName)
+  const preset = skyPreset(skyName)
+  const { light, power, ambient, bounce, fill, haze, density } = preset
   scene.fog = new T.FogExp2(haze, Math.max(0.018, density))
-  const { uniforms, setNight } = makeSky(renderer)
-  setNight(skyName === 'natt', index)
+  // Rotate the light with the park so the disc, shadows and atmosphere agree.
+  const yaw = 1.66
+  const { uniforms } = makeSky(renderer, {
+    night: skyName === 'natt',
+    preset,
+    direction: evening ? null : new T.Vector3(0.76, 0.52, -0.36),
+    yaw,
+  })
   uniforms.quality.value = tier
   const sky = horizon(scene, mobile || tier === 0, uniforms, false, true)
-  sky.rotation.y = 1.66
+  sky.rotation.y = yaw
   // Sky dome stays hidden in the depth-bearing scene (Metal LOM-29). Park
   // composites the same depthless capture as vannsklie.
   const atmosphere = makeAtmospherePass()
-  uniforms.weather.value.set(cloud, dusk, snow)
-  if (!evening) {
-    uniforms.daylight.value.set(0.76, 0.52, -0.36).normalize()
-    uniforms.solar.value.copy(uniforms.daylight.value)
-  }
-  // Dome yaw used to swing a local-space disc into the park quarter. World-space
-  // sky rays need the same world sun that casts the park shadows.
-  const parkYaw = new T.Vector3(0, 1, 0)
-  uniforms.daylight.value.applyAxisAngle(parkYaw, sky.rotation.y)
-  uniforms.solar.value.applyAxisAngle(parkYaw, sky.rotation.y)
-  uniforms.lunar.value.applyAxisAngle(parkYaw, sky.rotation.y)
   uniforms.toySky.capture()
   const sun = new T.DirectionalLight(light, power)
   sun.castShadow = !evening || tier === 2

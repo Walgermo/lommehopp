@@ -37,7 +37,11 @@ export async function makeView(canvas) {
   })
   canvas.dataset.graphicsTier = tiers[tier]
   const low = mobile || tier === 0
-  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  const { renderer } = await createGameRenderer(canvas, {
+    antialias: true,
+    powerPreference: 'high-performance',
+    viewZ: tier > 0,
+  })
   attachGpuTimestamps(renderer)
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(47, 1, 0.07, 5700)
@@ -45,30 +49,21 @@ export async function makeView(canvas) {
   // Match park/alpine weather bootstrap so ?vaer=sol keeps winter sun on-screen.
   const skyName = resolveWeatherName(prefs, storage.getItem('light'))
   const evening = skyName === 'natt' || skyName === 'blaatime'
-  const { index: skyIndex, light, power, ambient, bounce, fill, haze, cloud, dusk, snow } = skyPreset(skyName)
+  const preset = skyPreset(skyName)
+  const { light, power, ambient, bounce, fill, haze } = preset
   scene.fog = new T.FogExp2(haze, 0.0033)
-  const sky = makeSky(renderer)
-  const { uniforms, setNight } = sky
-  setNight(skyName === 'natt', skyIndex)
+  // In daylight the disc sits in the sky notch above the central ridge.
+  const sky = makeSky(renderer, {
+    night: skyName === 'natt',
+    preset,
+    direction: evening ? new T.Vector3(-0.4, 0.64, -0.67) : new T.Vector3(0.05, 0.18, -0.982),
+  })
+  const { uniforms } = sky
   uniforms.quality.value = tier
-  uniforms.weather.value.set(cloud, dusk, snow)
-  // Evening: custom low disc. Clear-day sun sits down the valley; sky.json
-  // azimuth is behind the left ridge from this camera.
-  if (evening) {
-    uniforms.daylight.value.set(-0.4, 0.64, -0.67).normalize()
-  } else {
-    // Lobby disc sits in the sky notch above the central ridge. A higher
-    // winter sun leaves the top of the lobby film, and the halo reads as a
-    // bloom behind the peaks with no disc.
-    uniforms.daylight.value.set(0.05, 0.18, -0.982).normalize()
-  }
-  uniforms.solar.value.copy(uniforms.daylight.value)
   uniforms.toySky.capture()
   const direction = uniforms.daylight.value
   const dome = horizon(scene, low, uniforms, true)
   sky.horizon = dome
-  // Open the solar quarter toward the valley skim (park uses ~1.66 on its dome).
-  dome.rotation.y = 0.42
   dome.children[0].renderOrder = 6
   const sun = new T.DirectionalLight(light, power)
   sun.castShadow = true
@@ -147,7 +142,6 @@ export async function makeView(canvas) {
     // Chase, replay, and result all look down the course, so the fjord stays put.
     dome.rotation.y = 0
     dome.userData.seconds.value = time
-    if (!evening) uniforms.solar.value.copy(uniforms.daylight.value)
     sun.target.position.set(0.6 * x, height(s), -s - 6 + 5 * ease(s, EXIT, FINISH))
     sun.position.copy(sun.target.position).addScaledVector(direction, 46)
     uniforms.toySky.snowNormal.value.set(0, 1, slope(s)).normalize()
@@ -177,6 +171,7 @@ export async function makeView(canvas) {
     spray.dispose()
     arena.dispose()
     sun.shadow.dispose()
+    sky.dispose()
     const resources = new Set()
     scene.traverse((node) => {
       if (node.geometry) resources.add(node.geometry)

@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { Vector3 } from 'three'
+import { DoubleSide, FloatType, NearestFilter, NoBlending, RGBAFormat, Vector3 } from 'three/webgpu'
+import { makeViewZBuffer } from '../src/gpu/view-z-target.js'
 import { CHEST_OFFSET, crashLensFocus } from '../src/crash-focus.js'
 
 const lens = await readFile(new URL('../src/lens.js', import.meta.url), 'utf8')
@@ -17,18 +18,42 @@ function resultFocus(belly) {
   return focus
 }
 
-test('lens view-Z pack keeps the nearest surface for crash-camera focus', () => {
-  assert.match(lens, /const viewZTarget = new T\.RenderTarget\(1, 1, \{[\s\S]*?depthBuffer: true/)
-  assert.match(lens, /viewZMaterial\.depthTest = true/)
-  assert.match(lens, /viewZMaterial\.depthWrite = true/)
+test('lens view-Z uses a nearest-filtered colour attachment and keeps private depth on fallback', () => {
+  assert.match(lens, /makeViewZBuffer\(renderer, 'lensViewZ'\)/)
   assert.match(lens, /primeDepthAttachment\(renderer, viewZTarget\)/)
-  assert.match(lens, /never a DepthTexture/)
+  const { target, pass } = makeViewZBuffer({}, 'lensViewZ')
+  assert.equal(target.depthBuffer, true)
+  assert.equal(target.depthTexture, null)
+  assert.equal(target.samples, 0)
+  assert.equal(target.texture.type, FloatType)
+  assert.equal(target.texture.format, RGBAFormat)
+  assert.equal(target.texture.minFilter, NearestFilter)
+  assert.equal(target.texture.magFilter, NearestFilter)
+  pass.dispose()
+  target.dispose()
 })
 
-test('lens view-Z pack is DoubleSide so summit ridges keep a skyline', () => {
-  // Summit atmosphere is DoubleSide. A FrontSide override writes no viewZ on the
-  // back faces the chase camera sees, and the sky composite then hides the ridge.
-  assert.match(lens, /viewZMaterial\.side = T\.DoubleSide/)
+test('view-Z pack depth-tests double-sided summits without blending', () => {
+  const { target, pass } = makeViewZBuffer({}, 'lensViewZ')
+  const scene = {}
+  let drawn = false
+  pass.render(
+    {
+      render() {
+        drawn = true
+        const material = scene.overrideMaterial
+        assert.equal(material.depthTest, true)
+        assert.equal(material.depthWrite, true)
+        assert.equal(material.blending, NoBlending)
+        assert.equal(material.side, DoubleSide)
+      },
+    },
+    scene,
+    {},
+  )
+  assert.ok(drawn)
+  pass.dispose()
+  target.dispose()
 })
 
 test('crash camera focuses the lens on the fallen jumper and keeps that subject sharp', () => {
