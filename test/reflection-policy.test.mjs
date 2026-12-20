@@ -184,3 +184,30 @@ test('createScheduledOpaqueReflection captures then reuses', () => {
   assert.equal(renderer.renderCalls, 4)
   scheduled.dispose()
 })
+
+test('a skimming camera sees water even after the entry edge passes behind it', () => {
+  for (const system of [T.WebGPUCoordinateSystem, T.WebGLCoordinateSystem]) {
+    // At 90° FOV the far edge projects to y = −0.1 and the banks stay
+    // off-screen, leaving the lower 45% of the frame covered by water.
+    const camera = new T.PerspectiveCamera(90, 1, 0.1, 100)
+    camera.coordinateSystem = system
+    camera.updateProjectionMatrix()
+    camera.position.set(0, 1, 0)
+    const wide = [[-20, 0, 1], [20, 0, 1], [20, 0, -10], [-20, 0, -10]]
+    assert.ok(Math.abs(estimatePondCoverage(camera, wide) - 0.45) < 1e-8)
+    camera.position.set(0, 1, -80)
+    assert.ok(estimatePondCoverage(camera) > 0.45)
+    camera.lookAt(0, 0, -80)
+    assert.ok(estimatePondCoverage(camera) > 0.999)
+    camera.lookAt(0, 2, -80)
+    assert.equal(estimatePondCoverage(camera), 0)
+  }
+})
+
+test('pond coverage uses polygon area for angled views and clips at the far plane', () => {
+  const camera = new T.PerspectiveCamera(90, 1, 0.1, 5)
+  const diamond = [[0, 1, -1], [1, 0, -1], [0, -1, -1], [-1, 0, -1]]
+  assert.ok(Math.abs(estimatePondCoverage(camera, diamond) - 0.5) < 1e-8)
+  camera.position.z = 6
+  assert.equal(estimatePondCoverage(camera, diamond), 0)
+})

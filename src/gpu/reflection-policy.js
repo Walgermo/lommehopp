@@ -1,3 +1,6 @@
+import { Vector4, WebGPUCoordinateSystem } from 'three/webgpu'
+import { ENTRY, EXIT, HALF_WIDTH } from '../pond/physics.js'
+
 /**
  * Adaptive reflection capture policy (pond SSR opaque path first).
  *
@@ -68,63 +71,66 @@ export function pondRoughnessProxy(run) {
   return clamp(r, 0, 1)
 }
 
-/**
- * Estimate pond plane screen coverage from four world corners in NDC.
- * Returns 0…1 (fraction of the film gate covered by the pond AABB).
- *
+const pond = [
+  [-HALF_WIDTH, 0, -ENTRY],
+  [HALF_WIDTH, 0, -ENTRY],
+  [HALF_WIDTH, 0, -EXIT],
+  [-HALF_WIDTH, 0, -EXIT],
+]
+
+// A convex quad gains at most one vertex per clip plane. Keep both buffers
+// off the frame allocator. Distances are homogeneous until all six clips.
+const scratchA = Array.from({ length: 10 }, () => new Vector4())
+const scratchB = Array.from({ length: 10 }, () => new Vector4())
+const bounds = [
+  (p) => p.w + p.z,
+  (p) => p.w - p.z,
+  (p) => p.w + p.x,
+  (p) => p.w - p.x,
+  (p) => p.w + p.y,
+  (p) => p.w - p.y,
+]
+const zeroToOne = [(p) => p.z, ...bounds.slice(1)]
+
+/** Project the visible pond polygon, including when the eye crosses its near edge.
  * @param {import('three').Camera} camera
- * @param {ReadonlyArray<readonly [number, number, number]>} [corners]
+ * @param {ReadonlyArray<readonly [number, number, number]>} [corners] Quad in perimeter order.
  */
-export function estimatePondCoverage(camera, corners) {
+export function estimatePondCoverage(camera, corners = pond) {
   if (!camera?.projectionMatrix || !camera?.matrixWorldInverse) return 0.5
-  const list =
-    corners ??
-    (() => {
-      // Match src/pond/water.js plane: x ±(HALF_WIDTH+0.16), z −ENTRY…−EXIT, y≈0.
-      const hx = 10.16
-      return [
-        [-hx, 0, -54],
-        [hx, 0, -54],
-        [-hx, 0, -174],
-        [hx, 0, -174],
-      ]
-    })()
-
+  if (corners.length !== 4) return 0
   camera.updateMatrixWorld?.(true)
-  const e = camera.projectionMatrix.elements
-  const m = camera.matrixWorldInverse.elements
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity,
-    any = false
-
-  for (const [wx, wy, wz] of list) {
-    const vx = m[0] * wx + m[4] * wy + m[8] * wz + m[12]
-    const vy = m[1] * wx + m[5] * wy + m[9] * wz + m[13]
-    const vz = m[2] * wx + m[6] * wy + m[10] * wz + m[14]
-    const vw = m[3] * wx + m[7] * wy + m[11] * wz + m[15]
-    const cx = e[0] * vx + e[4] * vy + e[8] * vz + e[12] * vw
-    const cy = e[1] * vx + e[5] * vy + e[9] * vz + e[13] * vw
-    const cw = e[3] * vx + e[7] * vy + e[11] * vz + e[15] * vw
-    if (!(cw > 1e-4)) continue
-    const ndcX = cx / cw
-    const ndcY = cy / cw
-    any = true
-    minX = Math.min(minX, ndcX)
-    maxX = Math.max(maxX, ndcX)
-    minY = Math.min(minY, ndcY)
-    maxY = Math.max(maxY, ndcY)
+  let src = scratchA, dst = scratchB, count = 4
+  for (let i = 0; i < count; i++) {
+    const p = corners[i]
+    src[i].set(p[0], p[1], p[2], 1).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix)
   }
-  if (!any) return 0
 
-  const x0 = clamp(minX, -1, 1)
-  const x1 = clamp(maxX, -1, 1)
-  const y0 = clamp(minY, -1, 1)
-  const y1 = clamp(maxY, -1, 1)
-  const area = Math.max(0, x1 - x0) * Math.max(0, y1 - y0)
-  // Full film gate is 2×2 in NDC.
-  return clamp(area / 4, 0, 1)
+  const planes = camera.coordinateSystem === WebGPUCoordinateSystem ? zeroToOne : bounds
+  for (const distance of planes) {
+    let n = 0
+    let prev = src[count - 1], a = distance(prev)
+    for (let i = 0; i < count; i++) {
+      const next = src[i], b = distance(next)
+      if ((a < 0) !== (b < 0)) dst[n++].lerpVectors(prev, next, a / (a - b))
+      if (b >= 0) dst[n++].copy(next)
+      prev = next
+      a = b
+    }
+    if (n < 3) return 0
+    count = n
+    const swap = src
+    src = dst
+    dst = swap
+  }
+
+  // Shoelace gives twice the polygon area. The full NDC viewport has area 4.
+  let area = 0
+  for (let i = 0, j = count - 1; i < count; j = i++) {
+    const a = src[j], b = src[i]
+    area += (a.x * b.y - a.y * b.x) / (a.w * b.w)
+  }
+  return clamp(Math.abs(area) / 8, 0, 1)
 }
 
 /**
