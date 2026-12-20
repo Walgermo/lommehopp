@@ -63,7 +63,8 @@ export function crashMeter() {
 export function benchmarkKey(canvas, reduced) {
   const { rendererBackend, graphicsTier } = canvas.dataset
   return [
-    'hytta.benchmark.1',
+    // Keep the previous higher-tessellation workload on its own record.
+    graphicsTier === 'extreme' ? 'hytta.benchmark.2' : 'hytta.benchmark.1',
     rendererBackend,
     graphicsTier,
     canvas.width,

@@ -1,4 +1,5 @@
-import { metal, mac, profileUrl } from './profile.js'
+import { ERUPT, APEX } from './chimney.js'
+import { metal, mac, portable, profileUrl } from './profile.js'
 import { benchmarkTape, crashMeter, benchmarkKey, benchmarkBest, finishBenchmark } from './benchmark.js'
 import { OBJECTS } from './layout.js'
 import { cameraSnapshot, installGameDebug, snapshotRun } from '../../debug-api.js'
@@ -85,10 +86,18 @@ function play(inputs, highlight) {
         at = event.tick
       }
     }
-    if (at < 0) at = run.finishAt
+    if (run.chimneyAt) at = run.chimneyAt
+    else if (at < 0) at = run.finishAt
     while (r.tick < at - HZ * 1.35 && !r.done) advance(r, edit, inputs[r.tick], at)
   }
-  film = { run: r, inputs, at, origin: phase, shot: edit }
+  film = {
+    run: r,
+    inputs,
+    at,
+    origin: phase,
+    shot: edit,
+    until: highlight && !run.chimneyAt ? at + HZ * 1.35 : inputs.length,
+  }
   change('replay')
 }
 // Reuse replay playback so no run, medal or best film gets recorded.
@@ -171,12 +180,16 @@ function render(dt) {
     dt,
     moving ? motion.shot : edit,
     rate,
+    !!bench,
   )
   ui.update(frame(), phase)
   audio.update(frame(), phase, view.camera, dt, rate)
 }
 function loop(now) {
   requestAnimationFrame(loop)
+  // No simulation runs behind these panels. Keep the snowfall, TV and
+  // northern lights alive without drawing at 120 Hz while choosing a line.
+  if (portable && (phase === 'ready' || phase === 'result') && now - last < 32) return
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
   last = now
   if (held || phase === 'paused' || document.hidden) return
@@ -189,7 +202,7 @@ function loop(now) {
       if (film) {
         const r = film.run
         advance(r, film.shot, film.inputs[r.tick], film.at)
-        if (r.done || r.tick >= film.inputs.length || (film.at >= 0 && r.tick >= film.at + HZ * 1.35)) {
+        if (r.done || r.tick >= film.until) {
           if (bench) nextLap()
           else stopReplay()
         }
@@ -232,6 +245,9 @@ function debug() {
     kitchen: 26,
     games: 32,
     finale: 42,
+    firebox: 48.23,
+    chimney: 48.23,
+    nordlys: 48.23,
     result: 51,
   }
   installGameDebug({
@@ -248,6 +264,7 @@ function debug() {
         benchmark: measurements.slice(),
         lap: bench?.lap,
         finishAt: r.finishAt,
+        chimneyAt: r.chimneyAt,
         phase,
         combo: r.bestCombo,
         broken: r.events.length,
@@ -275,6 +292,7 @@ function debug() {
       run = freshRun()
       tape = []
       shot = direction()
+      const bonus = { firebox: 0.21, chimney: ERUPT + 0.075, nordlys: APEX }[name]
       // Reproduce each line with legal pre-launch inputs only.
       const left = name === 'games' || name === 'lounge' || name === 'side'
       const right = name === 'kitchen' || name === 'tree'
@@ -283,6 +301,7 @@ function debug() {
         const ticksLeft = ((LIP - run.s) / run.v) * HZ
         let mask = 0
         if (run.jumpAt < 0) {
+          if (bonus) mask = 1
           if (name === 'bell') {
             // Skim around the chandelier, then cross back over the table.
             const dx = -2.65 - run.x - run.vx * 0.09
@@ -292,6 +311,10 @@ function debug() {
         }
         tape.push(mask)
         advance(run, shot, mask)
+      }
+      while (bonus && run.chimneyAt && !run.done && run.tick - run.chimneyAt < bonus * HZ) {
+        tape.push(0)
+        advance(run, shot, 0)
       }
       change(run.done ? 'result' : run.tick ? 'run' : 'ready')
       render(0)
@@ -303,7 +326,7 @@ async function boot() {
   try {
     view = await makeView(canvas, programme)
     if (!view) return
-    if (mac && canvas.dataset.rendererBackend === 'webgpu') {
+    if (mac && !portable && canvas.dataset.rendererBackend === 'webgpu') {
       const link = document.getElementById('metal')
       link.href = profileUrl(!metal)
       link.hidden = false

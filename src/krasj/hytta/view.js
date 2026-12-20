@@ -1,4 +1,9 @@
-import { metal, extreme, profileUrl } from './profile.js'
+import { mix, positionGeometry, smoothstep, uniform, vec2, vec3 } from 'three/tsl'
+import { fb3 } from '../../gpu/noise.js'
+import { ROOF_CUT, ERUPT, chimneyPosition } from './chimney.js'
+import { chimneyFX } from './chimney-fx.js'
+import { nordlys } from './nordlys.js'
+import { metal, extreme, portable, profileUrl } from './profile.js'
 import * as T from 'three/webgpu'
 import { compactLens } from '../../gpu/compact-lens.js'
 import { createGameRenderer } from '../../gpu/renderer.js'
@@ -22,6 +27,7 @@ import { exterior } from './exterior.js'
 import { television } from './television.js'
 import { interior } from './interior.js'
 import { props } from './props.js'
+import { mobileBudget } from './mobile-budget.js'
 import { particles } from './particles.js'
 
 const { sin, min, max, abs } = Math
@@ -33,6 +39,17 @@ function toy(ctx) {
   const { model, color, outfit } = playableWardrobe()
   skier.setType(model, outfit)
   skier.setColor(color)
+  // Attach soot to the mould, so the speckling turns with each limb
+  // and clears in the slipstream. Only the local skier uses this finish.
+  const soot = uniform(0)
+  const finishes = new Set()
+  skier.root.traverse(({ material }) => {
+    if (!material?.colorNode || finishes.has(material)) return
+    finishes.add(material)
+    const grain = fb3(vec2(positionGeometry.x.add(positionGeometry.z.mul(0.71)), positionGeometry.y).mul(18))
+    const ash = smoothstep(0.18, 0.72, grain).mul(soot)
+    material.colorNode = mix(material.colorNode.rgb, vec3(0.008, 0.005, 0.004), ash)
+  })
   const hips = new T.Group()
   // Keep the rig, accessories and animation in their native Blender coordinates.
   hips.scale.setScalar(TOY_SCALE)
@@ -113,7 +130,8 @@ function toy(ctx) {
     hips.rotation.x -= r.spin
     // Let the ski carve across a somersault, keeping the helmet and
     // mittens visible when the base would otherwise face the lens.
-    hips.rotation.y += twist * 0.82 * (1 - ease(r.s, 46, 49))
+    const lensSide = T.MathUtils.clamp((camera.position.x - r.x) / 0.18, -1, 1)
+    hips.rotation.y -= twist * lensSide * 0.86 * (1 - ease(r.s, 46, 49))
     helmet
       .copy(joints.head.position)
       .applyQuaternion(joints.head.parent.quaternion)
@@ -156,22 +174,48 @@ function toy(ctx) {
     hips.position.x -= Math.sign(r.x) * inset
     hips.position.z += forward
     hips.position.y += lerp(max(0, lift), lift + r.y, slide)
+    soot.value = 0
+    hips.visible = true
+    if (r.chimneyAt) {
+      const age = (r.tick - r.chimneyAt) / HZ
+      soot.value = ease(age, 0.08, 0.31) * (1 - 0.86 * ease(age, ERUPT + 0.23, ERUPT + 1.28))
+      if (age < ROOF_CUT) {
+        const draft = ease(age, 0.12, 0.55)
+        hips.position.lerp(offset.set(r.x * 0.54, 2.28, -49.06), draft)
+        hips.position.z -= 0.09 * sin(Math.PI * ease(age, 0, 0.5))
+        hips.rotation.x += draft * (ctx.reduced ? 1.4 : 5.4)
+      } else {
+        chimneyPosition(age, hips.position)
+        const flip = ease(age, ERUPT, ERUPT + 0.96)
+        hips.rotation.set(
+          1.36 - 1.61 * flip + (ctx.reduced ? 0 : Math.PI * 2 * flip),
+          -0.61 + flip * 0.45,
+          -0.21 + 0.47 * sin(3 * age),
+          'YXZ',
+        )
+      }
+      hips.visible = age < 0.51 || age >= ERUPT - 0.018
+    }
     silhouette.update(camera, hips, helmet, binding, tips)
     return hips.position
   }
 }
 
 export async function makeView(canvas, programme) {
-  const mobile = isCompactView({ coarse: matchMedia('(pointer:coarse)').matches, width: innerWidth })
-  const tier = metal
-    ? 2
-    : compactTierIndex({
-        requested: new URLSearchParams(location.search).get('grafikk'),
-        stored: storage.getItem('graphics'),
-        mobile,
-      })
-  canvas.dataset.graphicsTier = extreme ? 'extreme' : metal ? 'metal' : tiers[tier]
-  const { renderer } = await createGameRenderer(canvas, { antialias: !tier })
+  const budget = portable ? mobileBudget() : null
+  const mobile =
+    portable || isCompactView({ coarse: matchMedia('(pointer:coarse)').matches, width: innerWidth })
+  const tier = portable
+    ? 0
+    : metal
+      ? 2
+      : compactTierIndex({
+          requested: new URLSearchParams(location.search).get('grafikk'),
+          stored: storage.getItem('graphics'),
+          mobile,
+        })
+  canvas.dataset.graphicsTier = portable ? 'portable' : extreme ? 'extreme' : metal ? 'metal' : tiers[tier]
+  const { renderer } = await createGameRenderer(canvas, { antialias: !tier && !portable })
   if (metal && !renderer.backend.isWebGPUBackend) {
     location.replace(profileUrl(false))
     return null
@@ -187,8 +231,18 @@ export async function makeView(canvas, programme) {
   sky.toySky.capture()
   const dome = horizon(scene, true, sky, false, true)
   dome.userData.skyDome.visible = true
+  if (portable) {
+    // Shade the sky last among opaque draws. Most of it is behind the
+    // timber walls in the expensive part of the run.
+    dome.userData.skyDome.renderOrder = 100
+    dome.userData.skyDome.material.depthTest = true
+    for (const ridge of dome.children) {
+      if (ridge !== dome.userData.skyDome) ridge.renderOrder = 90
+    }
+  }
 
   const ctx = {
+    budget,
     programme,
     scene,
     camera,
@@ -212,6 +266,7 @@ export async function makeView(canvas, programme) {
     particles(ctx),
     furniture,
     casements(ctx),
+    chimneyFX(ctx),
   ]
   indirect(ctx)
   // Convolve the actual cabin once, before the skier enters. Glossy metal
@@ -230,19 +285,24 @@ export async function makeView(canvas, programme) {
   scene.environment = env.texture
   scene.environmentIntensity = 0.3
   pmrem.dispose()
+  const nightSky = nordlys(dome, ctx.reduced, tier)
   const lens = compactLens(renderer, tier, dome, cabinLens, 1.55 * TOY_SCALE)
-  let width, height
-  function draw(r, time, phase, dt, shot, rate) {
+  let width, height, previousBudget
+  function draw(r, time, phase, dt, shot, rate, benchmark) {
     renderer.info.reset()
-    if (width !== innerWidth || height !== innerHeight) {
+    budget?.sample(dt, phase === 'run' || phase === 'replay', benchmark)
+    if (width !== innerWidth || height !== innerHeight || previousBudget !== budget?.current) {
+      previousBudget = budget?.current
       width = innerWidth
       height = innerHeight
       camera.aspect = width / height
       // Retain native 2x on a 14-inch MacBook, with a guard for external displays.
       renderer.setPixelRatio(
-        metal
-          ? Math.min(2, devicePixelRatio, Math.sqrt(6000000 / (width * height)))
-          : compactPixelRatio({ dpr: devicePixelRatio, width, height, tier, mobile }),
+        budget
+          ? budget.ratio(width, height, devicePixelRatio)
+          : metal
+            ? Math.min(2, devicePixelRatio, Math.sqrt(6000000 / (width * height)))
+            : compactPixelRatio({ dpr: devicePixelRatio, width, height, tier, mobile }),
       )
       renderer.setSize(width, height, false)
     }
@@ -251,7 +311,8 @@ export async function makeView(canvas, programme) {
     for (const update of updates) update(r, time, phase, dt, rate)
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time
-    lens.draw(camera, pivot, 0.022, (frame) => {
+    const roof = nightSky(r, time)
+    lens.draw(camera, pivot, roof ? 0.001 : 0.022, (frame) => {
       renderer.setRenderTarget(frame)
       renderer.render(scene, camera)
     })

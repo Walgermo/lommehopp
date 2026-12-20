@@ -1,5 +1,16 @@
 import * as T from 'three/webgpu'
-import { attribute, materialColor, normalWorld, positionWorld, texture, vec2, vec3, vec4 } from 'three/tsl'
+import {
+  attribute,
+  materialColor,
+  normalWorld,
+  positionWorld,
+  smoothstep,
+  texture,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl'
+import { OBJECTS } from './layout.js'
 
 const { abs, exp, max, min, round, sqrt } = Math
 const bay = 22 / 3
@@ -19,10 +30,10 @@ function panes(u, v, depth) {
   return frame * (0.12 + 0.88 * cross)
 }
 
-// A single chart per receiving surface. Opposing log walls share a
-// chart, as do the two slopes of the roof. Coordinates are in metres.
+// A single chart per receiving surface. The two slopes of the roof
+// share a chart. Coordinates are in metres.
 function bake(density) {
-  const width = 48 * density
+  const width = 56 * density
   const height = 32 * density
   const pixels = new Uint8ClampedArray(width * height * 4)
   let i = 0
@@ -40,6 +51,8 @@ function bake(density) {
     const end = 50 - s
     const u = bayOffset(s)
     const sconce = min(abs(s - 34), abs(abs(s - 34) - bay))
+    // The first post on the kitchen side has no lamp above the stove.
+    const kitchenSconce = min(abs(s - 34), abs(s - 34 - bay))
     const post = min(sconce, abs(s - 18.4), abs(s - 49.6))
     for (let k = 0; k < width; k++) {
       const t = (k + 0.5) / density
@@ -60,15 +73,16 @@ function bake(density) {
           0.62 * bell((s - 18) / 3.3, x / 5)
         const warm =
           0.35 * bell(x / 2.8, (s - 24) / 2.8) +
-          0.17 * bell((side - 1.6) / 1.8, sconce / 1.7) +
+          0.17 * bell((side - 1.6) / 1.8, (x > 0 ? kitchenSconce : sconce) / 1.7) +
           0.64 * bell(x / 2.25, (end - 1.2) / 2.9)
         store(ao, 0.43 + 0.31 * beam + 0.48 * warm, warm, sky + 0.94 * beam)
-      } else if (t < 38) {
-        const back = t >= 28
-        const y = back ? t - 28 : t - 20
+      } else if (t < 38 || t >= 48) {
+        const kitchen = t >= 48
+        const back = t >= 28 && !kitchen
+        const y = t - (kitchen ? 48 : back ? 28 : 20)
         const x = abs(s - 28)
         const window = back ? abs(x - 6) : abs(u)
-        const lamp = back ? abs(x - 3.22) : sconce
+        const lamp = back ? abs(x - 3.22) : kitchen ? kitchenSconce : sconce
         const top = back ? 10 - 0.3 * x : 7
         const edge = max(0, min(back ? 10 - x : end, y - 0.24, top - y))
         const sill = max(window - 2.42, 0)
@@ -78,9 +92,13 @@ function bake(density) {
           (1 - 0.37 * bell((window - 2.13) * 2, (y - 3.3) / 2.3))
         const cold =
           0.47 * bell(window / 2.25, (y - 3.13) / 2.25) + 0.17 * bell(window / 1.95, (y - 0.93) / 0.77)
-        const light = bell(lamp * 0.86, (y - 3.67) * 0.65)
+        // The shade cuts the sideways spill. Its open ends cast broad
+        // fans of light, slightly stronger above the glass chimney.
+        const rise = y - 3.67
+        const cone = bell(lamp / (0.31 + 0.54 * abs(rise)), rise / (rise > 0 ? 1.84 : 1.4))
+        const light = 1 / (1 + 5.8 * lamp * lamp + 2.4 * rise * rise)
         const fire = back ? 0.53 * bell(x / 2.1, (y - 1.4) / 1.27) : 0
-        store(ao, 0.58 + 0.28 * light, 0.97 * light + 1.12 * light ** 6 + fire, cold)
+        store(ao, 0.58 + 0.28 * light, 1.7 * light + 0.79 * cone + fire, cold)
       } else {
         const x = t - 38
         const ao = (1 - 0.58 * exp(-post * 3.1)) * (1 - 0.52 * exp(-min(10 - x, end) * 1.6))
@@ -96,15 +114,90 @@ function bake(density) {
   return atlas
 }
 
-export function indirect({ scene, tier, mobile }) {
+// A single filtered lookup for broad furniture shade, lamps, television
+// spill and candlelight. Bake a sparse footprint per source once. When a
+// support breaks or the replay rewinds, change only its contribution.
+function roomField(density) {
+  const width = 20 * density
+  const height = 32 * density
+  const pixels = new Uint8Array(width * height * 4)
+  const sums = new Uint16Array(pixels.length)
+  const map = new T.DataTexture(pixels, width, height)
+  map.name = 'Hytta · furniture and practical lights'
+  map.magFilter = map.minFilter = T.LinearFilter
+  const sources = []
+  function stamp(o, channel, rx, rs, strength, w = 0, d = 0, offset = 0) {
+    const c = Math.cos(o.angle),
+      s = Math.sin(o.angle)
+    const x = o.x + offset * s + 10,
+      z = o.s - offset * c - 18
+    const extentX = abs(c) * (w + 2 * rx) + abs(s) * (d + 2 * rs)
+    const extentZ = abs(s) * (w + 2 * rx) + abs(c) * (d + 2 * rs)
+    const samples = []
+    for (let j = max(0, round((z - extentZ) * density)); j < min(height, (z + extentZ) * density); j++) {
+      for (let i = max(0, round((x - extentX) * density)); i < min(width, (x + extentX) * density); i++) {
+        const dx = (i + 0.5) / density - x,
+          dz = (j + 0.5) / density - z
+        const u = max(0, abs(c * dx + s * dz) - w) / rx
+        const v = max(0, abs(c * dz - s * dx) - d) / rs
+        const value = round(strength * max(0, bell(u, v) - 0.018))
+        if (value) samples.push((j * width + i) * 4 + channel, value)
+      }
+    }
+    sources.push({ id: o.id, lit: false, samples: new Uint32Array(samples) })
+  }
+  for (const o of OBJECTS) {
+    if (o.y === 0 && max(o.w, o.d) > 0.4) {
+      const spread = 0.12 + min(0.38, o.h * 0.22)
+      stamp(o, 0, spread, spread, o.kind === 'chair' ? 80 : 184, o.w * 0.39, o.d * 0.39)
+    }
+    if (o.kind === 'floorlamp') stamp(o, 1, 1.36, 1.36, 224)
+    if (o.kind === 'juletre') stamp(o, 1, 1.88, 1.88, 176)
+    if (o.kind === 'lantern') stamp(o, 1, 0.72, 0.72, 164)
+    if (o.kind === 'television') stamp(o, 2, 1.97, 1.96, 218, 0, 0, 1.23)
+    if (o.kind === 'jullys') stamp(o, 3, 0.62, 0.62, 251)
+  }
+  function update(broken) {
+    let changed = false
+    for (const source of sources) {
+      const lit = !broken[source.id]
+      if (lit === source.lit) continue
+      changed = true
+      source.lit = lit
+      const samples = source.samples
+      for (let i = 0; i < samples.length; i += 2) {
+        const index = samples[i]
+        sums[index] += lit ? samples[i + 1] : -samples[i + 1]
+        pixels[index] = min(255, sums[index])
+      }
+    }
+    if (changed) map.needsUpdate = true
+  }
+  return { map, update }
+}
+
+export function indirect(ctx) {
+  const { scene, tier, mobile } = ctx
   const atlas = bake(mobile || !tier ? 10 : 16)
+  const room = roomField(mobile || !tier ? 6 : 10)
+  ctx.updateRoomLight = room.update
   const p = positionWorld
   const s = p.z.negate().sub(18)
   const x = p.x.abs()
   const margin = 0.055
   const floor = vec2(p.x.add(10).clamp(margin, 20 - margin), s)
+  const field = texture(room.map, floor.div(vec2(20, 32)))
+  const shade = field.r
+    .mul(smoothstep(0.04, 0.73, p.y).oneMinus())
+    .mul(0.45)
+    .oneMinus()
+  const low = smoothstep(1.65, 3.65, p.y).oneMinus()
+  const candle = field.a.mul(smoothstep(0.26, 0.68, p.y.sub(1.13).abs()).oneMinus())
+  const practical = vec3(1, 0.45, 0.14)
+    .mul(field.g.mul(low).mul(0.85).add(candle.mul(1.16)))
+    .add(vec3(0.24, 0.41, 0.66).mul(field.b).mul(low))
   const roof = vec2(x.min(10 - margin).add(38), s)
-  const wall = vec2(p.y.clamp(margin, 8 - margin).add(20), s)
+  const wall = vec2(p.y.clamp(margin, 8 - margin).add(p.x.greaterThan(0).select(48, 20)), s)
   const back = vec2(p.y.clamp(margin, 10 - margin).add(28), p.x.add(10))
   const walls = s.greaterThan(30.3).select(back, wall)
   const hall = p.y
@@ -122,12 +215,13 @@ export function indirect({ scene, tier, mobile }) {
     const moving = mesh.geometry?.hasAttribute('firstPart')
     if (!moving && !/^Hytta · (oak|floor|slate|wool|hardware)$/.test(mesh.name)) continue
     visited.add(m)
-    const sample = texture(atlas, (moving ? projected : hall).div(vec2(48, 32)))
+    const sample = texture(atlas, (moving ? projected : hall).div(vec2(56, 32)))
     const bounce = sample.rgb.mul(sample.rgb).mul(4)
     const base = m.colorNode || materialColor
     const paint = m.vertexColors ? base.rgb.mul(attribute('color', 'vec3')) : base.rgb
-    const fill = moving ? bounce.mul(normalWorld.y.mul(0.27).add(0.46)) : bounce
-    const gain = moving ? sample.a.mul(0.35).add(0.66) : sample.a
+    const ambient = moving ? bounce.mul(normalWorld.y.mul(0.27).add(0.46)) : bounce
+    const fill = ambient.add(practical).mul(shade)
+    const gain = (moving ? sample.a.mul(0.35).add(0.66) : sample.a).mul(shade)
     m.colorNode = base.mul(vec4(vec3(gain).add(fill.mul(0.57)), 1))
     const spill = paint.mul(fill).mul(0.64)
     m.emissiveNode = m.emissiveNode ? m.emissiveNode.add(spill) : spill

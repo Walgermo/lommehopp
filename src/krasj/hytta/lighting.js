@@ -20,6 +20,7 @@ import { rng } from '../../alpine.js'
 import { applySolarPenumbra } from '../../gpu/architectural-light.js'
 import { billboardGeometry, particleCenter, softDisc } from '../../gpu/billboards.js'
 import { OBJECTS, TABLE } from './layout.js'
+import { chimneyPosition, ERUPT } from './chimney.js'
 import { ground, HZ, LIP, START } from './physics.js'
 import { BODY_HEIGHT, SKI_HALF_WIDTH, SKI_LENGTH, SKI_TAIL, SKI_TIP } from './scale.js'
 
@@ -69,7 +70,7 @@ function flames({ scene, mobile, tier }, seconds, noise, gust) {
     .oneMinus()
     .mul(smoothstep(1.73, 2.04, y).oneMinus())
   const gold = mix(vec3(0.84, 0.019, 0.001), vec3(3.05, 0.34, 0.011), smoothstep(-0.05, 0.19, heat))
-  material.colorNode = mix(gold, vec3(5.6, 1.95, 0.19), smoothstep(0.17, 0.47, heat))
+  material.colorNode = mix(gold, vec3(4.85, 1.47, 0.14), smoothstep(0.17, 0.54, heat))
   material.opacityNode = edge.mul(smoothstep(-0.13, 0.1, heat)).mul(3.8 / count)
   const mesh = new T.Mesh(mergeGeometries(slices), material)
   mesh.name = 'Hytta · peisild'
@@ -221,8 +222,8 @@ function hearthBurst({ scene, reduced, mobile }) {
       return 0
     }
     const age = (r.tick - r.hearthAt) / HZ
-    const proximity = 1 - T.MathUtils.smoothstep(Math.abs(r.x), 1.3, 2.5)
-    batch.visible = !!r.hearthAt && age < 1.52 && proximity > 0
+    const proximity = r.chimneyAt ? 1 : 1 - T.MathUtils.smoothstep(Math.abs(r.x), 1.3, 2.5)
+    batch.visible = !!r.hearthAt && age >= 0 && age < 1.52 && proximity > 0
     if (!batch.visible) return 0
     batch.count = flakes.length
     for (let i = 0; i < flakes.length; i++) {
@@ -244,7 +245,7 @@ function hearthBurst({ scene, reduced, mobile }) {
 
 // Keep the shadow map aligned to whole texels in the light's view as the
 // skier moves. This preserves the edges of tableware and small flying parts.
-function keyLight({ scene, mobile, tier }) {
+function keyLight({ scene, mobile, tier, rider }) {
   const sun = new T.DirectionalLight()
   sun.castShadow = true
   const size = mobile || !tier ? 1024 : 2048
@@ -269,22 +270,31 @@ function keyLight({ scene, mobile, tier }) {
   const hemi = new T.HemisphereLight()
   scene.add(sun, sun.target, hemi)
   const dusk = new T.Color(0xffd9cb),
-    amber = new T.Color(0xffd49b)
+    amber = new T.Color(0xffe6cc)
   const sky = new T.Color(0x96baff),
-    ceiling = new T.Color(0xd3e3ff)
+    ceiling = new T.Color(0xc0d7ff)
   const snow = new T.Color(0xb3caff),
     timber = new T.Color(0xffb279)
-  return (r) => {
-    target.set(r.x, r.y, -r.s - 1.25)
+  return (r, roof) => {
+    if (roof) target.copy(rider.position)
+    else target.set(r.x, r.y, -r.s - 1.25)
     snap(right)
     snap(up)
     sun.position.copy(target).addScaledVector(direction, 36)
+    if (roof) {
+      sun.color.set(0xd4e5ff)
+      sun.intensity = 1.85
+      hemi.color.set(0xadcfff)
+      hemi.groundColor.copy(snow)
+      hemi.intensity = 1.95
+      return
+    }
     const inside = T.MathUtils.smoothstep(r.s, 13, 23)
     sun.color.lerpColors(dusk, amber, inside)
-    sun.intensity = 1.54 + 1.18 * inside
+    sun.intensity = 1.54 + 0.56 * inside
     hemi.color.lerpColors(sky, ceiling, inside)
     hemi.groundColor.lerpColors(snow, timber, inside)
-    hemi.intensity = 1.8 - 0.83 * inside
+    hemi.intensity = 1.8 - 0.97 * inside
   }
 }
 
@@ -307,10 +317,10 @@ function skiContact({ scene, rider }) {
   const deck = new T.Vector3()
   let flat = true
   scene.add(mesh, body)
-  return (r) => {
+  return (r, roof) => {
     const snow = r.s < LIP
     mesh.visible = body.visible = false
-    if (!snow && r.s < 18) return
+    if (roof || (!snow && r.s < 18)) return
     axis.set(0, 0, 1).applyQuaternion(rider.quaternion)
     deck
       .copy(rider.children[0].position)
@@ -380,24 +390,45 @@ export function lighting(ctx) {
   flames(ctx, seconds, noise, gust)
   firewood(scene, noise, flicker)
   embers(scene, seconds, flicker)
-  const pendant = new T.PointLight(0xffbd76, 43, 10)
+  const pendant = new T.PointLight(0xffc285, 39, 10)
   pendant.position.set(0, bulbHeight - 0.17, -24)
   const chandelier = OBJECTS.find((o) => o.kind === 'chandelier')
   const candles = new T.PointLight(0xffbf70, 26, 10)
   candles.position.set(chandelier.x, chandelier.y + 0.48, -chandelier.s)
-  const fire = new T.PointLight(0xff8429, 17, 8)
-  fire.position.set(0, 1.28, -48.16)
+  const coal = new T.Color(0xff8429),
+    flare = new T.Color(0xffc076)
+  const fire = new T.PointLight(coal, 17, 8)
   scene.add(pendant, candles, fire)
   return (r, time) => {
-    key(r)
-    contact(r)
+    const roof = r.chimneyAt > 0 && ctx.camera.position.y > 9
+    key(r, roof)
+    contact(r, roof)
+    ctx.updateRoomLight?.(r.broken)
     candles.intensity = r.broken[chandelier.id] ? 0 : 26
     seconds.value = reduced ? time * 0.3 : time
     gust.value = burst(r)
     const pulse = Math.sin(time * 7.7) + 0.62 * Math.sin(time * 13.1) + 0.4 * Math.sin(time * 23.9)
-    flicker.value = reduced ? 1 : 1 + 0.12 * pulse + 0.7 * gust.value
-    fire.position.x = reduced ? 0 : 0.15 * Math.sin(time * 3.4) + 0.08 * Math.sin(time * 7.1)
-    fire.position.y = 1.08 + 0.5 * (flicker.value - 1)
-    fire.intensity = 17 * flicker.value
+    flicker.value = reduced ? 1 : 1 + 0.12 * pulse + 1.32 * gust.value
+    // Reuse the fire light outside. Heat spills over the lip as the
+    // chimney erupts, then gives way to the colder sky and snow bounce.
+    if (roof) {
+      const age = (r.tick - r.chimneyAt) / HZ - ERUPT
+      const heat = reduced ? 0 : T.MathUtils.smoothstep(age, -0.13, 0.04) * Math.exp(-Math.max(age, 0) * 5)
+      chimneyPosition(ERUPT, fire.position)
+      fire.position.y += 0.28
+      fire.position.z += 0.46
+      fire.color.lerpColors(coal, flare, heat)
+      fire.intensity = 0.32 + 4.8 * heat
+      return
+    }
+    // Pull the light into the grate as the toy reaches it. Backlight the
+    // red shell instead of passing a point light through the rider.
+    const close = T.MathUtils.smoothstep(r.s, 45.6, 48.2)
+    const sway = reduced ? 0 : 0.15 * Math.sin(time * 3.4) + 0.08 * Math.sin(time * 7.1)
+    fire.color.lerpColors(coal, flare, gust.value * 0.65)
+    fire.position.x = sway + 0.76 * close
+    fire.position.y = 1.08 + 0.28 * (flicker.value - 1) - 0.17 * close
+    fire.position.z = -48.16 - 1.32 * close
+    fire.intensity = (17 - 9 * close) * flicker.value
   }
 }

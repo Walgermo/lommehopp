@@ -39,8 +39,11 @@ const density = custom
 // A chipped, rounded shard with a curved glazed face. Thin slivers pick up
 // the light along the fractured edge as they tumble and settle flat.
 function shard(large) {
+  // Spend the stress preset’s tessellation budget on the large shards.
+  // The three fine lanes produce millimetre-sized grit and account for
+  // 1.2 million instances at peak density.
   const geo = stress
-    ? new T.SphereGeometry(0.5, large ? 16 : 9, large ? 10 : 5)
+    ? new T.SphereGeometry(0.5, large ? 14 : 7, large ? 8 : 4)
     : new T.SphereGeometry(0.5, large ? 10 : 5, large ? 5 : 3)
   const p = geo.attributes.position
   for (let i = 0; i < p.count; i++) {

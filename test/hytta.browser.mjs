@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { PNG } from 'pngjs'
 import { createServer } from 'vite'
 
 test('Hytta renders both entries, every room and the hearth without shader errors', async (t) => {
@@ -44,9 +45,20 @@ test('Hytta renders both entries, every room and the hearth without shader error
           await new Promise(requestAnimationFrame)
           result[name] = { ...g.state, triangles: g.perf.render.triangles }
         }
-        g.setScene('ready')
-        g.setPaused(false)
+        g.setScene('nordlys')
         return result
+      })
+      // A zero-alpha sky paints the CSS background on direct-to-canvas
+      // renderers, even with correct triangles and no shader diagnostics.
+      const { data, width, height } = PNG.sync.read(await page.screenshot())
+      let green = 0
+      for (let i = 0; i < width * height * 2; i += 4) {
+        if (data[i + 1] > 110 && data[i + 1] > data[i] + 35 && data[i + 2] > 85) green++
+      }
+      assert.ok(green > width * height * 0.006, 'Northern lights missing above the skier')
+      await page.evaluate(() => {
+        window.__GAME__.setScene('ready')
+        window.__GAME__.setPaused(false)
       })
       for (const r of Object.values(states)) assert.ok(r.triangles > 10000)
       assert.ok(states.ready.s < -30)
@@ -64,6 +76,11 @@ test('Hytta renders both entries, every room and the hearth without shader error
       assert.ok(states.cascade.broken > states.feast.broken)
       assert.equal(states.result.platters, 6)
       assert.ok(states.result.secondary >= 60)
+      assert.ok(states.firebox.chimneyAt > 0)
+      assert.equal(states.firebox.shot,'firebox')
+      assert.equal(states.chimney.shot,'nordlys')
+      assert.equal(states.nordlys.chimneyAt,states.firebox.chimneyAt)
+      assert.equal(states.result.chimneyAt,0)
       assert.ok(states.result.done)
       assert.equal(await page.evaluate(() => localStorage.getItem('hytta.launch.best')), null)
       const press = (id) => (touch ? page.tap(id) : page.click(id))

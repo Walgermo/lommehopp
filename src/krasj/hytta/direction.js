@@ -1,3 +1,4 @@
+import { ROOF_CUT, ERUPT, APEX } from './chimney.js'
 import { HZ } from './physics.js'
 import { OBJECTS } from './layout.js'
 
@@ -16,6 +17,16 @@ export function direction() {
 export function direct(shot, r, reduced = false, highlight = -1) {
   if (r.jumpAt < 0) return
   const { tick } = r
+  if (r.chimneyAt) {
+    const t = (tick - r.chimneyAt) / HZ
+    shot.kind = t < ROOF_CUT ? 'firebox' : 'nordlys'
+    shot.cut = r.chimneyAt
+    shot.age = t
+    const eruption = 0.49 + 0.51 * ease((Math.abs(t - ERUPT) - 0.1) / 0.4)
+    const drift = 1 - 0.41 * ease((t - APEX + 0.48) / 0.46)
+    shot.rate = reduced ? 1 : Math.min(eruption, drift)
+    return
+  }
   const focus = highlight < 0 ? 1 : (Math.abs(tick - highlight) / HZ - 0.34) / 0.38
   if (reduced) {
     // A requested slow replay still plays slowly with a steady rear lens.

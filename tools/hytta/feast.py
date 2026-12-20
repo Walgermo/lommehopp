@@ -71,6 +71,11 @@ class Part:
             dye = mesh.color_attributes.new(name="Dye", type="BYTE_COLOR", domain="CORNER")
             for entry, color in zip(dye.data, self.colors):
                 entry.color = color
+            if self.name.startswith("banquet__runner"):
+                # Keep the seam caps flat so their normals do not darken
+                # the upper surface across each breakaway joint.
+                for polygon in mesh.polygons:
+                    polygon.use_smooth = abs(polygon.normal.z) > .7
         mesh.materials.append(mat)
         mesh.update()
         assert not mesh.validate(), self.name
@@ -160,13 +165,76 @@ def weave(part, surface, width, length, count):
 
 
 def runner():
-    # Ends meet across fracture joints. No dangling fringe at a joint.
+    # A continuous roll of wool. Join each panel on the same raised hem
+    # profile so pulling one away exposes a woven edge, not a paper plane.
+    w, h = .39, .355
+    xs = [0, .31, .54, .62, .65, .67, .71, .795, .88, .91, .95, .97, .99, 1]
+    xs = [-u for u in xs[:0:-1]] + xs
+    ys = [h * (j / 4 - 1) for j in range(9)]
+    border = [
+        (.62, red), (.65, coral), (.67, red), (.71, straw), (.88, ink),
+        (.91, straw), (.95, wine), (.97, coral), (1, wine),
+    ]
     for i in range(5):
         p = Part(f"banquet__runner{i}")
         z = (i-2)*.71
-        weave(p, lambda u, v, t: (u, .856+t, z-v), .78, .71, 1)
-        p.face(wine, (-.39, .852, z-.355), (.39, .852, z-.355),
-               (.39, .852, z+.355), (-.39, .852, z+.355))
+
+        def cloth(u, v, lift=0):
+            # The weight of the platter damps the folds in the middle.
+            # The selvages gather a few mm and drift left and right in plan.
+            d = z - v
+            a = abs(u) / w
+            wave = tau*d/3.55
+            seam = max(0, min(1, (a-.6)/.4))
+            crimp = sin(12*wave+16*u) + .48*sin(19*wave-31*u)
+            wrinkle = .0016 * seam * crimp + .00036 * cos(7*wave+14*u)
+            roll = .0017 * max(0, 1-abs(a-.97)*32)
+            x = u + .004 * cos(3*wave) + .0011 * seam * sin(11*wave+12*u)
+            return x, .855 + wrinkle + roll + lift, d
+
+        def shade(u, v):
+            wave = tau*(z-v)/3.55
+            return .95 + .056*sin(12*wave+16*u) + .026*cos(7*wave-36*u)
+
+        for left, right in zip(xs, xs[1:]):
+            a, b = left*w, right*w
+            pigment = next(c for limit, c in border if abs(.5*(left+right)) < limit)
+            for lo, hi in zip(ys, ys[1:]):
+                p.face(pigment, cloth(a,lo), cloth(b,lo), cloth(b,hi), cloth(a,hi))
+                # Corner tints preserve crisp dyed bands but soften the
+                # corrugations and pick out a warmer raised selvage.
+                for k, (x, y) in enumerate(((a, lo), (b, lo), (b, hi), (a, hi))):
+                    gain = shade(x,y) + (.21 if abs(x) == w*.97 else 0)
+                    p.colors[-4+k] = (*tint(pigment, gain), 1)
+            # The reverse of the weave shows the warp when it comes loose.
+            for lo, hi in zip(ys,ys[1:]):
+                p.face(tint(pigment, .57), cloth(a,hi,-.003), cloth(b,hi,-.003),
+                       cloth(b,lo,-.003), cloth(a,lo,-.003))
+            for s in signs:
+                p.face(wine, cloth(s*a,s*h), cloth(s*b,s*h),
+                       cloth(s*b,s*h,-.003), cloth(s*a,s*h,-.003))
+
+        selbu(p, cloth, 0, 0, .227)
+        for s in signs:
+            for lo, hi in zip(ys,ys[1:]):
+                p.face(wine, cloth(w*s,hi*s), cloth(w*s,lo*s),
+                       cloth(w*s,lo*s,-.003), cloth(w*s,hi*s,-.003))
+            for j in range(8):
+                v, u = (j+.5)*h/4-h, w*.795*s
+                p.face(straw if j%2 else brass,
+                       cloth(u-.056*w,v,.002), cloth(u,v-.081*w,.002),
+                       cloth(u+.056*w,v,.002), cloth(u,v+.081*w,.002))
+                # Short cream blanket stitches above the welt.
+                for k in range(3):
+                    a = v + (k-1)*h/12
+                    x = s*w*.974
+                    p.face(straw, cloth(x-.004,a-.004,.0013), cloth(x+.005,a+.001,.0013),
+                           cloth(x+.005,a+.004,.0013), cloth(x-.004,a-.001,.0013))
+            for j in range(-2, 3):
+                a, v = j*w*.19, .295*s
+                r = w*(.062 if j%2 == 0 else .036)
+                p.face(straw, cloth(a-r,v,.002), cloth(a,v-r,.002),
+                       cloth(a+r,v,.002), cloth(a,v+r,.002))
         p.build()
 
 

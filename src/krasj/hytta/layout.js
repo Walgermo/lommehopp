@@ -1,4 +1,4 @@
-import { metal } from './profile.js'
+import { expanded } from './profile.js'
 
 // Metres in model space, then material and base points. The same bounds
 // size the visible model and its collider, including the hanging chains.
@@ -224,7 +224,7 @@ kitchen('window', 3.2, 18, 0, SILL)
 
 // The shelves and trays break like the tables. Dropping a loaded crate
 // sends each of the twelve bottles into the room on its own trajectory.
-if (metal) {
+if (expanded) {
   for (const [i, bay] of TABLE.entries()) {
     const flip = i % 2 ? -1 : 1
     on(

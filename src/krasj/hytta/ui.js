@@ -1,5 +1,6 @@
+import { CHIMNEY_BONUS, ROOF_CUT } from './chimney.js'
 import './ui.css'
-import { metal, extreme, profileUrl } from './profile.js'
+import { metal, extreme, portable, touch, profileUrl } from './profile.js'
 import { language } from '../../i18n.js'
 import { storage, sessionOnly } from '../../storage.js'
 import { bestKey } from './records.js'
@@ -53,6 +54,7 @@ const controls = `<div class="keys">
   <span><kbd>R</kbd> ${say('Ny tur', 'Retry')}</span>
 </div>`
 const best = `<div class="best">${icon('cup')}${bestLabel} <span></span></div>`
+const portableSwitch = touch || portable
 const menu = `
   <header>
     <a id="village" href="/krasj.html">${icon('arrow')}${say('Fjellbygda', 'Village')}</a>
@@ -98,7 +100,7 @@ const menu = `
         <path fill="white" d="M12 68 28 47 24 60 49 48 34 64 50 66 27 72Z M64 8l15 2-15 10zM78 79l8-3-1 12z"/>
       </svg>
     </h1>
-    <p>${metal ? say('Metal Max · Knus pepperkakehus, julebrus og kransekaker. Styr og velg vinkel før kanten!', 'Metal Max · Smash gingerbread houses, julebrus and ring cakes. Steer and set your angle before takeoff!') : intro}</p>
+    <p>${portable ? say('Hold Høyt eller Lavt til kanten. Knus pepperkakehus, julebrus og kransekaker!', 'Hold High or Low until takeoff. Smash gingerbread houses, julebrus and ring cakes!') : metal ? say('Metal Max · Knus pepperkakehus, julebrus og kransekaker. Styr og velg vinkel før kanten!', 'Metal Max · Smash gingerbread houses, julebrus and ring cakes. Steer and set your angle before takeoff!') : intro}</p>
     ${controls}
     <button id="drop" class="primary" aria-keyshortcuts="Space">${icon('play')}${say('Slipp hopperen', 'Launch skier')}<kbd>Space</kbd></button>
     <div class="personal">${best}<button id="watchBest" hidden>${icon('play')}${say('Se rekord', 'Watch best')}</button></div>
@@ -196,6 +198,13 @@ function impact(reward, events) {
 // Suggest a new line from the medals still in play. Once the easy sweep
 // is in the bag, teach the harder direct hits rather than repeating it.
 function hint(run, awards) {
+  if (run.chimneyAt)
+    return say('Gjennom pipa! Nordlysbonus', 'Up the chimney! Aurora bonus') + ' +' + number(CHIMNEY_BONUS)
+  if (run.hearthAt)
+    return say(
+      'Hold ↑ helt til hoppkanten og sikt rett inn i peisen!',
+      'Keep straight and hold ↑ until takeoff to land in the fireplace!',
+    )
   const missing = (name) => awards.some(({ key, earned }) => key === name && !earned)
   if (missing('ribbe'))
     return say(
@@ -284,7 +293,20 @@ export function createUI(actions) {
   $('resume').onclick = () => actions.resume()
   $('reset').onclick = $('restart').onclick = $('again').onclick = () => actions.restart()
   const report = $('benchmarkResult')
-  if (metal && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (portableSwitch) {
+    const link = $('stress')
+    link.hidden = false
+    link.href = profileUrl(!portable)
+    link.className = 'portable'
+    link.title = portable
+      ? say('Til vanlig løype', 'Switch to regular course')
+      : say('Spill med 320 ekstra knusbare ting', 'Play with 320 more breakable objects')
+    link.setAttribute('aria-label', [stressLabel, link.lastElementChild.textContent, link.title].join(' · '))
+    const extra = document.createElement('small')
+    extra.textContent = say('+320 ting', '+320 objects')
+    link.lastElementChild.before(extra)
+    $('drop').before(link)
+  } else if (metal && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const link = $('stress')
     link.hidden = false
     link.href = profileUrl(true, !extreme)
@@ -322,6 +344,7 @@ export function createUI(actions) {
   function benchmarkReport(result, canvas) {
     const { rendererBackend, graphicsTier } = canvas.dataset
     const tier = {
+      portable: stressLabel,
       metal: 'Metal Max',
       extreme: 'Metal Max · ' + stressLabel,
       ytelse: say('Ytelse', 'Performance'),
@@ -422,9 +445,9 @@ export function createUI(actions) {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || phase === 'loading' || dialog.open || report.open) return
     const code = e.code
-    if (phase === 'run' && keys[code]) {
+    if ((phase === 'run' || phase === 'ready') && keys[code]) {
       e.preventDefault()
-      if (!paddles.hidden && !e.repeat) control(code, keys[code])
+      if ((phase === 'ready' || !paddles.hidden) && !e.repeat) control(code, keys[code])
       return
     }
     if (e.repeat) return
@@ -483,6 +506,7 @@ export function createUI(actions) {
     $('hits').textContent = run.events.length
     $('secondary').textContent = run.secondary
     $('topCombo').textContent = run.bestCombo
+    $('results').classList.toggle('nordlys', !!run.chimneyAt)
     $('tip').textContent = hint(run, awards)
   }
 
@@ -506,6 +530,7 @@ export function createUI(actions) {
     }
     if (phase !== 'run' && phase !== 'replay') return
     if (changed || run !== previousRun) {
+      delete reward.dataset.cue
       previousRun = run
       if (!changed && held.size) releasePointers()
       lastScore = lastCombo = lastMultiplier = lastCount = lastChain = undefined
@@ -567,6 +592,20 @@ export function createUI(actions) {
     if (lastChain !== level) {
       lastChain = level
       chain.style.transform = 'scaleX(' + level / 100 + ')'
+    }
+    if (run.chimneyAt) {
+      // Don't let delayed debris steal the bonus callout during the launch.
+      const sky = run.tick - run.chimneyAt >= ROOF_CUT * HZ
+      const cue = sky ? 'sky' : 'hearth'
+      if (reward.dataset.cue !== cue) {
+        reward.dataset.cue = cue
+        reward.firstElementChild.textContent = sky
+          ? say('Nordlysbonus', 'Aurora bonus')
+          : say('Rett i peisen!', 'Into the fire!')
+        reward.lastElementChild.textContent = '+' + number(CHIMNEY_BONUS)
+        reward.hidden = false
+      }
+      return
     }
     if (lastCount !== count) {
       if (count) impact(reward, run.events)
