@@ -39,6 +39,7 @@ import { createGameRenderer } from '../gpu/renderer.js'
 import { snowfall } from '../gi/snowfall.js'
 import { courseLighting } from '../gi/course-light.js'
 import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
+import { frameBudget } from '../gpu/frame-budget.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
@@ -649,7 +650,9 @@ export async function makeView(canvas, history = pisteHistory()) {
   ]
   const offset = new T.Vector3()
   const target = new T.Vector3()
-  const viewport = compactViewport(renderer, cam, { tier, mobile })
+  // Scale the drawing buffer by frame rate; stills and replays stay sharp.
+  const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
+  const viewport = compactViewport(renderer, cam, { tier, mobile, frame: scaler })
   return function draw(r, time, phase, photo, camera) {
     if (outfitChanged && (phase === 'ready' || (phase === 'run' && !r.tick))) {
       const { model, color, outfit } = playableWardrobe()
@@ -659,6 +662,7 @@ export async function makeView(canvas, history = pisteHistory()) {
       effects.rider(rider.root)
       outfitChanged = false
     }
+    scaler.tick(undefined, { locked: !!photo || phase === 'replay' })
     viewport.update()
     const { s, y, air, pitch, yaw, crash } = r
     const t = phase === 'ready' ? time : r.tick / HZ
