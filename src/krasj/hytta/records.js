@@ -4,7 +4,17 @@ import { OBJECTS } from './layout.js'
 import { HZ, freshRun, step } from './physics.js'
 
 const say = (nb, en) => (language === 'en' ? en : nb)
+// The Christmas table has different colliders, payouts and input timing.
+// Preserve the old scores on disk without comparing across courses.
+export const bestKey = 'hytta.jul.best'
+export const filmKey = 'hytta.jul.film.1'
 const medals = [
+  [
+    'ribbe',
+    say('Knus alle seks ribbefatene', 'Smash all six ribbe platters'),
+    (r) => r.events.some((e) => e.sweep),
+  ],
+  ['tree', say('Velt juletreet', 'Topple the Christmas tree'), (_, kinds) => kinds.has('juletre')],
   [
     'china',
     say('Knus 3 typer porselen', 'Break 3 kinds of china'),
@@ -56,9 +66,9 @@ export function record(r, tape) {
   const cleared = new Set((storage.getItem('hytta.medals') || '').split(',').filter(Boolean))
   r.earned = achievements(r).filter((key) => !cleared.has(key))
   if (r.earned.length) storage.setItem('hytta.medals', [...cleared, ...r.earned].join(','))
-  if (r.score > Number(storage.getItem('hytta.best') || 0)) {
-    storage.setItem('hytta.best', String(r.score))
-    storage.setItem('hytta.film.1', JSON.stringify(tape))
+  if (r.score > Number(storage.getItem(bestKey) || 0)) {
+    storage.setItem(bestKey, String(r.score))
+    storage.setItem(filmKey, JSON.stringify(tape))
   }
 }
 
@@ -66,14 +76,14 @@ export function record(r, tape) {
 // the same result under the current layout and rules.
 export function bestFilm() {
   try {
-    const tape = JSON.parse(storage.getItem('hytta.film.1'))
+    const tape = JSON.parse(storage.getItem(filmKey))
     if (!Array.isArray(tape) || tape.length > 60 * HZ) return null
     const run = freshRun()
     for (const mask of tape) {
       if (run.done || !Number.isInteger(mask) || mask < 0 || mask > 31) return null
       step(run, mask)
     }
-    return run.done && run.score === Number(storage.getItem('hytta.best')) ? tape : null
+    return run.done && run.score === Number(storage.getItem(bestKey)) ? tape : null
   } catch {
     return null
   }

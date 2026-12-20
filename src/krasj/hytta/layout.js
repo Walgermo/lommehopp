@@ -2,8 +2,15 @@
 // size the visible model and its collider, including the hanging chains.
 export const SILL = 0.82
 export const LINTEL = 5.9
+export const BAY_LENGTH = 3.2
 const sizes = {
-  banquet: [1.32, 0.79, 3.2, 'wood', 95],
+  banquet: [2.28, 0.91, BAY_LENGTH, 'wood', 95],
+  ribbe: [1.12, 0.42, 0.84, 'food', 320],
+  julplate: [0.5, 0.14, 0.42, 'ceramic', 55],
+  julglass: [0.16, 0.31, 0.16, 'glass', 40],
+  jullys: [0.62, 0.54, 0.49, 'metal', 120],
+  saus: [0.4, 0.23, 0.26, 'ceramic', 75],
+  juletre: [2.46, 4.24, 2.46, 'wood', 720],
   chair: [0.51, 1.06, 0.54, 'wood', 50],
   bench: [0.45, 0.46, 2.38, 'wood', 80],
   waffles: [0.36, 0.23, 0.36, 'food', 45],
@@ -67,30 +74,27 @@ const kitchen = (kind, ...args) => place('kitchen', kind, ...args)
 const games = (kind, ...args) => place('games', kind, ...args)
 const finale = (kind, ...args) => place('finale', kind, ...args)
 
-// Two pine tables pushed together under the pendant. Group the breakfast
-// dishes by the window and leave room between the settings for the runner.
-const breakfast = feast('banquet', 0, 23)
-on(breakfast, 'rosemal', 0.02, -1.28)
-on(breakfast, 'cheese', 0.34, -0.74, -0.21)
-on(breakfast, 'waffles', -0.25, -0.51, 0.24)
-on(breakfast, 'kettle', 0.28, 0.05, -0.32)
-on(breakfast, 'cupstack', -0.38, 0.46, 0.12)
-on(breakfast, 'plates', 0.14, 1.13)
-const dessert = feast('banquet', 0, 26.25)
-on(dessert, 'vase', -0.03, -1.14)
-on(dessert, 'thermos', 0.32, -0.53)
-on(dessert, 'cupstack', -0.32, -0.26, -0.46)
-on(dessert, 'cake', 0.1, 0.31, 0.15)
-on(dessert, 'plates', -0.27, 1.08)
-for (const side of [-1, 1]) {
-  feast('chair', side * 1.02, 21.98, -side * (turn + 0.07))
-  feast('chair', side * 1.14, 23, -side * (turn - 0.16))
-  feast('chair', side * 1.05, 24.04, -side * turn)
+// One long table. The trestles mark fracture joints in the planks.
+// Each place belongs to the section directly under it, so a side hit
+// can spill a few settings without clearing the entire room.
+export const TABLE = []
+for (let i = 0; i < 6; i++) {
+  const section = feast('banquet', 0, 21.875 + i * BAY_LENGTH)
+  TABLE.push(section)
+  const flip = i % 2 ? -1 : 1
+  on(section, 'ribbe', 0, -0.99, flip * 0.046)
+  on(section, 'saus', flip * 0.21, 0.03, flip * 0.2)
+  on(section, i === 5 ? 'cake' : 'jullys', -flip * 0.05, 0.85, -0.12 * flip)
+  for (const side of [-1, 1]) {
+    for (const end of [-1, 1]) {
+      const shift = Math.sin(i * 9 + side + end * 2)
+      const seat = end * 0.8 + 0.082 * shift
+      on(section, 'julplate', side * 0.845, seat, -side * turn + 0.09 * shift)
+      on(section, 'julglass', side * 0.67, seat + side * 0.47)
+      feast('chair', side * (1.61 + 0.09 * shift), section.s + seat, -side * turn + 0.14 * shift)
+    }
+  }
 }
-feast('bench', -0.98, 26.25)
-feast('chair', 1.08, 25.25, -1.48)
-feast('chair', 1.02, 26.32, -turn)
-feast('chair', 1.17, 27.32, -1.74)
 feast('chandelier', 0, 32, 0, 3.5)
 
 // The preparation counter runs along the left wall with the sink under
@@ -129,20 +133,17 @@ on(prizes, 'trophy', -0.57, 0.03, -0.3)
 on(prizes, 'radio', 0.69, -0.08, -0.33)
 games('plant', 6.77, 28.64)
 
-// A pine bench between the dining and sitting areas holds instruments.
-// The reading chair looks out across the game room from the bookcases.
-const music = feast('bench', 0, 32, turn)
+// The musicians have left their instruments on a bench off to the right.
+const music = feast('bench', 4.12, 32.47, turn)
 on(music, 'accordion', -0.56, -0.02, 0.13)
 on(music, 'fiddle', 0.03, 0.06, -0.14)
 on(music, 'lantern', 0.83, 0)
-feast('chair', -1.75, 32.32, 0.96)
-feast('chair', 1.74, 32.4, -0.87)
-kitchen('sofa', -2.12, 37.84, 1.42)
-const tea = kitchen('coffeetable', -0.59, 37.78, 1.42)
+kitchen('sofa', -6.84, 37.84, 1.42)
+const tea = kitchen('coffeetable', -5.31, 37.78, 1.42)
 on(tea, 'cupstack', -0.07, -0.39)
 on(tea, 'plates', 0.06, 0.27)
-kitchen('ottoman', -0.48, 36.21, -0.21)
-kitchen('basket', -3.56, 36.59, 0.07)
+kitchen('ottoman', -5.2, 36.21, -0.21)
+kitchen('basket', -8.28, 36.59, 0.07)
 kitchen('plant', -4.68, 34.26, 0.22)
 kitchen('clock', -9.22, 34, turn)
 games('bookcase', 9.3, 33.08, -turn)
@@ -163,6 +164,7 @@ finale('ottoman', -1.06, 41.47, 0.16)
 finale('basket', 2.94, 42.07, -0.27)
 finale('plant', 3.58, 45.83, -0.49)
 finale('logpile', -3.21, 47.65, 0.13)
+finale('juletre', 4.92, 42.69)
 finale('bell', 0, 47, 0, 2.7)
 
 // The middle casement swings open. Only the two fixed sidelights break.

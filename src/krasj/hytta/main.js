@@ -2,6 +2,7 @@ import { cameraSnapshot, installGameDebug, snapshotRun } from '../../debug-api.j
 import { language } from '../../i18n.js'
 import { createAudio } from './audio.js'
 import { createUI } from './ui.js'
+import { OBJECTS, TABLE } from './layout.js'
 import { makeView } from './view.js'
 import { HZ, freshRun, step } from './physics.js'
 import { record, bestFilm, goals } from './records.js'
@@ -38,6 +39,21 @@ function start() {
   tape = []
   change('run')
 }
+// Only cut to the first platter if the skier really clips it. A jump
+// over dinner or a late turn into the aisle keeps its own tracking shot.
+function platterShot(inputs) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return 0
+  const sample = freshRun()
+  while (sample.tick < inputs.length && sample.s < TABLE[0].s) {
+    step(sample, inputs[sample.tick])
+    const hit = sample.events[0]
+    if (hit) return OBJECTS[hit.id].kind === 'ribbe' && hit.source < 0 ? (sample.x < 0 ? 1 : -1) : 0
+  }
+  return 0
+}
+function insertAngle() {
+  return film && film.run.s >= 16.6 && film.run.s < 21.14 ? film.angle : 0
+}
 function play(inputs, highlight) {
   if (film || !view || !inputs.length) return
   audio.unlock()
@@ -59,7 +75,7 @@ function play(inputs, highlight) {
     if (at < 0) at = run.finishAt
     while (r.tick < at - HZ * 1.35 && !r.done) step(r, inputs[r.tick])
   }
-  film = { run: r, inputs, at, origin: phase }
+  film = { run: r, inputs, at, origin: phase, angle: highlight ? 0 : platterShot(inputs) }
   change('replay')
 }
 function stopReplay() {
@@ -94,7 +110,7 @@ audio.mute(ui.muted)
 audio.setMusic(ui.music)
 
 function render(dt) {
-  view.draw(frame(), time, phase, dt)
+  view.draw(frame(), time, phase, dt, insertAngle())
   ui.update(frame(), phase)
   audio.update(frame(), phase, view.camera, dt)
 }
@@ -107,7 +123,7 @@ function loop(now) {
     // Ease into the slow section without changing the physics clock.
     const edge = film?.at >= 0 ? Math.abs(film.run.tick - film.at) / HZ : 2
     const k = Math.max(0, Math.min(1, (edge - 0.45) / 0.45))
-    elapsed += dt * HZ * (0.32 + 0.68 * k * k * (3 - 2 * k))
+    elapsed += dt * HZ * (insertAngle() ? 0.36 : 0.32 + 0.68 * k * k * (3 - 2 * k))
     while (elapsed >= 1) {
       elapsed--
       if (film) {
@@ -139,7 +155,10 @@ function debug() {
     side: 18.55,
     bell: 47.5,
     window: 19,
+    impact: 20.3,
     feast: 25,
+    cascade: 33.5,
+    tree: 43.4,
     kitchen: 30,
     games: 32,
     finale: 46,
@@ -159,6 +178,7 @@ function debug() {
         combo: r.bestCombo,
         broken: r.events.length,
         secondary: r.secondary,
+        platters: r.platters,
         kicks: r.kicks,
       }
     },
@@ -171,7 +191,8 @@ function debug() {
       film = null
       run = freshRun()
       tape = []
-      const x = name === 'side' ? -3 : name === 'kitchen' ? -4.7 : name === 'games' ? 4.7 : 0
+      const x =
+        name === 'side' ? -3 : name === 'kitchen' ? -4.7 : name === 'games' || name === 'tree' ? 4.92 : 0
       while (!run.done && run.s < scenes[name] && run.tick < 60 * HZ) {
         const dx = x - run.x - run.vx * 0.22
         const mask =

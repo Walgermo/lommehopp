@@ -164,49 +164,19 @@ def weave(part, surface, width, length, count):
 
 
 def runner():
-    p = Part("banquet__runner")
-    weave(p, lambda u, v, t: (u, .856+t, -v), .66, 3.504, 8)
-    # The reverse is visible as the cloth flies off the table.
-    p.face(wine, (-.33, .852, -1.752), (.33, .852, -1.752),
-           (.33, .852, 1.752), (-.33, .852, 1.752))
-    for s in signs:
-        x = -.33*s
-        p.face(oxide, (x, .852, -s*1.752), (x, .852, s*1.752),
-               (x, .856, s*1.752), (x, .856, -s*1.752))
-
-        def fall(u, v, t):
-            return s*u, .633+v, s*(1.787+t)
-
-        weave(p, fall, .66, .376, 1)
-        p.face(wine, fall(-.33, -.188, -.004), fall(-.33, .188, -.004),
-               fall(.33, .188, -.004), fall(.33, -.188, -.004))
-        p.face(oxide, fall(-.33, -.188, -.004), fall(.33, -.188, -.004),
-               fall(.33, -.188, 0), fall(-.33, -.188, 0))
-        for side in signs:
-            x = .33*side
-            v = .188*side
-            p.face(oxide, fall(x, -v, -.004), fall(x, v, -.004),
-                   fall(x, v, 0), fall(x, -v, 0))
-        for i in range(4):
-            def turn(x, j, radius=.035):
-                return s*x, .821+radius*sin(j*tau/16), s*(1.752+radius*cos(j*tau/16))
-            p.face(red, turn(-.33, i), turn(.33, i), turn(.33, i+1), turn(-.33, i+1))
-            p.face(wine, turn(-.33, i, .031), turn(-.33, i+1, .031),
-                   turn(.33, i+1, .031), turn(.33, i, .031))
-            for side in signs:
-                x = side*.33
-                j, k = (i, i+1) if side == 1 else (i+1, i)
-                p.face(oxide, turn(x, j, .031), turn(x, k, .031), turn(x, k), turn(x, j))
-        for i in range(31):
-            x = (i-15)*.021
-            y = rng.uniform(.379, .399)
-            p.beam(x, (y+.449)/2, s*1.787, .013, .449-y, .012, wax if i%3 else straw, .003)
-    p.build()
+    # Ends meet across fracture joints. No dangling fringe at a joint.
+    for i in range(5):
+        p = Part(f"banquet__runner{i}")
+        z = (i-2)*.71
+        weave(p, lambda u, v, t: (u, .856+t, z-v), .78, .71, 1)
+        p.face(wine, (-.39, .852, z-.355), (.39, .852, z-.355),
+               (.39, .852, z+.355), (-.39, .852, z+.355))
+        p.build()
 
 
 def trestles(bench):
     kind = "bench" if bench else "banquet"
-    depth, reach, top = (.90, .215, .412) if bench else (1.417, .689, .751)
+    depth, reach, top = (.90, .215, .412) if bench else (.88, .89, .751)
     scale = .60 if bench else 1
     for s in signs:
         z = s*depth
@@ -239,11 +209,11 @@ def trestles(bench):
 
 def longboards(bench):
     kind = "bench" if bench else "banquet"
-    w, h, d, n = (.48, .477, 2.42, 2) if bench else (1.66, .85, 3.55, 6)
+    w, h, d, n = (.48, .477, 2.42, 2) if bench else (2.16, .85, 3.55, 8)
     for i in range(n):
         board = Part(f"{kind}__board{i}")
         board.plank(w*((i+.5)/n-.5), h, w/n-.002, .066 if bench else .10, d,
-                    tint(pine, (1, .86, .98, .87, 1.05, .91)[i]))
+                    tint(pine, (1, .86, .98, .87, 1.05, .91, .98, .86)[i]))
         board.build()
     trestles(bench)
     if not bench:
@@ -299,6 +269,68 @@ def chair():
     crown.build()
 
 
+def spruce():
+    # Each whorl has its own centre of mass. Upturned, layered branch
+    # fans allow pinpricks of warm light to show between the needles.
+    evergreen = list(map(rgb, ("0e392c", "12513a", "236347", "347450")))
+    ornaments = [red, brass, straw, rgb("c51124"), rgb("ef8636")]
+    trunk = Part("juletre__trunk")
+    trunk.lathe(0, 0, [(0, .32, red), (.08, .33, red), (.34, .29, wine),
+                       (.4, .33, brass), (.42, .105, brass), (3.93, .031, bark)])
+    trunk.build()
+    for j in range(11):
+        h = .58 + j*.304
+        reach = 1.16 - j*.091
+        # Keep the lights on the torn boughs when the tree comes apart.
+        for k in range(13):
+            if k in (0, 4, 9):
+                p = Part(f"juletre__bough{j}_{k}")
+            angle = (k + rng.uniform(-.23, .23))*tau/13 + j*1.6
+            span = reach * rng.uniform(.84, 1.09)
+            dx, dz = cos(angle), sin(angle)
+
+            def local(u, v, y):
+                return (dx*u - dz*v, y+h, dz*u + dx*v)
+
+            for i in range(8):
+                t = i/8
+                y = .36*(1-t)**2 + .075*t
+                for side in signs:
+                    l = span * rng.uniform(.24, .39) * (1-.64*t)
+                    b = span * t * .81
+                    width = side * l * .56
+                    a = local(b, 0, y)
+                    c = local(b+l*.79, width, y+rng.uniform(-.072,.05))
+                    d = local(b+l*.29, width*.67, y-.09)
+                    e = local(b+l*.22, width*.47, y+.056)
+                    tone = evergreen[rng.randrange(4)]
+                    for face in [(a, e, c), (a, c, d), (c, e, d), (a, d, e)]:
+                        p.face(tone, *(face if side < 0 else reversed(face)))
+            if (j+k) % 3 == 0:
+                x, y, z = local(span*.9, 0, -.018)
+                bauble = Part(f"juletre__bauble{j}_{k}")
+                r = rng.uniform(.062,.097)
+                color = rng.choice(ornaments)
+                bauble.lathe(x, z, [(y+r*sin(a), max(.004,r*cos(a)),color)
+                                    for a in [(v-3)*tau/12 for v in range(7)]], 9)
+                bauble.beam(x,y+r,z,.042,.056,.042,brass)
+                bauble.build()
+            x, y, z = local(span*.93, .036, .103)
+            p.lathe(x,z,[(y-.025,.009,straw),(y,.033,straw),(y+.042,.012,straw)],5)
+            if k in (3, 8, 12):
+                p.build()
+    star = Part("juletre__star")
+    for i in range(10):
+        def tip(n):
+            a = n*tau/10
+            r = .28 if n%2==0 else .124
+            return (sin(a)*r, 3.94+cos(a)*r, 0)
+        star.face(brass, tip(i), tip(i+1), (0,3.94,-.085))
+        star.face(straw if i%2 else brass, tip(i+1), tip(i), (0,3.94,.085))
+    star.build()
+
+
+spruce()
 longboards(False)
 longboards(True)
 chair()

@@ -24,6 +24,7 @@ import { HZ } from './physics.js'
 
 const kits = [
   'feast',
+  'jul',
   'food',
   'coffee',
   'pottery',
@@ -53,6 +54,7 @@ function finish(kind, part, mat) {
   if (part.startsWith('slab')) return [0.32, 0, 0]
   if (kind === 'cookstove') return [0.43, 0.56, 0]
   if (kind === 'chandelier' || kind === 'bell') return [0.28, 0.79, 0]
+  if (kind === 'juletre') return part.startsWith('bauble') || part === 'star' ? [0.21, 0.67, 0] : [0.68, 0, 0]
   if (kind === 'snowman') return [0.88, 0, 0]
   if (kind === 'basket') return [0.77, 0, 0.42]
   if (kind === 'fiddle') return [0.27, 0, 0.47]
@@ -99,7 +101,7 @@ function readKit(scene, models) {
     const [roughness, metalness, grain] = finish(kind, part, mesh.material)
     const base = mesh.material.color
     const lamp = part.startsWith('glow')
-    const flame = part.startsWith('flame')
+    const flame = part.startsWith('flame') || part.startsWith('bough')
     for (let i = 0; i < position.count; i++) {
       const r = base.r * (color?.getX(i) ?? 1)
       const g = base.g * (color?.getY(i) ?? 1)
@@ -219,7 +221,7 @@ function fit(parts, object) {
   // Launch the most substantial piece along the scoring projectile's path.
   geometries.sort(
     (a, b) =>
-      Number(a.chain || a.name === 'runner') - Number(b.chain || b.name === 'runner') ||
+      Number(a.chain || a.name.startsWith('runner')) - Number(b.chain || b.name.startsWith('runner')) ||
       b.half.x * b.half.y * b.half.z - a.half.x * a.half.y * a.half.z,
   )
   const merged = mergeGeometries(

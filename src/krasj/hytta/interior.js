@@ -239,9 +239,9 @@ export async function interior({ scene, mobile, tier }) {
     part(field, x, 0.009, -s, w - inset * 2, 1, length, 'wool', weave)
   }
   const weave = new T.PlaneGeometry(1, 1, 24, 32).rotateX(-pi / 2)
-  runner(0, 24.875, 4.7, 9.75, 0xb05e43, 0x624344)
+  runner(0, 29.875, 4.85, 20.65, 0x8d3431, 0x374a40)
   runner(5.75, 26, 5.4, 7.7, 0xbfbcb3, 0x565d61)
-  runner(-1.75, 36.02, 5.65, 6.86, 0xb0a290, 0x586362)
+  runner(-5.75, 36.02, 5.65, 6.86, 0xb0a290, 0x586362)
   runner(6, 35.6, 4.6, 6.9, 0x746966, 0xc1b49b)
   runner(0, 43.76, 6.8, 6.72, 0xe0c8a8, 0x873c2f)
   function lamp(x) {

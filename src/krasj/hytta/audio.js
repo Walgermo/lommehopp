@@ -101,6 +101,61 @@ function sounds(ctx, ski) {
     noise(at, 0.32 - at * 0.6, 0.015, 0.41)
   }
 
+  // The long table breaks in sections. Bake the rip of the joint, the
+  // initial slap and the slower clatter into each spatial voice.
+  start('banquet', 0.86)
+  layer(0, bank.wood, 0.76, 0.88)
+  layer(0.05, ski.wood, 0.69, 0.76)
+  tone(0.013, 122, 0.41, 0.083, -1.25)
+  for (let i = 0; i < 9; i++) noise(0.018 + 0.0019 * i * i, 0.71 - 0.056 * i, 0.009, 0.83)
+
+  // Liquids separate into irregular droplets. The sauce boat has a
+  // much lower, wetter tail than the fizz escaping from a broken glass.
+  function splash(hz, level) {
+    noise(0.012, level, 0.096, 0.36, 0.018)
+    for (let i = 0; i < 18; i++) {
+      const at = 0.029 + i * i * 0.00154
+      const gain = level * (0.21 - i * 0.008)
+      tone(at, hz * (1 + 0.51 * sin(51 * i)), gain, 0.014, 17)
+      noise(at, gain * 1.45, 0.008, 0.64)
+    }
+  }
+  start('saus', 0.76)
+  layer(0, bank.ceramic, 0.47, 0.85)
+  splash(203, 1.22)
+  start('julglass', 0.67)
+  tone(0, 1645, 0.33, 0.058)
+  layer(0.012, bank.glass, 0.46, 1.12)
+  noise(0.045, 0.23, 0.12, 0.98, 0.036)
+  splash(547, 0.49)
+
+  start('ribbe', 0.86)
+  layer(0, bank.thump, 0.69, 0.93)
+  layer(0.08, bank.ceramic, 0.43, 0.71)
+  // Brittle crackling snaps first, followed by a rolling potato knock.
+  for (let i = 0; i < 17; i++) {
+    const at = i * 0.0035 + 0.00052 * i * i
+    noise(at, 1.22 - 0.055 * i, 0.004, 0.95)
+    tone(at, 1090 + 590 * sin(i * 14), 0.21 - 0.01 * i, 0.003)
+  }
+  splash(139, 0.89)
+  for (const t of [0.23, 0.35, 0.425, 0.47]) layer(t, ski.rubber, 0.68 - t, 1.16 + t)
+
+  start('julplate', 0.67)
+  layer(0, bank.ceramic, 0.65, 1.12)
+  layer(0.019, bank.food, 0.42, 1.05)
+  for (const t of [0.069, 0.129, 0.18, 0.36]) {
+    layer(t, ski.metal, 0.45 - t, 1.93 - t)
+    tone(t, 2797, 0.12, 0.031)
+  }
+  start('jullys', 0.83)
+  layer(0, ski.metal, 0.83)
+  for (const [i, hz] of [880, 1318.5, 1760].entries()) {
+    tone(i * 0.078, hz, 0.21, 0.135)
+    tone(i * 0.078, hz * 2.41, 0.086, 0.093)
+    noise(i * 0.078, 0.25, 0.012, 0.84)
+  }
+
   start('fabric', 0.53)
   layer(0, bank.thump, 0.77)
   noise(0.009, 1.15, 0.076, 0.27, 0.023)
@@ -312,12 +367,21 @@ export function createAudio() {
   function hit(e, pitch, t) {
     const { material, kind, w, h, d } = OBJECTS[e.id]
     const bell = kind === 'bell'
-    const weight = bell ? 8 : e.charged ? 3 : e.source < 0 ? 2 : e.fall ? 0.48 : 1
+    // Keep the centrepiece audible over a row of falling place settings.
+    const featured = kind === 'ribbe' || kind === 'jullys' || kind === 'saus'
+    const weight = bell ? 8 : e.charged ? 3 : e.source < 0 ? 2 : featured ? 1.35 : e.fall ? 0.48 : 1
     const sound = bank[kind] || bank[material] || bank.wood
     const size = unit((max(w, h, d) - 0.4) / 2)
     const rate = bell ? 1 : pitch * (1.12 - size * 0.31 + 0.135 * sin(e.id * 73))
     const force = 0.56 + 0.33 * unit(hypot(e.v, e.vx, e.vy) / 15)
-    emit(e, sound, rate, force * (e.source < 0 || bell ? 1 : e.fall ? 0.43 : 0.64), weight, t)
+    emit(
+      e,
+      sound,
+      rate,
+      force * (e.source < 0 || bell ? 1 : featured ? 0.78 : e.fall ? 0.43 : 0.64),
+      weight,
+      t,
+    )
   }
 
   function followDebris(r, t) {
