@@ -49,6 +49,10 @@ const sizes = {
   basket: [0.9, 0.8, 0.66, 'wood', 95],
   bookcase: [1.7, 2.36, 0.48, 'wood', 355],
   plant: [0.95, 1.18, 0.92, 'ceramic', 165],
+  television: [2.96, 2.28, 0.66, 'glass', 660],
+  floorlamp: [0.65, 2.13, 0.65, 'metal', 175],
+  gaver: [1.36, 0.82, 0.84, 'fabric', 240],
+  pakke: [0.67, 0.6, 0.65, 'fabric', 115],
   window: [3.2, LINTEL - SILL, 0.09, 'glass', 120],
 }
 
@@ -97,66 +101,77 @@ for (let i = 0; i < 6; i++) {
 }
 feast('chandelier', 0, 32, 0, 3.5)
 
-// The preparation counter runs along the left wall with the sink under
-// the first window. The island faces it across an open working aisle.
-on(kitchen('barrel', -4.18, 21.28), 'lantern')
-const sink = kitchen('sink', -9.17, 23, turn)
-on(sink, 'cupstack', 0.04, -0.69, turn)
-const worktop = kitchen('sideboard', -9.2, 25.12, turn)
-on(worktop, 'plates', -0.04, -0.75)
-on(worktop, 'cheese', 0.08, 0.72, 1.44)
-on(kitchen('cookstove', -9.17, 26.9, turn), 'kettle', 0.09, -0.19, 1.48)
-const cabinet = kitchen('cabinet', -9.25, 28.31, turn)
-on(cabinet, 'rosemal', 0, -0.39, turn)
+// The right-hand work triangle sits under the windows. Turn the return
+// across the end of the counter, with two stools on its dining side.
+on(kitchen('barrel', 4.18, 21.28), 'lantern')
+const sink = kitchen('sink', 9.17, 23, -turn)
+on(sink, 'cupstack', -0.04, -0.69, -turn)
+const worktop = kitchen('sideboard', 9.2, 25.12, -turn)
+on(worktop, 'plates', 0.04, -0.75)
+on(worktop, 'cheese', -0.08, 0.72, -1.44)
+on(kitchen('cookstove', 9.17, 26.9, -turn), 'kettle', -0.09, -0.19, -1.48)
+const cabinet = kitchen('cabinet', 9.25, 28.31, -turn)
+on(cabinet, 'rosemal', 0, -0.39, -turn)
 on(cabinet, 'vase', 0, 0.34)
-const island = kitchen('island', -6.16, 24.92, -turn)
-on(island, 'waffles', -0.22, -0.65)
-on(island, 'plates', 0.26, -0.46)
-kitchen('chair', -5.12, 24.47, -1.47)
-kitchen('chair', -5.16, 25.51, -1.61)
-kitchen('plant', -7.98, 29.36)
-const buffet = kitchen('sideboard', -4.82, 29.88)
+const island = kitchen('island', 6.46, 25.15, turn)
+on(island, 'waffles', 0.22, -0.65)
+on(island, 'plates', -0.26, -0.46)
+kitchen('chair', 5.42, 24.68, 1.46)
+kitchen('chair', 5.37, 25.62, 1.63)
+const buffet = kitchen('sideboard', 8.28, 29.65)
 on(buffet, 'cupstack', -0.81, -0.08)
 on(buffet, 'thermos', -0.32, 0.04)
 on(buffet, 'vase', 0.8, 0.01)
 
-// Keep the snowman on the snowbank, and the old skis and sled on the
-// entry side of the games nook. The dartboard hangs from a timber post.
-games('snowman', 4.92, 15.8, -0.3, 0.28)
-games('sled', 4.6, 20.44, -0.24)
-games('skis', 5.5, 21.36, -0.16)
-games('tablegame', 4.63, 24.32, -0.18)
-games('bench', 6.93, 24.5)
-games('dartboard', 9.6, 26 + 2 / 3, -turn, 1.41)
-const prizes = games('sideboard', 4.88, 28.86, -0.12)
-on(prizes, 'trophy', -0.57, 0.03, -0.3)
-on(prizes, 'radio', 0.69, -0.08, -0.33)
-games('plant', 6.77, 28.64)
+// Stow the skis along the entry wall. The games table and dartboard
+// share the first bay, leaving a path around the back of the sofa.
+kitchen('snowman', 4.92, 15.8, -0.3, 0.28)
+games('sled', -4.38, 20.44, 0.24)
+games('skis', -5.6, 21.36, 0.16)
+games('tablegame', -5.64, 23.64, 0.16)
+games('bench', -7.46, 23.59)
+games('dartboard', -9.6, 26 + 2 / 3, turn, 1.41)
+const prizes = games('sideboard', -9.14, 23.55, turn)
+on(prizes, 'trophy', 0.02, 0.57, 0.46)
+on(prizes, 'radio', 0.02, -0.61, 1.28)
+games('plant', -8.87, 21.59)
 
-// The musicians have left their instruments on a bench off to the right.
-const music = feast('bench', 4.12, 32.47, turn)
+// A pair of sofas wrap the rug, with a low table and the television
+// angled towards the seats. The right end is open to the dining aisle.
+games('sofa', -5.63, 27.59, 3.04)
+games('sofa', -8.22, 29.64, 1.97)
+const tea = games('coffeetable', -5.81, 29.67, -0.1)
+on(tea, 'cupstack', -0.42, -0.04)
+on(tea, 'plates', 0.32, 0.04)
+games('ottoman', -4.22, 29.37, 0.28)
+games('television', -6.02, 32.02, 0.16)
+games('floorlamp', -8.59, 31.85)
+games('basket', -8.69, 27.12, 0.07)
+games('plant', -3.94, 32.53, 0.22)
+games('clock', -9.22, 34, turn)
+games('bookcase', -9.3, 35.38, turn)
+games('bookcase', -9.3, 37.12, turn)
+const music = games('bench', -6.94, 36.47, turn)
 on(music, 'accordion', -0.56, -0.02, 0.13)
 on(music, 'fiddle', 0.03, 0.06, -0.14)
 on(music, 'lantern', 0.83, 0)
-kitchen('sofa', -6.84, 37.84, 1.42)
-const tea = kitchen('coffeetable', -5.31, 37.78, 1.42)
-on(tea, 'cupstack', -0.07, -0.39)
-on(tea, 'plates', 0.06, 0.27)
-kitchen('ottoman', -5.2, 36.21, -0.21)
-kitchen('basket', -8.28, 36.59, 0.07)
-kitchen('plant', -4.68, 34.26, 0.22)
-kitchen('clock', -9.22, 34, turn)
-games('bookcase', 9.3, 33.08, -turn)
-games('bookcase', 9.3, 34.82, -turn)
-games('rocker', 4.84, 36.58, -0.55)
-games('basket', 5.77, 35.59, -0.5)
-games('ottoman', 4.17, 35.57, -0.61)
-games('plant', 8.81, 36.47)
 
-// Opposing upholstered sofas flank a low oak table. Leave the sightline
-// open to the fire and a clear approach to the bell above the hearth.
-finale('sofa', -1.77, 43.64, turn)
-finale('sofa', 1.77, 43.64, -turn)
+// Leave the tree visible from the sill. Both the big stacks and the
+// parcels spilling onto the rug can independently start a chain.
+kitchen('juletre', 5.52, 34.44, 0.13)
+kitchen('gaver', 5.63, 32.48, -0.16)
+kitchen('gaver', 7.54, 34.11, 1.32)
+kitchen('pakke', 4.27, 32.36, 0.33)
+kitchen('pakke', 3.56, 33.6, -0.29)
+kitchen('pakke', 6.71, 36.32, 0.61)
+kitchen('rocker', 8.16, 37.57, -0.78)
+kitchen('basket', 8.94, 36.4, -0.5)
+kitchen('plant', 8.78, 31.48)
+
+// The hearth is a separate reading nook. Keep the approach to the
+// suspended bell open and the ski out of the mantel at the finish.
+finale('sofa', -2.29, 43.78, 1.96)
+finale('rocker', 1.94, 43.67, -1.96)
 const coffee = finale('coffeetable', 0, 43.64, turn)
 on(coffee, 'lantern', 0.07, 0.41)
 on(coffee, 'cupstack', -0.07, -0.38)
@@ -164,9 +179,7 @@ finale('ottoman', -1.06, 41.47, 0.16)
 finale('basket', 2.94, 42.07, -0.27)
 finale('plant', 3.58, 45.83, -0.49)
 finale('logpile', -3.21, 47.65, 0.13)
-finale('juletre', 4.92, 42.69)
 finale('bell', 0, 47, 0, 2.7)
 
-// The middle casement swings open. Only the two fixed sidelights break.
-kitchen('window', -3.2, 18, 0, SILL)
-games('window', 3.2, 18, 0, SILL)
+games('window', -3.2, 18, 0, SILL)
+kitchen('window', 3.2, 18, 0, SILL)

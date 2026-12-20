@@ -25,7 +25,6 @@ oxide, lake, straw, brass = map(rgb, ("8d2426", "235358", "ffe8b5", "e6a540"))
 red, wine, coral, ink = map(rgb, ("b81e30", "711529", "f46949", "173447"))
 
 mat = bpy.data.materials.new("Linseed and wool")
-mat.use_nodes = True
 shader = mat.node_tree.nodes.get("Principled BSDF")
 shader.inputs["Roughness"].default_value = .73
 attr = mat.node_tree.nodes.new("ShaderNodeVertexColor")
@@ -54,9 +53,24 @@ class Part:
     def build(self):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.points, [], self.faces)
-        dye = mesh.color_attributes.new(name="Dye", type="BYTE_COLOR", domain="CORNER")
-        for entry, color in zip(dye.data, self.colors):
-            entry.color = color
+        if self.name.startswith(("juletre__bough", "juletre__bauble")):
+            # Share vertices in a spray. Bake the root-to-tip colour ramp
+            # on the points to avoid splitting every needle at every edge.
+            dye = mesh.color_attributes.new(name="Dye", type="BYTE_COLOR", domain="POINT")
+            values = [Vector((0, 0, 0)) for _ in mesh.vertices]
+            count = [0 for _ in mesh.vertices]
+            for loop, color in zip(mesh.loops, self.colors):
+                k = loop.vertex_index
+                values[k] += Vector(color[:3])
+                count[k] += 1
+            for k, entry in enumerate(dye.data):
+                entry.color = (*(values[k] / count[k]), 1)
+            for face in mesh.polygons:
+                face.use_smooth = True
+        else:
+            dye = mesh.color_attributes.new(name="Dye", type="BYTE_COLOR", domain="CORNER")
+            for entry, color in zip(dye.data, self.colors):
+                entry.color = color
         mesh.materials.append(mat)
         mesh.update()
         assert not mesh.validate(), self.name
@@ -251,64 +265,194 @@ def chair():
     crown.build()
 
 
+def frond(part, base, tip, radius, color):
+    """Split fan of flattened spruce sprays with a drooping underside."""
+    u = Vector(tip) - Vector(base)
+    side = Vector((-u.z, 0, u.x)).normalized() * radius
+    lift = Vector((0, radius, 0))
+    start = Vector(base)
+
+    def pos(t, w, h):
+        return tuple(start + u * t + side * w + lift * h)
+
+    a = pos(0, 0, -0.03)
+    c = pos(0.51, 0, 0.34)
+    d = pos(0.45, 0, -0.39)
+    b = pos(1.07, 0, 0.18)
+    # The upward faces catch skylight while the underside stays dark
+    # against other boughs. Reverse the winding for the left comb.
+    for sign in signs:
+
+        def face(rgb, x, y, z):
+            part.face(rgb, x, y if sign < 0 else z, z if sign < 0 else y)
+
+        root = pos(0.3, sign * 0.67, -0.2)
+        edge = pos(0.65, sign * 0.58, -0.38)
+        face(tint(color, 0.62), a, c, root)
+        face(tint(color, 1.18), edge, c, b)
+        face(tint(color, 0.32), a, root, d)
+        face(tint(color, 0.49), root, edge, d)
+        face(tint(color, 0.65), edge, b, d)
+        # A tapered needle clump at each shoulder breaks
+        # the silhouette up into slender tapering tips instead of a cone.
+        end = pos(rng.uniform(0.77, 0.95), sign * rng.uniform(1.08, 1.85), rng.uniform(-1.22, 0.48))
+        face(tint(color, 0.81), edge, root, end)
+        face(tint(color, 1.23), c, edge, end)
+        face(tint(color, 0.53), root, c, end)
+
+
 def spruce():
-    # Each whorl has its own centre of mass. Upturned, layered branch
-    # fans allow pinpricks of warm light to show between the needles.
-    evergreen = list(map(rgb, ("0e392c", "12513a", "236347", "347450")))
-    ornaments = [red, brass, straw, rgb("c51124"), rgb("ef8636")]
+    greens = list(map(rgb, ("224934", "285638", "38643d", "19402e", "37664c", "3a5d35")))
+    ornaments = [red, brass, straw, rgb("980a14"), rgb("ed5329"), rgb("8d111a")]
     trunk = Part("juletre__trunk")
-    trunk.lathe(0, 0, [(0, .32, red), (.08, .33, red), (.34, .29, wine),
-                       (.4, .33, brass), (.42, .105, brass), (3.93, .031, bark)])
+    trunk.lathe(
+        0,
+        0,
+        [
+            (0, 0.305, wine),
+            (0.035, 0.34, wine),
+            (0.08, 0.34, red),
+            (0.094, 0.342, brass),
+            (0.11, 0.34, red),
+            (0.33, 0.29, wine),
+            (0.345, 0.295, brass),
+            (0.365, 0.294, brass),
+            (0.382, 0.265, wine),
+            (0.392, 0.109, bark),
+            (0.49, 0.10, dark),
+            (2.1, 0.061, bark),
+            (3.71, 0.038, bark),
+            (4, 0.019, brass),
+        ],
+        16,
+    )
     trunk.build()
-    for j in range(11):
-        h = .58 + j*.304
-        reach = 1.16 - j*.091
-        # Keep the lights on the torn boughs when the tree comes apart.
-        for k in range(13):
-            if k in (0, 4, 9):
-                p = Part(f"juletre__bough{j}_{k}")
-            angle = (k + rng.uniform(-.23, .23))*tau/13 + j*1.6
-            span = reach * rng.uniform(.84, 1.09)
-            dx, dz = cos(angle), sin(angle)
+    # Stagger each whorl by the golden angle. Freshest boughs stand up
+    # near the crown. Older ones bend down under the baubles.
+    for j in range(13):
+        height = 0.96 + j * 0.234
+        t = j / 12
+        reach = 1.205 * (1 - 0.909 * t**1.29)
+        count = 13 - j // 2
+        for k in range(count):
+            segment = k * 3 // count
+            if k == 0 or (k - 1) * 3 // count != segment:
+                p = Part(f"juletre__bough{j}_{segment}")
+            a = (k + rng.uniform(-0.23, 0.23)) * tau / count + j * 2.39996
+            dx, dz = cos(a), sin(a)
+            span = reach * rng.uniform(0.86, 1.05)
+            start = height + rng.uniform(-0.067, 0.067)
+            weight = 0.31 - 0.234 * t + rng.uniform(-0.09, 0.06)
+            curl = 0.036 + 0.039 * t + rng.uniform(-0.035, 0.032)
+            arc = rng.uniform(-0.106, 0.106)
 
-            def local(u, v, y):
-                return (dx*u - dz*v, y+h, dz*u + dx*v)
+            def on(u, side=0, y=0):
+                s = u * span
+                r = side + sin(u * 2.3) * arc * span
+                drop = weight * sin(u * 1.56) + 0.029 * sin(u * 4.3)
+                return (dx * s - dz * r, start - drop + curl * u**3 + y, dz * s + dx * r)
 
-            for i in range(8):
-                t = i/8
-                y = .36*(1-t)**2 + .075*t
+            # Thick, tapered twigs continue the trunk into each spray.
+            twig = [
+                [
+                    (on(u, 0.018 * r * cos(a), 0.018 * r * sin(a)))
+                    for a in [-n * tau / 4 for n in range(4)]
+                ]
+                for u, r in [(0, 1.46), (0.29, 1.04), (0.63, 0.74), (0.91, 0.24)]
+            ]
+            p.loft(twig, [bark, tint(dark, 0.6), tint(lake, 0.6)])
+            n = 8 - j // 4
+            for i in range(n):
+                u = i / n * 0.91
                 for side in signs:
-                    l = span * rng.uniform(.24, .39) * (1-.64*t)
-                    b = span * t * .81
-                    width = side * l * .56
-                    a = local(b, 0, y)
-                    c = local(b+l*.79, width, y+rng.uniform(-.072,.05))
-                    d = local(b+l*.29, width*.67, y-.09)
-                    e = local(b+l*.22, width*.47, y+.056)
-                    tone = evergreen[rng.randrange(4)]
-                    for face in [(a, e, c), (a, c, d), (c, e, d), (a, d, e)]:
-                        p.face(tone, *(face if side < 0 else reversed(face)))
-            if (j+k) % 3 == 0:
-                x, y, z = local(span*.9, 0, -.018)
+                    q = u + rng.uniform(-0.03, 0.035)
+                    u1 = min(1, q + (0.15 + 0.13 * (1 - u)) * rng.uniform(0.78, 1.13))
+                    reach_side = (0.22 - 0.127 * q) * span * side * rng.uniform(0.66, 1.24)
+                    dip = rng.uniform(-0.118, 0.065) + t * 0.055 + 0.043 * q
+                    base = on(q)
+                    tip = on(u1, reach_side, dip)
+                    shade = tint(rng.choice(greens), 0.41 + 0.65 * q + 0.15 * t)
+                    frond(p, base, tip, rng.uniform(0.046, 0.071) * (1 - 0.48 * t), shade)
+                if i % 2 == 0:
+                    frond(
+                        p,
+                        on(u),
+                        on(min(1.01, u + 0.29), rng.uniform(-0.04, 0.04), 0.09 + 0.055 * t),
+                        0.072 * (1 - 0.45 * t),
+                        tint(rng.choice(greens), 0.66 + 0.55 * u),
+                    )
+            # A terminal bud cups each bulb and gives the baubles a twig
+            # to hang from instead of a gap between neighbouring sprays.
+            frond(p, on(0.74), on(1.036, 0.026, 0.054), 0.054 * (1 - 0.35 * t), rng.choice(greens))
+            x, y, z = on(0.926, 0.014)
+            if (j + k) % 3 == 0 and j < 11:
                 bauble = Part(f"juletre__bauble{j}_{k}")
-                r = rng.uniform(.062,.097)
-                color = rng.choice(ornaments)
-                bauble.lathe(x, z, [(y+r*sin(a), max(.004,r*cos(a)),color)
-                                    for a in [(v-3)*tau/12 for v in range(7)]], 9)
-                bauble.beam(x,y+r,z,.042,.056,.042,brass)
+                r = rng.uniform(0.058, 0.09)
+                col = rng.choice(ornaments)
+                y -= r + 0.052
+                bauble.lathe(
+                    x,
+                    z,
+                    [
+                        (y + r * sin(a), max(0.003, r * cos(a)), tint(col, 0.87 + 0.12 * sin(a)))
+                        for a in [(v - 4) * tau / 16 for v in range(9)]
+                    ],
+                    14,
+                )
+                bauble.lathe(
+                    x,
+                    z,
+                    [
+                        (y + r * 0.9, 0.018, brass),
+                        (y + r + 0.022, 0.015, brass),
+                        (y + r + 0.025, 0.004, brass),
+                        (y + r + 0.092, 0.003, brass),
+                    ],
+                    6,
+                )
+                if (j + 2 * k) % 4 == 0:
+                    # Gold trim follows the sphere on a narrow equatorial band.
+                    band = [
+                        (x + (r + 0.001) * cos(i * tau / 14), y, z - (r + 0.001) * sin(i * tau / 14))
+                        for i in range(14)
+                    ]
+                    for i in range(14):
+                        a, b = band[i - 1], band[i]
+                        bauble.face(
+                            straw,
+                            (a[0], y - 0.007, a[2]),
+                            (b[0], y - 0.007, b[2]),
+                            (b[0], y + 0.007, b[2]),
+                            (a[0], y + 0.007, a[2]),
+                        )
                 bauble.build()
-            x, y, z = local(span*.93, .036, .103)
-            p.lathe(x,z,[(y-.025,.009,straw),(y,.033,straw),(y+.042,.012,straw)],5)
-            if k in (3, 8, 12):
+            # The warm bulbs stay on their bough during a crash. Their
+            # unshaded straw colour is also the game's emission mask.
+            x, y, z = on(0.958, 0.019, 0.032)
+            p.lathe(
+                x,
+                z,
+                [
+                    (y - 0.033, 0.009, lake),
+                    (y - 0.015, 0.014, lake),
+                    (y, 0.021, straw),
+                    (y + 0.028, 0.02, straw),
+                    (y + 0.041, 0.009, straw),
+                ],
+                5,
+            )
+            if k == count - 1 or (k + 1) * 3 // count != segment:
                 p.build()
     star = Part("juletre__star")
+
+    def tip(i):
+        a = i * tau / 10
+        r = 0.27 if i % 2 == 0 else 0.108
+        return (sin(a) * r, 3.97 + cos(a) * r, 0)
+
     for i in range(10):
-        def tip(n):
-            a = n*tau/10
-            r = .28 if n%2==0 else .124
-            return (sin(a)*r, 3.94+cos(a)*r, 0)
-        star.face(brass, tip(i), tip(i+1), (0,3.94,-.085))
-        star.face(straw if i%2 else brass, tip(i+1), tip(i), (0,3.94,.085))
+        star.face(brass if i % 2 else straw, tip(i), tip(i + 1), (0, 3.97, -0.08))
+        star.face(straw if i % 2 else brass, tip(i + 1), tip(i), (0, 3.97, 0.08))
     star.build()
 
 

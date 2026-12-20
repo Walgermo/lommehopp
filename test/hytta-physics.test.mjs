@@ -109,7 +109,25 @@ test('A centre run catches the first ribbe with the ski, then fractures the tabl
   assert.ok(hits('ribbe').at(-1).points > 2500)
   const edge = play(line(4.92, 4.92, 4.92, []))
   assert.ok(edge.platters < 6 && !edge.events.some((e) => e.sweep))
-  assert.ok(edge.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === 'juletre'))
+  assert.ok(edge.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === 'gaver'))
+  assert.ok(edge.events.some((e) => e.source >= 0 && OBJECTS[e.id].kind === 'juletre'))
+  const crossing = play(line(-9.45, 9.45, 0, [29, 44]))
+  assert.ok(crossing.events.some((e) => e.source < 0 && OBJECTS[e.id].kind === 'juletre'))
+})
+
+test('The television faces the sofas, and a left line can hit the screen directly', () => {
+  const tv = OBJECTS.find((o) => o.kind === 'television')
+  const seats = OBJECTS.filter((o) => o.kind === 'sofa' && o.zone === tv.zone)
+  assert.equal(seats.length, 2)
+  for (const seat of seats) {
+    assert.ok((seat.x - tv.x) * Math.sin(tv.angle) + (tv.s - seat.s) * Math.cos(tv.angle) > 0)
+    assert.ok((tv.x - seat.x) * Math.sin(seat.angle) + (seat.s - tv.s) * Math.cos(seat.angle) > 0)
+  }
+  assert.ok(tv.x < 0)
+  for (const kind of ['cookstove', 'sink', 'juletre', 'gaver', 'pakke'])
+    assert.ok(OBJECTS.find((o) => o.kind === kind).x > 0)
+  const r = play(line(-9.45, -4, 0, [20, 26, 40]))
+  assert.ok(r.events.some((e) => e.id === tv.id && e.source < 0))
 })
 
 test('Both sides and all speeds clear the window, with more height from a timed jump', () => {
@@ -159,7 +177,7 @@ test('Only a side entry breaks glass, with a flat bonus and no change to motion 
     )
     const glass = run.events.filter((e) => OBJECTS[e.id].kind === 'window')
     assert.equal(glass.length, direction ? 1 : 0)
-    if (direction) assert.equal(OBJECTS[glass[0].id].zone, direction === 4 ? 'kitchen' : 'games')
+    if (direction) assert.equal(OBJECTS[glass[0].id].zone, direction === 4 ? 'games' : 'kitchen')
     assert.equal(run.score - open.score, direction ? 120 : 0)
   }
 })
@@ -183,15 +201,15 @@ test('The snowman rebounds off the outside wall while the skier clears the openi
   assert.ok(bounced)
 })
 
-test('The dartboard accepts a direct wall hit and the trophy can be knocked down by a flying chair', () => {
+test('The dartboard accepts a direct wall hit and the trophy can be knocked down by flying skis', () => {
   for (const speed of [0, 1, 2]) {
-    const r = play(line(9.45, 9.45, 9.45, [], speed))
+    const r = play(line(-9.45, -9.45, -9.45, [], speed))
     assert.ok(r.events.some((e) => e.source === -1 && OBJECTS[e.id].kind === 'dartboard'))
   }
-  const bank = play(line(-2.5, 4, 0, [24.6, 31.5, 44]))
+  const bank = play(line(-9.45, -9.45, -9.45, []))
   const trophy = bank.events.find((e) => OBJECTS[e.id].kind === 'trophy')
   assert.ok(trophy && !trophy.fall && trophy.source >= 0)
-  assert.equal(OBJECTS[trophy.source].kind, 'chair')
+  assert.equal(OBJECTS[trophy.source].kind, 'skis')
 })
 
 test('Crossing routes reward steering, and two timed jumps reach the chandelier and bell', () => {
@@ -205,8 +223,8 @@ test('Crossing routes reward steering, and two timed jumps reach the chandelier 
   assert.ok(centre.score > idle.score)
   assert.ok(centre.spin > Math.PI * 4)
   for (const [start, input] of [
-    ['kitchen', line(-4, 4, 0, [22, 33, 44])],
-    ['games', line(5, -8, 0, [18.1, 29, 45], 1)],
+    ['kitchen', line(9.45, -9.45, 0, [])],
+    ['games', line(-9.45, 9.45, 0, [18.1, 29, 45])],
   ]) {
     const r = play(input)
     const zones = r.events
@@ -277,8 +295,8 @@ test('Dishes fall from their own table and each projectile must physically reach
     falling = false,
     deep = false
   const seen = new Set()
-  // Also bank off both walls. Aiming just inside the right wall can
-  // otherwise miss the dartboard after clipping the snowman.
+  // Also bank off both walls. A line just inside the left wall can
+  // miss the dartboard after clipping the skis.
   const lanes = Array.from({ length: 19 }, (_, i) => i - 9)
   for (const x of [-9.45, ...lanes, 9.45]) {
     for (const speed of [0, 1, 2]) {
@@ -370,6 +388,9 @@ test('All ten medals can be earned and the highest scoring film survives weaker 
     line(-5.5, 1, 0, [20, 26, 40], 2),
     line(2, 0, 0, [13, 20, 28, 44]),
     line(4.92, 4.92, 4.92, []),
+    line(-9.45, -9.45, -9.45, []),
+    line(9.45, 9.45, 9.45, []),
+    line(-9.45, -9.45, -9.45, [22, 33, 44]),
     line(0, 0, 0, [29, 44]),
   ]) {
     const tape = []

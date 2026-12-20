@@ -26,6 +26,7 @@ import { HZ } from './physics.js'
 
 const kits = [
   'feast',
+  'presents',
   'jul',
   'food',
   'coffee',
@@ -50,6 +51,11 @@ function finish(kind, part, mat) {
   if (/runner|cushion|pillow|throw|scarf|mitten|blanket/.test(part)) return [0.91, 0, -1]
   if (/chain|clapper|filigree|pendulum|hoop|rod|gooseneck|valve|utensil|^pan\d/.test(part))
     return [0.33, 0.83, 0]
+  if (kind === 'television') {
+    if (/shelf|door/.test(part)) return [0.42, 0, 0.9]
+    return [0.22, 0.58, 0]
+  }
+  if (kind === 'floorlamp') return part === 'glow' ? [0.8, 0, -1] : [0.31, 0.73, 0]
   if (kind === 'sofa' || kind === 'ottoman')
     return /frame|foot|leg|base/.test(part) ? [0.51, 0, 0.86] : [0.89, 0, -1]
   if (kind === 'plant') return /pot|saucer/.test(part) ? [0.24, 0, 0] : [0.57, 0, 0]

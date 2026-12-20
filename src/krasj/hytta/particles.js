@@ -36,6 +36,8 @@ const tints = {
   fabric: colors(0xde3531, 0x145554, 0xfbcb64, 0xfff4de),
   food: colors(0xffbd3f, 0xf09626, 0xffdc84, 0xbd6025),
   cake: colors(0xc20029, 0xfff7e3, 0xffb458, 0xf45842),
+  gaver: colors(0xaa1824, 0x1d593a, 0xffd486, 0xfff8e0),
+  pakke: colors(0xaa1824, 0x1d593a, 0xffd486, 0xfff8e0),
   juletre: colors(0x143d28, 0x41733d, 0xd72c25, 0xffce67),
   julplate: colors(0xfff4d7, 0xb00f1e, 0xfffdf1, 0xe9bc5f),
   jullys: colors(0xc71217, 0xfcc858, 0x1f6037, 0xffecb4),
@@ -427,7 +429,14 @@ export function particles({ scene, camera, mobile, tier, reduced, silhouette }) 
   function burst(e, t) {
     const o = OBJECTS[e.id]
     const { kind, material } = o
-    if (ribbons && (kind === 'bell' || e.sweep || kind === 'juletre' || (kind === 'chandelier' && e.charged)))
+    if (
+      ribbons &&
+      (kind === 'bell' ||
+        e.sweep ||
+        kind === 'juletre' ||
+        kind === 'gaver' ||
+        (kind === 'chandelier' && e.charged))
+    )
       celebrate(o, t)
     const snow = kind === 'snowman'
     const food = material === 'food'

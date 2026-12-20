@@ -3,6 +3,7 @@ import { language } from '../../i18n.js'
 import { createAudio } from './audio.js'
 import { createUI } from './ui.js'
 import { OBJECTS, TABLE } from './layout.js'
+import { programmeVideo } from './television.js'
 import { makeView } from './view.js'
 import { HZ, freshRun, step } from './physics.js'
 import { record, bestFilm, goals } from './records.js'
@@ -11,7 +12,11 @@ const canvas = document.getElementById('view')
 const arrival = document.getElementById('arrival')
 arrival.querySelector('span').textContent =
   language === 'nb' ? 'Fyrer i peisen …' : 'Lighting the fireplace …'
-const audio = createAudio()
+const programme = programmeVideo()
+const audio = createAudio(programme)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) programme.pause()
+})
 const previous = bestFilm()
 let phase = 'loading',
   view,
@@ -25,6 +30,7 @@ let last = 0,
 const frame = () => film?.run ?? run
 
 function change(next) {
+  if (next !== 'run' && next !== 'replay') programme.pause()
   phase = next
   elapsed = 0
   last = performance.now()
@@ -109,8 +115,8 @@ const ui = createUI({
 audio.mute(ui.muted)
 audio.setMusic(ui.music)
 
-function render(dt) {
-  view.draw(frame(), time, phase, dt, insertAngle())
+function render(dt, rate = 1) {
+  view.draw(frame(), time, phase, dt, insertAngle(), rate)
   ui.update(frame(), phase)
   audio.update(frame(), phase, view.camera, dt)
 }
@@ -119,11 +125,13 @@ function loop(now) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
   last = now
   if (held || phase === 'paused' || document.hidden) return
+  let rate = 1
   if (phase === 'run' || film) {
     // Ease into the slow section without changing the physics clock.
     const edge = film?.at >= 0 ? Math.abs(film.run.tick - film.at) / HZ : 2
     const k = Math.max(0, Math.min(1, (edge - 0.45) / 0.45))
-    elapsed += dt * HZ * (insertAngle() ? 0.36 : 0.32 + 0.68 * k * k * (3 - 2 * k))
+    rate = insertAngle() ? 0.36 : 0.32 + 0.68 * k * k * (3 - 2 * k)
+    elapsed += dt * HZ * rate
     while (elapsed >= 1) {
       elapsed--
       if (film) {
@@ -143,7 +151,7 @@ function loop(now) {
     }
     time = frame().tick / HZ
   } else time += dt
-  render(dt)
+  render(dt, rate)
 }
 
 function debug() {
@@ -158,8 +166,9 @@ function debug() {
     impact: 20.3,
     feast: 25,
     cascade: 33.5,
-    tree: 43.4,
-    kitchen: 30,
+    tree: 34.9,
+    lounge: 25,
+    kitchen: 26,
     games: 32,
     finale: 46,
     result: 51,
@@ -179,12 +188,15 @@ function debug() {
         broken: r.events.length,
         secondary: r.secondary,
         platters: r.platters,
+        tvPlaying: !programme.paused,
+        tvTime: programme.currentTime,
         kicks: r.kicks,
       }
     },
     scenes: Object.keys(scenes),
     setPaused: (value) => {
       held = value
+      if (held) programme.pause()
     },
     setScene(name) {
       if (!Object.hasOwn(scenes, name)) throw new Error('Unknown scene')
@@ -192,7 +204,15 @@ function debug() {
       run = freshRun()
       tape = []
       const x =
-        name === 'side' ? -3 : name === 'kitchen' ? -4.7 : name === 'games' || name === 'tree' ? 4.92 : 0
+        name === 'side'
+          ? -3
+          : name === 'kitchen'
+            ? 7.5
+            : name === 'games' || name === 'lounge'
+              ? -5.7
+              : name === 'tree'
+                ? 5.5
+                : 0
       while (!run.done && run.s < scenes[name] && run.tick < 60 * HZ) {
         const dx = x - run.x - run.vx * 0.22
         const mask =
@@ -216,12 +236,13 @@ function absSteer(dx) {
 }
 async function boot() {
   try {
-    view = await makeView(canvas)
+    view = await makeView(canvas, programme)
     change('ready')
     render(0)
     debug()
     window.addEventListener('resize', () => render(0))
     window.addEventListener('pagehide', (e) => {
+      programme.pause()
       if (!e.persisted) audio.dispose()
     })
     arrival.remove()

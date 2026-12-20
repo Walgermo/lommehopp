@@ -129,6 +129,18 @@ function sounds(ctx, ski) {
   noise(0.045, 0.23, 0.12, 0.98, 0.036)
   splash(547, 0.49)
 
+  // Hard screen crack, brief electrical sputter, then the console drops.
+  start('television', 0.87)
+  layer(0, bank.glass, 0.62, 0.72)
+  tone(0.014, 928, 0.26, 0.042, -5)
+  for (const at of [0.03, 0.067, 0.087]) noise(at, 0.78, 0.017, 0.94)
+  layer(0.14, bank.wood, 0.79, 0.76)
+  for (const kind of ['pakke', 'gaver']) {
+    start(kind, 0.59)
+    layer(0, bank.thump, 0.64, kind === 'gaver' ? 0.78 : 1.2)
+    for (let i = 0; i < 19; i++) noise(0.014 * i, 0.57 - i * 0.024, 0.011, 0.78)
+  }
+
   start('ribbe', 0.86)
   layer(0, bank.thump, 0.69, 0.93)
   layer(0.08, bank.ceramic, 0.43, 0.71)
@@ -253,7 +265,7 @@ function spatial(ctx, bus) {
   return p
 }
 
-export function createAudio() {
+export function createAudio(programme) {
   const volume = unit((Number(storage.getItem('ride-volume') ?? 70) || 0) / 100)
   const level = (volume / 0.7) ** 2
   let muted = storage.getItem('sound') === 'off'
@@ -298,6 +310,19 @@ export function createAudio() {
     ski = createSkiMix(ctx, bus, comp)
     bank = sounds(ctx, ski)
     wind = ski.bed(ski.air, 0.74)
+    if (programme && ctx.createMediaElementSource) {
+      const tv = OBJECTS.find((o) => o.kind === 'television')
+      const speaker = spatial(ctx, bus)
+      place(speaker, tv.x, tv.y + 1.5, -tv.s, ctx.currentTime)
+      const gain = ctx.createGain()
+      gain.gain.value = 0.53
+      ctx
+        .createMediaElementSource(programme)
+        .connect(filter(ctx, 'lowpass', 4600, -1))
+        .connect(gain)
+        .connect(speaker)
+      programme.muted = false
+    }
     const fire = spatial(ctx, bus)
     place(fire, 0, 0.72, -49, ctx.currentTime)
     hearth = ctx.createGain()

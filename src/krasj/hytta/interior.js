@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { kitchenWall } from './kitchenwall.js'
 import { fireplace } from './fireplace.js'
 import { rng } from '../../alpine.js'
 
@@ -163,9 +164,10 @@ function joinery(scene, stock, random) {
 export async function interior({ scene, mobile, tier }) {
   const compact = mobile || tier === 0
   const random = rng(2907)
-  const [stock, installFireplace, kit] = await Promise.all([
+  const [stock, installFireplace, installKitchen, kit] = await Promise.all([
     materials(compact),
     fireplace(),
+    kitchenWall(),
     new GLTFLoader().loadAsync('/hytta/fittings.glb'),
   ])
   const fittings = Object.fromEntries(kit.scene.children.map((m) => [m.name, m.geometry]))
@@ -245,9 +247,9 @@ export async function interior({ scene, mobile, tier }) {
   }
   const weave = new T.PlaneGeometry(1, 1, 24, 32).rotateX(-pi / 2)
   runner(0, 29.875, 4.85, 20.65, 0x8d3431, 0x374a40)
-  runner(5.75, 26, 5.4, 7.7, 0xbfbcb3, 0x565d61)
-  runner(-5.75, 36.02, 5.65, 6.86, 0xb0a290, 0x586362)
-  runner(6, 35.6, 4.6, 6.9, 0x746966, 0xc1b49b)
+  runner(-5.93, 23.5, 4.63, 4.78, 0xbfbcb3, 0x565d61)
+  runner(-6.12, 29.48, 6.14, 5.62, 0xb0a290, 0x586362)
+  runner(5.54, 34.4, 4.62, 5.1, 0x8e3531, 0xc1b49b)
   runner(0, 43.76, 6.8, 6.72, 0xe0c8a8, 0x873c2f)
   function lamp(x) {
     part(iron, x, 3.46, 0.36, 0.2, 0.63, 0.12)
@@ -353,7 +355,7 @@ export async function interior({ scene, mobile, tier }) {
     if (side > 0) doorway(14.43, -1, true)
     hanging(side * (34 - trusses[2]), side > 0 ? 0x453735 : 0x3f5a59)
     for (const s of [23, 30 + 1 / 3, 37 + 2 / 3, 45])
-      windowBay(side * (34 - s), side < 0 ? s < 31 : s > 30 && s < 38)
+      windowBay(side * (34 - s), side > 0 ? s < 31 : s > 30 && s < 38)
     for (const s of [18.4, ...trusses, 49.6]) {
       const x = side * (34 - s)
       part(oak, x, 3.5, 0.138, 7, 0.46, 0.33, 'oak', undefined, pi / 2)
@@ -361,7 +363,7 @@ export async function interior({ scene, mobile, tier }) {
         part(band, x, y, 0.157, 0.48, 0.214, 0.354)
         for (const dx of [-0.16, 0.16]) part(brass, x + dx, y, 0.342, 0.044, 0.044, 0.032, plain, globe)
       }
-      if (trusses.includes(s)) lamp(x)
+      if (trusses.includes(s) && !(side > 0 && s === trusses[0])) lamp(x)
     }
   }
   wall(0, 0)
@@ -408,6 +410,7 @@ export async function interior({ scene, mobile, tier }) {
     lamp(side * 3.22)
   }
   installFireplace(scene, stock)
+  installKitchen(scene, stock)
   // Split antlers on a dark pine escutcheon above the mantel.
   const tine = new T.CylinderGeometry(0.018, 0.5, 1, 8)
   part(tar, 0, 4.54, 1.03, 1.03, 1.31, 0.24, plain, globe)

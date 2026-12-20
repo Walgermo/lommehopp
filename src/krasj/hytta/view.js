@@ -16,6 +16,7 @@ import { indirect } from './indirect.js'
 import { cabinLens } from './optics.js'
 import { lighting } from './lighting.js'
 import { exterior } from './exterior.js'
+import { television } from './television.js'
 import { interior } from './interior.js'
 import { props } from './props.js'
 import { particles } from './particles.js'
@@ -203,7 +204,7 @@ function replayCamera(camera, r, focus, portrait, end) {
   }
 }
 
-export async function makeView(canvas) {
+export async function makeView(canvas, programme) {
   const mobile = isCompactView({ coarse: matchMedia('(pointer:coarse)').matches, width: innerWidth })
   const tier = compactTierIndex({
     requested: new URLSearchParams(location.search).get('grafikk'),
@@ -225,6 +226,7 @@ export async function makeView(canvas) {
   dome.userData.skyDome.visible = true
 
   const ctx = {
+    programme,
     scene,
     camera,
     sky,
@@ -238,7 +240,16 @@ export async function makeView(canvas) {
   const animate = toy(ctx)
   const light = lighting(ctx)
   const [architecture, furniture, glass] = await Promise.all([interior(ctx), kit, windows(ctx)])
-  const updates = [light, exterior(ctx), architecture, glass, particles(ctx), furniture, casements(ctx)]
+  const updates = [
+    light,
+    exterior(ctx),
+    architecture,
+    glass,
+    television(ctx),
+    particles(ctx),
+    furniture,
+    casements(ctx),
+  ]
   indirect(ctx)
   // Convolve the actual cabin once, before the skier enters. Glossy metal
   // and lacquer now reflect the windows and lamps without per-frame probes.
@@ -258,7 +269,7 @@ export async function makeView(canvas) {
   pmrem.dispose()
   const lens = compactLens(renderer, tier, dome, cabinLens)
   let width, height
-  function draw(r, time, phase, dt, insert) {
+  function draw(r, time, phase, dt, insert, rate) {
     renderer.info.reset()
     if (width !== innerWidth || height !== innerHeight) {
       width = innerWidth
@@ -269,7 +280,7 @@ export async function makeView(canvas) {
     }
     const closeUp = follow(ctx, r, phase, focus, time, insert)
     const pivot = animate(r, time)
-    for (const update of updates) update(r, time, phase, dt)
+    for (const update of updates) update(r, time, phase, dt, rate)
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time
     lens.draw(camera, closeUp ? focus : pivot, 0.022, (frame) => {

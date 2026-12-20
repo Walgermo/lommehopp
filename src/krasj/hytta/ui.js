@@ -86,7 +86,7 @@ const menu = `
   </section>
   <section id="paused" class="panel">
     <h2>Pause</h2>
-    <p>${say('Velg kjøkkenet til venstre, ribba på langbordet eller spillene til høyre. Spark i lufta for å stupe, eller fra gulvet for å hoppe opp.', 'Aim left for the kitchen, straight for the Christmas roast or right for the games. Kick in the air to slam down or on the floor to leap up.')}</p>
+    <p>${say('Sikt mot TV-stua til venstre, ribba på langbordet eller kjøkkenet og juletreet til høyre. Spark i lufta for å stupe, eller fra gulvet for å hoppe opp.', 'Aim left for the TV lounge, straight for the roast or right for the kitchen and Christmas tree. Kick in the air to slam down or on the floor to leap up.')}</p>
     ${controls}
     <button id="resume" class="primary">${icon('play')}${say('Fortsett', 'Resume')}<kbd>Esc</kbd></button>
     <button id="restart">${icon('reset')}${say('Start på nytt', 'Restart')}<kbd>R</kbd></button>
@@ -141,6 +141,9 @@ const callouts = {
   julplate: say('Tallerkenknus!', 'Plate smash!'),
   jullys: say('Lysene slukket!', 'Candles out!'),
   saus: say('Saus overalt!', 'Gravy splash!'),
+  television: say('Sendeslutt!', 'Off the air!'),
+  gaver: say('Gavedryss!', 'Present shower!'),
+  pakke: say('God jul!', 'Merry Christmas!'),
   juletre: say('Trevelt!', 'Timber!'),
   cupstack: say('Kaffepause!', 'Coffee break!'),
 }
@@ -173,8 +176,8 @@ function hint(run) {
     )
   if (!run.kicks)
     return say(
-      'Prøv venstresiden og send tønna inn på kjøkkenet.',
-      'Go left and send the barrel flying into the kitchen.',
+      'Prøv høyresiden og send tønna inn på kjøkkenet.',
+      'Go right and send the barrel flying into the kitchen.',
     )
   if (!run.events.some((hit) => OBJECTS[hit.id].kind === 'bell'))
     return say(
@@ -182,8 +185,8 @@ function hint(run) {
       'Aim for the bell. Kick off the floor just before you reach it!',
     )
   return say(
-    'Sving mot høyre og treff instrumentene i én kjede.',
-    'Head right and hit the instruments in one combo.',
+    'Sving mot venstre og treff instrumentene i én kjede.',
+    'Head left and hit the instruments in one combo.',
   )
 }
 

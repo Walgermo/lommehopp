@@ -67,6 +67,22 @@ test('Hytta renders both entries, every room and the hearth without shader error
       assert.equal(await page.evaluate(() => window.__GAME__.state.tick), tick)
       await press('#resume')
       await page.waitForFunction((t) => window.__GAME__.state.tick > t, tick)
+      // Bring the left sofa into frame, then leave the set behind.
+      await page.evaluate(() => window.__GAME__.setScene('lounge'))
+      await page.waitForFunction(
+        () => {
+          const { tvPlaying, tvTime, s } = window.__GAME__.state
+          return tvPlaying && tvTime > 0 && s < 32
+        },
+        null,
+        { timeout: 5000 },
+      )
+      await press('#pause')
+      assert.equal(await page.evaluate(() => window.__GAME__.state.tvPlaying), false)
+      await press('#resume')
+      await page.waitForFunction(() => window.__GAME__.state.tvPlaying)
+      await page.evaluate(() => window.__GAME__.setScene('finale'))
+      assert.equal(await page.evaluate(() => window.__GAME__.state.tvPlaying), false)
       assert.deepEqual(errors, [])
     })
   }
