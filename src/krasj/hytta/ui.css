@@ -927,3 +927,8 @@ body:not([data-phase='ready']) :is(#benchmark, #stress, #renderSize) {
     margin: 0;
   }
 }
+
+/* Leave pause and replay controls available during the TV cutaway. */
+body[data-signoff] #combo {
+  visibility: hidden;
+}

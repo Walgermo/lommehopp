@@ -1,3 +1,4 @@
+import { TV as tv, RUG_START, STATIC_AT, OFF_AT } from './signoff.js'
 import * as T from 'three/webgpu'
 import { OBJECTS } from './layout.js'
 
@@ -118,8 +119,50 @@ function broadcast(video, map) {
   }
 }
 
+// One small phosphor buffer, allocated only when the set actually gets hit.
+// Scan-line noise rolls up the picture before the vertical deflection fails.
+function interference(map, reduced) {
+  const ctx = map.image.getContext('2d')
+  const { width, height } = map.image
+  const snow = ctx.createImageData(width, height)
+  const pixels = new Uint32Array(snow.data.buffer)
+  let last = -1
+  return (t) => {
+    const frame = Math.floor((t - STATIC_AT) * (reduced ? 6 : 30))
+    if (frame === last) return
+    last = frame
+    if (t < OFF_AT) {
+      let seed = frame + 1
+      for (let y = 0, i = 0; y < height; y++) {
+        const band = (y + frame * 17) % height < 24 ? 0.46 : 1
+        const gain = band * (y % 2 ? 0.8 : 1)
+        for (let x = 0; x < width; x++, i++) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+          const grey = Math.floor((seed >>> 24) * gain)
+          pixels[i] = 0xff000000 | (grey * 0x010101)
+        }
+      }
+      ctx.putImageData(snow, 0, 0)
+    } else {
+      const age = t - OFF_AT
+      ctx.fillStyle = '#030406'
+      ctx.fillRect(0, 0, width, height)
+      if (!reduced && age < 0.28) {
+        const w = 4 + (width - 4) * (1 - T.MathUtils.smoothstep(age, 0.08, 0.21))
+        const h = 3 + height * 0.12 * (1 - T.MathUtils.smoothstep(age, 0, 0.086))
+        ctx.save()
+        ctx.shadowBlur = 19
+        ctx.shadowColor = '#79cbff'
+        ctx.fillStyle = '#e1f6ff'
+        ctx.fillRect((width - w) / 2, (height - h) / 2, w, h)
+        ctx.restore()
+      }
+    }
+    map.needsUpdate = true
+  }
+}
+
 export function television({ scene, camera, programme, reduced, tier, mobile }) {
-  const tv = OBJECTS.find((o) => o.kind === 'television')
   const lamp = OBJECTS.find((o) => o.kind === 'floorlamp')
   const screen = new T.Mesh(new T.PlaneGeometry(2.682, 1.508), new T.MeshBasicMaterial({ map: titleCard() }))
   screen.name = 'Hytta · TV'
@@ -141,7 +184,24 @@ export function television({ scene, camera, programme, reduced, tier, mobile }) 
   const reading = new T.PointLight(0xffb869, 0, 5.6)
   reading.position.set(lamp.x, 1.57, -lamp.s)
   if (lighting) scene.add(glow, reading)
-  return (run, time, phase, dt, rate = 1) => {
+  let snow
+  function closeup(t) {
+    // Push along the screen normal and preserve the room around the cabinet.
+    const push = reduced ? 1 : T.MathUtils.smootherstep(t, 0, 0.52)
+    const halfHeight = Math.max(0.84, 1.38 / camera.aspect)
+    const distance = halfHeight * (2.45 - 0.54 * push)
+    camera.position.copy(screen.position).addScaledVector(face, distance)
+    camera.near = Math.min(distance * 0.72, 1.36)
+    camera.fov = 55
+    camera.lookAt(screen.position)
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+  }
+  function update(run, time, phase, dt, rate = 1, cut = -1) {
+    // A projectile can cross the glass on the last intact tick. Keep the
+    // picture clear during the insert only, without cutting through the floor.
+    screen.renderOrder = cut >= 0 ? 1000 : 0
+    screen.material.depthTest = cut < 0
     screen.visible = !run.broken[tv.id]
     frustum.setFromProjectionMatrix(
       clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
@@ -154,10 +214,16 @@ export function television({ scene, camera, programme, reduced, tier, mobile }) 
       screen.visible &&
       eye.subVectors(camera.position, screen.position).dot(face) > 0 &&
       frustum.intersectsObject(screen)
-    tune(watching, time, rate)
+    if (cut >= STATIC_AT) {
+      tune(false)
+      snow ??= interference(screen.material.map, reduced)
+      snow(cut)
+    } else if (cut >= 0) tune(watching, RUG_START + cut, 1)
+    else tune(watching, time, rate)
     const level = reduced ? 1 : 1 + 0.025 * Math.sin(time * 21) + 0.015 * Math.sin(time * 37)
     screen.material.color.setScalar(1.78 * level)
-    glow.intensity = screen.visible ? 2.8 * level : 0
+    glow.intensity = screen.visible && cut < OFF_AT ? 2.8 * level : 0
     reading.intensity = run.broken[lamp.id] ? 0 : 7.4
   }
+  return { update, closeup, screen: screen.position }
 }

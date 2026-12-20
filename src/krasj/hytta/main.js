@@ -1,3 +1,4 @@
+import { TV, STATIC_AT, RESUME_AT, signoffPhase } from './signoff.js'
 import { ERUPT, APEX } from './chimney.js'
 import { metal, mac, portable, profileUrl } from './profile.js'
 import { benchmarkTape, crashMeter, benchmarkKey, benchmarkBest, finishBenchmark } from './benchmark.js'
@@ -43,13 +44,20 @@ const cameraShot = () => film?.shot ?? shot
 
 const motion = motionFrames()
 let moving = false
+let cut = -1
+
+function setCut(value) {
+  cut = value
+  document.body.toggleAttribute('data-signoff', cut >= 0)
+}
 
 function advance(r, edit, mask, at) {
   step(r, mask)
   direct(edit, r, reduced, at)
 }
 
-function change(next) {
+function change(next, resume = false) {
+  if (next !== 'paused' && !resume && cut >= 0) setCut(-1)
   if (next !== 'run' && next !== 'replay') programme.pause()
   moving = false
   phase = next
@@ -57,7 +65,7 @@ function change(next) {
   last = performance.now()
   time = frame().tick / HZ
   ui.update(frame(), phase)
-  audio.update(frame(), phase, view.camera, 0, cameraShot().rate)
+  audio.update(frame(), phase, view.camera, 0, cameraShot().rate, cut)
 }
 function start() {
   if (!view || film) return
@@ -153,7 +161,7 @@ const ui = createUI({
     if (phase === 'run') change('paused')
   },
   resume: () => {
-    if (phase === 'paused') change('run')
+    if (phase === 'paused') change('run', true)
   },
   replay: (slow) => play(tape, slow),
   watchBest: previous ? () => play(previous, false) : null,
@@ -173,7 +181,9 @@ audio.setMusic(ui.music)
 function render(dt) {
   const edit = cameraShot()
   const rate = edit.rate
-  const image = moving ? motion.sample(frame(), elapsed * rate) : frame()
+  // Keep the last intact TV pose until the broadcast has gone dark.
+  const fraction = cut >= 0 ? 0 : elapsed * rate
+  const image = moving || cut >= 0 ? motion.sample(frame(), fraction) : frame()
   if (moving) motion.shot.age = (image.tick - motion.shot.cut) / HZ
   view.draw(
     image,
@@ -183,9 +193,10 @@ function render(dt) {
     moving ? motion.shot : edit,
     rate,
     !!bench,
+    cut,
   )
   ui.update(frame(), phase)
-  audio.update(frame(), phase, view.camera, dt, rate)
+  audio.update(frame(), phase, view.camera, dt, rate, cut)
 }
 function loop(now) {
   requestAnimationFrame(loop)
@@ -195,10 +206,20 @@ function loop(now) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
   last = now
   if (held || phase === 'paused' || document.hidden) return
+  if (cut >= 0) {
+    cut += dt
+    if (cut >= RESUME_AT) {
+      setCut(-1)
+      moving = false
+    }
+    render(dt)
+    return
+  }
   if (phase === 'run' || film) {
     elapsed += dt * HZ
     while (elapsed >= 1 / cameraShot().rate) {
       elapsed -= 1 / cameraShot().rate
+      const intact = !frame().broken[TV.id]
       motion.before(frame(), cameraShot())
       moving = true
       if (film) {
@@ -216,6 +237,13 @@ function loop(now) {
           record(run, tape)
           change('result')
         }
+      }
+      // Only a live crossing counts. Seeking a highlight and benchmarking
+      // must not insert a pause or alter the measured workload.
+      if (intact && frame().broken[TV.id] && moving && !bench) {
+        setCut(programme.error ? STATIC_AT : 0)
+        elapsed = 0
+        break
       }
     }
     time = frame().tick / HZ
@@ -274,11 +302,12 @@ function debug() {
         platters: r.platters,
         tvPlaying: !programme.paused,
         tvTime: programme.currentTime,
+        signoff: signoffPhase(cut),
         launched: r.jumpAt >= 0,
         angle: r.angle,
         speed: r.speed,
         shot: cameraShot().kind,
-        rate: cameraShot().rate,
+        rate: cut >= 0 ? 0 : cameraShot().rate,
       }
     },
     scenes: Object.keys(scenes),
