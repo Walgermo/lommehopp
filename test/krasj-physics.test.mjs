@@ -158,3 +158,25 @@ test('Timing a kick on the way to the first lodge charges its impact without sco
   assert.ok(pane?.charged)
   assert.ok(pane.points > OBJECTS[pane.id].points)
 })
+
+test('Each opening has a competitive route to the bell using only steering, tuck and kick', () => {
+  function race(first, second, third) {
+    let steer = 0
+    return run((r) => {
+      const aim = r.s < 98 ? first : r.s < 195 ? second : r.s < 284 ? third : 0
+      if (r.tick % 9 === 0) {
+        const error = aim - r.x - r.vx * 0.11
+        steer = Math.abs(error) < 0.65 ? 0 : error < 0 ? 4 : 8
+      }
+      return 1 | steer | (r.kick >= 1 && kickWindow(r) ? 16 : 0)
+    })
+  }
+  const lines = [race(-11, 0, -11), race(0, 11, 11), race(11, 0, 0)]
+  const best = Math.max(...lines.map((r) => r.score))
+  const straight = run(() => 1)
+  for (const r of lines) {
+    assert.ok(r.events.some((e) => OBJECTS[e.id].kind === 'bell'))
+    assert.ok(r.score > 2 * straight.score)
+    assert.ok(r.score > 0.85 * best, 'one opening is falling too far behind the other two')
+  }
+})
