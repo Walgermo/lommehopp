@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bindFall, fallPose } from '../fall.js'
 import { makeRig } from '../rig.js'
+import { sharedGeometry, distant } from '../gpu/rider-geometry.js'
 import { compression, skiLift } from '../ski-motion.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { jointNames } from './joints.js'
@@ -25,37 +26,6 @@ const pitch = new T.Euler()
 const pose = new T.Matrix4()
 const scale = 1.09
 const capacity = 12
-
-function sharedGeometry(geometry, index = geometry.index) {
-  const view = new T.BufferGeometry()
-  view.setIndex(index)
-  for (const [k, attr] of Object.entries(geometry.attributes)) view.setAttribute(k, attr)
-  return view
-}
-
-// Coalesce nearby vertices on distant figures, sharing the original GLB's
-// attributes. This only changes the index buffer and runs once at load.
-function distant(geometry) {
-  const { position } = geometry.attributes
-  const cells = new Map()
-  const indices = []
-  function representative(i) {
-    const x = Math.round(position.getX(i) * 31)
-    const y = Math.round(position.getY(i) * 31)
-    const z = Math.round(position.getZ(i) * 31)
-    const key = x + 256 * (y + z * 256)
-    if (!cells.has(key)) cells.set(key, i)
-    return cells.get(key)
-  }
-  const a = geometry.index.array
-  for (let i = 0; i < a.length; i += 3) {
-    const u = representative(a[i]),
-      v = representative(a[i + 1]),
-      w = representative(a[i + 2])
-    if (u !== v && v !== w && u !== w) indices.push(u, v, w)
-  }
-  return sharedGeometry(geometry, indices)
-}
 
 // The model and the fitted outfits survive course changes. Point every
 // material at the current world's snapshot, including crash and far batches.

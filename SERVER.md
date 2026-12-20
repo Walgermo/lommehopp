@@ -17,7 +17,7 @@ npm start
 
 ## Spillerprofiler
 
-Alle sologrener og topplister virker uten Supabase. Profilregistrering og Fjordrush krever Supabase Auth. Standardoppsettet bruker samme private lager som topplistene. `npm run dev` har flyktig lagring, mens `npm start` bruker SQLite. Gjesters utstyr forblir i nettleseren. De eksisterende topplistene og valideringen fungerer uavhengig av profilvalg.
+Alle sologrener og topplister virker uten Supabase. Profilregistrering og nettspill i Fjordrush og Krasj krever Supabase Auth. Standardoppsettet bruker samme private lager som topplistene. `npm run dev` har flyktig lagring, mens `npm start` bruker SQLite. Gjesters utstyr forblir i nettleseren. De eksisterende topplistene og valideringen fungerer uavhengig av profilvalg.
 
 Bruk et eget Supabase-prosjekt for spillet. Når spilleren bekrefter sletting med en ny kode, slettes både Auth-brukeren og spillerprofilen. Kjør `supabase link --project-ref <prosjekt>`, kontroller `supabase db push --dry-run` og kjør `supabase db push` i prosjektroten. Sett følgende variabler på spillserveren og start den på nytt.
 
@@ -38,7 +38,15 @@ Den opprinnelige spillerkoden består av 32 tilfeldige byte. Serveren avleder se
 
 Begge typer spillerkode er private. Innehaveren av koden kan laste eller endre profilen. Hold Authorization-headeren ute av logger. RLS og manglende klientprivilegier sperrer direktemodifikasjon. Bare spillets server kan oppdatere rekorder etter verifisert omspilling. Skytabellen har én rad per registrert spiller med navn, utstyrsvalg, personlige rekorder og dagsmål, begrenset til 8 KiB JSON. Bilder, modeller, lyd og repriser lagres ikke i Supabase. Fjordrush kan bruke Realtime til midlertidig overføring av løpstilstand mellom servere.
 
-Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig profiltjeneste fungerer solospill og topplister videre. Nye spillere kommer ikke inn i Fjordrush. Endringer i utstyr forsøkes synkronisert ved ny tilkobling. Resultater som ikke nådde profilen kan fremdeles stå på topplisten.
+Følg med på lagringsplass og utgående trafikk i Supabase. Ved utilgjengelig profiltjeneste fungerer solospill og topplister videre. Nye spillere kommer ikke inn i nettspill. Endringer i utstyr forsøkes synkronisert ved ny tilkobling. Resultater som ikke nådde profilen kan fremdeles stå på topplisten.
+
+## Krasj med 2–4 spillere
+
+Krasj bruker samme romserver, profilbekreftelse og driftsinnstillinger som Fjordrush. Uten romserver er solospillet tilgjengelig som før. Oppdater en eventuell separat romserver før du publiserer nettklienten. En eldre server kjenner ikke meldingen `join-krasj`.
+
+Åpne og private rom er adskilt fra Fjordrush. Hver deltaker har en egen simulering av bygda. Serveren tar imot styring, kjører fysikken i 120 Hz og sender stillingen 15 ganger i sekundet. Klienten viser egen kjøring med en gang og korrigerer etter serverens bekreftede inndata. Serveren har en buffer på 24 fysikksteg. Ved korte avbrudd beholder spilleren plassen i 15 sekunder. Bare spilleren selv mottar egne inndata for å gjenskape reprisen. Runder i rom gir ingen innsending til solotopplisten.
+
+Etter `npm run build` tester `node tools/check-krasj-room.mjs` fire nettlesere mot en lokal server med testprofiler. Bruk `PLAYERS=2 QUICK_PLAY=1 node tools/check-krasj-room.mjs` for å teste automatisk matching. Begge testene krever Chrome og bruker en midlertidig database i minnet.
 
 ## Fjordrush
 
@@ -56,7 +64,7 @@ Ved innmelding sender rommet en tilfeldig utfordring. Spilleren bruker sin vanli
 
 ### Fjordrush på Vercel
 
-Sett `RUSH_BETA=1` kun i produksjon og bygg på nytt for å åpne Fjordrush på lommehopp.com. Klienten og funksjonen bruker `/api/rush`. Ved egen installasjon må du tilpasse tillatte adresser i `api/rush.mjs`. Fjern variabelen og bygg på nytt for å stenge nettspill.
+Sett `RUSH_BETA=1` kun i produksjon og bygg på nytt for å åpne Fjordrush og flerspiller i Krasj på lommehopp.com. Klienten og funksjonen bruker `/api/rush`. Ved egen installasjon må du tilpasse tillatte adresser i `api/rush.mjs`. Fjern variabelen og bygg på nytt for å stenge nettspill.
 
 Bruk en tilgangsbeskyttet Preview med Fluid Compute. Sett `RUSH_PREVIEW=1` både ved bygg og kjøring for å teste spillklienten mot `/api/rush`. Bruk eget testlager for profiler og sett `RUSH_PUBLIC_KEY` til testmiljøets offentlige PEM-nøkkel kodet som base64 hvis nøkkeladressen krever tilgang. Bruk aldri produksjonshemmeligheter i forhåndsvisninger. Vercels unike utrullingsadresse er tillatt som opphav. Ved test med ekstern klient må du angi dens eksakte opphav i `RUSH_ORIGINS`.
 

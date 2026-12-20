@@ -48,7 +48,7 @@ async function fixture(t) {
     await once(host.server, 'listening')
     return 'ws://127.0.0.1:' + host.server.address().port + '/ws/rush'
   }))
-  async function join(worker, name, room = 'public', token) {
+  async function join(worker, name, room = 'public', token, mode = 'rush') {
     const peer = new WebSocket(servers[worker], { origin })
     await once(peer, 'open')
     const packets = on(peer, 'message', { signal: AbortSignal.timeout(35000), close: ['close'] })
@@ -61,7 +61,8 @@ async function fixture(t) {
       }
     }
     const send = data => peer.send(JSON.stringify(data))
-    send(name ? { type: 'join', room, token, resume: !!token } : { type: 'stats' })
+    const join = mode === 'krasj' ? { type: 'join-krasj', mode } : { type: 'join' }
+    send(name ? { ...join, room, token, resume: !!token } : { type: 'stats' })
     let reply = await next()
     if (reply.type === 'profile') {
       send({ type: 'profile', ticket: name === 'invalid' ? 'bad' : await issuer.issue({ id: name, name }, reply.challenge) })
@@ -146,4 +147,35 @@ test('A signed seat can survive the full hosted socket lifetime but cannot wake 
   assert.ok(router.valid('ABC123', token))
   time += 6000
   assert.ok(!router.valid('ABC123', token))
+})
+
+test('Krasj invites and reconnects cross workers while Fjordrush stays separate', { timeout: 25000 }, async t => {
+  const { join } = await fixture(t)
+  const party = (worker, name, room, token) => join(worker, name, room, token, 'krasj')
+  // Establish ownership on the other worker before the Krasj host joins.
+  const race = await join(0, 'Alva', 'new')
+  const host = await party(1, 'Inga', 'new')
+  assert.equal(host.type, 'welcome')
+  assert.equal(host.mode, 'krasj')
+  assert.notEqual(host.room, race.room)
+  assert.notEqual((await join(1, 'Pia', host.room)).type, 'welcome')
+  assert.notEqual((await party(1, 'Pia', race.room)).type, 'welcome')
+  const friend = await party(0, 'Eirik', host.room)
+  assert.equal(friend.room, host.room)
+  const lobby = await host.next(m => m.phase === 'lobby' && m.players.length === 2)
+  assert.equal(lobby.hostId, host.id)
+  host.send({ type: 'start' })
+  const [first, second] = await Promise.all([host, friend].map(p => p.next(m => m.phase === 'race')))
+  assert.equal(first.round, second.round)
+  assert.deepEqual(first.riders.map(r => r.id), second.riders.map(r => r.id))
+  assert.ok(!JSON.stringify(first).includes(friend.token))
+  friend.peer.close()
+  await host.next(m => m.phase === 'race' && m.players.some(p => !p.connected))
+  const resumed = await party(1, 'Eirik', host.room, friend.token)
+  assert.equal(resumed.id, friend.id)
+  assert.notEqual(resumed.token, friend.token)
+  const snap = await resumed.next(m => m.phase === 'race' && m.tick > 0)
+  assert.equal(snap.round, first.round)
+  assert.ok(snap.players.every(p => p.connected))
+  assert.equal((await race.next(m => m.type === 'state')).players.length, 1)
 })

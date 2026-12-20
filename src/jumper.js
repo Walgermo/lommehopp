@@ -48,6 +48,12 @@ const [{ scene: accessory }, ...models] = await Promise.all([
 ])
 const templates = models.map(({ scene }) => scene.clone())
 
+// Remote racers need one fixed silhouette without cloning the full wardrobe.
+// The clone still shares geometry and materials, which remain read-only.
+export function classicMould() {
+  return models[types.indexOf('classic')].scene.clone()
+}
+
 export function workshopModels() {
   return [0, 3, 2, 1].map((i) => {
     const model = models[i].scene.clone()

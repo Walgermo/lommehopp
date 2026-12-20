@@ -86,6 +86,10 @@ Brake on the frozen creek under the timber bridge or launch into Kafé Sol. Cut 
 
 Keep hitting objects before the chain expires. To unlock 4×, earn two bonuses in the same chain. Try hitting the café window in midair and crossing to the sawmill. Use **H** for highlights, **F** to replay the whole run and **R** to try a different line. The server replays your inputs to verify your score. Earlier records live in the archive and old replay links still open the original course.
 
+**Play with 2–4 people.** In [Krasj](https://lommehopp.com/krasj.html), choose **Multiplayer** to find opponents or create a private room. Share the link or six-character code. Each player needs a profile with a verified email. The host starts the round when everyone is ready.
+
+Everyone gets the same village and a fresh set of targets. Translucent rivals show other players’ lines without blocking yours. The highest score wins and ties share the win. Watch your highlights or full replay, then ready up for another round. Room results stay separate from the solo leaderboard.
+
 **Your first challenge** · [Can you beat 6.343 seconds without steering?](https://lommehopp.com/duell/6343) That's the time from a dead-centre drop in Granskaret. Move the start a few centimetres and let gravity do the rest.
 
 <details>
@@ -157,7 +161,7 @@ Choose **Builder** to enter **Skistua** (the Ski Lodge) before a run. Drag to ro
 
 Choose **Sign in** on the mode picker, in the game menu or in Fjordrush. Enter the one-time code sent to your registered email, use your private player code or choose **Create profile**. Older profiles can still sign in with a player code and link an email. Keep your player code secret. New verified bests and the wardrobe sync across devices. The first result, three disciplines and three daily goals each unlock a cosmetic color.
 
-Self-hosters can use SQLite for guest play. [Configure Supabase Auth and email delivery](SERVER.md#spillerprofiler) for registration and Fjordrush. No shared cloud credentials are bundled with the game.
+Self-hosters can use SQLite for guest play. [Configure Supabase Auth and email delivery](SERVER.md#spillerprofiler) for registration and online multiplayer. No shared cloud credentials are bundled with the game.
 
 ## Behind the snow
 

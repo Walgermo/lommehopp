@@ -36,15 +36,22 @@ const lane = n => Number.isFinite(n) && Math.abs(n) <= 1
 
 // Keep the relay protocol small. A client never supplies positions, elapsed
 // time, scores, identity or a skier model. Only signed proof carries identity.
-function command(msg) {
+function command(msg, mode) {
   const { type } = msg
   switch (type) {
     case 'input': {
+      if (mode === 'krasj') {
+        const { round, tick, mask } = msg
+        if (Number.isSafeInteger(round) && round > 0 && Number.isSafeInteger(tick) && tick >= 0 &&
+            Number.isInteger(mask) && mask >= 0 && mask <= 31) return { type, round, tick, mask }
+        break
+      }
       const { steer, tilt, jump } = msg
       if (axis(steer) && axis(tilt) && typeof jump === 'boolean') return { type, steer, tilt, jump }
       break
     }
     case 'ready':
+      if (mode === 'krasj' && typeof msg.ready === 'boolean') return { type, ready: msg.ready }
       if (typeof msg.ready === 'boolean' && (msg.start === undefined || lane(msg.start)))
         return { type, ready: msg.ready, start: msg.start }
       break
@@ -52,10 +59,10 @@ function command(msg) {
     case 'leave':
       return { type }
     case 'vote':
-      if (Number.isSafeInteger(msg.seed)) return { type, seed: msg.seed }
+      if (mode !== 'krasj' && Number.isSafeInteger(msg.seed)) return { type, seed: msg.seed }
       break
     case 'rematch':
-      if (Number.isSafeInteger(msg.round) && typeof msg.accept === 'boolean')
+      if (mode !== 'krasj' && Number.isSafeInteger(msg.round) && typeof msg.accept === 'boolean')
         return { type, round: msg.round, accept: msg.accept }
   }
 }
@@ -102,7 +109,7 @@ export function rushGuard(now, vercel = process.env.VERCEL === '1' &&
       Object.defineProperty(peer, prop, { get: () => socket[prop] })
     for (const method of ['pause', 'resume', 'close', 'terminate', 'send'])
       peer[method] = socket[method].bind(socket)
-    let first = true, proof = false
+    let first = true, proof = false, mode
     const budget = bucket(60, 15)
     const timeout = setTimeout(() => socket.terminate(), 5000).unref()
     socket.once('close', () => {
@@ -120,7 +127,12 @@ export function rushGuard(now, vercel = process.env.VERCEL === '1' &&
       if (first) {
         first = false
         clearTimeout(timeout)
-        const { type, room, resume, token, color, start } = msg
+        // A distinct opcode prevents older room servers from treating a
+        // Krasj join as a request to enter a Fjordrush lobby.
+        const { room, resume, token, color, start } = msg
+        if (msg.type === 'join-krasj') mode = 'krasj'
+        const type = mode ? 'join' : msg.type
+        if (msg.mode !== undefined && msg.mode !== (mode ?? 'rush')) return socket.close(1008)
         if (type === 'stats' && entry.stats(time) && stats(time))
           return peer.emit('message', '{"type":"stats"}', false)
         if (type !== 'join' || typeof room !== 'string' ||
@@ -129,11 +141,11 @@ export function rushGuard(now, vercel = process.env.VERCEL === '1' &&
         if (resume) {
           if (resume !== true || typeof token !== 'string' || room === 'new' || room === 'public')
             return socket.close(1008)
-          return peer.emit('message', JSON.stringify({ type, room, resume, token }), false)
+          return peer.emit('message', JSON.stringify({ type, mode, room, resume, token }), false)
         }
         if (!entry.join(time) || !joins(time)) return socket.close(1008)
         proof = true
-        return peer.emit('message', JSON.stringify({ type, room,
+        return peer.emit('message', JSON.stringify({ type, mode, room,
           color: typeof color === 'string' && /^#[a-f\d]{6}$/i.test(color) ? color : undefined,
           start: lane(start) ? start : 0,
         }), false)
@@ -142,7 +154,7 @@ export function rushGuard(now, vercel = process.env.VERCEL === '1' &&
         proof = false
         return peer.emit('message', JSON.stringify({ type: 'profile', ticket: msg.ticket }), false)
       }
-      const packet = command(msg)
+      const packet = command(msg, mode)
       if (!packet) return socket.close(1008)
       peer.emit('message', JSON.stringify(packet), false)
     })

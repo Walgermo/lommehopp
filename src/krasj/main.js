@@ -8,6 +8,7 @@ import { freshRun, advance, replay, encodeRun, decodeRun, watchRun } from './run
 import { createHud } from './hud.js'
 import { bindBoard } from './board.js'
 import { createAudio } from './audio.js'
+import { bindMultiplayer } from './multiplayer.js'
 
 const $ = (id) => document.getElementById(id)
 const hud = createHud()
@@ -30,7 +31,9 @@ let run = freshRun(),
   view,
   ticket,
   inputs = [],
-  film
+  film,
+  party,
+  rivals
 let hold = false,
   starting = false,
   last = 0,
@@ -59,11 +62,19 @@ function control(owner, value) {
   for (const bit of held.values()) mask |= bit
   hud.held(mask)
 }
-function change(next) {
-  phase = next
+function readAction() {
+  const action = edge ? mask | 16 : mask
+  edge = false
+  return action
+}
+function release() {
   held.clear()
   control()
   edge = false
+}
+function change(next) {
+  phase = next
+  release()
   elapsed = 0
   hud.update(frame(), phase, muted, music)
   audio.update(frame(), phase)
@@ -79,21 +90,23 @@ function sound() {
 }
 function render() {
   hud.update(frame(), phase, muted, music)
-  view.draw(frame(), film?.shot.time ?? time, phase, film?.shot, photo())
+  view.draw(frame(), film?.shot.time ?? time, phase, film?.shot, photo(), rivals)
 }
 async function start() {
-  if (starting || !view || film || phase === 'run') return
+  if (party?.active || starting || !view || film || phase === 'run') return
   audio.unlock()
   starting = true
   const button = $(phase === 'result' ? 'again' : phase === 'paused' ? 'restart' : 'drop')
+  if (party) $('multiplayer').disabled = true
   button.disabled = true
   let entry
   try {
     entry = await board.start()
   } finally {
+    if (party) $('multiplayer').disabled = false
     button.disabled = starting = false
   }
-  if (!entry || document.hidden || document.querySelector('dialog[open]')) return
+  if (party?.active || !entry || document.hidden || document.querySelector('dialog[open]')) return
   ticket = entry
   inputs = []
   run = freshRun()
@@ -103,6 +116,7 @@ async function start() {
 }
 function pause() {
   if (phase !== 'run') return
+  if (party?.active) return release()
   change('paused')
   $('resume').focus({ preventScroll: true })
 }
@@ -155,6 +169,7 @@ function exitReplay() {
     history.replaceState(null, '', location.pathname + location.search)
   }
   change(shared ? 'ready' : 'result')
+  if (party?.active) party.exitReplay()
   render()
 }
 function pauseFilm() {
@@ -241,10 +256,17 @@ window.addEventListener('keydown', (e) => {
   if (phase === 'paused' && code === 'KeyF') $('photoMode').click()
   if (code === 'KeyB') $('music').click()
   if (code === 'Escape') {
-    if (film) exitReplay()
-    else if (phase === 'run') pause()
+    if (film) {
+      e.preventDefault()
+      exitReplay()
+    } else if (party?.active) {
+      e.preventDefault()
+      release()
+      party.requestLeave()
+    } else if (phase === 'run') pause()
     else if (phase === 'paused') resume()
   }
+  if (party?.active && !film) return
   if (code === 'Space' && !e.target.closest('button,a')) {
     e.preventDefault()
     if (film) pauseFilm()
@@ -289,11 +311,17 @@ function loop(now) {
   if (film) {
     if (film.at + dt * film.speed >= film.duration) return exitReplay()
     seek(film.at + dt * film.speed)
+  } else if (phase === 'run' && party?.active) {
+    const frame = party.step(now, readAction)
+    if (!frame) return
+    run = frame.run
+    inputs = frame.inputs
+    rivals = frame.rivals
+    time = run.tick / HZ
   } else if (phase === 'run') {
     elapsed += dt * HZ
     while (elapsed >= 1 && !run.done) {
-      const action = edge ? mask | 16 : mask
-      edge = false
+      const action = readAction()
       if ((inputs.at(-1)?.[1] ?? 0) !== action) inputs.push([run.tick, action])
       advance(run, action)
       elapsed--
@@ -344,6 +372,7 @@ function debug() {
     state: () => ({
       ...snapshotRun(frame()),
       playMode: phase,
+      multiplayer: party?.info,
       courseVersion: frame().legacy ? 1 : 2,
       route: frame().route?.slice(),
       hits: frame().hits,
@@ -354,7 +383,7 @@ function debug() {
     }),
     scenes: run.legacy ? [] : Object.keys(scenes),
     setScene(name) {
-      if (run.legacy || !Object.hasOwn(scenes, name)) throw Error(name)
+      if (party?.active || run.legacy || !Object.hasOwn(scenes, name)) throw Error(name)
       film = ticket = null
       inputs = []
       run = freshRun()
@@ -386,6 +415,17 @@ function debug() {
     renderer: () => view.renderer,
   })
 }
+// Multiplayer never receives a solo ticket. Its input history comes from
+// the room and is replayed using the very same film/highlight controls.
+function presentMatch(next, match) {
+  ticket = film = null
+  run = match?.run ?? freshRun()
+  inputs = match?.inputs ?? []
+  rivals = next === 'run' ? [] : null
+  time = run.tick / HZ
+  change(next)
+  render()
+}
 async function load() {
   sound()
   try {
@@ -399,6 +439,16 @@ async function load() {
     } else {
       change('ready')
       render()
+    }
+    if (__RUSH_ENABLED__ && !shared?.legacy) {
+      party = bindMultiplayer({
+        joinProfile: board.joinProfile,
+        unlock: () => audio.unlock(),
+        reset: () => presentMatch('ready'),
+        begin: (match) => presentMatch('run', match),
+        finish: (match) => presentMatch('result', match),
+        play,
+      }, !shared)
     }
     debug()
     window.addEventListener('resize', render)

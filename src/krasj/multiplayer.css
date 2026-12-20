@@ -1,0 +1,240 @@
+#multiplayer {
+  width: 100%;
+  margin-top: 10px;
+  border: 1px solid #b1d8f683;
+  background: #0e2d50ed;
+  font: var(--sport);
+  font-size: 23px;
+  text-transform: uppercase;
+}
+#multiplayer span {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font: 700 15px/1 Barlow, sans-serif;
+  color: var(--ink);
+  background: var(--gold);
+}
+#intro:has(#multiplayer:not([hidden])) .identity { margin-top: 4px; }
+@media (max-height: 680px) and (min-width: 851px) {
+  #intro:has(#multiplayer:not([hidden])) #headline { font-size: min(10vw,16dvh); }
+  #intro:has(#multiplayer:not([hidden])) p { margin-bottom: 10px; }
+}
+@media (max-height: 460px) {
+  #intro:has(#multiplayer:not([hidden])) {
+    display: grid;
+    grid-template-columns: 1.12fr 1fr;
+    column-gap: 8px;
+    width: min(452px, calc(100vw - var(--left) - var(--right)));
+  }
+  #intro:has(#multiplayer:not([hidden])) > :not(button) { grid-column: 1 / -1; justify-self: start; }
+  #intro:has(#multiplayer:not([hidden])) #drop, #multiplayer {
+    margin: 0;
+    padding-inline: 5px;
+    min-height: 44px;
+    font-size: 20px;
+    gap: 6px;
+  }
+  #intro:has(#multiplayer:not([hidden])) #drop svg, #multiplayer svg { display: none; }
+  #intro:has(#multiplayer:not([hidden])) .identity { margin-top: 7px; }
+}
+
+body[data-multiplayer] :is(#intro,#brand,#help,#leaders,#pause,#results,#shade) { display: none !important; }
+#party {
+  color: var(--ink);
+  background: linear-gradient(145deg,#fff,#e4effb);
+  border: 1px solid white;
+  border-radius: 22px;
+  box-shadow: 0 17px 54px #081e3b54;
+  margin: auto;
+  width: min(456px,calc(100vw - var(--left) - var(--right)));
+  max-height: calc(100dvh - var(--top) - var(--bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  text-align: center;
+  padding: clamp(16px, 3.6dvh, 26px) clamp(15px, 5vw, 26px) 10px;
+}
+#party::backdrop { background: #061b36ab; }
+.partyLabel {
+  color: #42617e;
+  font: 700 16px/1 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 6px;
+}
+#partyTitle { font-size: clamp(32px,8vw,44px); overflow-wrap: anywhere; outline: none; }
+#party p { margin: 10px 0 16px; text-wrap: balance; }
+#party :is(button,input) { width: 100%; }
+#party button:not(.primary) { background: #d4e4f5; color: var(--ink); }
+#party button:disabled { cursor: default; background: #adc0d2; color: #233f5e; box-shadow: none; }
+#party #partyLeave { background: transparent; color: #34516f; box-shadow: none; margin-top: 4px; }
+#party #partyCreate { margin-top: 10px; }
+#partyForm {
+  border-top: 1px solid #c5d8eb;
+  padding-top: 14px;
+  margin: 18px 0;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 9px;
+}
+#partyForm label { grid-column: 1 / -1; font-size: 15px; }
+#party input {
+  min-width: 0;
+  min-height: 46px;
+  font: 700 16px/1.1 Barlow,sans-serif;
+  color: var(--ink);
+  border: 1px solid #91b0d0;
+  padding: 6px 10px;
+  border-radius: 11px;
+}
+#party #partyCode { text-align: center; font-size: 20px; letter-spacing: 2px; text-transform: uppercase; }
+#party #partyCode::placeholder { font-size: 16px; text-transform: none; letter-spacing: 0; color: #4a6480; }
+#party #partyJoin { background: var(--ink); color: white; }
+#party #partyIdentity, #party #partyStatus { color: #304f6d; font-size: 15px; margin: 12px 0; overflow-wrap: anywhere; }
+#party #partyIdentity { margin-bottom: 0; }
+#partyStatus:empty { display: none; }
+
+#partyInvite {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ink);
+  text-align: left;
+  color: white;
+}
+#partyInvite small { display: block; color: #d9ecff; font-size: 14px; }
+#partyRoomCode { font: var(--sport); font-size: 31px; letter-spacing: 2px; color: var(--gold); user-select: text; }
+#party #partyCopy {
+  width: auto;
+  font-size: 15px;
+  padding: 6px 11px;
+  gap: 6px;
+  background: #2c5278;
+  color: white;
+}
+#partyLink { margin-top: 8px; }
+#partyRoster, #partyLive {
+  list-style: none;
+  margin: 13px 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+:is(#partyRoster,#partyLive) li { display: grid; align-items: center; grid-template-columns: auto 1fr auto; gap: 9px; }
+:is(#partyRoster,#partyLive) b {
+  border-radius: 6px;
+  text-align: center;
+  font: var(--sport);
+  font-size: 20px;
+  color: white;
+  background: linear-gradient(#05183110,#05183150),var(--jersey);
+  text-shadow: 0 1px 3px #021730;
+  width: 30px;
+  padding: 4px;
+}
+:is(#partyRoster,#partyLive) span { min-width: 0; }
+:is(#partyRoster,#partyLive) strong { display: block; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+:is(#partyRoster,#partyLive) em { font-style: normal; font-weight: 700; white-space: nowrap; }
+#partyRoster li { border-radius: 11px; padding: 7px 10px; line-height: 1.15; }
+#partyRoster small { font-size: 13px; opacity: .86; }
+#partyRoster i, #partyRoster small:empty, #partyLive small { display: none; }
+#partyRoster .partySelf { background: var(--ink); color: white; }
+#partyRoster .partySelf em { color: var(--gold); }
+#partyLive {
+  position: fixed;
+  top: calc(var(--top) + 54px);
+  right: var(--right);
+  width: min(190px,25vw);
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 12px;
+  font-size: 15px;
+  background: var(--glass);
+  pointer-events: none;
+}
+#partyLive li { position: relative; padding-block: 5px; gap: 6px; }
+#partyLive li.partySelf { color: var(--gold); }
+#partyLive li.partyOffline { opacity: .65; }
+#partyLive b { font-size: 15px; width: 20px; padding: 2px; border-radius: 4px; }
+#partyLive i {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  transform-origin: left;
+  background: var(--jersey);
+}
+#partyCount {
+  position: fixed;
+  top: 36%;
+  left: 50%;
+  transform: translate(-50%,-50%);
+  font: var(--sport);
+  font-size: clamp(80px,18dvh,150px);
+  color: var(--gold);
+  paint-order: stroke fill;
+  -webkit-text-stroke: .075em var(--ink);
+  text-shadow: 0 .08em 0 var(--ink);
+  pointer-events: none;
+}
+@media (max-width: 850px), (max-height: 530px) {
+  #partyLive { width: 138px; padding: 3px 6px; font-size: 13px; }
+  #partyLive li { gap: 4px; padding-block: 3px; }
+  #partyLive b { font-size: 13px; width: 17px; }
+}
+@media (max-width: 559px) {
+  #partyLive { top: calc(var(--top) + 116px); width: min(132px,38vw); }
+  body[data-multiplayer][data-phase=run] #reward { max-width: 49vw; font-size: clamp(16px,4.6vw,23px); }
+}
+@media (max-width: 380px) {
+  #partyCopy svg { display: none; }
+  #party #partyCopy { padding-inline: 8px; }
+  #partyRoomCode { font-size: 25px; }
+  #partyRoster li { padding-inline: 6px; gap: 6px; }
+}
+#partyWaiting {
+  position: fixed;
+  bottom: calc(var(--bottom) + 86px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 13px;
+  font-size: 15px;
+  border-radius: 10px;
+  white-space: nowrap;
+  background: var(--glass);
+  pointer-events: none;
+}
+@media (max-height: 500px) and (min-width: 540px) {
+  #party { width: min(650px, calc(100vw - var(--left) - var(--right))); padding: 12px 15px 5px; }
+  #partyTitle { font-size: 29px; margin-bottom: 7px; }
+  .partyLabel { font-size: 14px; margin-bottom: 2px; }
+  #partyMenu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+  #partyMenu p { grid-column: 1 / -1; margin: 0; font-size: 15px; }
+  #partyQuick, #party #partyCreate { margin: 0; min-height: 44px; font-size: 17px; }
+  #partyForm { grid-row: 2 / 4; grid-column: 2; border: none; margin: 0; padding: 0; align-content: center; }
+  #party #partyIdentity { margin: 2px 0 0; font-size: 14px; }
+  #party[open]:has(#partyRoom:not([hidden])) {
+    display: grid;
+    column-gap: 12px;
+    grid-template-columns: 1fr 1fr;
+    align-content: start;
+    grid-auto-rows: max-content;
+  }
+  #partyRoom { grid-column: 1; grid-row: 1 / 10; }
+  #party[open]:has(#partyRoom:not([hidden])) > :not(#partyRoom) { grid-column: 2; }
+  #partyRoster { margin: 5px 0; }
+  #partyRoster li { padding: 5px; font-size: 15px; gap: 6px; }
+  #partyInvite { padding: 5px 10px; }
+  #partyRoomCode { font-size: 23px; }
+  #partyCopy svg, #partyFilms svg { display: none; }
+  #party #partyStatus { margin: 4px 0; font-size: 14px; }
+  #partyStart, #partyReady { min-height: 44px; font-size: 20px; }
+}

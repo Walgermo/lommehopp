@@ -37,6 +37,9 @@
       <symbol id="left" viewBox="0 0 24 24">
         <path d="M20 12H4m7-7-7 7 7 7" />
       </symbol>
+      <symbol id="playersIcon" viewBox="0 0 24 24">
+        <circle cx="9" cy="7" r="3.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2zM16 4a3.5 3.5 0 0 1 0 7m2 2a5 5 0 0 1 4 5v2h-2"/>
+      </symbol>
       <symbol id="cameraIcon" viewBox="0 0 24 24">
         <path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/>
       </symbol>
@@ -53,6 +56,7 @@
         <button id="pause" aria-label="Pause" title="Pause" aria-keyshortcuts="Escape">
           <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg>
         </button>
+        <button id="partyExit" hidden aria-label="Forlat rommet" title="Forlat rommet" aria-haspopup="dialog"><svg><use href="#exit"/></svg></button>
         <button id="exitReplay" aria-label="Avslutt reprise" title="Avslutt reprise" aria-keyshortcuts="Escape">
           <svg><use href="#exit"/></svg>
         </button>
@@ -76,6 +80,9 @@
         <span><kbd>Space</kbd> <b>Hopp eller spark</b></span>
       </div>
       <button id="drop" class="primary" aria-keyshortcuts="Space"><svg><use href="#go"/></svg><span>Slipp hopperen</span><kbd>Space</kbd></button>
+      <button id="multiplayer" hidden aria-haspopup="dialog" aria-controls="party">
+        <svg aria-hidden="true"><use href="#playersIcon"/></svg>Flerspiller<span>2–4</span>
+      </button>
       <div class="identity"><button id="name" hidden></button><span id="best"></span></div>
     </main>
     <section id="hud" aria-label="Poeng">
@@ -99,6 +106,43 @@
         <button data-bit="16"><svg><use href="#bolt"/></svg><span></span><i></i></button>
       </div>
     </section>
+    <ol id="partyLive" hidden aria-label="Stillingen akkurat nå"></ol>
+    <div id="partyWaiting" hidden role="status">Venter på resten …</div>
+    <div id="partyCount" hidden role="status" aria-label="Start om"></div>
+    <dialog id="party" aria-labelledby="partyTitle">
+      <div class="partyLabel"><svg aria-hidden="true"><use href="#playersIcon"/></svg><span id="partyLabel"></span></div>
+      <h2 id="partyTitle" tabindex="-1" autofocus></h2>
+      <div id="partyMenu" hidden>
+        <p>Kjør samtidig i hver deres fjellbygd. Den som knuser for flest poeng, vinner!</p>
+        <button id="partyQuick" class="primary"><svg aria-hidden="true"><use href="#go"/></svg>Finn motspillere</button>
+        <button id="partyCreate">Lag privat rom</button>
+        <form id="partyForm">
+          <label for="partyCode">Har du en romkode?</label>
+          <input id="partyCode" required pattern="[a-zA-Z0-9]{6}" maxlength="6" placeholder="Romkode"
+            autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button id="partyJoin">Bli med</button>
+        </form>
+        <p id="partyIdentity"></p>
+      </div>
+      <div id="partyRoom" hidden>
+        <div id="partyInvite">
+          <div><small>Romkode</small><strong id="partyRoomCode"></strong></div>
+          <button id="partyCopy"><svg aria-hidden="true"><use href="#shareIcon"/></svg><span>Kopier lenke</span></button>
+        </div>
+        <input id="partyLink" readonly hidden aria-label="Romlenke">
+        <ol id="partyRoster" aria-label="Løpere i rommet"></ol>
+      </div>
+      <p id="partyStatus" role="status"></p>
+      <button id="partyStart" class="primary" hidden></button>
+      <button id="partyReady" hidden></button>
+      <div id="partyFilms" class="film" hidden>
+        <button id="partyReplay"><svg aria-hidden="true"><use href="#play"/></svg>Høydepunkter</button>
+        <button id="partyFull">Hele turen</button>
+      </div>
+      <button id="partyRetry" class="primary" hidden>Prøv igjen</button>
+      <button id="partyStay" class="primary" hidden>Fortsett</button>
+      <button id="partyLeave"></button>
+    </dialog>
     <div id="scrub">
       <button id="replayPause" aria-label="Spill av eller sett på pause">Ⅱ</button>
       <input id="timeline" type="range" min="0" max="1000" step="1" value="0" aria-label="Tid i reprisen">

@@ -7,7 +7,8 @@ import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
 import { storage } from '../storage.js'
 import { makeSky } from '../sky.js'
 import { horizon } from '../alpine.js'
-import { createJumper } from '../jumper.js'
+import { createJumper, classicMould } from '../jumper.js'
+import { rivalBatch } from './rivals.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { height, crossSlope, routeX, HOUSES } from './layout.js'
 import { HZ, groundHeight, groundSlope } from './physics.js'
@@ -361,8 +362,8 @@ export async function makeView(canvas) {
     impacts(scene, options),
   ])
   const animate = skier(scene, sky, light, reduced)
-  let width, heightPx
-  function draw(r, time, phase, { angle = 'follow' } = {}, photo) {
+  let width, heightPx, rivals
+  function draw(r, time, phase, { angle = 'follow' } = {}, photo, opponents) {
     if (width !== innerWidth || heightPx !== innerHeight) {
       width = innerWidth
       heightPx = innerHeight
@@ -372,6 +373,8 @@ export async function makeView(canvas) {
       )
       renderer.setSize(width, heightPx, false)
     }
+    if (opponents && !rivals) rivals = rivalBatch(scene, classicMould())
+    rivals?.(r, phase === 'run' && !photo ? opponents : null)
     animate(r, time)
     position(camera, target, r, time, phase, angle, reduced.matches, photo)
     for (const update of updates) update(r, time, camera)

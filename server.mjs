@@ -403,7 +403,7 @@ export function createHandler({
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
-      `default-src 'self'; connect-src 'self' blob:${rush && req.url.startsWith('/fjordrush.html') ? ' ' + rush : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'`,
+      `default-src 'self'; connect-src 'self' blob:${rush && /^\/(?:fjordrush|krasj)\.html(?:\?|$)/.test(req.url) ? ' ' + rush : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'`,
     )
     const send = (status, payload) => {
       res.writeHead(status, {
@@ -481,7 +481,7 @@ export function createHandler({
             if (typeof data.challenge !== 'string' || !/^[a-f0-9]{48}$/.test(data.challenge))
               throw new Rejection(400, 'Ugyldig romforespørsel.')
             const profile = await profileRequest(accounts, identity, { action: 'read' })
-            if (!profile.authId) throw new Rejection(403, 'Bekreft e-posten før du spiller Fjordrush.')
+            if (!profile.authId) throw new Rejection(403, 'Bekreft e-posten før du spiller på nett.')
             const { model, outfit } = raceWardrobe(data.look ?? profile.wardrobe, profile)
             const look = outfit || model !== 'modern' ? { model, outfit } : undefined
             return send(200, { ticket: await issuer.issue(profile, data.challenge, look) })
