@@ -1,3 +1,4 @@
+import { bindPause } from '../pause-menu.js'
 import { decimal, t, translatePage } from '../i18n.js'
 import rushWords from './en.json' with { type: 'json' }
 import { lobbyPreview, showActivity, activityPreview } from './lobby.js'
@@ -37,14 +38,16 @@ import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
 
 translatePage(document, rushWords)
 const $ = (id) => document.getElementById(id)
-const sound = createSound()
+let muted = storage.getItem('sound') === 'off' || location.hash === '#fortsett-stille'
+if (location.hash === '#fortsett-stille') history.replaceState(history.state, '', location.pathname + location.search)
+const sound = createSound(muted)
 const highlights = createHighlights()
 const colors = ['#ed3019', '#1260ea', '#008363', '#f79d00', '#9e3cdb', '#14253b']
 const params = new URLSearchParams(location.search)
 const invited = params.get('rom')?.toUpperCase()
 const useWardrobe = Boolean(storage.getItem(wardrobeKey))
 let color = useWardrobe ? playableWardrobe().color : storage.getItem('rush-color') || colors[0]
-let muted = storage.getItem('sound') === 'off'
+bindPause('rush', () => muted, sound)
 let previewId, split, state, previous, link, myId, focus, view, course, preview, training
 let trial, trialAfter
 let received = 0,

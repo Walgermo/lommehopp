@@ -1,0 +1,54 @@
+header #modeShortcut {
+  pointer-events: auto;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  margin: 0 auto 0 clamp(8px, 1.5vw, 22px);
+  color: white;
+  background: #0c2546eb;
+  border: 1px solid #aad7ff4d;
+  border-radius: 13px;
+  height: 46px;
+  min-height: 44px;
+  width: auto;
+  padding-inline: 14px;
+  font: 700 16px/1 Barlow, sans-serif;
+  text-transform: none;
+}
+#modeShortcut svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  width: 20px;
+  height: 20px;
+}
+#modeShortcut:focus-visible { outline: 3px solid #ffcf51; outline-offset: 2px; }
+#modeShortcut:is(:hover, :focus-visible) { background: #224e79; }
+#brand[hidden] + #modeShortcut,
+body[data-phase]:not([data-phase="ready"]) #modeShortcut,
+body[data-multiplayer] #modeShortcut,
+body:not([data-view="entry"]) #home + #modeShortcut,
+body.review #modeShortcut { display: none; }
+@media (max-width: 700px) {
+  header #modeShortcut { width: 44px; height: 44px; padding: 0; }
+  #modeShortcut span { display: none; }
+}
+@media (max-width: 469px) {
+  header #brand:has(+ #modeShortcut) {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    overflow: hidden;
+    justify-content: flex-start;
+    font-size: 0;
+  }
+  header #brand:has(+ #modeShortcut) img { width: 41px; height: 32px; object-fit: contain; flex: none; }
+  header #modeShortcut { margin-left: 4px; }
+}
+/* Leave the centred jump profile clear on the Trick Park start screen. */
+@media (min-width: 951px) and (max-width: 1750px) and (min-height: 651px) {
+  header:has(+ #progress) #modeShortcut { width: 46px; padding: 0; }
+  header:has(+ #progress) #modeShortcut span { display: none; }
+}

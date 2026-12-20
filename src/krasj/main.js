@@ -1,3 +1,4 @@
+import { bindPause } from '../pause-menu.js'
 import { t, language } from '../i18n.js'
 import { storage, sessionOnly } from '../storage.js'
 import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
@@ -30,6 +31,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const silent = ['#fortsett-stille', '#toppliste-stille'].includes(location.hash)
 let muted = silent || storage.getItem('sound') === 'off'
 let music = storage.getItem('music') !== 'off'
+bindPause('krasj', () => muted)
 let run = freshRun(),
   phase = 'loading',
   view,

@@ -4,11 +4,37 @@ import { t as tr } from './i18n.js'
 export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   const cards = [...dialog.querySelectorAll('[data-preview]:enabled:not([hidden])')]
   const builder = dialog.querySelector('#pickerBuilder')
-  const extras = [builder, dialog.querySelector('#pickerProfile')]
+  const filter = dialog.querySelector('#modeFilter')
+  const all = dialog.querySelector('#modeAll')
+  const group = dialog.querySelector('#modeGroup')
+  const extras = [builder, dialog.querySelector('#pickerProfile'), all, group]
   const workshop = document.getElementById('collection')
   const back = dialog.querySelector('#modeBack')
   const status = dialog.querySelector('#modeStatus')
-  let opening, pending, timeout
+  let opening, pending, timeout, shownAt
+  const grid = dialog.querySelector('.modes')
+  const multiplayer = [
+    ['krasj', '1–4 spillere', '2–4 spillere', 'Nettspill og privat cup.'],
+    ['fjordrush', '1–12 spillere', '2–12 spillere', 'Nettspill og delt skjerm.'],
+  ].map(([id, solo, party, hint]) => {
+    const card = grid.querySelector('[data-preview="' + id + '"]')
+    const copy = card.querySelector('span').lastChild
+    return { card, solo, party, hint, copy, original: copy.data }
+  })
+  let visible = cards
+  function selectGroup(on) {
+    if (pending) return
+    grid.classList.toggle('groupOnly', on)
+    all.setAttribute('aria-pressed', !on)
+    group.setAttribute('aria-pressed', on)
+    visible = on ? multiplayer.map((m) => m.card) : cards
+    for (const card of cards) card.hidden = !visible.includes(card)
+    for (const m of multiplayer) {
+      m.card.querySelector('small').textContent = tr(on ? m.party : m.solo)
+      m.copy.data = on ? tr(m.hint) : m.original
+    }
+    updateClips()
+  }
 
   function clearPending() {
     clearTimeout(timeout)
@@ -26,10 +52,10 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     'click',
     (event) => {
       if (!opening || !event.detail) return
-      const { clientX, clientY, timeStamp } = opening
+      const { clientX, clientY } = opening
       opening = null
       if (
-        (event.detail > 1 || event.timeStamp - timeStamp < 320) &&
+        (event.detail > 1 || event.timeStamp - shownAt < 320) &&
         Math.hypot(event.clientX - clientX, event.clientY - clientY) < 32
       ) {
         event.preventDefault()
@@ -39,10 +65,23 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     true,
   )
 
+  // A pinned daily challenge should follow the same sound and welcome
+  // handoff as its card. Leave custom challenges and modified clicks alone.
+  const pin = dialog.querySelector('#habitPinLink')
+  const destinations = new Map()
+  pin.onclick = (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || pin.hash || pin.origin !== location.origin) return
+    const card = destinations.get(pin.pathname + pin.search)
+    if (!card) return
+    event.preventDefault()
+    if (visible !== cards) selectGroup(false)
+    card.click()
+  }
   cards.forEach((card, i) => {
     if (card === builder) return
     const title = card.querySelector('strong')
     const link = card.dataset.link ? document.getElementById(card.dataset.link) : links[i]
+    destinations.set(link.pathname + link.search, card)
     title.prepend(link.querySelector('svg').cloneNode(true))
     card.onclick = () => {
       if (pending) return
@@ -61,7 +100,11 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
           if (pending !== card) return
           // A cancelled navigation may never fire pagehide. Let the player retry.
           timeout = setTimeout(clearPending, 10000)
-          link.click()
+          if (grid.classList.contains('groupOnly') && card.dataset.preview === 'krasj') {
+            const url = new URL(link.href)
+            url.searchParams.set('multiplayer', '1')
+            location.assign(url)
+          } else link.click()
         }),
       )
     }
@@ -80,7 +123,7 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
           video.removeAttribute('src')
           video.load()
         }
-      } else if (document.hidden || workshop.open || document.querySelector('#profileDialog[open], #emailDialog[open]')) {
+      } else if (video.parentElement.hidden || document.hidden || workshop.open || document.querySelector('#profileDialog[open], #emailDialog[open]')) {
         video.pause()
       } else {
         if (!video.src) video.src = base + '.mp4'
@@ -89,6 +132,13 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
         video.play().catch(() => {})
       }
     }
+  }
+
+  if (cards.includes(dialog.querySelector('#pickerRush'))) {
+    filter.hidden = false
+    all.onclick = () => selectGroup(false)
+    group.onclick = () => selectGroup(true)
+    selectGroup(false)
   }
 
   workshop.addEventListener('toggle', () => {
@@ -107,6 +157,13 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
     const dir = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
     if (dir) {
       event.preventDefault()
+      if (filter.contains(event.target) && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        const tab = event.target === all ? group : all
+        tab.focus()
+        tab.click()
+        return
+      }
+      const cards = visible
       const current = cards.indexOf(document.activeElement)
       const columns = cards.findIndex((card) => card.offsetTop !== cards[0].offsetTop)
       let index = current < 0 ? (dir > 0 ? 0 : cards.length - 1) : (current + dir + cards.length) % cards.length
@@ -129,9 +186,16 @@ export function modePicker(dialog, links, quietMotion, showStart, showWelcome) {
   }
   return (event) => {
     opening = event?.detail ? event : null
+    if (visible !== cards) selectGroup(false)
     dialog.returnValue = ''
     for (const { video, base } of clips) video.poster = base + '.webp'
     dialog.showModal()
+    // Include the cost of loading the menu on a busy phone. A second tap
+    // queued before the cards first paint still belongs to the welcome screen.
+    shownAt = performance.now()
+    if (opening) requestAnimationFrame(() => {
+      if (opening === event) shownAt = performance.now()
+    })
     document.addEventListener('visibilitychange', updateClips)
     quietMotion.addEventListener('change', updateClips)
     window.addEventListener('pagehide', clearPending)

@@ -1,3 +1,4 @@
+import { bindPause } from './pause-menu.js'
 import { setupFjell } from './fjell.js'
 import { freerideCoach } from './fri-coach.js'
 import { language, decimal, translatePage, t as tr } from './i18n.js'
@@ -250,6 +251,7 @@ try {
   continued ||= sessionStorage.getItem('next-mode') === location.href
   sessionStorage.removeItem('next-mode')
 } catch {}
+bindPause(free ? 'tur' : sport, () => !sound.enabled)
 const gameMenu = $('gameMenu')
 $('menuButton').onclick = $('pauseOptions').onclick = () => {
   clear()

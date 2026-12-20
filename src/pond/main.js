@@ -1,3 +1,4 @@
+import { bindPause } from '../pause-menu.js'
 import { language, translatePage, t as tr } from '../i18n.js'
 import { currentProfile } from '../rewards.js'
 import { storage, sessionOnly } from '../storage.js'
@@ -137,6 +138,7 @@ $('nick').oninput = () => {
 }
 $('name').onclick = () => edit(false)
 let music = storage.getItem('music') !== 'off'
+bindPause('pond', () => muted)
 function updateMusic() {
   audio.setMusic(music)
   $('music').setAttribute('aria-pressed', String(music))
