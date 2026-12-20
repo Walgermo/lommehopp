@@ -1,3 +1,6 @@
+import { metal, mac, profileUrl } from './profile.js'
+import { benchmarkTape, crashMeter, benchmarkKey, benchmarkBest, finishBenchmark } from './benchmark.js'
+import { OBJECTS } from './layout.js'
 import { cameraSnapshot, installGameDebug, snapshotRun } from '../../debug-api.js'
 import { language } from '../../i18n.js'
 import { createAudio } from './audio.js'
@@ -15,7 +18,10 @@ arrival.querySelector('span').textContent =
 const programme = programmeVideo()
 const audio = createAudio(programme)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) programme.pause()
+  if (document.hidden) {
+    programme.pause()
+    if (bench) stopReplay()
+  }
 })
 const previous = bestFilm()
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -25,6 +31,8 @@ let phase = 'loading',
   shot = direction(),
   tape = [],
   film
+let bench
+let measurements = []
 let last = 0,
   elapsed = 0,
   held = false,
@@ -83,14 +91,52 @@ function play(inputs, highlight) {
   film = { run: r, inputs, at, origin: phase, shot: edit }
   change('replay')
 }
+// Reuse replay playback so no run, medal or best film gets recorded.
+const customLoad = new URLSearchParams(location.search).has('debris')
+const testKey = () => (customLoad ? null : benchmarkKey(canvas, reduced))
+function showBest() {
+  const key = testKey()
+  ui.benchmarkBest(key ? benchmarkBest(key) : 0)
+}
+function benchmark() {
+  if (phase !== 'ready' || !view || film) return
+  measurements = []
+  const inputs = benchmarkTape()
+  bench = { lap: 0, meter: crashMeter(), key: testKey(), nextLabel: 0 }
+  play(inputs, false)
+  ui.benchmarkLabel(0)
+}
+
+function nextLap() {
+  const result = bench.meter.result()
+  if (!result || bench.key !== testKey()) return stopReplay()
+  if (bench.lap) measurements.push({ ...result, broken: film.run.events.length, score: film.run.score })
+  if (++bench.lap <= 2) {
+    bench.meter = crashMeter()
+    film.run = freshRun()
+    film.shot = direction()
+    change('replay')
+    ui.benchmarkLabel(bench.lap)
+    return
+  }
+  const report = finishBenchmark(measurements, bench.key)
+  stopReplay()
+  if (report) {
+    showBest()
+    ui.benchmarkReport(report, canvas)
+  }
+}
+
 function stopReplay() {
   if (!film) return
+  bench = null
   const next = film.origin
   film = null
   change(next)
 }
 const ui = createUI({
   start,
+  benchmark,
   restart: start,
   goals,
   pause: () => {
@@ -118,7 +164,14 @@ function render(dt) {
   const edit = cameraShot()
   const rate = edit.rate
   const image = moving ? motion.sample(frame(), elapsed * rate) : frame()
-  view.draw(image, moving ? image.tick / HZ : time, phase, dt, moving ? motion.shot : edit, rate)
+  view.draw(
+    image,
+    moving ? image.tick / HZ : time,
+    bench ? 'run' : phase,
+    dt,
+    moving ? motion.shot : edit,
+    rate,
+  )
   ui.update(frame(), phase)
   audio.update(frame(), phase, view.camera, dt, rate)
 }
@@ -136,8 +189,10 @@ function loop(now) {
       if (film) {
         const r = film.run
         advance(r, film.shot, film.inputs[r.tick], film.at)
-        if (r.done || r.tick >= film.inputs.length || (film.at >= 0 && r.tick >= film.at + HZ * 1.35))
-          stopReplay()
+        if (r.done || r.tick >= film.inputs.length || (film.at >= 0 && r.tick >= film.at + HZ * 1.35)) {
+          if (bench) nextLap()
+          else stopReplay()
+        }
       } else {
         const mask = run.jumpAt < 0 ? ui.mask() : 0
         tape.push(mask)
@@ -151,6 +206,13 @@ function loop(now) {
     time = frame().tick / HZ
   } else time += dt
   render(dt)
+  if (bench && film.run.s >= 18 && !film.run.finishAt) {
+    bench.meter.sample(now, view.renderer.info.render.triangles)
+    if (now >= bench.nextLabel && bench.meter.fps) {
+      ui.benchmarkLabel(bench.lap, bench.meter.fps)
+      bench.nextLabel = now + 500
+    }
+  }
 }
 
 function debug() {
@@ -182,6 +244,10 @@ function debug() {
       const r = frame()
       return {
         ...snapshotRun(r),
+        targets: OBJECTS.length,
+        benchmark: measurements.slice(),
+        lap: bench?.lap,
+        finishAt: r.finishAt,
         phase,
         combo: r.bestCombo,
         broken: r.events.length,
@@ -198,11 +264,13 @@ function debug() {
     },
     scenes: Object.keys(scenes),
     setPaused: (value) => {
+      if (bench) stopReplay()
       held = value
       if (held) programme.pause()
     },
     setScene(name) {
       if (!Object.hasOwn(scenes, name)) throw new Error('Unknown scene')
+      if (bench) stopReplay()
       film = null
       run = freshRun()
       tape = []
@@ -234,10 +302,21 @@ function debug() {
 async function boot() {
   try {
     view = await makeView(canvas, programme)
+    if (!view) return
+    if (mac && canvas.dataset.rendererBackend === 'webgpu') {
+      const link = document.getElementById('metal')
+      link.href = profileUrl(!metal)
+      link.hidden = false
+    }
     change('ready')
     render(0)
     debug()
-    window.addEventListener('resize', () => render(0))
+    showBest()
+    window.addEventListener('resize', () => {
+      if (bench) stopReplay()
+      render(0)
+      showBest()
+    })
     window.addEventListener('pagehide', (e) => {
       programme.pause()
       if (!e.persisted) audio.dispose()

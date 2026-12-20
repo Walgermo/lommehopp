@@ -117,3 +117,93 @@ test('Hytta renders both entries, every room and the hearth without shader error
     })
   }
 })
+
+test('Metal Max is opt-in, leaves normal saves alone and exits a test without a score', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { host: '127.0.0.1', port: 0, hmr: false },
+  })
+  t.after(() => server.close())
+  await server.listen()
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--mute-audio', '--enable-unsafe-webgpu'],
+  })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1152, height: 720 } })
+  const errors = []
+  const kits = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' || /validation error|device lost/i.test(m.text()))
+      errors.push(m.text().slice(0, 200))
+  })
+  page.on('request', (r) => {
+    if (r.url().endsWith('/julestue.glb')) kits.push(r.url())
+  })
+  // Exercise the Mac menu on other WebGPU test hosts as well.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }))
+  const url = server.resolvedUrls.local[0] + 'hytta.html?debug=1&renderer='
+  const ready = () => page.waitForFunction(() => window.__GAME__?.ready)
+  await page.goto(url + 'webgl&grafikk=metal')
+  await ready()
+  assert.equal(await page.evaluate(() => __GAME__.state.targets), 277)
+  assert.ok(await page.locator('#metal').isHidden())
+  await page.goto(url + 'webgpu')
+  await ready()
+  assert.equal(await page.evaluate(() => __GAME__.state.targets), 277)
+  assert.equal(kits.length, 0)
+  await page.evaluate(() => localStorage.setItem('hytta.launch.best', '12345'))
+  await page.click('#metal')
+  await page.waitForURL('**/*grafikk=metal*')
+  await ready()
+  assert.equal(await page.evaluate(() => __GAME__.state.targets), 597)
+  assert.equal(await page.locator('#view').getAttribute('data-graphics-tier'), 'metal')
+  assert.equal(kits.length, 1)
+  await page.click('#benchmark')
+  await page.waitForFunction(() => __GAME__.state.phase === 'replay' && __GAME__.state.tick > 3)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => __GAME__.state.phase === 'ready')
+  assert.equal(await page.evaluate(() => localStorage.getItem('hytta.metal.best')), null)
+  const records = () =>
+    page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith('hytta.benchmark.'))
+        .map((k) => Number(localStorage.getItem(k))),
+    )
+  assert.deepEqual(await records(), [])
+  await page.click('#benchmark')
+  await page.waitForSelector('#benchmarkResult[open]', { timeout: 120000 })
+  const laps = await page.evaluate(() => __GAME__.state.benchmark)
+  assert.deepEqual(
+    laps.map((r) => r.broken),
+    [533, 533],
+  )
+  const points = 35 * (laps[0].fps + laps[1].fps) + 30 * Math.min(...laps.map((r) => r.lowest))
+  assert.deepEqual(await records(), [points])
+  assert.equal(await page.evaluate(() => localStorage.getItem('hytta.metal.best')), null)
+  await page.click('#repeatBench')
+  await page.waitForFunction(() => __GAME__.state.lap === 0)
+  await page.keyboard.press('Escape')
+  assert.deepEqual(await records(), [points])
+  await page.reload()
+  await ready()
+  const best = () => page.locator('#benchmark strong').textContent()
+  assert.equal((await best()).replace(/\D/g, ''), String(points))
+  await page.setViewportSize({ width: 1050, height: 640 })
+  await page.waitForFunction(() => document.querySelector('#benchmark strong').hidden)
+  await page.evaluate(() => {
+    __GAME__.setPaused(true)
+    __GAME__.setScene('cascade')
+  })
+  assert.ok(await page.evaluate(() => __GAME__.state.broken > 40 && __GAME__.perf.render.triangles > 1000000))
+  await page.evaluate(() => __GAME__.setScene('result'))
+  assert.equal(await page.evaluate(() => __GAME__.state.broken), 429)
+  await page.click('#metal')
+  await page.waitForURL((u) => !u.searchParams.has('grafikk'))
+  await ready()
+  assert.equal(await page.evaluate(() => localStorage.getItem('hytta.launch.best')), '12345')
+  assert.equal(await page.evaluate(() => __GAME__.state.targets), 277)
+  assert.deepEqual(errors, [])
+})

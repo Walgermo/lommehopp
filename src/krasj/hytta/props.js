@@ -1,3 +1,4 @@
+import { metal } from './profile.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -25,6 +26,7 @@ import { OBJECTS } from './layout.js'
 import { HZ } from './physics.js'
 
 const kits = [
+  ...(metal ? ['julestue'] : []),
   'feast',
   'presents',
   'jul',
@@ -264,7 +266,7 @@ function fit(parts, object) {
     geometry.setIndex(liquid)
     crystal = new T.InstancedBufferGeometry().setIndex(shell)
     crystal.attributes = merged.attributes
-  } else geometry.index = distantIndices(geometries, merged)
+  } else geometry.index = metal ? merged.index : distantIndices(geometries, merged)
   geometry.attributes = merged.attributes
   return {
     geometry,
@@ -348,8 +350,9 @@ function glassware(opaque, low) {
   })
   glass.positionNode = opaque.positionNode
   glass.depthNode = opaque.depthNode
-  if (low) {
-    // Skip the full-frame refraction copy on compact devices.
+  if (low || metal) {
+    // A few thin glasses would force a full-frame HDR copy with mipmaps.
+    // Use grazing opacity and the room probe for the reflective rim.
     const grazing = normalView.dot(positionViewDirection).abs().oneMinus()
     glass.opacityNode = grazing.pow(3).mul(0.78).add(0.11)
   } else {
@@ -476,6 +479,7 @@ export async function props(ctx) {
     b.large = max(o.w, o.h, o.d) >= 0.8
     b.detail = b.large ? (low ? 7 : 11) : low ? 5 : 8.5
     if (o.kind === 'ribbe' || o.kind === 'julplate') b.detail = low ? 4.5 : 7
+    if (metal) b.detail = Infinity
     scene.add(b.mesh)
     // One nearby saucer should not promote every dish across the room.
     // Split only expensive repeated models, sharing both vertex and index buffers.
@@ -485,7 +489,7 @@ export async function props(ctx) {
       b.shell.name = 'hytta-crystal'
       b.shell.frustumCulled = false
       scene.add(b.shell)
-    } else if (b.capacity > 1 && b.near * b.capacity > 60000) {
+    } else if (!metal && b.capacity > 1 && b.near * b.capacity > 60000) {
       const far = new T.InstancedBufferGeometry()
       far.index = geometry.index
       far.attributes = { ...geometry.attributes, firstPart: first.clone() }
@@ -534,7 +538,7 @@ export async function props(ctx) {
     probe.subVectors(camera.position, fragmentBounds.center).applyQuaternion(rotation)
     // Leave room for the actual contact, extending the test under the toy
     // as a piece comes to rest. Small crumbs can pass closer than planks.
-    const end = T.MathUtils.lerp(size > 0.18 ? 0.8 : 0.2, 1, ease(since / 0.52))
+    const end = T.MathUtils.lerp(size > 0.18 ? (metal ? 0.98 : 0.8) : 0.2, 1, ease(since / 0.52))
     const steps = max(1, Math.ceil((ray.length() * end) / 0.06))
     stride
       .copy(ray)
@@ -544,7 +548,7 @@ export async function props(ctx) {
     box.max.copy(half)
     let gap = box.distanceToPoint(probe)
     for (let i = 0; i < steps && gap > 0.025; i++) gap = min(gap, box.distanceToPoint(probe.add(stride)))
-    return ease(max(0, gap - 0.025) / min(0.17, 0.035 + size * 0.4))
+    return ease(max(0, gap - (metal ? 0.085 : 0.025)) / min(0.17, 0.035 + size * 0.4))
   }
   const energy = reduced ? 0.58 : 1
   for (const { pieces, first, upright } of placed) {

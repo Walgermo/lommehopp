@@ -1,3 +1,4 @@
+import { metal, extreme, profileUrl } from './profile.js'
 import * as T from 'three/webgpu'
 import { compactLens } from '../../gpu/compact-lens.js'
 import { createGameRenderer } from '../../gpu/renderer.js'
@@ -162,13 +163,19 @@ function toy(ctx) {
 
 export async function makeView(canvas, programme) {
   const mobile = isCompactView({ coarse: matchMedia('(pointer:coarse)').matches, width: innerWidth })
-  const tier = compactTierIndex({
-    requested: new URLSearchParams(location.search).get('grafikk'),
-    stored: storage.getItem('graphics'),
-    mobile,
-  })
-  canvas.dataset.graphicsTier = tiers[tier]
+  const tier = metal
+    ? 2
+    : compactTierIndex({
+        requested: new URLSearchParams(location.search).get('grafikk'),
+        stored: storage.getItem('graphics'),
+        mobile,
+      })
+  canvas.dataset.graphicsTier = extreme ? 'extreme' : metal ? 'metal' : tiers[tier]
   const { renderer } = await createGameRenderer(canvas, { antialias: !tier })
+  if (metal && !renderer.backend.isWebGPUBackend) {
+    location.replace(profileUrl(false))
+    return null
+  }
   renderer.info.autoReset = false
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1
@@ -231,7 +238,12 @@ export async function makeView(canvas, programme) {
       width = innerWidth
       height = innerHeight
       camera.aspect = width / height
-      renderer.setPixelRatio(compactPixelRatio({ dpr: devicePixelRatio, width, height, tier, mobile }))
+      // Retain native 2x on a 14-inch MacBook, with a guard for external displays.
+      renderer.setPixelRatio(
+        metal
+          ? Math.min(2, devicePixelRatio, Math.sqrt(6000000 / (width * height)))
+          : compactPixelRatio({ dpr: devicePixelRatio, width, height, tier, mobile }),
+      )
       renderer.setSize(width, height, false)
     }
     follow(ctx, r, phase, focus, shot)

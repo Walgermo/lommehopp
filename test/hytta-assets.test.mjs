@@ -23,8 +23,7 @@ test('The breakable goblet has a separate fill, and the roast carries the rind m
   assert.equal(dinner.get('julglass__saft').surface, 'Julebrus')
   for (const part of ['foot', 'stem', 'lip0', 'lip1', 'lip2'])
     assert.equal(dinner.get('julglass__' + part).surface, 'Krystall')
-  for (const cut of ['ribbe__cut0', 'julplate__svor'])
-    assert.equal(dinner.get(cut).surface, 'Stekeskorpe')
+  for (const cut of ['ribbe__cut0', 'julplate__svor']) assert.equal(dinner.get(cut).surface, 'Stekeskorpe')
 })
 
 test('The fireplace and window fixtures retain baked colours and texture coordinates', () => {
@@ -45,4 +44,20 @@ test('The miniature place settings and Advent decorations keep their individual 
   assert.equal(setting.get('satsuma__peel').surface, 'Klementin')
   const advent = kit('advent')
   for (const part of ['arch', 'flames', 'paper', 'poinsettia']) assert.ok(advent.has(part))
+})
+
+test('Metal Max Norwegian models have independently detachable pieces', () => {
+  const parts = [...kit('julestue').keys()]
+  for (const name of [
+    'julebrus',
+    'kransekake',
+    'pepperkakehus',
+    'kaffe',
+    'nisse',
+    'kule',
+    'bruskasse',
+    'serinakake',
+  ])
+    assert.ok(parts.filter((part) => part.startsWith(name + '__')).length >= 2, name)
+  assert.equal(parts.filter((part) => part.startsWith('kransekake__ring')).length, 12)
 })
