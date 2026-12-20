@@ -28,6 +28,7 @@ import {
   select,
 } from 'three/tsl'
 import { rng } from '../alpine.js'
+import { edgeWear } from '../edge-wear.js'
 import { forestKit, keepSightline } from '../forest.js'
 import { pennants, raceProps } from './race-props.js'
 import { cabinGlass, steam } from './craft.js'
@@ -235,6 +236,25 @@ export function populate(root, course, mobile, elevation, sky, lighting) {
         [white, -0.095],
       ])
         box(color, x, deck + offset, z, 2 * r + 0.46, 0.19, (r + 0.27) / cos(pitch), -pitch)
+      // Keep the skiable roof plane intact. Wind curls the overhanging snow
+      // down onto the exposed fascia, leaving a dark line underneath.
+      const strip = Math.round(s + x) + side
+      const lip = s + side * (r + 0.135)
+      const lipY = eave - 0.135 * (peak - eave) / r
+      const width = (2 * r + 0.46) / 7
+      box(0x372821, x, lipY - 0.315, lip, 7 * width, 0.17, 0.15)
+      for (let i = 0; i < 7; i++) {
+        const snow = edgeWear(strip, i)
+        const cx = x + (i - 3) * width
+        if (snow > 0.33) {
+          const spread = edgeWear(strip, i + 7)
+          const curl = 0.15 + 0.14 * snow
+          box(white, cx + width * (spread - 0.5) * 0.13, lipY - 0.05 - curl * 0.5, lip + side * 0.035,
+            width * (0.22 + spread * 0.65), curl, 0.12 + 0.08 * snow, -pitch, 0, (spread - 0.5) * 0.18)
+        }
+        if (snow < 0.4)
+          box(0x906952, cx, lipY - 0.32, lip + side * 0.076, width * 0.55, 0.038, 0.012, 0, 0, snow * 0.09)
+      }
       const end = x + side * (r + 0.045)
       for (const a of [-1, 1]) {
         box(white, end, eave - 1.4, s + a * r * 0.42, 0.11, 1.63, 1.26)
@@ -434,17 +454,17 @@ export function populate(root, course, mobile, elevation, sky, lighting) {
     mesh.castShadow = mesh.receiveShadow = g !== distant && g !== distantTrunk
     root.add(mesh)
   }
-  return (s, seconds, x = 0, y = course.height(x, s), riders) => {
+  return (s, seconds, x = 0, y = course.height(x, s), riders, windTime = seconds) => {
     for (const [mesh, start, span, range] of near)
       mesh.visible = s > start - range && s < start + span + Math.min(range, 34)
     rider.value.set(x, y + 0.85, -s)
-    time.value = seconds
+    time.value = windTime
     loose.update(seconds, riders ?? [])
     updateGlades(s, seconds, riders)
     updateDust?.(s, seconds)
     updateSteam?.(s, seconds)
     updateRace(s, seconds)
     updateFerry(s, seconds, riders ?? [])
-    cloth.forEach((update) => update(seconds))
+    cloth.forEach((update) => update(windTime))
   }
 }

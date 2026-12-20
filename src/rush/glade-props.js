@@ -23,6 +23,7 @@ import {
 import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
 import { roofLine } from './bridge.js'
 import { rng } from '../alpine.js'
+import { edgeWear } from '../edge-wear.js'
 
 // Open-sided timber gallery. The roof follows the grade, the posts
 // follow the snow bed, and the clear span is shared with collision.
@@ -43,6 +44,12 @@ function gallery(g, course, timber, box) {
       const top = eave(s)
       timber(red, x, (foot + top) / 2, s, .63, top - foot, .63)
       box(0x303843, x, foot + .88, s, .69, 1.42, .69)
+      // Snow catches on the exposed half of the shoe. Keep the inside of
+      // the arch clear, with rubbed paint visible from both approaches.
+      const wear = edgeWear(Math.round(g.s) + side, (s - g.entry) / 8)
+      box(0x1d242e, x, foot + 1.56, s, .73, .11, .73)
+      box(0xa97a5e, x + side * .08, foot + 1.35 - wear * .37, s, .24 + wear * .19, .066, .70, 0, 0, side * .14)
+      box(0xd0e1f4, x + side * .35, foot + .55, s, .63, .32 + wear * .35, .86, angle, 0, -side * .43)
       timber(dark, x - side * .91, top - 1.12, s, .31, 2.62, .39, 0, 0, side * .82)
       if (side === 1) timber(red, g.x, top - .24, s, 11.8, .45, .45)
       if (s === g.entry || s === g.exit) {

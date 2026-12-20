@@ -1,9 +1,10 @@
 import * as T from 'three/webgpu'
 import {
-  Fn, attribute, cameraProjectionMatrix, clamp, dot, float, max as tslMax, mix, modelViewMatrix,
-  smoothstep, varying, vec2, vec3, vec4, viewportSize,
+  Fn, attribute, cameraProjectionMatrix, cameraWorldMatrix, clamp, dot, float, max as tslMax, mix, modelViewMatrix,
+  normalView, positionViewDirection, smoothstep, texture, varying, vec2, vec3, vec4, viewportSize,
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
+import { skyReflectionUV } from '../toy-reflection.js'
 import { HOUSES, OBJECTS, creek, slope, crossSlope } from './layout.js'
 import { HZ, groundHeight } from './physics.js'
 
@@ -11,7 +12,6 @@ const { min, max, abs, sin, cos } = Math
 const saturate = (t) => min(1, max(0, t))
 const timber = [0x7e3c21, 0xffbd6f, 0xb46a31, 0xeba35e]
 const pigments = {
-  glass: [0xc0f7ff, 0x599aca, 0xf5ffff, 0x7ed5eb],
   table: [0xf8fbff, 0x175aa2, 0xd29b60, 0xebf6ff],
   cake: [0xfff1cb, 0xe63942, 0xffb07f, 0xfff9e9],
   bell: [0xffcb27, 0xf63724, 0xfff7cc, 0xf39520],
@@ -138,7 +138,31 @@ function dust(scene, capacity, evening) {
   }
 }
 
-export function impacts(scene, { mobile, tier, evening, reduced }) {
+// Thin, clipped quadrilaterals. The cut edges scatter more light than the
+// faces. Reuse the captured weather sky, with warm spill below the horizon.
+function glassPool(low, evening, sky, light) {
+  const geometry = new T.BoxGeometry()
+  const pos = geometry.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i)
+    if (x > 0) pos.setZ(i, 0.24 + z * 0.22)
+    else if (z < 0) pos.setX(i, -0.23)
+  }
+  geometry.computeVertexNormals()
+  const material = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
+  const ray = positionViewDirection.negate().reflect(normalView).transformDirection(cameraWorldMatrix)
+  const skyLight = sky ? texture(sky.toySky.value).sample(skyReflectionUV(ray)).level(1).rgb : vec3(1)
+  const sill = (evening ? vec3(0.09, 0.13, 0.21) : vec3(0.54, 0.65, 0.71)).add(light?.glow ?? vec3(0))
+  const reflection = mix(sill, skyLight, smoothstep(-0.22, 0.12, ray.y))
+  const rim = float(1).sub(attribute('normal', 'vec3').y.abs())
+  const edge = float(1).sub(dot(positionViewDirection, normalView).abs()).pow(4)
+  const flash = sky ? smoothstep(0.96, 0.999, dot(ray, sky.daylight)).mul(sky.weather.x.mul(-0.8).add(1)) : float(0)
+  material.colorNode = reflection.add(vec3(0.66, 0.9, 1).mul(rim.mul(0.56).add(edge.mul(0.45)))).add(flash)
+  material.opacityNode = clamp(rim.mul(0.45).add(edge.mul(0.55)).add(flash).add(0.33), 0, 0.95)
+  return new T.InstancedMesh(geometry, material, low ? 76 : 156)
+}
+
+export function impacts(scene, { mobile, tier, evening, reduced, sky, light }) {
   const low = mobile || tier === 0
   const print = skiPrint(scene, evening)
   const haze = dust(scene, low ? 76 : 172, evening)
@@ -147,8 +171,8 @@ export function impacts(scene, { mobile, tier, evening, reduced }) {
   const flakes = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0), new T.MeshLambertNodeMaterial({
     emissive: evening ? 0x1c2639 : 0x475466,
   }), low ? 128 : 320)
-  // A clipped triangular prism reads edge-on as a splinter and face-on as
-  // a broken pane. The chips turn independently of the large model pieces.
+  const shards = glassPool(low, evening, sky, light)
+  // The chips turn independently of the large model pieces.
   const wedge = new T.BoxGeometry()
   const pos = wedge.attributes.position
   for (let i = 0; i < pos.count; i++) {
@@ -161,11 +185,15 @@ export function impacts(scene, { mobile, tier, evening, reduced }) {
   }), low ? 100 : 256)
   flakes.name = 'iceCrystals'
   chips.name = 'splinters'
-  for (const pool of [chips, flakes]) {
+  shards.name = 'glassShards'
+  const pools = [chips, flakes, shards]
+  for (const pool of pools) {
     pool.frustumCulled = false
     pool.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    pool.setColorAt(0, paint)
-    pool.instanceColor.setUsage(T.DynamicDrawUsage)
+    if (pool !== shards) {
+      pool.setColorAt(0, paint)
+      pool.instanceColor.setUsage(T.DynamicDrawUsage)
+    }
     scene.add(pool)
   }
   // Same spray at 30 Hz and 120 Hz, including seeking backwards through
@@ -185,7 +213,7 @@ export function impacts(scene, { mobile, tier, evening, reduced }) {
     const distanceSq = temp.position.distanceToSquared(lens)
     if (distanceSq < 1.69) return
     const scale = min(1, (distanceSq - 1.69) / 9.2)
-    temp.rotation.set(angle + spin, spin * 0.71, bank - spin * 0.81)
+    temp.rotation.set(angle + spin, spin * 0.71, bank - spin * 0.81, 'XYZ')
     temp.scale.set(w * scale, h * scale, d * scale)
     temp.updateMatrix()
     pool.setMatrixAt(pool.count, temp.matrix)
@@ -216,21 +244,72 @@ export function impacts(scene, { mobile, tier, evening, reduced }) {
     }
   }
 
+  // Solve both ground contacts from the recorded strike. Travel slows
+  // through the bounce, then stops exactly, including during replay seeks.
+  function shatter(o, event, age, energy, deflect, quiet) {
+    if (!quiet) shedSnow(o, age)
+    const count = quiet ? 9 : low ? 23 : 46
+    for (let i = 0; i < count && shards.count < shards.instanceMatrix.count; i++) {
+      const { a, b, c, d, angle } = samples[(o.id * 53 + i) & 511]
+      const t = age - abs(b - 0.5) * 0.08
+      if (t < 0) continue
+      const height = o.h * (0.08 + 0.86 * a)
+      const up = energy * (0.1 + c * 4.7)
+      const flight = (up + Math.sqrt(up * up + 40 * height)) / 20
+      const since = max(0, t - flight)
+      const bounce = 0.12 + d * 0.16
+      const life = i % 5 === 0 ? 2 + c * 0.72 : bounce + 0.17
+      if (since >= life) continue
+      const settle = min(1, since / bounce)
+      const travel = min(t, flight) + bounce * 0.24 * settle * (2 - settle)
+      const spread = (2.4 + d * 4.6) * energy
+      const x = o.x + o.w * (b - 0.5) + (deflect + spread * sin(angle)) * travel
+      const s = o.s + (event.v * (0.1 + 0.28 * c) + spread * cos(angle)) * travel
+      const rise = since ? max(0, 10 * since * (bounce - since)) : height + t * (up - 10 * t)
+      temp.position.set(x, groundHeight(s, x) + 0.036 + rise, -s)
+      const size = (0.13 + 0.32 * d) * saturate((life - since) * 6) *
+        saturate((temp.position.distanceToSquared(lens) - 0.64) * 0.42)
+      if (!size) continue
+      // Flatten towards the nearest face on the local floor, retaining yaw.
+      let pitch = Math.PI / 2 + (quiet ? 2 : 6 + b * 10) * min(t, flight)
+      let roll = (quiet ? 0.6 : 4) * sin(angle) * min(t, flight)
+      if (since) {
+        const align = settle * settle * (3 - 2 * settle)
+        const grade = Math.atan(slope(s, x))
+        const flips = Math.round(pitch / Math.PI)
+        const bank = Math.atan(crossSlope(s, x) * cos(grade))
+        pitch += (grade + flips * Math.PI - pitch) * align
+        roll += ((flips % 2 ? -bank : bank) - roll) * align
+      }
+      temp.rotation.set(pitch, angle + travel * (quiet ? 0 : 5), roll, 'XZY')
+      temp.scale.set(size, size * 0.026, size * (i % 3 ? 0.4 + a * 0.48 : 0.18))
+      temp.updateMatrix()
+      shards.setMatrixAt(shards.count++, temp.matrix)
+    }
+  }
+
   function burst(event, age, quiet) {
     const o = OBJECTS[event.id]
-    const colors = pigments[o.kind] ?? timber
-    const glass = o.kind === 'glass'
+    const colors = o.zone === 'hotel' && o.kind === 'crate' ? pigments.cart : pigments[o.kind] ?? timber
     const fish = o.kind === 'fish'
     const snow = o.kind === 'snowman' || o.kind === 'cake' || fish
     const timberFall = o.kind === 'log' || o.kind === 'support'
     const bell = o.kind === 'bell'
-    const count = (bell ? 90 : glass ? 46 : snow ? 42 : 30) * (quiet ? 0.21 : low ? 0.5 : 1)
+    const count = (bell ? 90 : snow ? 42 : 30) * (quiet ? 0.21 : low ? 0.5 : 1)
     const energy = (0.76 + 0.44 * saturate(event.v / 24)) * (event.secondary ? 0.82 : 1)
-    if (glass && !quiet) shedSnow(o, age)
-    const groundSlope = slope(o.s, o.x)
-    const bank = crossSlope(o.s, o.x)
     const graze = event.reaction === 'graze'
     const deflect = event.vx * 0.28 - event.side * (graze ? 5 : 1.3)
+    if (event.bonus && !quiet && age < 0.42) {
+      for (let i = 0; i < 6; i++) {
+        const { angle, a } = samples[(event.id * 3 + i) & 511]
+        const flash = saturate(1 - abs(age - 0.1 - 0.18 * a) * 8)
+        if (flash) haze.puff(o.x + sin(angle) * 1.2, o.base + 1.6 + cos(angle) + age * 3,
+          o.s + age * event.v * 0.42, 0.65 * flash, flash, 1)
+      }
+    }
+    if (o.kind === 'glass') return shatter(o, event, age, energy, deflect, quiet)
+    const groundSlope = slope(o.s, o.x)
+    const bank = crossSlope(o.s, o.x)
     for (let i = 0; i < count; i++) {
       const { a, b, c, d, angle } = samples[(event.id * 53 + i) & 511]
       const t = age - (i % 3 ? a * 0.04 : 0)
@@ -253,17 +332,13 @@ export function impacts(scene, { mobile, tier, evening, reduced }) {
         const r = size * 0.41
         piece(flakes, x, y, s, angle, t * 15, r, r, r * 1.27, colors[i % 4])
       } else {
-        const width = glass ? 0.83 : bell ? 0.55 : timberFall ? 0.13 : 0.24
+        const width = bell ? 0.55 : timberFall ? 0.13 : 0.24
         piece(chips, x, y, s, angle, (9 + 15 * a) * t, size * (timberFall ? 2.1 : 1.4), size * width, size * 0.12, colors[i % 4])
       }
       if (quiet) continue
       if (i % 3 === 0 && t < 0.52) {
-        const opacity = (1 - t / 0.52) * (snow ? 0.41 : glass ? 0.12 : 0.22)
+        const opacity = (1 - t / 0.52) * (snow ? 0.41 : 0.22)
         haze.puff(x, y, s, 0.22 + 2.25 * t, opacity)
-      }
-      if ((glass || bell || fish) && i % 2 === 0) {
-        const sparkle = max(0, cos(21 * t + angle)) ** 6 * fade
-        if (sparkle > 0.1) haze.puff(x, y, s - 0.08, 0.3 + 0.36 * sparkle, sparkle, 1)
       }
     }
   }
@@ -285,7 +360,7 @@ export function impacts(scene, { mobile, tier, evening, reduced }) {
         const y = p.y + 0.48 + sin(60 * boost) * 0.18 + t
         const s = p.s + p.v * t * 0.24
         piece(chips, x, y, s, p.grade, 0, 0.045 * heat, 0.042 * heat, 0.6 * heat, 0xffb219, 0)
-        haze.puff(x, y, s, 0.26, heat, 1)
+        haze.puff(x, y, s, 0.26, heat)
       }
       if (p.air > 0.01) continue
       const landing = i > 0 && trail[i - 1].air > 0
@@ -313,30 +388,52 @@ export function impacts(scene, { mobile, tier, evening, reduced }) {
           // Hard ice throws a short streak of bright crystals in place
           // of the wider cloud of snow. Preserve the same instance caps.
           const flash = quiet ? 0 : ice * saturate(1 - 8 * t)
-          haze.puff(x, y, s, 0.15 + 1.3 * t, (0.38 * force + flash * 0.49) * fade * snow, flash)
+          haze.puff(x, y, s, 0.15 + 1.3 * t, (0.38 * force + flash * 0.49) * fade * snow)
         }
       }
     }
   }
 
-  const pools = [chips, flakes]
+  // Table cups sit ±0.55 m from centre on the 1.9 m Blender trestle.
+  // Use only the spare haze slots after spray and impacts. Interior
+  // tables stand level, so the two rims share the same elevation.
+  const tables = OBJECTS.filter(o => o.kind === 'table' && o.house)
+  function steam(r, time) {
+    const count = low ? 6 : 10
+    for (const table of tables) {
+      if (abs(table.s - r.s) > 19 || abs(table.x - r.x) > 10 || r.broken[table.id]) continue
+      for (let i = 0; i < count * 2; i++) {
+        const side = i < count ? -1 : 1
+        const t = (time * 0.74 + i / count + table.id * 0.27 + side * 0.11) % 1
+        const sway = sin(t * 9 - time * 3 + side) * t * 0.13
+        const x = table.x + side * table.w * (0.55 / 1.9) + sway
+        haze.puff(x, table.base + table.h + 0.94 * t, table.s, 0.17 + 0.46 * t, 0.46 * (1 - t))
+      }
+    }
+  }
+
   return (r, time, camera) => {
     lens.copy(camera.position)
-    chips.count = flakes.count = 0
+    chips.count = flakes.count = shards.count = 0
     haze.reset()
     const quiet = reduced.matches
     print(r.trail, time)
     for (let i = r.events.length - 1; i >= 0; i--) {
       const event = r.events[i]
       const age = time - event.tick / HZ
-      if (age >= 1.54) break
+      if (age >= 3.8) break
+      if (age >= 1.54 && OBJECTS[event.id].kind !== 'glass') continue
       if (age >= 0) burst(event, age, quiet)
     }
     spray(r.trail, time, quiet, r.kickAt)
+    if (!quiet && r.broken) steam(r, time)
     haze.flush()
     for (const mesh of pools) {
       mesh.visible = mesh.count > 0
-      if (mesh.visible) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true
+      if (mesh.visible) {
+        mesh.instanceMatrix.needsUpdate = true
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      }
     }
   }
 }

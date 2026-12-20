@@ -15,6 +15,44 @@ export function landingStroke(peak, elapsed) {
   return peak * phase * Math.exp(1 - phase)
 }
 
+function smooth(x) {
+  const t = saturate(x)
+  return t * t * (3 - 2 * t)
+}
+
+// Sample the approach from clearance and closing speed relative to the
+// landing slope. Falling downhill in parallel with the snow is still flight.
+// On the scored tick, hand off to the simulation clock, also on replay seeks.
+export function landingMotion(air, closing, age = Infinity, weight = 1, turn = 0) {
+  const descending = air ? smooth(closing / 1.5) : 1
+  const until = air ? air / Math.max(1, closing) : 0
+  const elapsed = air ? 0 : age
+  function cue(start, full, release) {
+    return weight * descending * smooth((start - until) / (start - full)) * (1 - smooth(elapsed / release))
+  }
+  return {
+    gaze: cue(0.58, 0.34, 0.23),
+    shoulders: cue(0.4, 0.15, 0.16),
+    knees: 0.34 * cue(0.23, 0.025, 0.095),
+    camera: cue(0.78, 0.12, 0.39),
+    turn,
+  }
+}
+
+// The tip and tail take the load before the knees bottom out. Keep the
+// unloaded edge at its scored position at t=0, even on hard landings.
+export function landingFlex(peak, age, resting = 0, weight = 1) {
+  const impact = saturate(landingStroke(peak, age * 2.25) * 1.26)
+  return resting + (impact - resting) * weight * (1 - smooth((age - 0.1) / 0.3))
+}
+
+// Release at the lip with a single damped rebound. Positive displacement
+// lifts the ends, so near the lip a low jump cannot push them through snow.
+export function takeoffFlex(seconds, load) {
+  if (seconds >= 0.24) return 0
+  return load * Math.sin(seconds * (Math.PI / 0.12)) * (1 - seconds / 0.24) ** 2
+}
+
 export function skiCurvature(g) {
   if (!g) return 0
   // In a hollow both ends carry the load. On a crest let the ski relax

@@ -18,6 +18,7 @@ const { sin, cos, sqrt } = Math
 
 // Positive "along" blows down the course (world -Z), "cross" to skier right.
 export const PARK_WIND = { along: -1, cross: 0 }
+export const VILLAGE_WIND = { along: -1, cross: 0 }
 export const POND_WIND = { along: -0.6, cross: 0.96 }
 export const GUST_RATE = 0.82
 export const GUST_SPACING = 0.038

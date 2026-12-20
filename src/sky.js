@@ -163,6 +163,9 @@ export function makeSky(renderer, initial) {
     uniforms.radii.value.set(sun.radius, moon.radius)
     uniforms.weather.value.set(cloud, dusk, snow)
     uniforms.night.value = +night
+    // Supplement the dimmest light rigs. A sky-only change (no preset)
+    // must leave the rider's light level in the hands of the caller.
+    uniforms.toySky.shadowFill.value = 1 - T.MathUtils.smoothstep(preset.fill ?? 1.6, 0.64, 1.6)
     const active = night ? uniforms.lunar.value : uniforms.solar.value
     if (direction) active.copy(direction).normalize()
     if (yaw) {

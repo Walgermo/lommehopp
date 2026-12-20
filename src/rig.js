@@ -85,7 +85,31 @@ export function makeRig(template) {
     }
   }
 
-  function pose(lean, air, time, impact, stroke = 0, reach = stroke) {
+  function spotLanding({ gaze, shoulders, turn }) {
+    // Open the chest about the hip line. Carry the entire upper chain
+    // together, including both shoulder anchors used by the park gestures.
+    const open = 0.24 * shoulders
+    if (open) {
+      axis.set(1, 0, 0).applyQuaternion(delta)
+      anchor.copy(joints.hipL.position).applyQuaternion(torso.quaternion).add(torso.position)
+      bend.setFromAxisAngle(axis, open)
+      swing(torso)
+      swing(head)
+      swing(parts.armL)
+      swing(parts.armR)
+      swing(parts.forearmL)
+      swing(parts.forearmR)
+    }
+    // Spot the runout before opening, keeping the gaze steady as the
+    // chest comes up. Turn around the collar when landing switch.
+    if (gaze || turn) {
+      anchor.copy(joints.neck.position).applyQuaternion(torso.quaternion).add(torso.position)
+      bend.setFromEuler(rotation.set(-0.21 * gaze - open * 0.8, turn, 0, 'YXZ'))
+      swing(head)
+    }
+  }
+
+  function pose(lean, air, time, impact, stroke = 0, reach = stroke, landing = null) {
     air = T.MathUtils.clamp(air, 0, 1)
     impact = T.MathUtils.clamp(impact, 0, 1)
     // Decomposing the ragdoll matrices can introduce minute scale drift.
@@ -101,6 +125,7 @@ export function makeRig(template) {
     }
     // The server and ragdoll handoff use the unchanged four-argument pose.
     if (stroke || reach) absorb(stroke, reach)
+    if (landing) spotLanding(landing)
     for (const boot of boots) {
       boot.quaternion.copy(boot.parent.quaternion).invert()
       boot.position.copy(boot.parent.position).negate().applyQuaternion(boot.quaternion)

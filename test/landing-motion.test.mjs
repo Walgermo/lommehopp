@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import data from '../rig-data.json' with { type: 'json' }
+import { physicsRig } from '../src/rig.js'
+import { fallPose } from '../src/fall.js'
+import { createJump, jumpField, stepJump } from '../src/jump.js'
+import { createRun, slope, step, HZ } from '../src/park/physics.js'
+import { landingFlex, landingMotion, landingStroke, skiLift, takeoffFlex } from '../src/ski-motion.js'
+
+test('camera, helmet, shoulders and knees anticipate real low, clean, switch and missed landings in order', () => {
+  for (const mode of ['low', 'clean', 'switch', 'miss']) {
+    const jump = mode === 'low'
+    const r = jump ? createJump(-9) : createRun()
+    const first = {}
+    let previous
+    while (jump ? r.status === 'running' : !r.results.length) {
+      if (jump) stepJump(r)
+      else if (mode === 'switch') step(r, r.flight < 0.41 ? 4 : 0)
+      else step(r, r.flight < (mode === 'clean' ? 1 : 0.5) ? 2 : 0)
+      if (!r.air || !r.flight) continue
+      const [dx, ds] = jump ? jumpField.slope(r.x, r.s) : [0, slope(r.s)]
+      previous = landingMotion(r.air, ds * r.v + dx * (r.vx ?? 0) - r.vy)
+      for (const k of ['camera', 'gaze', 'shoulders', 'knees']) {
+        if (previous[k] > 0) first[k] ??= r.tick
+      }
+    }
+    if (jump) assert.equal(r.status, 'finished')
+    else {
+      assert.equal(r.results[0].crash, mode === 'miss')
+      assert.equal(r.results[0].backwards, mode === 'switch')
+    }
+    assert.ok(first.camera < first.gaze && first.gaze < first.shoulders, mode)
+    assert.ok(first.shoulders < first.knees && first.knees < r.tick - 10, mode)
+    assert.deepEqual(previous, landingMotion(0, 0, 0), mode)
+  }
+  // A parallel descent and a completed recovery both leave the camera steady.
+  assert.deepEqual(landingMotion(0.1, 0), landingMotion(0, 0, 0.4))
+})
+
+test('spotting the runout preserves every mould, binding and subsequent replay or crash pose', () => {
+  for (const [name, mould] of Object.entries(data)) {
+    const rig = physicsRig(mould)
+    function pose(motion) {
+      rig.pose(0, 0, 4, 0, motion?.knees, 0, motion)
+      return fallPose(rig)
+    }
+    const rest = pose()
+    const look = pose(landingMotion(4.5, 10))
+    assert.ok(look.head.distanceTo(rest.head) > 0.01, name)
+    assert.deepEqual(look.shoulderL, rest.shoulderL)
+    const open = pose(landingMotion(2.6, 10))
+    assert.ok(open.shoulderL.distanceTo(rest.shoulderL) > 0.05, name)
+    assert.deepEqual(open.kneeR, rest.kneeR)
+    const ready = landingMotion(0.1, 10, 0, 1, 1.12)
+    const braced = pose(ready)
+    assert.ok(braced.kneeR.distanceTo(rest.kneeR) > 0.008, name)
+    for (const side of ['L', 'R']) {
+      const ankle = 'ankle' + side
+      assert.ok(braced[ankle].distanceTo(rest[ankle]) < 1e-6, name)
+      for (const [a, b] of [['hip', 'knee'], ['knee', 'ankle'], ['shoulder', 'elbow'], ['elbow', 'wrist']]) {
+        const span = (p) => p[a + side].distanceTo(p[b + side])
+        assert.ok(Math.abs(span(rest) - span(braced)) < 1e-6, name)
+      }
+    }
+    assert.deepEqual(rest, pose())
+    assert.deepEqual(braced, pose(ready))
+  }
+})
+
+test('ski flex rebounds from takeoff and peaks before the knees without moving the scored contact', () => {
+  assert.ok(takeoffFlex(0.05, 1) > 0.5)
+  assert.ok(takeoffFlex(0.16, 1) < 0)
+  assert.equal(takeoffFlex(0.24, 1), 0)
+  assert.equal(landingFlex(1, 0, 0.55), 0)
+  const early = 3 / HZ
+  const late = 8 / HZ
+  assert.ok(landingFlex(1, early) > landingFlex(1, late))
+  assert.ok(landingStroke(1, early) < landingStroke(1, late))
+  assert.equal(landingFlex(1, 0.4, 0.25), 0.25)
+  for (const z of [-1.59, 1.06]) assert.ok(skiLift(z) * landingFlex(1, early) >= 0.01)
+  for (const z of [-0.53, 0, 0.53]) assert.equal(skiLift(z) * landingFlex(1, early), 0)
+})

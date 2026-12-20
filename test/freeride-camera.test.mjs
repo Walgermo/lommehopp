@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PerspectiveCamera, Vector3 } from 'three/webgpu'
 import { recordSnowFrame } from '../src/edge-spray.js'
-import { frameFreeride, freerideImpact } from '../src/freeride-camera.js'
+import { crestOffset, frameFreeride, freerideImpact } from '../src/freeride-camera.js'
 
 test('the skier stays in the follow shot over crests, landings and uphill transitions', () => {
   for (const close of [true, false]) {
     for (const aspect of [16 / 9, 390 / 844]) {
-      for (const air of [0, 1, 4]) {
+      for (const air of [0, 1, 4, 9]) {
         for (const rise of [-14, 0, 8]) {
           const camera = new PerspectiveCamera(62, aspect, 0.08, 5700)
           const back = close ? 4.6 : 7
@@ -61,5 +61,19 @@ test('a loaded carve throws snow on one side and cannot continuously retrigger',
   for (const extra of [{ hard: 1 }, { load: 0 }, { air: 2 }, { v: 2 }]) {
     const sample = record([snow, ...Array(10).fill({ ...turn, ...extra })])
     assert.equal(freerideImpact({}, sample, 11).left, 0)
+  }
+})
+
+test('the shoulder move eases over the crest and settles on seeks without disturbing reduced motion', () => {
+  const frames = [...Array(45).fill({ air: 0 }), ...Array(60).fill({ air: 7 }), ...Array(45).fill({ air: 0 })]
+  for (const close of [true, false]) {
+    const high = crestOffset(frames, 90, false, close)
+    assert.ok(high > 1 && high < 2.8)
+    assert.equal(crestOffset(frames, 90, true, close), 0)
+    assert.equal(crestOffset(frames, 45, false, close), 0)
+    assert.ok(crestOffset(frames, 46, false, close) < high / 4)
+    assert.ok(crestOffset(frames, 106, false, close) > high / 2)
+    assert.equal(crestOffset(frames, 150, false, close), 0)
+    assert.equal(crestOffset(frames.slice(0, 90), 90, false, close), high)
   }
 })

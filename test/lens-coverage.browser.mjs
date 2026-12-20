@@ -32,6 +32,7 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
       const gpu = await page.evaluate(async (backend) => {
         const T = await import('/node_modules/three/build/three.webgpu.js')
         const { makeLens } = await import('/src/lens.js')
+        const { compactLens } = await import('/src/gpu/compact-lens.js')
         const renderer = new T.WebGPURenderer({
           canvas: document.querySelector('canvas'),
           forceWebGL: backend === 'webgl',
@@ -107,6 +108,43 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
           ground.material.color.setHex(0xb0b0b0)
           window.drawCard(1)
         }
+        let compact
+        window.drawRuler = (macro, direct) => {
+          // Each strip has the same four-pixel stripe period. Sample the
+          // foreground, both ski ends, the line ahead and the far scenery.
+          renderer.setSize(640, 360)
+          scene.clear()
+          scene.add(dome)
+          const pattern = new T.DataTexture(new Uint8Array([8, 8, 8, 255, 180, 180, 180, 255]), 2, 1)
+          pattern.wrapS = T.RepeatWrapping
+          pattern.repeat.x = 32
+          pattern.needsUpdate = true
+          for (const [i, z] of [3, 7.5, 10.5, 15, 60].entries()) {
+            const h = (2 * z) / camera.projectionMatrix.elements[5]
+            const w = (h * camera.aspect) / 5
+            const strip = plane(0xffffff, -z, 0, w, h)
+            strip.position.x = (i - 2) * w
+            strip.material.map = pattern
+          }
+          if (direct) {
+            compact ??= compactLens(renderer, 1, new T.Group())
+            compact.draw(camera, new T.Vector3(0, 0, -9), macro, (frame) => {
+              renderer.setRenderTarget(frame)
+              renderer.render(scene, camera)
+            })
+            return
+          }
+          lens(scene, camera, new T.Vector3(0, -0.58, -9), 0, 0, {
+            tier: 1,
+            clock: 0,
+            windTime: 0,
+            macro,
+            splash: 0,
+            sky,
+            lamp,
+            sun,
+          })
+        }
         return !!renderer.backend.isWebGPUBackend
       }, backend)
       assert.equal(gpu, backend === 'webgpu')
@@ -169,6 +207,43 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
       const shade = await snow(false)
       const sun = await snow(true)
       assert.ok(shade > sun + 5, 'sky brightness should affect the exposure of the opaque ground')
+      async function contrast(macro, direct) {
+        await page.setViewportSize({ width: 640, height: 360 })
+        await page.evaluate((args) => window.drawRuler(...args), [macro, direct])
+        const { data, width } = PNG.sync.read(await page.screenshot())
+        const sample = (x, y) => {
+          let sum = 0
+          for (let j = y - 8; j < y + 8; j++) {
+            for (let i = x - 32; i < x + 32; i += 4) {
+              const offset = (j * width + i) * 4
+              sum += Math.abs(data[offset + 8] - data[offset])
+            }
+          }
+          return sum / 256
+        }
+        return [
+          sample(64, 36),
+          sample(192, 36),
+          sample(320, 36),
+          sample(448, 180),
+          sample(576, 36),
+          sample(576, 180),
+        ]
+      }
+      for (const direct of [false, true]) {
+        const clear = await contrast(0, direct)
+        const macro = await contrast(0.017, direct)
+        const ratio = macro.map((v, i) => v / clear[i])
+        assert.ok(
+          clear.every((v) => v > 100),
+          'reference stripes must resolve',
+        )
+        assert.ok(ratio[0] < 0.6, 'near scenery should blur')
+        assert.ok(ratio[1] > 0.95 && ratio[2] > 0.95, 'keep both ends of the ski sharp')
+        assert.ok(ratio[3] > 0.85, 'retain the line ahead')
+        assert.ok(ratio[4] < 0.6, 'far scenery should blur')
+        assert.ok(ratio[5] > ratio[4] + 0.2, 'keep more contrast along the rider’s eyeline')
+      }
       assert.deepEqual(errors, [])
     })
   }

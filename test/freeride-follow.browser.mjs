@@ -46,7 +46,8 @@ test('Frikjøring keeps the bindings in frame when seeking through a Følge repl
       world.draw(rider, 'run', tick / 120, 0, replay, frames, '')
       camera.updateMatrixWorld()
       const p = new Vector3(rider.x, rider.y, -rider.s).project(camera)
-      return [(1 + p.x) / 2, (1 - p.y) / 2]
+      const ground = new Vector3(rider.x, mountain.height(rider.x, rider.s), -rider.s).project(camera)
+      return [(1 + p.x) / 2, (1 - p.y) / 2, (1 - ground.y) / 2]
     }
   })
   for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
@@ -57,7 +58,7 @@ test('Frikjøring keeps the bindings in frame when seeking through a Følge repl
         await new Promise(requestAnimationFrame)
         const out = []
         for (const mode of ['wide', 'near']) {
-          for (const tick of [868, 661, 783, 872, 930, 868]) {
+          for (const tick of [868, 661, 783, 808, 820, 872, 930, 868]) {
             const live = window.binding(tick, false, mode)
             const replay = window.binding(tick, true, mode)
             out.push({ mode, tick, live, replay })
@@ -70,6 +71,12 @@ test('Frikjøring keeps the bindings in frame when seeking through a Følge repl
         assert.ok(Math.abs(replay[0] - 0.5) < 0.1, label)
         assert.ok(replay[1] > 0.5 && replay[1] < 0.82, label)
         assert.ok(Math.abs(replay[1] - live[1]) < 0.04, label)
+        if (tick >= 783 && tick <= 820) {
+          // Both the ski and its shadow must fit above the bottom controls.
+          for (const view of [live, replay]) {
+            assert.ok(view[2] > view[1] + 0.12 && view[2] < 0.89, label)
+          }
+        }
       }
     }
   }

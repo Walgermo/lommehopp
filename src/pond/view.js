@@ -1,8 +1,9 @@
 import * as T from 'three/webgpu'
+import { compactLens } from '../gpu/compact-lens.js'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
 import { compactPixelRatio, compactTierIndex, isCompactView } from '../gpu/view-policy.js'
 import { hideSkyDomeAtmosphere } from '../gpu/atmosphere-pass.js'
-import { attachGpuTimestamps, timePass, endPassFrame } from '../gpu/pass-timing.js'
+import { attachGpuTimestamps, endPassFrame } from '../gpu/pass-timing.js'
 import {
   applySolarPenumbra,
   balanceSunSky,
@@ -16,6 +17,7 @@ import { playableWardrobe } from '../wardrobe-play.js'
 import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
 import { storage } from '../storage.js'
 import { EXIT, FINISH, HZ, height, slope } from './physics.js'
+import { pondFilm } from '../rider-contact.js'
 import { landingStroke } from '../ski-motion.js'
 import { framePondCamera } from './camera.js'
 import { createArena } from './arena.js'
@@ -40,7 +42,7 @@ export async function makeView(canvas) {
   canvas.dataset.graphicsTier = tiers[tier]
   const low = mobile || tier === 0
   const { renderer } = await createGameRenderer(canvas, {
-    antialias: true,
+    antialias: tier === 0,
     powerPreference: 'high-performance',
     viewZ: tier > 0,
   })
@@ -48,12 +50,13 @@ export async function makeView(canvas) {
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(47, 1, 0.07, 5700)
   const target = new T.Vector3()
+  const focus = new T.Vector3()
   // Match park/alpine weather bootstrap so ?vaer=sol keeps winter sun on-screen.
   const skyName = resolveWeatherName(prefs, storage.getItem('light'))
   const evening = skyName === 'natt' || skyName === 'blaatime'
   const preset = skyPreset(skyName)
   const { light, power, ambient, bounce, fill, haze } = preset
-  scene.fog = new T.FogExp2(haze, 0.0033)
+  scene.fog = new T.FogExp2(haze, preset.snow ? 0.0057 : 0.0033)
   // In daylight the disc sits in the sky notch above the central ridge.
   const sky = makeSky(renderer, {
     night: skyName === 'natt',
@@ -65,6 +68,7 @@ export async function makeView(canvas) {
   uniforms.toySky.capture()
   const direction = uniforms.daylight.value
   const dome = horizon(scene, low, uniforms, true)
+  const lens = compactLens(renderer, tier, dome)
   sky.horizon = dome
   dome.children[0].renderOrder = 6
   const sun = new T.DirectionalLight(light, power)
@@ -93,7 +97,7 @@ export async function makeView(canvas) {
   scene.add(sun, sun.target, hemi, poolBounce)
 
   const options = { renderer, camera, sky, sun, mobile, tier, reduced, evening }
-  const rider = createJumper(uniforms, { obstacles: [] })
+  const rider = createJumper(uniforms, { obstacles: [], water: true })
   rider.root.name = 'pondRider'
   rider.root.traverse((obj) => {
     if (obj.isMesh) obj.renderOrder = 2
@@ -101,7 +105,7 @@ export async function makeView(canvas) {
   scene.add(rider.root)
   const arena = createArena(scene, options)
   arena.light.rider(rider.root)
-  const spray = createSpray(scene, options)
+  const spray = createSpray(scene, { ...options, hemi, snow: preset.snow })
   const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys })
   // Sky dome stays off warmCompile; depthStencil format is patched at renderer init.
   hideSkyDomeAtmosphere(scene)
@@ -175,13 +179,15 @@ export async function makeView(canvas) {
     )
     rider.root.position.set(x, y, -s)
     rider.root.rotation.set(pitch, -yaw, -roll, 'YXZ')
+    pondFilm(rider.film, r, HZ)
+    rider.snowContact(r, r.tick / HZ, null, 0, !r.entryAt || !!r.exitAt)
     arena.update(r, time)
     spray.update(r, time)
     // Frame order (Swash-inspired): sim → opaque → water/spray → blit.
     water.update(r, time)
     sun.shadow.needsUpdate = true
-    if (water.drawPicture) water.drawPicture(renderer)
-    else timePass('picture', () => renderer.render(scene, camera))
+    focus.set(0, 0.58, 0).applyQuaternion(rider.root.quaternion).add(rider.root.position)
+    lens.draw(camera, focus, photo ? 0.024 : 0.017, (frame) => water.drawPicture(renderer, frame))
     endPassFrame()
   }
   function reset() {
@@ -193,6 +199,7 @@ export async function makeView(canvas) {
   function dispose() {
     window.removeEventListener('wardrobechange', changed)
     window.removeEventListener('storage', changed)
+    lens.dispose()
     water.dispose()
     spray.dispose()
     arena.dispose()

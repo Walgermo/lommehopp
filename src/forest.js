@@ -6,7 +6,7 @@ import { flutter, windDirection, GUST_RATE, GUST_SPACING } from './cloth.js'
 import { undergrowth } from './undergrowth.js'
 import * as meadow from './physics.js'
 import * as T from 'three/webgpu'
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   Fn,
   If,
@@ -792,17 +792,40 @@ export function raceKit(scene, lighting) {
     banners.push(flutter(scene, x - 0.035, y + 3.59, s, 2.14, 1.56, { map: bib }))
   }
   const { beam, posts } = finishGateLayout()
+  // Batch both posts, the bands and timing kit by finish. The two optical
+  // axes share a world height even though the snow under each foot differs.
+  const cellY = Math.max(...posts.map((post) => post.ground)) + 1.15
+  const housings = [],
+    bands = [],
+    equipment = [],
+    indicators = []
   for (const post of posts) {
-    put(new T.BoxGeometry(0.55, post.height, 0.7), vermilion, post.x, post.y, LENGTH)
+    const x = post.x - gate
+    const side = Math.sign(x)
+    housings.push(new T.BoxGeometry(0.55, post.height, 0.7).translate(x, post.y, 0))
     for (let i = 0; i < 3; i++)
-      put(
-        new T.BoxGeometry(0.58, 0.28, 0.72),
-        white,
-        post.x,
-        post.ground + 0.86 + i * 0.55,
-        LENGTH,
-      )
+      bands.push(new T.BoxGeometry(0.58, 0.28, 0.72).translate(x, post.ground + 0.86 + i * 0.55, 0))
+    // Lens faces across the course. Route the power lead down the outside
+    // and keep even the lip of the hood beyond the legal crossing width.
+    equipment.push(
+      new T.BoxGeometry(0.45, 0.34, 0.33).translate(x, cellY, 0.49),
+      new T.CylinderGeometry(0.1, 0.1, 0.09, 12).rotateZ(Math.PI / 2).translate(x - side * 0.26, cellY, 0.5),
+    )
+    bands.push(new T.BoxGeometry(0.52, 0.055, 0.38).translate(x, cellY + 0.19, 0.5))
+    indicators.push(new T.BoxGeometry(0.15, 0.055, 0.02).translate(x, cellY, 0.66))
+    const lead = new T.CatmullRomCurve3([
+      new T.Vector3(x + side * 0.21, cellY, 0.49),
+      new T.Vector3(x + side * 0.45, cellY - 0.14, 0.46),
+      new T.Vector3(x + side * 0.38, cellY - 0.5, 0.26),
+      new T.Vector3(x + side * 0.4, post.ground + 0.18, 0.24),
+      new T.Vector3(x + side * 0.9, post.ground - 0.23, 0.17),
+    ])
+    equipment.push(new T.TubeGeometry(lead, 16, 0.026, 6))
   }
+  put(mergeGeometries(housings), vermilion, gate, 0, LENGTH)
+  put(mergeGeometries(bands), white, gate, 0, LENGTH)
+  put(mergeGeometries(equipment), dark, gate, 0, LENGTH)
+  put(mergeGeometries(indicators), new T.MeshBasicNodeMaterial({ color: 0xffc438 }), gate, 0, LENGTH)
   const arch = texture(2048, 256, (c, w, h) => {
     c.fillStyle = '#f43424'
     c.fillRect(0, 0, w, h)

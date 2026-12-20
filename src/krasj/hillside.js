@@ -6,7 +6,7 @@ import {
 import { rng } from '../alpine.js'
 import { MODEL_TREE_FAR, MODEL_TREE_NEAR, modelTreeHeight } from '../diorama-scale.js'
 import { forestKit, keepSightline } from '../forest.js'
-import { flutter } from '../cloth.js'
+import { flutter, VILLAGE_WIND } from '../cloth.js'
 import { fb3, valueNoise } from '../gpu/noise.js'
 import { ISLANDS } from './islands.js'
 import { RAMPS } from './layout.js'
@@ -267,7 +267,7 @@ function ramps(scene, light) {
 // doesn't draw the whole forest behind it for every shadow cascade.
 function scenery(scene, low, evening, lamps) {
   const rand = rng(1731)
-  const { clearance, fir, leaves, depth, wood, trunk, distantTrunk, time } = forestKit(low, {})
+  const { clearance, fir, leaves, depth, wood, trunk, distantTrunk, time } = forestKit(low, {}, undefined, VILLAGE_WIND)
   const near = fir(false, low)
   const far = fir(true, low)
   const box = new T.BoxGeometry()
@@ -492,7 +492,7 @@ function scenery(scene, low, evening, lamps) {
       add(snow, x, y + 3.63, s, 0.44, 0.14, 0.44)
       if (s !== 2 && s !== 41 && s !== 82 && s !== 286) continue
       const group = new T.Group()
-      const move = flutter(group, x, y + 2.8, s, 1.81, 0.92, { color, wind: { along: -1, cross: 0 } })
+      const move = flutter(group, x, y + 2.8, s, 1.81, 0.92, { color, wind: VILLAGE_WIND })
       scene.add(group)
       pennants.push({ group, move, s })
     }

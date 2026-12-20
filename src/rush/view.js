@@ -408,7 +408,10 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     const surface = moving && !split && s < course.length ? course.surface(x, s) : null
     const focal = launch ? visible[riders.indexOf(r)] : r
     if (first) cam.getWorldDirection(subject).multiplyScalar(9).add(cam.position)
-    else if (scout) subject.copy(target)
+    // The lens offsets a standing rider to chest height. Scout and paired
+    // cameras already aim at the subject centre, including the finish drift.
+    else if (scout || rival || state.coverage?.angle === 'drone') subject.copy(target).y -= 0.58
+    else if (wet) subject.set(x, -0.58, -s)
     else subject.set(focal.x, focal.y, -s)
     const motion = !split && blur && moving ? fast * (first ? 0.46 : 1) : 0
     lens(scene, cam, subject, time, motion, {
@@ -422,7 +425,9 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       sky: world.sky,
       windTime: time,
       clock: time,
-      macro: first ? 0 : wet || preview ? 0.005 : 0.017,
+      macro: first ? 0
+        : rival || state.coverage?.angle === 'action' ? 0.011
+        : wet || preview || clip ? 0.019 : 0.016,
       splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
     })
     let used = 0

@@ -1,4 +1,6 @@
 import * as T from 'three/webgpu'
+import { snowfall } from '../gi/snowfall.js'
+import { POND_WIND } from '../cloth.js'
 import { edgeLoad, pondPoseAt } from './wake.js'
 import {
   Fn,
@@ -66,9 +68,22 @@ const valueNoiseD = Fn(([p]) => {
   )
 })
 
+// The pond locks its lighting for the run. Bake linear colours once so mist
+// and individual beads share the bank's light without per-fragment light loops.
+export function sprayPalette(hemi, sun) {
+  const sky = (hemi?.color.clone() ?? new T.Color(0xa7caff)).multiplyScalar(0.45 * (hemi?.intensity ?? 1.94))
+  const key = (sun?.color.clone() ?? new T.Color(0xffe4c6)).multiplyScalar(0.13 * (sun?.intensity ?? 4.05))
+  // Multiple scattering in the mist softens saturated blue-hour shadows.
+  const mist = sky.clone().lerp(new T.Color().setScalar(sky.b), 0.16).add(key.clone().multiplyScalar(0.59))
+  const rim = mist.clone().multiplyScalar(1.42).add(key.clone().multiplyScalar(0.34))
+  const glint = key.multiplyScalar(1.85).add(sky)
+  const pool = mist.clone().multiply(new T.Color(0.055, 0.36, 0.42))
+  return { mist, rim, glint, pool }
+}
+
 // One billboard per bead. Three r187 skips sizeNode on Points primitives on
 // both backends, so position, footprint and opacity share one vertex path.
-function particles(root, count) {
+function particles(root, count, light) {
   const capacity = count * HZ
   const buffer = (size) =>
     new T.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(T.DynamicDrawUsage)
@@ -108,7 +123,9 @@ function particles(root, count) {
     const motion = cam.xy.add(v.xy.mul(cam.z).div(depth)).mul(vec2(1, -1))
     const tail = select(birthAttr.w.lessThan(0.5), min(0.018, length(motion).mul(0.0015)), float(0))
     streakV.assign(motion.div(max(0.001, length(motion))).mul(tail).div(d.add(tail)))
-    lightV.assign(vec3(birthAttr.w, opacity, smoothstep(0.013, 0.048, d)))
+    // Negative kinds are water in the thin interior of the crash fan.
+    const density = select(birthAttr.w.lessThan(0), float(0.42), float(1))
+    lightV.assign(vec3(birthAttr.w, opacity.mul(density), smoothstep(0.013, 0.048, d)))
     const pixels = viewportSize.y.mul(0.5).mul(cameraProjectionMatrix[1].y)
     // Wide chase projects most beads below one pixel. Keep a soft core
     // and a hint of reflected water even against the bright sun path.
@@ -126,7 +143,7 @@ function particles(root, count) {
     If(r.greaterThan(1), () => {
       Discard()
     })
-    const tint = vec3(0.91, 0.97, 1).toVar()
+    const tint = light.mist.toVar()
     const alpha = float(1).sub(smoothstep(0.22, 1, r)).toVar()
     If(lightV.x.greaterThan(1.5), () => {
       const falloff = float(1).sub(r)
@@ -137,7 +154,7 @@ function particles(root, count) {
       const spark = p.add(vec2(0.34, 0.41))
       const glint = float(1).sub(smoothstep(0.01, 0.125, dot(spark, spark)))
       const body = mix(float(0.34), float(1), lightV.z).mul(float(1).sub(rim))
-      tint.assign(mix(vec3(1), mix(vec3(0.038, 0.24, 0.33), tint, sky), body).add(glint))
+      tint.assign(mix(light.rim, mix(light.pool, tint, sky), body).add(light.glint.mul(glint)))
       alpha.mulAssign(float(1).sub(body.mul(float(0.52).sub(glint.mul(0.44)))))
     })
     return vec4(tint, alpha.mul(lightV.y))
@@ -183,7 +200,7 @@ function particles(root, count) {
   return { drop, draw, reset }
 }
 
-function sheet(root, low) {
+function sheet(root, low, light) {
   const rows = low ? 5 : 9
   const geo = new T.PlaneGeometry(1, 1, 2 * span, rows)
   const pos = geo.attributes.position.setUsage(T.DynamicDrawUsage)
@@ -215,8 +232,8 @@ function sheet(root, low) {
     const crest = smoothstep(0.85, 0.98, water.y)
     const holes = smoothstep(0.16, 0.51, lace.sub(water.y.mul(water.y).mul(0.33)))
     const glint = smoothstep(0.4, 0.76, ripple.mul(0.58).add(fine.mul(0.42)).add(d.y.mul(0.28)).sub(d.z.mul(0.22)))
-    const c = mix(vec3(0.036, 0.31, 0.42), vec3(0.76, 0.94, 1), glint).toVar()
-    c.addAssign(vec3(1, 0.9, 0.76).mul(float(0.46).mul(smoothstep(0.73, 0.9, lace)).add(crest)))
+    const c = mix(light.pool, light.mist, glint).toVar()
+    c.addAssign(light.glint.mul(float(0.46).mul(smoothstep(0.73, 0.9, lace)).add(crest)))
     // Harden alpha so a failed Discard / sparse lace cannot leave a grey pool-wide facet.
     If(water.z.lessThan(0.02), () => {
       Discard()
@@ -305,14 +322,21 @@ function confetti(root, low) {
   }
 }
 
-export function createSpray(scene, { mobile, tier, reduced }) {
-  const root = new T.Group()
-  root.name = 'pondSpray'
-  scene.add(root)
+export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
+  // The water pass excludes this entire layer from the planar mirror and
+  // opaque captures. Keep snowfall visible even when spray resets to idle.
+  const overlay = new T.Group()
+  overlay.name = 'pondSpray'
+  scene.add(overlay)
+  const flakes = snowfall(overlay, { mobile, tier, reduced, wind: POND_WIND, snow, floor: 0 })
+  const root = flakes ? new T.Group() : overlay
+  if (flakes) overlay.add(root)
   const low = mobile || tier === 0
   const count = low ? 20 : tier === 2 ? 56 : 42
-  const cloud = particles(root, count)
-  const drawSheet = sheet(root, low)
+  const palette = sprayPalette(hemi, sun)
+  const light = Object.fromEntries(Object.entries(palette).map(([name, color]) => [name, vec3(...color.toArray())]))
+  const cloud = particles(root, count, light)
+  const drawSheet = sheet(root, low, light)
   const celebrate = confetti(root, low)
   const history = Array.from({ length: span + 1 }, () => ({}))
   let seed
@@ -324,23 +348,34 @@ export function createSpray(scene, { mobile, tier, reduced }) {
     const budget = reduced?.matches ? Math.floor(count * 0.56) : count
     if (r.crashAt && crash >= 0) {
       if (crash >= 0.28 * HZ) return
+      // Hold the strike heading through the tumble. The 0.28s emission
+      // fits in the sheet's existing history, including skipped draws.
+      const hit = history[r.crashAt % history.length]
+      const bank = T.MathUtils.clamp(hit.roll * 2.8, -1, 1)
+      const force = (0.64 + 0.36 * mmin(1, Math.hypot(hit.v, hit.vx) / 20)) * (1 - crash * DT * 2.25)
       for (let j = 0; j < budget * 2; j++) {
-        const a = rand() * 2 * PI
-        const mist = j % 9 === 0
-        const force = 1 - crash * DT * 1.7
-        const spread = force * (2 + rand() * 7.8)
-        const lift = force * (6 + rand() * 11.2 + 1.8 * mcos(7 * a))
+        // Two ballistic lobes open out from the edges and leave a window
+        // over the rider. The loaded ski throws the higher, brighter rim.
+        const side = rand() < 0.5 - bank * 0.19 ? 1 : -1
+        const mist = j % 14 === 0
+        const rim = !mist && j % 4 === 0
+        const angle = 0.34 + 0.97 * rand()
+        const speed = force * (1 - side * 0.24 * bank) * (rim ? 16 + rand() : 6 + 9 * rand())
+        const spread = side * speed * mcos(angle)
+        const lift = speed * msin(angle) * (mist ? 0.68 : 1)
+        const along = hit.v * (0.09 + 0.44 * rand())
+        const offset = side * (0.23 + 0.19 * rand())
         cloud.drop(
-          h.x + 0.36 * mcos(a),
+          h.x + offset * hit.c,
           0.03,
-          -h.s + 0.36 * msin(a),
-          spread * mcos(a) + 0.29 * h.vx,
+          -h.s + offset * hit.d,
+          spread * hit.c + along * hit.d,
           lift,
-          spread * msin(a) - 0.29 * h.v,
+          spread * hit.d - along * hit.c,
           time,
-          0.65 + 0.34 * rand(),
-          mist ? 0.24 + rand() * 0.47 : 0.012 + 0.072 * rand() ** 4,
-          mist ? 2 : 0,
+          mist ? 0.32 + 0.18 * rand() : 0.65 + 0.34 * rand(),
+          mist ? 0.19 + rand() * 0.34 : rim ? 0.037 + 0.062 * rand() ** 3 : 0.012 + 0.046 * rand() ** 4,
+          mist ? 2 : rim ? 0 : -1,
         )
       }
       return
@@ -405,6 +440,7 @@ export function createSpray(scene, { mobile, tier, reduced }) {
   }
   reset()
   function update(r, time) {
+    flakes?.update(time)
     if (r.tick < last) reset()
     if (!r.tick) return
     root.visible = true
@@ -440,7 +476,8 @@ export function createSpray(scene, { mobile, tier, reduced }) {
     cloud.draw(now)
   }
   function dispose() {
-    scene.remove(root)
+    flakes?.dispose()
+    scene.remove(overlay)
     for (const item of root.children) {
       item.geometry.dispose()
       item.material.dispose()

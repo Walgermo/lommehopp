@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { compactLens } from '../gpu/compact-lens.js'
 import { createGameRenderer } from '../gpu/renderer.js'
 import { compactPixelRatio, compactTierIndex, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
@@ -27,7 +28,7 @@ const snowAt = (x, s) => groundHeight(s, x)
 const pulse = (t, peak, end) => ease(t, 0, peak) * (1 - ease(t, peak, end))
 const worldUp = new T.Vector3(0, 1, 0)
 
-function skier(scene, sky, light, reduced) {
+function skier(scene, sky, light, reduced, silhouette) {
   const rider = createJumper(sky, { obstacles: [] })
   const pivot = new T.Group()
   scene.add(pivot)
@@ -67,14 +68,16 @@ function skier(scene, sky, light, reduced) {
     axis.copy(point).applyQuaternion(pivot.quaternion).add(pivot.position)
     return groundHeight(-axis.z, axis.x) - axis.y + radius
   }
-  function bodyClearance(name, radius) {
+  function bodyPoint(name) {
     const p = rider.joints[name]
-    joint
+    return joint
       .copy(p.position)
       .applyQuaternion(p.parent.quaternion)
       .add(p.parent.position)
       .add(rider.root.position)
-    return clearance(joint, radius)
+  }
+  function bodyClearance(name, radius) {
+    return clearance(bodyPoint(name), radius)
   }
   let dirty = true
   window.addEventListener('wardrobechange', () => {
@@ -197,18 +200,22 @@ function skier(scene, sky, light, reduced) {
       }
       pivot.position.y += rise
     }
+    silhouette.head.copy(bodyPoint('head')).applyQuaternion(pivot.quaternion).add(pivot.position)
+    silhouette.boots.copy(rider.root.position).applyQuaternion(pivot.quaternion).add(pivot.position)
     const normal = sky.toySky.snowNormal.value.set(-gx, 1, gs).normalize()
     residue.crash = r.tumbling || abs(slide) > 0.45
     residue.s = r.s
+    residue.snowTrail = r.trail
+    residue.tick = r.tick
     residue.air = r.air
     residue.lean = lean
-    const indoors = HOUSES.some((h) => r.s >= h.s && r.s < h.s + h.d && abs(r.x - h.x) < h.w / 2)
-    rider.snowContact(residue, time, snowAt, r.shock, !indoors)
+    rider.snowContact(residue, time, snowAt, r.shock, r.trail.at(-1)?.snow ?? false)
     shadow.position.set(r.x, groundHeight(r.s, r.x) + 0.042, -r.s)
     shadow.quaternion.setFromUnitVectors(worldUp, normal)
     shadow.rotateY(yaw)
     shadow.rotateX(-Math.PI / 2)
     shadow.material.opacity = 0.46 / (1 + r.air * 3)
+    return pivot.position
   }
 }
 
@@ -320,7 +327,7 @@ export async function makeView(canvas) {
   const [light, { renderer }] = await Promise.all([
     illumination(weather),
     createGameRenderer(canvas, {
-      antialias: true,
+      antialias: tier === 0,
       powerPreference: 'high-performance',
     }),
   ])
@@ -337,6 +344,9 @@ export async function makeView(canvas) {
   })
   sky.quality.value = tier
   const dome = horizon(scene, mobile || !tier, sky, false, true)
+  const lens = compactLens(renderer, tier, dome)
+  // Count every pass, including the scene underneath the lens quad.
+  renderer.info.autoReset = false
   const atmosphere = makeAtmospherePass()
   sky.toySky.capture()
   const sun = new T.DirectionalLight(preset.light, preset.power)
@@ -350,7 +360,8 @@ export async function makeView(canvas) {
   const hemi = new T.HemisphereLight(preset.ambient, preset.bounce, preset.fill + (evening ? 0.6 : 0.27))
   balanceSunSky({ sun, hemi }, { evening })
   scene.add(sun, sun.target, hemi)
-  const options = { mobile, tier, evening, reduced, sky, light }
+  const silhouette = { head: new T.Vector3(), boots: new T.Vector3() }
+  const options = { mobile, tier, evening, reduced, sky, light, silhouette }
   const updates = await Promise.all([
     light.update,
     gulls(scene, options),
@@ -361,9 +372,10 @@ export async function makeView(canvas) {
     props(scene, options),
     impacts(scene, options),
   ])
-  const animate = skier(scene, sky, light, reduced)
+  const animate = skier(scene, sky, light, reduced, silhouette)
   let width, heightPx, rivals
   function draw(r, time, phase, { angle = 'follow' } = {}, photo, opponents) {
+    renderer.info.reset()
     if (width !== innerWidth || heightPx !== innerHeight) {
       width = innerWidth
       heightPx = innerHeight
@@ -375,7 +387,7 @@ export async function makeView(canvas) {
     }
     if (opponents && !rivals) rivals = rivalBatch(scene, classicMould())
     rivals?.(r, phase === 'run' && !photo ? opponents : null)
-    animate(r, time)
+    const pivot = animate(r, time)
     position(camera, target, r, time, phase, angle, reduced.matches, photo)
     for (const update of updates) update(r, time, camera)
     dome.position.copy(camera.position)
@@ -385,14 +397,16 @@ export async function makeView(canvas) {
     atmosphere.capture(renderer, scene, camera)
     atmosphere.aimSun(camera, sky.solar.value, sky.night.value, sky.weather.value.x)
     hideSkyDomeAtmosphere(scene)
-    renderer.setRenderTarget(null)
-    atmosphere.blit(renderer, { clear: true })
-    renderer.autoClear = false
-    try {
-      renderer.render(scene, camera)
-    } finally {
-      renderer.autoClear = true
-    }
+    lens.draw(camera, pivot, photo ? 0.024 : 0.016, (frame) => {
+      renderer.setRenderTarget(frame)
+      atmosphere.blit(renderer, { focus: !!frame })
+      renderer.autoClear = false
+      try {
+        renderer.render(scene, camera)
+      } finally {
+        renderer.autoClear = true
+      }
+    })
   }
   return { draw, renderer, camera, weather }
 }

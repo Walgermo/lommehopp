@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import { cameraViewMatrix, length, max as high, positionView, smoothstep, uniform, uv, vec4 } from 'three/tsl'
+import { clamp, dot, length, max as high, mix, positionView, smoothstep, uniform, uv } from 'three/tsl'
 import { keepSightline } from '../forest.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -21,6 +21,10 @@ function rank(kind, part) {
   return index < 0 ? 10 : index
 }
 
+// The stacks at Grand use the crate's collider and scoring. Reuse the
+// trolley's three strapped cases, each free to tumble on its own.
+const model = o => o.zone === 'hotel' && o.kind === 'crate' ? 'luggage' : o.kind
+
 // The Blender kit uses one named mesh for each detachable part. Join the
 // intact assemblies once. An untouched row of tables costs a single draw.
 export async function props(scene, options) {
@@ -28,21 +32,31 @@ export async function props(scene, options) {
   return assembleProps(scene, options, kit)
 }
 
-export function assembleProps(scene, { mobile, tier, reduced, light }, kit) {
+export function assembleProps(scene, { mobile, tier, reduced, light, silhouette }, kit) {
   const material = new T.MeshPhongNodeMaterial({
     vertexColors: true, shininess: 36, specular: 0x27252b,
   })
   // Keep flying surfaces off the skier's silhouette, including in close
   // replay angles. The fragments still cast their full moving shadows.
   const debris = material.clone()
-  const rider = uniform(new T.Vector3())
-  const eye = cameraViewMatrix.mul(vec4(rider, 1)).xyz
+  // Project the animated helmet and binding once per frame. Following this
+  // segment keeps the opening on the skier through sideways tumbles.
+  const head = uniform(new T.Vector3())
+  const boots = uniform(new T.Vector3())
+  const inverse = new T.Quaternion()
+  function project(point, world, camera) {
+    point.copy(world).sub(camera.position).applyQuaternion(inverse)
+    const depth = max(0.01, -point.z)
+    point.set(point.x / depth, point.y / depth, depth)
+  }
   const depth = positionView.z.negate()
-  const distance = high(eye.z.negate(), 0.01)
-  const radius = length(positionView.xy.sub(eye.xy.mul(depth.div(distance))))
-  const along = smoothstep(distance.sub(0.29), distance.add(0.35), depth)
-  const across = smoothstep(0.72, 1.38, radius.mul(distance.div(high(depth, 0.01))))
-  keepSightline(debris, high(along, across).mul(smoothstep(1.55, 4.05, depth)))
+  const axis = head.xy.sub(boots.xy)
+  const offset = positionView.xy.div(high(depth, 0.01)).sub(boots.xy)
+  const t = clamp(dot(offset, axis).div(high(dot(axis, axis), 0.00001)), 0, 1)
+  const distance = mix(boots.z, head.z, t)
+  const along = smoothstep(distance.sub(0.21), distance, depth)
+  const across = smoothstep(0.34, 0.51, length(offset.sub(axis.mul(t))).mul(distance))
+  keepSightline(debris, high(along, across))
   const pane = new T.MeshPhongNodeMaterial({
     vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false,
     side: T.DoubleSide, shininess: 88, specular: 0xadbcc4,
@@ -53,7 +67,7 @@ export function assembleProps(scene, { mobile, tier, reduced, light }, kit) {
   pane.forceSinglePass = true
   const batches = []
   function batch(kind, geometry, mat = material) {
-    const count = kind ? OBJECTS.filter(o => o.kind === kind).length : OBJECTS.length
+    const count = kind ? OBJECTS.filter(o => model(o) === kind).length : OBJECTS.length
     const mesh = new T.InstancedMesh(geometry, mat, count)
     mesh.name = 'krasj-' + kind
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -72,13 +86,17 @@ export function assembleProps(scene, { mobile, tier, reduced, light }, kit) {
   const shadows = batch(null, new T.PlaneGeometry().rotateX(-Math.PI / 2), shade)
   shadows.name = 'krasj-grounding'
   const models = new Map()
+  // Clone before fitting and centering either the trolley or the stack.
+  const luggage = kit.children.filter(({ name }) => name.startsWith('cart_case'))
+    .map(({ name, geometry }) => ({ name: name.replace('cart_', 'luggage_'), geometry: geometry.clone() }))
   for (const first of OBJECTS) {
-    const { kind, w, h, d } = first
+    const { w, h, d } = first
+    const kind = model(first)
     if (models.has(kind)) continue
     const bounds = new T.Box3()
     const parts = []
     let glazing
-    for (const { name, geometry } of kit.children) {
+    for (const { name, geometry } of kind === 'luggage' ? luggage : kit.children) {
       if (!name.startsWith(kind + '_')) continue
       geometry.computeBoundingBox()
       bounds.union(geometry.boundingBox)
@@ -123,7 +141,7 @@ export function assembleProps(scene, { mobile, tier, reduced, light }, kit) {
     const transform = new T.Matrix4().compose(position.set(o.x, o.base - 0.034, -o.s), quaternion, unit.setScalar(1))
     quaternion.setFromEuler(euler.set(grade, 0, tilt))
     const shadow = new T.Matrix4().compose(position.set(o.x, o.base + 0.036, -o.s), quaternion, unit.set(o.w * 1.55, 1, o.d * 1.55))
-    const { body, glass, pieces } = models.get(o.kind)
+    const { body, glass, pieces } = models.get(model(o))
     const fragments = pieces.map(({ mesh, origin, half, part }, index) => {
       const seed = o.id * 71.2 + index * 59.3
       const start = origin.clone().applyMatrix4(transform)
@@ -148,7 +166,11 @@ export function assembleProps(scene, { mobile, tier, reduced, light }, kit) {
     for (const batch of batches) batch.count = 0
     broken.fill(null)
     for (const event of r.events) if (event.tick <= r.tick) broken[event.id] = event
-    rider.value.set(r.x, r.y + 0.86, -r.s)
+    if (silhouette) {
+      inverse.copy(cam.quaternion).invert()
+      project(head.value, silhouette.head, cam)
+      project(boots.value, silhouette.boots, cam)
+    }
     const camera = cam.position
     const ds = -camera.z - r.s
     const dx = camera.x - r.x
@@ -238,7 +260,6 @@ export function assembleProps(scene, { mobile, tier, reduced, light }, kit) {
             : age * (up - 10 * age) + rise * t
           y = groundHeight(s, x) + floor + (since ? bounce : startGap * (1 - t) + lift)
         }
-        if ((camera.x - x) ** 2 + (camera.y - y) ** 2 + (camera.z + s) ** 2 < 1.6) continue
         matrix.setPosition(x, y, -s)
         mesh.setMatrixAt(mesh.count++, matrix)
       }

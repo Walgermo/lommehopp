@@ -1,9 +1,13 @@
+import { DataUtils } from 'three/webgpu'
 import { createSolver } from './reciprocal-hrc.js'
+
+const { toHalfFloat, fromHalfFloat } = DataUtils
+const flat = () => 0
 
 // Course seeds and lamp positions are known when the course is created.
 // Solve a small field only where there are lights. Resample those patches
-// into one texture, so the cost per fragment is independent of lamp count.
-export function courseField(sources, blockers = []) {
+// into a filterable RG16F pair (incident light, local snow elevation).
+export function courseField(sources, blockers = [], elevation = flat) {
   const n = 32
   const clusters = []
   for (const lamp of sources) {
@@ -29,8 +33,9 @@ export function courseField(sources, blockers = []) {
   const scale = Math.max(1, dx / 512, ds / 1536)
   const width = Math.ceil(dx / scale),
     height = Math.ceil(ds / scale)
-  const pixels = new Uint8Array(width * height)
-  if (!clusters.length) return { pixels, width, height, scale, minX, minS, clusters: 0 }
+  const pixels = new Uint16Array(2 * width * height)
+  const field = { pixels, width, height, scale, minX, minS, clusters: clusters.length, datum: 0 }
+  if (!clusters.length) return field
   const solve = createSolver(n)
   const mix = (a, b, t) => a + (b - a) * t
   for (const group of clusters) {
@@ -61,7 +66,10 @@ export function courseField(sources, blockers = []) {
     const mx = (cx - minX) / scale,
       my = (cs - minS) / scale,
       range = (15 * step) / scale
-    for (let y = Math.ceil(my - range); y <= my + range; y++)
+    for (let y = Math.ceil(my - range); y <= my + range; y++) {
+      // Follow the hill along each lamp run, without projecting its light
+      // down cliffs or up the sides of the bank beyond the run.
+      const floor = elevation(cx, minS + y * scale)
       for (let x = Math.ceil(mx - range); x <= mx + range; x++) {
         const u = ((x - mx) * scale) / step + 15.5,
           v = ((y - my) * scale) / step + 15.5
@@ -70,21 +78,28 @@ export function courseField(sources, blockers = []) {
           k = j * n + i
         const f = mix(mix(at(k), at(k + 1), u - i), mix(at(k + n), at(k + n + 1), u - i), v - j)
         const edge = Math.min(1, Math.min(u, v, 31 - u, 31 - v) / 4)
-        const index = y * width + x
-        pixels[index] = Math.min(255, pixels[index] + Math.round(225 * f * edge))
+        const index = 2 * (y * width + x)
+        const prev = fromHalfFloat(pixels[index])
+        const power = Math.round(225 * f * edge) / 255
+        const total = power + prev
+        // Weight overlapping profiles by their share of the light.
+        const base = prev ? mix(fromHalfFloat(pixels[index + 1]), floor, power / total) : floor
+        pixels[index] = toHalfFloat(Math.min(1, total))
+        pixels[index + 1] = toHalfFloat(base)
       }
+    }
   }
-  return { pixels, width, height, scale, minX, minS, clusters: clusters.length }
+  return field
 }
 
 // Infinite terrain has no fixed boundaries or buildings. Reuse one solved
 // footprint for exposed ice, placing it in absolute 64 m cells. Leave the
 // outermost texel dark for clamp-to-edge sampling. A replay cut costs the
 // same as crossing one cell and never asks the physics cache for terrain.
-export function iceWindow(ice) {
+export function iceWindow(ice, elevation = flat) {
   const { pixels: stamp, width, minX, minS } = courseField([[0, 0, 0.82, 3.5]])
   const size = 320
-  const pixels = new Uint8Array(size * size)
+  const pixels = new Uint16Array(2 * size * size)
   const field = { pixels, width: size, height: size, scale: 1, move }
   function move(x, s) {
     const left = Math.round(x / 64) * 64 - 160
@@ -92,6 +107,8 @@ export function iceWindow(ice) {
     if (field.minX === left && field.minS === top) return false
     field.minX = left
     field.minS = top
+    // Keep half-float precision even many kilometres into a descent.
+    field.datum = Math.round(elevation(left + 160, top + 160))
     pixels.fill(0)
     for (let y = 32; y < size; y += 64)
       for (let i = 32; i < size; i += 64) {
@@ -113,9 +130,16 @@ export function iceWindow(ice) {
           power = 0.8
         }
         if (offset === undefined) continue
-        for (let v = -15; v <= 15; v++)
-          for (let u = -15; u <= 15; u++)
-            pixels[offset + v * size + u] = Math.round(power * stamp[(v - minS) * width + u - minX])
+        const px = left + (offset % size)
+        const ps = top + Math.floor(offset / size)
+        for (let v = -15; v <= 15; v++) {
+          const floor = toHalfFloat(elevation(px, ps + v) - field.datum)
+          for (let u = -15; u <= 15; u++) {
+            const index = 2 * (offset + v * size + u)
+            pixels[index] = toHalfFloat(power * fromHalfFloat(stamp[2 * ((v - minS) * width + u - minX)]))
+            pixels[index + 1] = floor
+          }
+        }
       }
     return true
   }

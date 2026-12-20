@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
 import { createServer } from 'vite'
 
-test('Café light spills outside the broken window and reverses exactly', async (t) => {
+test('Café spill reverses, preserves suit reflections, and course light fades off the snow', async (t) => {
   const server = await createServer({
     configFile: false,
     resolve: { preserveSymlinks: true },
@@ -59,6 +59,26 @@ test('Café light spills outside the broken window and reverses exactly', async 
           lamp.update({ broken: { [pane.id]: broken } })
           renderer.render(scene, camera)
         }
+        const { vec3 } = await import('/node_modules/three/build/three.tsl.js')
+        const { courseLighting } = await import('/src/gi/course-light.js')
+        const course = courseLighting(scene, { sources: [[18, 87]], height: () => -32 })
+        const snow = new T.MeshStandardNodeMaterial()
+        course.apply(snow)
+        const suit = new T.MeshStandardNodeMaterial()
+        suit.colorNode = vec3(1)
+        suit.emissiveNode = vec3(0, 0, 0.4)
+        lamp.suit(suit)
+        const composed = suit.emissiveNode
+        lamp.suit(suit)
+        if (composed !== suit.emissiveNode) throw new Error('Repeated wardrobe selection stacked light')
+        window.receiver = (kind) => {
+          ground.material = kind === 'suit' ? suit : snow
+          ground.position.y = kind === 'airborne' ? -26 : -32
+          const normal = ground.geometry.attributes.normal
+          for (let i = 0; i < normal.count; i++) normal.setXYZ(i, 0, kind === 'down' ? -1 : 1, 0)
+          normal.needsUpdate = true
+          renderer.render(scene, camera)
+        }
         return !!renderer.backend.isWebGPUBackend
       }, backend)
       assert.equal(gpu, backend === 'webgpu')
@@ -72,6 +92,19 @@ test('Café light spills outside the broken window and reverses exactly', async 
       const diff = (x, y) => lit[(y * 512 + x) * 4] - closed[(y * 512 + x) * 4]
       assert.ok(diff(256, 64) > 35, 'central spill')
       assert.ok(Math.abs(diff(45, 64)) < 4, 'no glow through a different pane')
+      const centre = async (kind) => {
+        await page.evaluate((v) => window.receiver(v), kind)
+        const { data } = PNG.sync.read(
+          await page.screenshot({ clip: { x: 256, y: 160, width: 1, height: 1 } }),
+        )
+        return data
+      }
+      const [r, , b] = await centre('suit')
+      assert.ok(r > 20 && b > 150, 'both warm café light and the original blue sky response remain')
+      const [up] = await centre('snow')
+      const [down] = await centre('down')
+      const [air] = await centre('airborne')
+      assert.ok(up > 60 && down < 0.6 * up && air < 5, 'light fades with tilt and clearance')
       assert.deepEqual(errors, [])
     })
   }

@@ -1,8 +1,10 @@
+import { VILLAGE_WIND } from '../cloth.js'
+import { snowfall } from '../gi/snowfall.js'
 import { coldAir } from '../gi/cold-air.js'
 import { groundHeight } from './physics.js'
 import { HOUSES, routeX, height, SEA_LEVEL } from './layout.js'
 
-export function mist(scene, { light, evening, tier, mobile, reduced }) {
+export function mist(scene, { light, evening, tier, mobile, reduced, sky }) {
   const banks = []
   const bank = (...row) => banks.push(row)
   const low = mobile || !tier
@@ -29,6 +31,7 @@ export function mist(scene, { light, evening, tier, mobile, reduced }) {
   for (let i = -9; i <= 9; i++) if (Math.abs(i) >= 4) lamps.push(x + i, height(116, x) + 6.23, -114.03)
   lamps.push(23, SEA_LEVEL + 8.83, -351.92)
   const air = coldAir(scene, {
+    wind: VILLAGE_WIND,
     light,
     evening,
     reduced,
@@ -37,5 +40,25 @@ export function mist(scene, { light, evening, tier, mobile, reduced }) {
     height: (x, s) => groundHeight(s, x),
     slopeHeight: (x, s) => height(s, x),
   })
-  return (r, t) => air.update(t, evening)
+  const flakes = snowfall(scene, {
+    snow: sky.weather.value.z,
+    wind: VILLAGE_WIND,
+    mobile,
+    tier,
+    reduced,
+    roofs: [
+      ...HOUSES.map((h) => ({
+        x: h.x,
+        s: h.s + h.d / 2,
+        width: h.w + 0.9,
+        depth: h.d + 1,
+        y: height(h.s, h.x) + h.h + 2.5,
+      })),
+      { x, s: 116, width: 22.9, depth: 3.37, y: height(116, x) + 7.1 },
+    ],
+  })
+  return (r, t) => {
+    air.update(t, evening)
+    flakes?.update(t)
+  }
 }

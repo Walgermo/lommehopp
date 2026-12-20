@@ -37,6 +37,8 @@ export const RUSH_BACKDROP_TREE = Object.freeze({ min: 5.2, max: 11.0 })
 /** Rush far coastal bands beyond the playable face. */
 export const RUSH_DISTANT_TREE = Object.freeze({ min: 4.5, max: 9.0 })
 
+export const FINISH_POST_OFFSET = 10.35
+
 // The left side of the Fjellside finish rises above both post locations.
 // Keep the beam level and clear two toy heights over the entire snow crown.
 export function finishGateLayout() {
@@ -52,7 +54,7 @@ export function finishGateLayout() {
   const underside = crown + 2 * TOY_HEIGHT + 0.05
   const beam = { width, depth, height: bannerHeight, y: underside + bannerHeight / 2 }
   const posts = [-1, 1].map((side) => {
-    const x = gate + side * 10.35
+    const x = gate + side * FINISH_POST_OFFSET
     const ground = height(x, LENGTH)
     // Extend into the snow below the sloped foot and into the banner joint.
     const bottom = ground - 0.22

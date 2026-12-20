@@ -36,6 +36,7 @@ import {
   lessThan,
   greaterThan,
 } from 'three/tsl'
+import { FOCUS_MARGIN, miniatureCoC } from './gpu/miniature.js'
 import { worldToFilm } from './gpu/lens-projection.js'
 import { makeEdgeSpray } from './edge-spray.js'
 import { hash12 } from './gpu/noise.js'
@@ -285,13 +286,19 @@ function shutterFragment(u, freeride) {
     const stretch = edge.mul(min(4, u.resolution.y.mul(0.0037)))
     path.subAssign(clip.mul(ratio).mul(stretch.div(max(0.5, length(clip.mul(ratio))))))
     const pixels = length(path)
-    const coc = min(float(0.009).mul(u.resolution.y), u.aperture.mul(u.focal).mul(u.resolution.y).mul(abs(float(1).div(d).sub(float(1).div(u.focusDepth)))))
+    const coc = miniatureCoC(d, u.focusDepth, u.aperture, u.resolution, dist)
       .mul(float(1).sub(mask))
       .toVar()
 
     If(pixels.greaterThan(0.46).or(coc.greaterThan(0.47)), () => {
       const count = select(u.quality.greaterThan(1.5), int(14), select(u.aperture.greaterThan(0), int(8), int(4)))
       const motion = path.mul(min(1, float(15).min(u.resolution.y.mul(0.016)).add(stretch).div(max(0.01, pixels))))
+      // Distant ridges and sky share a bokeh layer. Rejecting their
+      // depth differences leaves a sharp cutout around a soft mountain.
+      // Always keep occlusion in front of and around the focal plane.
+      const farLayer = u.focusDepth.mul(2.4).add(FOCUS_MARGIN)
+      const nearLayer = u.focusDepth.mul(1.65).add(FOCUS_MARGIN)
+      const blur = smoothstep(0.5, 1.5, coc)
       const total = float(1).toVar()
       Loop({ start: int(1), end: int(15), type: 'int', condition: '<' }, ({ i }) => {
         If(i.greaterThan(count), () => {
@@ -303,7 +310,9 @@ function shutterFragment(u, freeride) {
         const p = tex.add(disk.mul(t.sqrt().mul(coc)).add(motion.mul(sign).mul(t)).div(u.resolution))
         const sampleView = u.viewZ.sample(p).x
         const sampleD = filmDepth(u, sampleView)
-        const reject = mix(abs(d.sub(sampleD)), max(0, d.sub(sampleD)), smoothstep(0.5, 1.5, coc))
+        const gap = d.sub(sampleD)
+        const guard = float(1).sub(smoothstep(nearLayer, farLayer, sampleD))
+        const reject = mix(abs(gap), max(0, gap).mul(guard), blur)
         const w = float(1)
           .sub(t.mul(0.29))
           .mul(float(1).sub(smoothstep(0.04, 0.28, reject.div(d))))
@@ -521,8 +530,9 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     clock: uniform(0),
   }
 
-  const film = makeShaderQuad({ fragmentNode: shutterFragment(u, freeride) })
-  film.material.name = 'lensFilm'
+  // Compose colour conversion with the shutter. Rendering an intermediate
+  // full-screen quad here would resolve the canvas twice per frame.
+  const film = new T.RenderPipeline(renderer, shutterFragment(u, freeride))
   const air = makeShaderQuad({ fragmentNode: shaftsFragment(u) })
   air.material.name = 'lensShafts'
   const adaptPass = makeShaderQuad({ fragmentNode: meterFragment(u) })
@@ -698,6 +708,6 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     }
     last = options.paused ? -1 : now
     renderer.setRenderTarget(null)
-    film.render(renderer)
+    film.render()
   }
 }

@@ -86,7 +86,9 @@ test('sky and pond passes submit visible spray only once per view and restore hi
   spray.add(mist, droplets, hidden)
   const line = new T.LineSegments()
   const sprite = new T.Sprite()
-  scene.add(dome, spray, line, sprite, sun)
+  const rider = new T.Mesh()
+  rider.name = 'pondRider'
+  scene.add(dome, spray, line, sprite, sun, rider)
   let target = null
   const draws = []
   const renderer = {
@@ -107,6 +109,7 @@ test('sky and pond passes submit visible spray only once per view and restore hi
           target?.texture.name ??
           (visible.has(surface) ? 'water' : visible.has(mist) ? 'spray' : 'solids'),
         visible,
+        waterDepth: surface.material.depthTest,
         shadows: sun.shadow.autoUpdate,
       })
     },
@@ -133,11 +136,22 @@ test('sky and pond passes submit visible spray only once per view and restore hi
     assert.deepEqual(passes(hidden), [])
     assert.deepEqual(passes(line), ['planarMirrorColour', 'solids'])
     assert.deepEqual(passes(sprite), ['planarMirrorColour', 'solids'])
+    assert.equal(draws.find(({ pass }) => pass === 'water').waterDepth, false)
+    assert.ok(passes(rider).includes('spray'))
     assert.equal(draws.at(-1).shadows, false)
     assert.equal(sun.shadow.autoUpdate, true)
     assert.equal(hidden.visible, false)
     assert.equal(dome.visible, false)
     assert.equal(renderer.autoClear, true)
+    // At water level the overlay still draws, but needs no reflection capture.
+    draws.length = 0
+    camera.position.y = 0
+    water.update({ x: 0, s: 60, tick: 1, phase: 'splash', entryAt: 1, crashAt: 1, crash: 'dive' }, 2)
+    water.drawPicture(renderer)
+    assert.deepEqual(passes(rider), ['solids'])
+    assert.equal(draws.find(({ pass }) => pass === 'water').waterDepth, true)
+    assert.equal(scene.getObjectByName('pondWater').material.depthTest, true)
+    camera.position.y = 8
     water.dispose()
   }
 })

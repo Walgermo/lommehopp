@@ -30,6 +30,7 @@ import { flutter, POND_WIND } from '../cloth.js'
 import { applyToyReflection } from '../toy-reflection.js'
 import { valueNoise, fb3 } from '../gpu/noise.js'
 import { DT, ENTRY, EXIT, FINISH, HALF_WIDTH, GATES, height } from './physics.js'
+import { pondPoseAt } from './wake.js'
 
 const { sin, cos, PI, abs, min, max } = Math
 const { smoothstep } = T.MathUtils
@@ -130,6 +131,7 @@ function piste(root, light) {
   ]
   xs.unshift(...xs.map((x) => -x).reverse(), 0)
   const vertices = [],
+    damp = [],
     indices = []
   // Continuous snow bed under the pool — the hard water↔snow silhouette on Metal was
   // the piste INDEX hole, not water alpha (Mac 2be634b: gray overhang + hard clip).
@@ -148,8 +150,10 @@ function piste(root, light) {
         const w = sin(5.6 * x + 2.73 * s) * 0.045 + 0.028 * cos(s * 6.6 - 2 * x)
         dx = w * l
         if (ax <= W - 0.35) {
-          // Submerged bed under the water plane (y≈0) so shore fade reveals snow, not a hole.
-          y = ground(x, s) * (1 - l) + l * (-0.14 + w * 0.08)
+          // Keep the ice lip shallow but put the basin below the deepest
+          // wave trough (-128/320) and the submerged skier in a crash.
+          const bed = 0.14 + 1.42 * smoothstep(W - ax, 0.35, 2.4)
+          y = ground(x, s) * (1 - l) + l * (-bed + w * 0.08)
         } else if (ax <= W - 0.22) y = ground(x, s) * (1 - l) + l * (-0.02 + w * 0.15)
         else if (ax <= W - 0.12) y = ground(x, s) * (1 - l) + l * (0.04 + w * 0.25)
         else if (ax <= W - 0.04) y = ground(x, s) * (1 - l) + l * (0.1 + w * 0.35)
@@ -160,12 +164,16 @@ function piste(root, light) {
         else if (ax <= W + 0.9) y += l * (0.08 + w * 0.3)
       }
       vertices.push(x + dx, y, -s)
+      // Capillary staining follows the irregular ice lip. Bake it into the
+      // existing mesh so it never disturbs the mirror or costs another draw.
+      damp.push(water && ax >= W - 0.35 && ax <= W + 0.55 ? 1 - smoothstep(y, 0.01, 0.23) : 0)
       if (j <= 0 || x === xs[0]) continue
       indices.push(j - 1, j, i, j - 1, i, i - 1)
     }
   }
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  g.setAttribute('damp', new T.Float32BufferAttribute(damp, 1))
   g.setIndex(indices)
   g.computeVertexNormals()
   function and(a, b) {
@@ -192,6 +200,7 @@ function piste(root, light) {
       .add(grit.mul(0.08))
       .add(ridges.mul(0.07).add(grain.mul(0.14)).mul(comb))
     const col = mix(vec3(0.83, 0.919, 1), vec3(0.65, 0.79, 0.96), loose).mul(value).toVar()
+    col.mulAssign(vec3(1).sub(vec3(0.53, 0.29, 0.16).mul(attribute('damp', 'float')).mul(grit.mul(0.33).add(0.78))))
     let lane = mix(float(3.2), float(W - 1), tslSmoothstep(3, ENTRY, s))
     lane = lane.add(float(0.82).mul(tslStep(EXIT, s)))
     const dye = float(1).sub(tslSmoothstep(0.065, float(0.105).add(aa), tslAbs(d.sub(lane))))
@@ -478,6 +487,7 @@ function festivalLights(root, box, pane, { mobile, tier, reduced, evening }) {
     mist.push([x, mid - 6, 9, 1.8, 0.45], [x, mid + 4, 9, 1.37, 0.39])
   }
   return courseLighting(root, {
+    wind: POND_WIND,
     mobile,
     tier,
     reduced,
@@ -498,19 +508,20 @@ function crowd(add, box, low, light) {
   const faces = [0xf7b990, 0xb9764b, 0xf3a676, 0x975338]
   const sphere = new T.SphereGeometry(1, low ? 7 : 12, low ? 5 : 8)
   const cloth = new T.MeshStandardNodeMaterial({ roughness: 0.72, metalness: 0 })
-  const cheer = uniform(new T.Vector2())
+  const cheer = uniform(new T.Vector3())
   const gate = uniform(new T.Vector4())
-  // The seat coordinate stays the same across every part of a fan.
-  // Rotate each sleeve and its mitten around their shared shoulder.
+  // fanSeat stores distance down-course, pivot yz, and the maximum turn.
+  // Arms and mittens pivot together. Small turns (<0.4) are heads and hats.
   cloth.positionNode = Fn(() => {
     const seat = attribute('fanSeat', 'vec4')
     const wave = float(1).sub(tslSmoothstep(0, 18, tslAbs(seat.x.sub(cheer.y))))
     const phase = cheer.x.mul(8.4).add(seat.y.mul(3.7)).sub(seat.x.mul(0.32))
-    const rise = wave.mul(0.16).mul(tslMax(0, tslSin(phase)))
+    const rise = wave.mul(cheer.z).mul(tslMax(0, tslSin(phase)))
     const p = positionLocal.toVar()
     If(gate.w.greaterThan(0).and(seat.w.notEqual(0)), () => {
       const distance = tslAbs(seat.x.sub(gate.x))
-      const delay = floor(distance.mul(0.5)).mul(0.028).add(seat.y.mul(0.016))
+      const headStart = float(1).sub(tslStep(0.4, tslAbs(seat.w))).mul(0.055)
+      const delay = floor(distance.mul(0.5)).mul(0.03).add(seat.y.mul(0.016)).add(0.06).sub(headStart)
       const age = gate.y.sub(delay)
       const pulse = tslSmoothstep(0, 0.16, age).mul(float(1).sub(tslSmoothstep(0.34, 0.64, age)))
       const strength = float(1).sub(tslSmoothstep(gate.z.sub(6), gate.z, distance))
@@ -525,14 +536,14 @@ function crowd(add, box, low, light) {
   })()
   cloth.castShadowPositionNode = cloth.positionNode
   light.apply(cloth, 0.68, instanceColor)
-  function fan(side, dist, y, s) {
-    const x = side * (dist + rnd() * 0.21),
-      k = 0.79 + 0.29 * rnd()
+  function fan(side, dist, y, s, k, scarf) {
+    const x = side * dist
+    const style = Math.floor(3 * rnd())
     const coat = pick(coats),
       hat = pick(coats),
-      face = pick(faces),
-      scarf = pick([white, navy, red])
+      face = pick(faces)
     const seat = [s, y + 1.14 * k, -s, 0]
+    const neck = [s, y + 1.37 * k, -s, (rnd() < 0.5 ? -1 : 1) * (0.15 + 0.16 * rnd())]
     function ball(color, h, z, w, b, d, angle = 0, front = 0, joint = seat) {
       add(
         sphere,
@@ -570,25 +581,54 @@ function crowd(add, box, low, light) {
       )
       ball(scarf, 1.14 + 0.71 * sin(lift), arm * (0.24 + 0.71 * cos(lift)), 0.121, 0.131, 0.122, 0, 0.077, shoulder)
     }
-    ball(coat, 0.97, 0, 0.279, 0.535, 0.33)
     ball(scarf, 1.37, 0, 0.263, 0.11, 0.27)
-    ball(face, 1.58, 0, 0.244, 0.263, 0.24)
-    ball(0x152540, 1.61, 0, 0.123, 0.105, 0.215, 0, 0.154)
-    ball(hat, 1.78, 0, 0.265, 0.189, 0.266)
-    ball(scarf, 1.69, 0, 0.27, 0.062, 0.269)
-    if (!low) ball(hat, 1.98, 0, 0.091, 0.093, 0.091)
+    ball(face, 1.58, 0, 0.244, 0.263, 0.24, 0, 0, neck)
+    ball(0x152540, 1.61, 0, 0.123, 0.105, 0.215, 0, 0.154, neck)
+    if (style === 0) {
+      // Puffer and pom-pom.
+      ball(coat, 0.97, 0, 0.32, 0.49, 0.358)
+      ball(hat, 1.81, 0, 0.248, 0.216, 0.255, 0, 0, neck)
+      ball(scarf, 1.71, 0, 0.277, 0.078, 0.28, 0, 0, neck)
+      if (!low) ball(hat, 2.05, 0, 0.101, 0.103, 0.101, 0, 0, neck)
+    } else if (style === 1) {
+      // Fitted parka and a peaked cap.
+      ball(coat, 0.94, 0, 0.239, 0.564, 0.289)
+      ball(hat, 1.76, 0, 0.262, 0.147, 0.249, 0, 0, neck)
+      ball(hat, 1.706, 0, 0.216, 0.035, 0.24, 0, 0.19, neck)
+    } else {
+      // Long coat with a flared hem and ear flaps.
+      ball(coat, 1.02, 0, 0.26, 0.438, 0.302)
+      if (!low) ball(coat, 0.636, 0, 0.327, 0.259, 0.359)
+      ball(hat, 1.77, 0, 0.277, 0.195, 0.294, 0, 0, neck)
+      for (const ear of sides) ball(hat, 1.59, ear * 0.23, 0.141, 0.168, 0.065, 0, 0, neck)
+    }
+  }
+  function families(side, start, end, dist, floorY) {
+    const bank = floorY === undefined
+    let s = start
+    while (s < end) {
+      const size = 2 + Math.floor(3 * rnd())
+      const scarf = pick([white, navy, red])
+      const depth = bank ? 0.56 * rnd() : 0.22 * rnd()
+      for (let i = 0; i < size && s < end; i++) {
+        const child = i === 1 && rnd() < 0.55
+        const x = dist + depth - (child ? 0.28 : 0) + rnd() * 0.12
+        if (abs(s - FINISH) > 2)
+          fan(side, x, floorY ?? ground(side * x, s) - 0.045, s, (child ? 0.61 : 0.86) + 0.2 * rnd(), scarf)
+        s += 0.91 + rnd() * 0.16
+      }
+      s += (low ? 1.25 : 0.35) + 0.83 * rnd()
+    }
   }
   for (const side of sides) {
-    for (let s = 41; s < FINISH + 10; s += low ? 1.42 : 1.13) {
-      if (abs(s - FINISH) > 2 && rnd() > 0.07) fan(side, W + 2.55, ground(side * (W + 2.55), s) - 0.045, s)
-    }
+    families(side, 41, FINISH + 10, W + 2.42)
     for (const [bank, mid] of stands) {
       if (side !== bank) continue
       for (let row = 0; row < 3; row++) {
         const dist = W + 4.3 + row * 1.22,
           y = 1.47 + row * 0.75
         box(timber, side * dist, y - 0.25, mid, 1.24, 0.5, 17)
-        for (let s = mid - 7.6; s < mid + 8; s += low ? 1.35 : 1) fan(side, dist, y, s)
+        families(side, mid - 7.6, mid + 8, dist - 0.1, y)
       }
       for (const dist of [W + 3.68, W + 7.53]) {
         for (const z of [-8.35, 0, 8.35]) {
@@ -601,9 +641,18 @@ function crowd(add, box, low, light) {
       box(white, side * (W + 5.7), 6.29, mid, 5.77, 0.18, 18.16, 0, 0, -side * 0.11)
     }
   }
+  let splashS
   return (r, time, reduced) => {
-    cheer.value.set(time, reduced ? 0 : r.s)
+    const lift = reduced ? 0 : 0.16 * smoothstep(r.s, ENTRY, ENTRY + 3)
+    cheer.value.set(time, r.s, lift)
     // Recorded ticks make replay, muted play and skipped draws agree.
+    if (!r.crashAt) splashS = undefined
+    else {
+      splashS ??= pondPoseAt(r, r.crashAt)?.s ?? r.s
+      const age = (r.tick - r.crashAt) * DT
+      gate.value.set(splashS, age, 23, reduced || age >= 1.2 ? 0 : 0.88)
+      return
+    }
     const result = r.results?.at(-1)
     const age = result ? (r.tick - result.tick) * DT : -1
     if (reduced || !result?.hit || age < 0 || age >= 1.1) gate.value.set(0, 0, 0, 0)

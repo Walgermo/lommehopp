@@ -6,6 +6,8 @@ export function toyFinish(part, { name, roughness, metalness }) {
   if (name === 'Steel') return [0.21, 0.78]
   if (name === 'Aurora') return [0.14, 0.58]
   if (part === 'head' && ['Rubber', 'Ivory', 'Navy', 'Enamel'].includes(name)) return [0.23, 0]
-  if (name === 'Rubber') return [0.62, 0]
+  // "Rubber" is the paint slot for the moulded plastic body. Its satin
+  // finish catches a broader highlight than the polished helmet.
+  if (name === 'Rubber') return [0.38, 0]
   return [roughness, metalness]
 }

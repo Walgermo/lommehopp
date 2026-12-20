@@ -60,7 +60,7 @@ const maxRiders = 12
 const drops = 600
 const R = mat2(0.8, 0.6, -0.6, 0.8)
 
-function makeUniforms(daylight, course, mirror) {
+function makeUniforms(daylight, course, mirror, fog) {
   const rim = Uint8Array.from({ length: 401 }, (_, i) =>
     Math.round((course.iceEdge(i * 0.5 - 100) - course.length) * 7),
   )
@@ -77,6 +77,7 @@ function makeUniforms(daylight, course, mirror) {
 
   return {
     daylight: uniform(daylight),
+    hazeColor: uniform(fog?.color ?? new T.Color(0xc1d3e8)),
     bands,
     iceRim: texture(edge),
     nearBank: texture((() => { const tex = new T.DataTexture(new Uint8Array([0,0,0,0]), 1, 1); tex.needsUpdate = true; return tex })()),
@@ -145,6 +146,9 @@ function buildSeaMaterial(u) {
 
   const mat = new T.NodeMaterial()
   mat.side = T.DoubleSide
+  // The course fog is tuned for trees, and masks virtually all reflected
+  // light at the start gate. The sea handles air and underwater paths below.
+  mat.fog = false
 
   mat.positionNode = Fn(() => {
     const p = positionLocal.toVar()
@@ -328,6 +332,10 @@ function buildSeaMaterial(u) {
       const backlight = max(0, dot(view.negate(), sun))
       color.addAssign(vec3(0.006, 0.097, 0.085).mul(crest).mul(float(0.35).add(backlight.mul(backlight))))
       color.assign(mix(color, reflected, F))
+      // Resolve long wind lanes after the individual ripples become subpixel.
+      // Reuse the chop field and its footprint filter in both split views.
+      const lanes = gust.sub(0.5).add(streak.x.sub(0.5).mul(wide).mul(0.55))
+      color.addAssign(vec3(0.06, 0.11, 0.145).mul(lanes).mul(smoothstep(110, 460, dist)))
       const halfRay = normalize(view.add(sun))
       const nH = max(0, dot(normal, halfRay))
       const nL = max(0, dot(normal, sun))
@@ -350,7 +358,11 @@ function buildSeaMaterial(u) {
         return float(0.5).mul(rs.mul(rs).add(rp.mul(rp)))
       })()
       color.addAssign(vec3(1, 0.9, 0.74).mul(1.8).mul(D).mul(smith).mul(nL).mul(halfF))
-      color.assign(mix(color, vec3(0.48, 0.64, 0.85), float(0.84).mul(smoothstep(160, 3900, dist))))
+      // Match the fog on the distant dock at the waterline, easing back to
+      // open-water visibility beyond the harbour. Leave close passes clear.
+      const jetty = smoothstep(650, 1160, dist).mul(float(1).sub(smoothstep(0, 180, shore)))
+      const haze = mix(sqrt(smoothstep(25, 4300, dist)), float(0.8), jetty)
+      color.assign(mix(color, u.hazeColor, haze))
     }).Else(() => {
       const transmitted = refract(view.negate(), normal.negate(), 1.333)
       const sky = reflectFjord(transmitted, float(0.018), u)
@@ -604,11 +616,13 @@ function deepHorizon() {
 
 export function createWater(scene, course, daylight, tier = 1) {
   let mirror
+  let snowfall
   scene.traverse((o) => {
+    if (o.name === 'Snowfall') snowfall = o
     if (o.material?.mirrored) mirror = o.material.mirrored
     else if (o.material?.uniforms?.mirrored) mirror = o.material.uniforms.mirrored.value
   })
-  const u = makeUniforms(daylight, course, mirror)
+  const u = makeUniforms(daylight, course, mirror, scene.fog)
   const coarse = matchMedia('(pointer:coarse)').matches
 
   function grid(cols, rows) {
@@ -642,7 +656,7 @@ export function createWater(scene, course, daylight, tier = 1) {
     getHide() {
       sparks ??= scene.getObjectByName('railSparks')
       wisps ??= scene.getObjectByName('slipstream')
-      return [...surfaces, sparks, wisps]
+      return [...surfaces, sparks, wisps, snowfall]
     },
     getInterval: () => (tier === 2 ? (coarse ? 0.028 : 0.016) : tier === 1 ? 0.033 : 0.05),
     getLimit: () => base * (0.55 + 0.45 * u.localWeight.value),

@@ -58,8 +58,15 @@ test('pond and Rush project the bank reflection below its source on both backend
             if (mode === 'rush') {
               const { createWater } = await import('/src/rush/water.js')
               const course = { length: 1050, iceEdge: () => 1051 }
+              scene.fog = new T.FogExp2(0xc1d3e8, 0.00146)
               const water = createWater(scene, course, new T.Vector3(-0.84, 0.48, -0.62).normalize())
               water.update([], 0.2, renderer, camera)
+              window.seaFromStart = () => {
+                camera.position.set(0, 394, 0)
+                camera.lookAt(0, 0, -1700)
+                water.update([], 0.4, renderer, camera)
+                renderer.render(scene, camera)
+              }
             } else {
               const { createWater } = await import('/src/pond/water.js')
               const water = createWater(scene, {
@@ -84,6 +91,16 @@ test('pond and Rush project the bank reflection below its source on both backend
         }
         assert.deepEqual(errors, [])
         assert.ok(red > 2000, mode + ' missing reflection, red pixels = ' + red)
+        if (mode === 'rush') {
+          await page.evaluate(() => window.seaFromStart())
+          // At 1.7 km the course fog alone would leave under 1% contrast.
+          // Check one scanline to exclude the vertical distance gradient.
+          const sea = PNG.sync.read(await page.screenshot())
+          const green = []
+          for (let x = 240; x < 720; x++) green.push(sea.data[(270 * width + x) * 4 + 1])
+          assert.ok(Math.max(...green) - Math.min(...green) >= 6, 'wind lanes lost in fog')
+          assert.deepEqual(errors, [])
+        }
       }
     })
   }

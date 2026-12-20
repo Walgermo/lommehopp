@@ -1,6 +1,6 @@
 import { frameShowcase } from './showcase.js'
 import { positionReplay } from './replay-camera.js'
-import { frameFreeride, freerideImpact } from './freeride-camera.js'
+import { crestOffset, frameFreeride, freerideImpact } from './freeride-camera.js'
 import { readCamera, skiView } from './ski-camera.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
@@ -27,9 +27,20 @@ import { horizon, piste } from './alpine.js'
 import { scenery } from './forest.js'
 import { boardingX, dropFrame, dropTail } from './drop.js'
 import { createJumper } from './jumper.js'
-import { compression, landingStroke, skiLoad, landingPitch, landingClearance } from './ski-motion.js'
+import { packFall } from './rider-contact.js'
+import {
+  compression,
+  landingStroke,
+  skiLoad,
+  landingPitch,
+  landingClearance,
+  landingMotion,
+  landingFlex,
+  takeoffFlex,
+} from './ski-motion.js'
 import { collision, beginFall } from './fall.js'
 import { EDGE, HILL } from './jump.js'
+import { finishAzimuth } from './finish-camera.js'
 import { skateTime, slideAt, runoutTime } from './finish.js'
 import { clamp } from './physics.js'
 import {
@@ -270,10 +281,15 @@ export async function makeScene(canvas, jump = false, mountain) {
     // spray before photo mode can capture the frame.
     const fxOrbit = paused || photo ? 0 : orbit
     imprint(r, frames, extra)
-    spray.update(frames, r, extra, canvas.height, contact?.hit, ready ? time : null, fxOrbit)
     const { x, y, s, yaw, air, lean, pitch, roll, tick, shock } = r
+    const weatherTime = reduced.matches
+      ? 0
+      : ready
+        ? time
+        : (r.windTime ?? frames[tick - 1]?.windTime ?? time) + extra * 0.55 + fxOrbit
+    spray.update(frames, r, extra, canvas.height, contact?.hit, weatherTime, fxOrbit)
     crossing?.(s, tick / 120 + extra, height, reduced.matches)
-    lighting.update(ready ? time : tick / 120 + extra, x, s, skyName === 'natt' || skyName === 'blaatime')
+    lighting.update(weatherTime, x, s, skyName === 'natt' || skyName === 'blaatime')
     const portrait = camera.aspect < 0.85
     const ground = height(x, s)
     // The gondola shot already moves into the chase view. Pulling back to
@@ -329,15 +345,16 @@ export async function makeScene(canvas, jump = false, mountain) {
         break
       }
     }
+    let approach = 0
     if (!tumble) {
       let stroke = 0
       let reach = 0
+      const hit = won && jump ? frames.at(-1) : touchdown
+      const elapsed = hit ? (tick - hit.tick) / 120 + extra : Infinity
       if (!ready && !crash && !air && !launch) {
         // The arms peak three ticks after the knees. Keep edge pressure
         // through a landing and release it gradually in the jump runout.
-        const hit = won && jump ? frames.at(-1) : touchdown
         if (hit) {
-          const elapsed = (tick - hit.tick) / 120 + extra
           const edge = won ? 0 : 0.21 * Math.abs(lean)
           stroke = clamp(edge + landingStroke(hit.shock, elapsed))
           reach = clamp(edge + landingStroke(hit.shock, elapsed - 0.025))
@@ -350,14 +367,36 @@ export async function makeScene(canvas, jump = false, mountain) {
         const balance = jump ? 0.23 * Math.abs(r.angle) : 0.38 * Math.abs(lean)
         reach = ease(air / 0.9) * (-0.78 + descent * 1.15 + balance)
       }
+      let motion = null
+      let impact = shock
+      let flex = crash || ready || launch ? 0 : skiLoad(r, stroke)
+      if (!reduced.matches && !ready && !crash && !launch && (air || elapsed < 0.4)) {
+        if (air && jump && r.took) flex = takeoffFlex(r.airSteps / 120, r.quality)
+        // Ramp out incidental surface chatter. The frame just before
+        // contact still has the airborne distance, in course units.
+        const distance = air ? r.flight : frames[hit.tick - 2]?.flight ?? 0
+        const weight = ease((distance - 0.5) / 2)
+        if (weight) {
+          const closing = slopeS * r.v + slopeX * r.vx - r.vy
+          motion = landingMotion(air, closing, elapsed, weight)
+          approach = motion.camera
+          stroke = clamp(stroke + motion.knees)
+          reach += 0.28 * motion.shoulders
+          if (!air) {
+            flex = landingFlex(hit.shock, elapsed, flex, weight)
+            impact += (landingStroke(hit.shock, elapsed) - shock) * weight * (1 - ease(elapsed / 0.4))
+          }
+        }
+      }
       jumper.pose(
         lean - (r.snowRoll || 0) * 1.75,
         ready && !launch ? 0 : clamp(air * 1.6),
         hard ? tick / 120 : time,
-        shock,
+        impact,
         stroke,
-        crash || ready || launch ? 0 : skiLoad(r, stroke),
+        flex,
         reach,
+        motion,
       )
     }
     if (hard && !tumble) {
@@ -371,6 +410,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       tumble = {
         strike,
         ...beginFall(jumper, contact, r, terrain, bed),
+        snow: new T.Vector4(0, 0, 0, 0),
         source: r,
         last: 0,
       }
@@ -383,6 +423,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       tumble.impact = 0
       while (!p.settled && p.time + 1 / 120 <= post / 3) {
         p.step(tumble.strike)
+        packFall(tumble.snow, p.by)
         bed.follow(p.by.belly.pos)
         bed.step(p.by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + p.time))
         if (p.knock > tumble.impact) {
@@ -424,7 +465,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       }
       bed.step(by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + post))
     }
-    jumper.snowContact(r, tick / 120 + extra, height)
+    jumper.snowContact(r, tick / 120 + extra, height, r.shock, true, tumble?.snow)
     spray.drawCrumbs()
     // Wait until touchdown to refine the mesh under a long airborne fall.
     if (tumble) {
@@ -456,7 +497,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     const back = close ? (portrait ? 5.18 : 4.45) + 0.65 * fast : 6.22 + fast
     const playZ = back * cos(heading * 0.61)
     const carveOffset = terrain.alpine && !reduced.matches ? bank * fast * 0.33 : 0
-    const followX = x - back * sin(heading * 0.61) - carveOffset
+    const shoulder = freeride && !launch && s > 2 ? crestOffset(frames, tick, reduced.matches, close) : 0
+    const followX = x - back * sin(heading * 0.61) - carveOffset + shoulder
     const uphill =
       0.5 * height(followX, s - playZ) +
       0.25 * (height(followX, s - playZ - 1.6) + height(followX, s - playZ + 1.6))
@@ -470,7 +512,8 @@ export async function makeScene(canvas, jump = false, mountain) {
       s * -1 + startZ * (1 - f) + playZ * f,
     )
     const look = close ? 6 + fast * 3.1 : 7
-    const ahead = x + look * sin(heading * 0.64)
+    // Counter-pan around the bindings so the side view still fits narrow screens.
+    const ahead = x + look * sin(heading * 0.64) - (shoulder * look) / playZ
     const fallLine =
       (height(ahead, s + look - 3) + 2 * height(ahead, s + look) + height(ahead, s + look + 3)) * 0.25
     const aim = close
@@ -481,13 +524,20 @@ export async function makeScene(canvas, jump = false, mountain) {
     if (alpine && !freeride) target.y += (portrait ? 1.35 : 2.55) * f - (1 - f) * 0.12
     // Tie the camera side to a recorded frame so seeks and replays match.
     const finishSide = cut > 0 && frames.find((sample) => sample.s >= LENGTH - 17)?.x > 0 ? -1 : 1
+    let finishZoom = 11
     if (cut > 0) {
       const follow = ease(post / 1.95)
       const radius = portrait ? 4.1 : 6.1
       // Move past the ski during braking to reveal the broadside stop and the furrow behind it.
       const orbit = reduced.matches ? 0 : follow
-      const distance = Math.hypot(radius, 4.6) * (1 - follow) + (portrait ? 4.86 : 5.28) * follow
-      const angle = Math.atan2(4.6, radius) * (1 - orbit) - 1.08 * orbit
+      const setback = Math.hypot(radius, 4.6)
+      const distance = setback * (1 - follow) + (portrait ? 4.86 : 5.28) * follow
+      const desired = Math.atan2(radius, 4.6)
+      const race = !jump && !mountain
+      const atGate = won ? frames.at(-1) : r
+      const azimuth = race ? finishAzimuth(atGate.x, atGate.s, finishSide, setback, desired) : desired
+      finishZoom -= min(9, 12 * (desired - azimuth)) * (1 - follow)
+      const angle = (Math.PI / 2 - azimuth) * (1 - orbit) - 1.08 * orbit
       camera.position.lerp(
         new T.Vector3(
           x + finishSide * distance * cos(angle),
@@ -496,7 +546,9 @@ export async function makeScene(canvas, jump = false, mountain) {
         ),
         cut,
       )
-      target.lerp(new T.Vector3(x + finishSide * 0.36 * follow, y + 0.58, -s - 1 + follow), cut)
+      const pan = race ? clamp((terrain.gate - x) * 0.18, -1.2, 1.2) * ease((camera.aspect - 1) / 0.6) : 0
+      const aimX = x + finishSide * 0.36 * follow + pan * (1 - follow)
+      target.lerp(new T.Vector3(aimX, y + 0.58, -s - 1 + follow), cut)
     }
     if (jump) {
       // Ease from the inrun to a side-on flight camera so the pitch is legible.
@@ -509,11 +561,17 @@ export async function makeScene(canvas, jump = false, mountain) {
       )
       target.set(0, (ground + 0.68) * (1 - f) + f * (y - 2.4), -s - 0.13 - 5.7 * f)
       const offset = (portrait ? 5.1 : 5.94) + 1.8 * sin(flight * 3.14)
+      // Guard the tail in portrait, including the closer replay and
+      // the camera's pass across the fall line during the runout.
+      const side = max((replay ? 0.73 : 1) * offset, portrait ? 3.55 / camera.aspect : 0)
+      const lead = portrait ? 0.45 + 0.8 * ease((camera.aspect - 0.48) / 0.37) : 2.4
       camera.position.lerp(
-        new T.Vector3((replay ? 0.73 : 1) * offset, y + (replay ? 3.22 : 2.6), -s + 4.7 - post * 2.15),
+        new T.Vector3(side, y + (replay ? 3.22 : 2.6), -s + 4.7 - post * 2.15),
         flight,
       )
-      target.lerp(new T.Vector3(0, y + 0.34, -s - (portrait ? 1.25 : 2.4)), flight)
+      target.lerp(new T.Vector3(0, y + 0.34, -s - lead), flight)
+      target.y -= 0.47 * approach
+      target.z -= (portrait ? 0.18 : 0.61) * approach
     }
     if (tumble) {
       const turn = ease(post / 0.82)
@@ -534,7 +592,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       (portrait ? 55 : 50) +
       (jump ? 0 : wideFov - (portrait ? 55 : 50)) * (1 - f) +
       f * (jump ? 5 + min(10, r.v * 0.4) : reduced.matches ? 8 : 4 + 11 * fast) -
-      cut * 11 -
+      cut * finishZoom -
       (jump ? 11 * ease((s - EDGE + 12 * HILL) / (28 * HILL)) : 0) -
       (tumble ? ease(post) * 7 : 0)
     if (alpine) camera.fov += portrait ? 5 * f : freeride ? 8 : 5
@@ -727,11 +785,6 @@ export async function makeScene(canvas, jump = false, mountain) {
       camera.rotateZ(snowHit.roll * (first ? 0.52 : 1))
     }
     dome.position.copy(camera.position)
-    const weatherTime = reduced.matches
-      ? 0
-      : ready
-        ? time
-        : (r.windTime ?? frames[tick - 1]?.windTime ?? time) + extra * 0.55 + fxOrbit
     dome.userData.seconds.value = weatherTime
     const front =
       0.5 + 0.32 * sin(0.17 * weatherTime + 0.008 * s) + 0.18 * sin(0.51 * weatherTime + 0.032 * x)
@@ -740,7 +793,9 @@ export async function makeScene(canvas, jump = false, mountain) {
     scene.fog.density =
       weather.density * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = weather.power * (1 - (0.08 + 0.15 * cloud) * front)
-    contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : clamp(1 - air * 3))
+    // Spread the existing ski penumbra with actual clearance over the slope.
+    const contactStrength = mountain ? Math.exp(-0.18 * air) : clamp(1 - air * 3)
+    contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : contactStrength)
     // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.
     sun.target.position.copy(focus).add(new T.Vector3(0, -1.6, -16))
     sun.position.copy(sun.target.position).addScaledVector(skyUniforms.daylight.value, 72)
@@ -798,25 +853,15 @@ export async function makeScene(canvas, jump = false, mountain) {
         windTime: weatherTime,
         clock: tick / 120 + post,
         paused,
-        macro: first ? 0 : demo ? 0.007 : paused ? 0.042 : mounted
-          ? 0.004
-          : macro
-            ? 0.018
-            : result
-              ? 0.025
-              : reduced.matches
-                ? 0.009
-                : tumble
-                  ? 0.047
-                  : replay || won
-                    ? 0.043
-                    : ready
-                      ? jump
-                        ? 0.039
-                        : alpine
-                          ? 0.002
-                          : 0.017
-                      : (alpine ? 0.009 : 0.015) + 0.013 * cut,
+        // Keep the whole landing line legible in first-person and action
+        // shots. In chase, widen the aperture gently into a replay cut.
+        macro: first ? 0
+          : paused || macro || result ? 0.022
+          : mounted ? (shot === 'action' ? 0.011 : 0.016)
+          : reduced.matches ? 0.012
+          : tumble || replay || won ? 0.022
+          : ready || demo ? 0.019
+          : (alpine ? 0.015 : 0.017) + 0.005 * cut,
         splash:
           snowcam && won
             ? Math.min(1, post * 12) * Math.exp(-1.85 * post)

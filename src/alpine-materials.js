@@ -568,6 +568,18 @@ export function makePisteMaterial({
     const swept = smoothstep(0.28, 0.81, glass.add(float(0.46).sub(drift).mul(0.47)))
     const scratch = valueNoiseD(p.mul(vec2(38, 3.2)).add(wind.mul(0.4)))
     g.addAssign(scratch.yz.mul(vec2(0.018, 0.011)).mul(swept))
+    if (free) {
+      // Broad oblique wind lips remain visible past the fine crust detail.
+      // Suppress on glaze and compacted tracks, and fade before aliasing.
+      const q = vec2(p.x.mul(0.135), dot(p, vec2(0.21, 0.64)))
+      const ridge = valueNoiseD(q)
+      const relief = float(1)
+        .sub(smoothstep(0.12, 0.56, footprint))
+        .mul(float(1).sub(swept))
+        .mul(float(1).sub(compact.mul(bedOn)))
+      const lip = smoothstep(0.32, 0.82, ridge.x).mul(0.12).add(0.045)
+      g.addAssign(vec2(ridge.y.mul(0.135).add(ridge.z.mul(0.21)), ridge.z.mul(0.64)).mul(lip).mul(relief))
+    }
     return terrainNormalView(g.x, g.y)
   })()
 
@@ -596,10 +608,13 @@ export function makePisteMaterial({
     const ski = p.sub(contactPoint.xy)
     const across = dot(ski, vec2(cos(contactPoint.z), sin(contactPoint.z)))
     const along = dot(ski, vec2(sin(contactPoint.z).negate(), cos(contactPoint.z)))
-    const occlusion = float(1).sub(
-      float(0.42).mul(exp(across.mul(across).mul(-18).add(along.mul(along).mul(-1.9)))).mul(contactPoint.w),
-    )
-    albedo.mulAssign(occlusion)
+    const fade = float(1).sub(contactPoint.w)
+    const shadowX = free ? across.div(fade.mul(0.96).add(0.236)) : across.mul(Math.sqrt(18))
+    const shadowZ = free ? along.div(fade.mul(0.97).add(0.725)) : along.mul(Math.sqrt(1.9))
+    const shadow = exp(shadowX.mul(shadowX).add(shadowZ.mul(shadowZ)).negate()).mul(contactPoint.w)
+    // The wider airborne penumbra keeps a cool sky tint against bright snow.
+    const tint = free ? vec3(1.32, 1.12, 0.86).mul(fade).add(0.42) : float(0.42)
+    albedo.mulAssign(float(1).sub(tint.mul(shadow)))
 
     // Compacted track trench: darker walls, brighter rims (snow.glsl).
     If(bedOrigin.z.greaterThan(0), () => {
