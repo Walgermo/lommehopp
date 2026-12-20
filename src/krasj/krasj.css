@@ -322,6 +322,7 @@ h2 {
   margin: 0 0 13px;
 }
 .sheet button:not(.primary) { background: #dceafa; color: var(--ink); }
+body:has(#photo[open]) :is(#paused, header), body:has(#photo[open])::before { visibility: hidden; }
 #paused button { margin: 6px 0; width: 100%; }
 #verdict { color: #af3019; font-weight: 700; }
 #total { font-size: 60px; margin: 1px 0; }

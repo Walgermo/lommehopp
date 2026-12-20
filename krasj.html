@@ -34,6 +34,12 @@
       <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z" fill="currentColor"/></symbol>
       <symbol id="bolt" viewBox="0 0 24 24"><path d="M15 2 3 14h7l-1 8 12-13h-8z" fill="currentColor"/></symbol>
       <symbol id="arrow" viewBox="0 0 24 24"><path d="M20 12H4m8-8-8 8 8 8" stroke-width="3"/></symbol>
+      <symbol id="left" viewBox="0 0 24 24">
+        <path d="M20 12H4m7-7-7 7 7 7" />
+      </symbol>
+      <symbol id="cameraIcon" viewBox="0 0 24 24">
+        <path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/>
+      </symbol>
       <symbol id="shareIcon" viewBox="0 0 24 24"><path d="m7 7 5-5 5 5m-5-5v13M5 11H3v10h18V11h-2"/></symbol>
     </svg>
     <canvas id="view" aria-label="Krasj i fjellbygda"></canvas>
@@ -108,6 +114,7 @@
     <section id="paused" class="sheet" aria-labelledby="pauseTitle">
       <h2 id="pauseTitle">Pause</h2>
       <button class="primary" id="resume">Fortsett<kbd>Esc</kbd></button>
+      <button id="photoMode" aria-haspopup="dialog" aria-keyshortcuts="f"><svg aria-hidden="true"><use href="#cameraIcon"/></svg>Fotomodus<kbd>F</kbd></button>
       <button id="restart">Start på nytt</button>
       <a href="/#modus">Velg modus</a>
     </section>

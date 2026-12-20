@@ -113,7 +113,7 @@ function skier(scene, sky) {
   }
 }
 
-function position(cam, target, r, time, phase, angle, reduced) {
+function position(cam, target, r, time, phase, angle, reduced, photo) {
   const { s, x, vx } = r
   const portrait = 1 - ease(cam.aspect, 0.55, 1.3)
   const launch = phase === 'ready'
@@ -128,7 +128,15 @@ function position(cam, target, r, time, phase, angle, reduced) {
   }
   const impact = reduced ? 0 : r.shock
   const boost = reduced ? 0 : 1 - ease(time - r.kickAt / HZ, 0, 0.58)
-  if (launch) {
+  cam.zoom = photo?.zoom ?? 1
+  if (photo) {
+    const { azimuth, elevation } = photo
+    const reach = 5.2 * cos(elevation)
+    const z = reach * cos(azimuth) - s
+    target.set(x, r.y + 0.86, -s)
+    cam.position.set(x + reach * sin(azimuth), max(height(-z) + 0.48, target.y + 5.2 * sin(elevation)), z)
+    cam.fov = 45 + portrait * 14
+  } else if (launch) {
     // Keep the skier clear of the title block in both orientations.
     const yaw = reduced ? 0 : 0.1 * sin(time * 0.36)
     cam.position.set(3.6 + yaw * 5, 3.45, 5.9)
@@ -152,7 +160,7 @@ function position(cam, target, r, time, phase, angle, reduced) {
     cam.fov = (close ? 58 : high ? 62 : 66) + portrait * 12 + boost * 6 - impact * 2
   }
   cam.lookAt(target)
-  if (!launch && !reduced) cam.rotateZ(-0.045 * r.lean + impact * 0.017 * sin(time * 47))
+  if (!photo && !launch && !reduced) cam.rotateZ(-0.045 * r.lean + impact * 0.017 * sin(time * 47))
   cam.updateProjectionMatrix()
 }
 
@@ -206,7 +214,7 @@ export async function makeView(canvas) {
   ])
   const animate = skier(scene, sky)
   let width, heightPx
-  function draw(r, time, phase, { angle = 'follow' } = {}) {
+  function draw(r, time, phase, { angle = 'follow' } = {}, photo) {
     if (width !== innerWidth || heightPx !== innerHeight) {
       width = innerWidth
       heightPx = innerHeight
@@ -217,7 +225,7 @@ export async function makeView(canvas) {
       renderer.setSize(width, heightPx, false)
     }
     animate(r, time)
-    position(camera, target, r, time, phase, angle, reduced.matches)
+    position(camera, target, r, time, phase, angle, reduced.matches, photo)
     for (const update of updates) update(r, time, camera)
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time

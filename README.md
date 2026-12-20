@@ -110,7 +110,7 @@ Open the game in a browser with WebGPU or WebGL 2 and tap the start screen or pr
 | Flip / spin in Triksparken | Hold ↑ ↓ / ← → and release on green | Hold the corresponding buttons together for a combination |
 | Skim across the pond | Hold ↑ on snow, then tap ↓ to lift the tip or ↑ to lower it | Steer with the left thumb and balance with the right |
 | Chain hits in Krasj | ← → to steer, ↑ to tuck and ↓ to brake. Space to jump and again for a charged kick in the air | Hold the arrows and tap the jump or kick button |
-| Take a photo on the mountain, at the park or on the pond | Esc then F, drag and scroll | Pause → **Photo mode**, drag and pinch |
+| Take a photo in any solo mode | Esc then F, drag and scroll | Pause → **Photo mode**, drag and pinch |
 | Pause or skip a replay | Esc | Pause or **Skip** |
 | Return to the start | R | Circular arrow |
 

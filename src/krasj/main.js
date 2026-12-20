@@ -1,6 +1,7 @@
 import { t, language } from '../i18n.js'
 import { storage, sessionOnly } from '../storage.js'
 import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
+import { photoMode } from '../photo.js'
 import { HZ } from './physics.js'
 import { freshRun, advance, replay, encodeRun, decodeRun, watchRun } from './run.js'
 import { createHud } from './hud.js'
@@ -10,6 +11,14 @@ import { createAudio } from './audio.js'
 const $ = (id) => document.getElementById(id)
 const hud = createHud()
 const board = bindBoard()
+let photoDirty = false
+const photo = photoMode(
+  $('view'),
+  () => {
+    photoDirty = true
+  },
+  render,
+)
 const audio = createAudio()
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const silent = ['#fortsett-stille', '#toppliste-stille'].includes(location.hash)
@@ -68,7 +77,7 @@ function sound() {
 }
 function render() {
   hud.update(frame(), phase, muted, music)
-  view.draw(frame(), film?.shot.time ?? time, phase, film?.shot)
+  view.draw(frame(), film?.shot.time ?? time, phase, film?.shot, photo())
 }
 async function start() {
   if (starting || !view || film || phase === 'run') return
@@ -220,6 +229,7 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (e.repeat || phase === 'loading') return
+  if (phase === 'paused' && code === 'KeyF') $('photoMode').click()
   if (code === 'KeyB') $('music').click()
   if (code === 'Escape') {
     if (film) exitReplay()
@@ -261,7 +271,12 @@ function loop(now) {
   requestAnimationFrame(loop)
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
   last = now
-  if (hold || document.hidden || phase === 'paused' || film?.paused) return
+  if (hold || document.hidden || film?.paused) return
+  if (phase === 'paused') {
+    if (photoDirty) render()
+    photoDirty = false
+    return
+  }
   if (film) {
     if (film.at + dt * film.speed >= film.duration) return exitReplay()
     seek(film.at + dt * film.speed)
