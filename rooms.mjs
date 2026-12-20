@@ -260,6 +260,7 @@ class RushRoom extends Room {
   snapshot(now, players) {
     return {
       seed: this.seed,
+      layout: 2,
       time: this.race?.time ?? 0,
       choices: this.choices,
       players: players.map(publicPlayer),

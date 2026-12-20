@@ -204,5 +204,5 @@ export function bindBoard() {
   }
   refresh()
   if (location.hash === '#toppliste' || location.hash === '#toppliste-stille') open()
-  return { start, finish, open, refresh, joinProfile: () => edit(false, '', true) }
+  return { start, finish, open, refresh, nickname: () => name, joinProfile: () => edit(false, '', true) }
 }

@@ -14,6 +14,24 @@ function readyStatus(player, host) {
   return player.ready || host ? t('Klar') : t('Venter')
 }
 
+function eventName(leg) {
+  if (leg === 1) return t('Lengste serie')
+  if (leg === 2) return t('Presisjon')
+  return t('Mest skade')
+}
+
+function cupGoal(leg) {
+  if (leg === 1) return t('Treff flest mulig ting på rad. Ett cuppoeng per motspiller du slår i hver runde.')
+  if (leg === 2) return t('Treff midten av bjella til venstre eller kjelken på brygga til høyre.')
+  return t('Knus for flest poeng. Flest cuppoeng til sammen vinner!')
+}
+
+function mark(p, leg) {
+  if (leg === 1) return '×' + p.objective
+  if (leg === 2) return p.objective + '%'
+  return points(p.score) + ' p'
+}
+
 // Keep the position slots in place. Scores and places can change many times per second.
 function standings(list) {
   const rows = Array.from({ length: 4 }, () => {
@@ -24,7 +42,8 @@ function standings(list) {
   })
   return (state, racing, result) => {
     const players = [...state.players]
-    if (racing || result) players.sort((a, b) => Number(!!a.dnf) - Number(!!b.dnf) || b.score - a.score)
+    const by = result && state.leg === 3 ? 'cupPoints' : state.leg ? 'objective' : 'score'
+    if (racing || result) players.sort((a, b) => Number(!!a.dnf) - Number(!!b.dnf) || b[by] - a[by])
     let place = 1
     for (const [i, row] of rows.entries()) {
       const p = players[i]
@@ -36,10 +55,14 @@ function standings(list) {
       const [name, hint] = identity.children
       row.classList.toggle('partySelf', me)
       row.style.setProperty('--jersey', p.color)
-      if (i && players[i - 1].score !== p.score) place = i + 1
+      if (i && players[i - 1][by] !== p[by]) place = i + 1
       text(bib, p.dnf ? '–' : String(racing || result ? place : i + 1))
       text(name, racing && me ? t('Du') : p.name)
-      if (racing || result) text(score, p.dnf ? t('Brutt') : points(p.score) + ' p')
+      if (racing || result)
+        text(
+          score,
+          p.dnf ? t('Brutt') : by === 'cupPoints' ? t('Cup · {0}', p.cupPoints) : mark(p, state.leg),
+        )
       if (racing) {
         progress.style.transform = 'scaleX(' + Math.min(1, Math.max(0, p.s / LENGTH)) + ')'
         row.classList.toggle('partyOffline', !p.connected)
@@ -51,17 +74,18 @@ function standings(list) {
       if (host) labels.push(t('Vert'))
       if (result) labels.push(status)
       else text(score, status)
+      if (state.leg) labels.push(by === 'cupPoints' ? mark(p, state.leg) : t('Cup · {0}', p.cupPoints))
       if (p.wins) labels.push(t('Seire · {0}', p.wins))
       text(hint, labels.join(' · '))
     }
-    return players
+    return result ? resultTitle(players, state.id, by) : ''
   }
 }
 
-function resultTitle(players, id) {
+function resultTitle(players, id, by) {
   const winner = players[0]
   if (!winner || winner.dnf) return t('Resultater')
-  if (players.some((p) => p !== winner && !p.dnf && p.score === winner.score)) return t('Delt seier!')
+  if (players.some((p) => p !== winner && !p.dnf && p[by] === winner[by])) return t('Delt seier!')
   return winner.id === id ? t('Du vant!') : t('{0} vant!', winner.name)
 }
 
@@ -98,12 +122,26 @@ export function multiplayerUI(actions) {
   function update(next) {
     const changed = next.phase !== state?.phase
     state = next
-    const { phase, players = [], count = players.length, id, hostId, canStart, canReplay, remaining } = state
+    const {
+      phase,
+      players = [],
+      count = players.length,
+      id,
+      hostId,
+      canStart,
+      canReplay,
+      remaining,
+      leg,
+    } = state
     const racing = phase === 'run'
     const counting = phase === 'countdown'
     $('Exit').hidden = !racing && !counting
     $('Count').hidden = !counting
     $('Live').hidden = !racing
+    if (changed) {
+      $('Live').dataset.event = leg ? eventName(leg) : ''
+      $('Count').dataset.event = leg ? eventName(leg) : ''
+    }
     if (racing) live(state, true, false)
     if (counting) text($('Count'), String(Math.ceil(remaining)))
     $('Waiting').hidden = !racing || !players.some((p) => p.id === id && p.done)
@@ -123,9 +161,14 @@ export function multiplayerUI(actions) {
     const room = result || phase === 'lobby'
     const menu = phase === 'menu'
     const error = phase === 'error'
+    const locked = leg && count >= 2 && (result ? leg < 3 : leg > 1)
     $('Menu').hidden = !menu
     $('Room').hidden = !room
-    $('Invite').hidden = !room || state.public
+    $('Invite').hidden = !room || state.public || locked
+    $('Format').hidden = !room || !host || state.public || leg === undefined || locked
+    $('Classic').setAttribute('aria-pressed', !leg)
+    $('Cup').setAttribute('aria-pressed', !!leg)
+    $('Goal').hidden = !room || !leg
     $('Films').hidden = !(result && canReplay)
     $('Start').hidden = !room || !host
     $('Ready').hidden = !room || host
@@ -136,13 +179,21 @@ export function multiplayerUI(actions) {
     let title = t('Flerspiller'),
       status = ''
     if (room) {
-      const sorted = roster(state, false, result)
-      title = result ? resultTitle(sorted, id) : state.public ? t('Åpent rom') : t('Privat rom')
+      const outcome = roster(state, false, result)
+      title = result ? outcome : state.public ? t('Åpent rom') : t('Privat rom')
       text($('RoomCode'), state.code)
       text($('Start'), result ? t('Start ny runde') : t('Start runden'))
       $('Start').disabled = !canStart
       const ready = !!me?.ready
       text($('Ready'), ready ? t('Ikke klar likevel') : result ? t('Klar for revansj') : t('Jeg er klar'))
+      if (leg) {
+        const final = result && leg === 3
+        const nextLeg = result ? (leg % 3) + 1 : leg
+        text($('Label'), final ? t('Cup · Sluttstilling') : t('Cup · {0}/3 · {1}', leg, eventName(leg)))
+        text($('Goal'), (result ? t('Neste · {0}', eventName(nextLeg)) + ' · ' : '') + cupGoal(nextLeg))
+        text($('Start'), final ? t('Start ny cup') : t('Start · {0}', eventName(nextLeg)))
+        if (!ready && !final) text($('Ready'), t('Jeg er klar'))
+      }
       $('Ready').classList.toggle('primary', !ready)
       if (count < 2) status = t('Venter på en motspiller …')
       else if (players.some((p) => !p.connected && !p.departed)) status = t('Venter på ny tilkobling …')
@@ -180,6 +231,8 @@ export function multiplayerUI(actions) {
   launch.onclick = () => open()
   $('Create').onclick = () => actions.create()
   $('Quick').onclick = () => actions.quick()
+  $('Classic').onclick = () => actions.cup(false)
+  $('Cup').onclick = () => actions.cup(true)
   $('Start').onclick = () => actions.start()
   $('Ready').onclick = () => actions.ready(!state.players.find((p) => p.id === state.id)?.ready)
   $('Retry').onclick = () => actions.retry()

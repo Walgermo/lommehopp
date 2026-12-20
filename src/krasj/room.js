@@ -7,7 +7,11 @@ const colors = ['#fa5141', '#1287d9', '#09bc88', '#a870f2']
 const buffer = 24 // 200 ms for client prediction and the optional relay hop.
 const compact = (v) => Math.round(v * 1000) / 1000
 
-function rider({ id, name, color, run, dnf }) {
+function objective(run, leg) {
+  return leg === 1 ? run.bestCombo : leg === 2 ? run.precision : run.score
+}
+
+function rider({ id, name, color, run, dnf, cupPoints }, leg) {
   const { tick, score, hits, bestCombo, tumbling, done } = run
   return {
     id,
@@ -20,6 +24,7 @@ function rider({ id, name, color, run, dnf }) {
     tumbling,
     done,
     dnf,
+    ...(leg && { objective: objective(run, leg), cupPoints }),
     x: compact(run.x),
     y: compact(run.y),
     s: compact(run.s),
@@ -42,18 +47,44 @@ export class KrasjRoom extends Room {
     this.hosted = true
     this.entries = new Map()
     this.tick = 0
+    this.leg = 0 // Classic, or 1–3 for a private cup.
   }
 
   newSeat() {
     const used = new Set([...this.players.values()].map((p) => p.color))
-    return { ready: true, color: colors.find((c) => !used.has(c)) }
+    return { ready: !this.leg, cupPoints: 0, color: colors.find((c) => !used.has(c)) }
+  }
+
+  get betweenLegs() {
+    return this.leg > 0 && (this.phase === 'results' ? this.leg < 3 : this.leg > 1)
+  }
+
+  resetSeries(cup) {
+    if (this.phase === 'results') this.round++
+    this.phase = 'lobby'
+    this.hostDeadline = null
+    this.tick = this.nextUpdate = 0
+    this.entries.clear()
+    this.leg = cup ? 1 : 0
+    for (const player of this.players.values()) {
+      player.cupPoints = 0
+      player.ready = player.id === this.hostId
+    }
   }
 
   join(peer, data, now, profile, token) {
     if (!data.resume && (this.phase === 'race' || this.phase === 'countdown'))
       return 'Dette løpet er allerede i gang. Prøv igjen etter målgang.'
+    // Do not backfill a live cup. A sole remaining host can invite a
+    // replacement to restart from leg one following a forfeit.
+    const restart = this.betweenLegs && this.players.size < 2
+    if (!data.resume && this.betweenLegs && !restart) return 'Cupen er i gang. Prøv igjen etter finalen.'
     const seat = super.join(peer, data, now, profile, token)
-    if (typeof seat !== 'string' && !data.resume && this.phase === 'results') {
+    if (typeof seat !== 'string' && !data.resume && (this.phase === 'results' || restart)) {
+      if (this.leg) {
+        this.resetSeries(true)
+        return seat
+      }
       // An invited replacement did not compete in the previous round.
       // Move the group to the next lobby rather than ranking them last.
       this.phase = 'lobby'
@@ -87,6 +118,20 @@ export class KrasjRoom extends Room {
   }
 
   receive(player, msg, now) {
+    if (msg.type === 'cup') {
+      if (
+        this.isPublic ||
+        player.id !== this.hostId ||
+        typeof msg.enabled !== 'boolean' ||
+        (this.phase !== 'lobby' && this.phase !== 'results') ||
+        (this.betweenLegs && this.players.size >= 2) ||
+        msg.enabled === Boolean(this.leg)
+      )
+        return
+      player.lastAction = now
+      this.resetSeries(msg.enabled)
+      return
+    }
     if (msg.type === 'input') {
       if (msg.round !== this.round || (this.phase !== 'countdown' && this.phase !== 'race')) return
       const entry = this.entries.get(player.id)
@@ -119,14 +164,21 @@ export class KrasjRoom extends Room {
     const players = [...this.players.values()]
     player.ready = true
     player.lastAction = now
-    if (this.phase === 'results') this.round++
+    if (this.phase === 'results') {
+      this.round++
+      if (this.leg) {
+        this.leg = (this.leg % 3) + 1
+        if (this.leg === 1) for (const p of players) p.cupPoints = 0
+      }
+    }
     this.tick = 0
     this.entries.clear()
-    for (const { id, name, color } of players) {
+    for (const { id, name, color, cupPoints } of players) {
       this.entries.set(id, {
         id,
         name,
         color,
+        cupPoints,
         run: createRun(),
         mask: 0,
         pending: [],
@@ -141,14 +193,27 @@ export class KrasjRoom extends Room {
     this.phase = 'results'
     this.end = now
     this.nextUpdate = 0
+    const entries = [...this.entries.values()]
+    const result = (e) => (this.leg ? e.cupPoints : e.run.score)
     let best = -1
-    for (const entry of this.entries.values()) {
+    for (const entry of entries) {
       if (!entry.run.done) entry.dnf = true
-      if (!entry.dnf) best = Math.max(best, entry.run.score)
+      if (entry.dnf) continue
+      // The three events use different units. Give one cup point per
+      // rival beaten in each leg, with equal points for a shared place.
+      if (this.leg) {
+        const mark = objective(entry.run, this.leg)
+        for (const other of entries)
+          if (!other.run.done || other.dnf || objective(other.run, this.leg) < mark) entry.cupPoints++
+      }
+      best = Math.max(best, result(entry))
     }
     for (const player of this.players.values()) {
       const entry = this.entries.get(player.id)
-      if (entry && !entry.dnf && entry.run.score === best) player.wins++
+      if (entry && !entry.dnf) {
+        player.cupPoints = entry.cupPoints
+        if ((!this.leg || this.leg === 3) && result(entry) === best) player.wins++
+      }
       player.ready = false
       player.lastAction = now
     }
@@ -192,15 +257,17 @@ export class KrasjRoom extends Room {
     const racing = this.phase === 'race'
     const results = this.phase === 'results'
     return {
-      players: players.map(({ id, name, color, ready, peer, wins }) => ({
+      leg: this.leg,
+      players: players.map(({ id, name, color, ready, peer, wins, cupPoints }) => ({
         id,
         name,
         color,
         ready,
         connected: open(peer),
         wins,
+        ...(this.leg && { cupPoints }),
       })),
-      riders: racing || results ? [...this.entries.values()].map(rider) : [],
+      riders: racing || results ? [...this.entries.values()].map((e) => rider(e, this.leg)) : [],
       tick: this.tick,
       time: racing ? (now - this.start) / 1000 : this.tick / HZ,
     }

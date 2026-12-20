@@ -17,7 +17,10 @@ const shoulder = (d) => (d < -50 ? 0 : d > 50 ? d : (50 + d) ** 2 / 200)
 const profile = (s) =>
   4 + 0.26 * (length - s) + 0.25 * shoulder(800 - s) + 0.19 * shoulder(600 - s) + 11 * (1 - Math.tanh(s / 54))
 
-export function createCourse(seed) {
+// Old captured reels and pre-upgrade room servers use the original fixed layout.
+// Derive section choices separately so the mountain and the obstacle RNG stay stable.
+export function createCourse(seed, layout = 2) {
+  const pattern = layout === 1 ? 0 : Math.imul(seed, 0x9e3779b1) >>> 24
   let state = imul(seed, 0x9e3779b1) >>> 0
   const random = () => (state = (imul(state, 1664525) + 1013904223) >>> 0) / 4294967296
   const a = random() * 2 * Math.PI,
@@ -26,7 +29,7 @@ export function createCourse(seed) {
   // A clear but meandering line, excluded from prop placement and large drops.
   // Every speed gate is optional. Cutting across bends trades speed for distance.
   const line = (s) => smooth((s - 45) / 145) * (10 * sin(s / 78 + a) + 3 * sin(s / 123 + b))
-  const sections = raceSections(line, a, sign)
+  const sections = raceSections(line, a, sign, pattern)
   // Cut a straight chute past each pair of spools. Start on the inside of
   // the upper bend and favour a shorter approach past the lower rolling pin.
   const glades = sections.filter(o => o.kind === 'buoys').map(({ s }, i) => {
@@ -304,8 +307,9 @@ export function createCourse(seed) {
   obstacles.sort((left, right) => left.s - right.s)
   return {
     seed,
+    layout,
     picnic,
-    decks: makeWorkshop(line, height),
+    decks: makeWorkshop(line, height, pattern),
     sections,
     glades,
     crossing,

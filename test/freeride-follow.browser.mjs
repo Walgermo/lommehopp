@@ -3,7 +3,7 @@ import test from 'node:test'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
-test('Frikjøring keeps the bindings in frame when seeking through a Følge replay', async (t) => {
+test('Frikjøring and Fjellside follow from behind in live play and Følge replays', async (t) => {
   const server = await createServer({
     configFile: false,
     optimizeDeps: { noDiscovery: true },
@@ -17,18 +17,26 @@ test('Frikjøring keeps the bindings in frame when seeking through a Følge repl
   await page.route('**/probe', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<canvas></canvas>' }),
   )
-  await page.goto(server.resolvedUrls.local[0] + 'probe')
-  await page.evaluate(async () => {
+  for (const free of [true, false]) {
+    await page.goto(server.resolvedUrls.local[0] + 'probe')
+    await checkFollow(page, free)
+  }
+})
+
+async function checkFollow(page, free) {
+  await page.evaluate(async (free) => {
     const { makeScene } = await import('/src/scene.js')
     const { recordSnowFrame } = await import('/src/edge-spray.js')
     const { createDescent } = await import('/src/wild.js')
     const { startFree, stepFree } = await import('/src/freeride.js')
-    const { Euler, Vector3 } = await import('/node_modules/three/build/three.webgpu.js')
-    const mountain = createDescent(123456)
-    const r = startFree(0, mountain)
+    const { createRun, step, height } = await import('/src/physics.js')
+    const { Vector3 } = await import('/node_modules/three/build/three.webgpu.js')
+    const mountain = free ? createDescent(123456) : undefined
+    const r = free ? startFree(0, mountain) : createRun(1)
     const frames = []
     while (r.tick < 960 && r.status === 'running') {
-      stepFree(r, 0, mountain)
+      if (free) stepFree(r, 0, mountain)
+      else step(r, 0)
       frames.push(recordSnowFrame(r, frames.at(-1)))
     }
     const world = await makeScene(document.querySelector('canvas'), false, mountain)
@@ -46,19 +54,11 @@ test('Frikjøring keeps the bindings in frame when seeking through a Følge repl
       world.draw(rider, 'run', tick / 120, 0, replay, frames, '')
       camera.updateMatrixWorld()
       const p = new Vector3(rider.x, rider.y, -rider.s).project(camera)
-      const ground = new Vector3(rider.x, mountain.height(rider.x, rider.s), -rider.s).project(camera)
-      // Project an inner 2.4 units of the 2.65-unit deck. The side view
-      // must show separate ends even where the ski points down the lens.
-      const axis = new Vector3(0, 0, -1.2).applyEuler(
-        new Euler(rider.pitch, -rider.yaw, rider.roll, 'YXZ'),
-      )
-      const origin = new Vector3(rider.x, rider.y, -rider.s)
-      const tip = origin.clone().add(axis).project(camera)
-      const tail = origin.sub(axis).project(camera)
-      const span = Math.abs(tip.x - tail.x) * innerWidth / 2
-      return [(1 + p.x) / 2, (1 - p.y) / 2, (1 - ground.y) / 2, span]
+      const ground = new Vector3(rider.x, (mountain?.height ?? height)(rider.x, rider.s), -rider.s).project(camera)
+      const angle = Math.atan2(camera.position.x - rider.x, camera.position.z + rider.s)
+      return [(1 + p.x) / 2, (1 - p.y) / 2, (1 - ground.y) / 2, angle]
     }
-  })
+  }, free)
   for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport)
     for (const reducedMotion of ['reduce', 'no-preference']) {
@@ -76,18 +76,21 @@ test('Frikjøring keeps the bindings in frame when seeking through a Følge repl
         return out
       })
       for (const { mode, tick, live, replay } of samples) {
-        const label = [viewport.width, reducedMotion, mode, tick, live, replay].join(' ')
+        const label = [free ? 'Frikjøring' : 'Fjellside', viewport.width, reducedMotion, mode, tick, live, replay].join(' ')
+        assert.equal(replay[3], live[3], label)
         assert.ok(Math.abs(replay[0] - 0.5) < 0.1, label)
         assert.ok(replay[1] > 0.5 && replay[1] < 0.82, label)
         assert.ok(Math.abs(replay[1] - live[1]) < 0.04, label)
-        if (tick >= 783 && tick <= 820) {
+        // This straight, input-free line drifts slightly with the terrain.
+        // No fixed bias on the slope, over the crest or after touchdown.
+        for (const view of [live, replay]) assert.ok(Math.abs(view[3]) < 0.06, label)
+        if (free && tick >= 783 && tick <= 820) {
           // Both the ski and its shadow must fit above the bottom controls.
           for (const view of [live, replay]) {
             assert.ok(view[2] > view[1] + 0.12 && view[2] < 0.89, label)
-            if (reducedMotion === 'no-preference') assert.ok(view[3] > 24, label)
           }
         }
       }
     }
   }
-})
+}

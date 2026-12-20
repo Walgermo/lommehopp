@@ -6,6 +6,10 @@ import { storage, sessionOnly } from '../storage.js'
 import { nickname } from '../nickname.js'
 import { pisteHistory } from './snow.js'
 import { player } from './player.js'
+import { practiceJump } from './replay.js'
+import { english, scorecard } from './coach.js'
+import { meets } from './judges.js'
+import { todayOslo } from '../habit.js'
 import { makeAudio } from './audio.js'
 import { leaders, startRun, saveRun } from './board.js'
 import { bindHabitResults } from '../habit-ui.js'
@@ -18,8 +22,10 @@ const habitUi = bindHabitResults({
   getScore: () => r?.score || 0,
 })
 
-translatePage(document)
+translatePage(document, english)
 const $ = (id) => document.getElementById(id)
+const refreshCard = scorecard($)
+let day, card, practice
 const num = new Intl.NumberFormat(language).format
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const audio = makeAudio()
@@ -115,6 +121,11 @@ function setName(value) {
   $('name').textContent = name
   $('name').hidden = !name
   showBest()
+  updateCard()
+}
+function updateCard() {
+  day = todayOslo()
+  card = refreshCard(playerKey(name), day)
 }
 function edit(start, error = '') {
   $('nameError').hidden = !error
@@ -158,6 +169,7 @@ async function begin() {
   drop.querySelector('span').textContent = tr('Slipp hopperen')
   if (document.hidden || document.querySelector('dialog[open]')) return
   if (ticket.taken) return edit(true, ticket.error)
+  updateCard()
   inputs = []
   elapsed = previousMask = 0
   change('run')
@@ -166,12 +178,14 @@ async function begin() {
 }
 const snow = pisteHistory()
 function ready(fresh = false) {
+  practice = null
   if (fresh) snow.clear()
   else snow.record(r)
   r = createRun()
   markers.forEach((m) => m.setAttribute('fill', '#102843'))
   $('trick').hidden = true
   position()
+  updateCard()
   change('ready')
   $('drop').focus({ preventScroll: true })
 }
@@ -182,7 +196,8 @@ window.addEventListener('pageshow', (event) => {
   ready(true)
 })
 let dirty = false
-const drawStill = () => phase === 'replay' ? film.redraw() : draw(r, performance.now() / 1000, phase, photo())
+const drawStill = () =>
+  phase === 'replay' ? film.redraw() : draw(r, performance.now() / 1000, phase, photo())
 const photo = photoMode(
   $('view'),
   () => {
@@ -194,6 +209,7 @@ function pause() {
   if (phase === 'replay') return film.pause()
   if (phase !== 'run') return
   change('pause')
+  text('reset', practice ? tr('Til resultatene') : tr('Start på nytt'))
   $('pauseMenu').showModal()
 }
 $('pauseMenu').onclose = () => {
@@ -210,7 +226,8 @@ $('view').addEventListener('rendererlost', () => {
 $('resume').onclick = () => $('pauseMenu').close()
 $('reset').onclick = () => {
   $('pauseMenu').close()
-  ready()
+  if (practice) returnToResults()
+  else ready()
 }
 $('drop').onclick = begin
 $('help').onclick = $('instructions').onclick = () => $('guide').showModal()
@@ -314,12 +331,21 @@ function landingLabel(result) {
   if (!result.backwards) return tr(result.quality)
   return tr(result.quality) + tr(' · Baklengs') + (result.switchBonus ? ' +' + result.switchBonus + ' %' : '')
 }
+function practiceLabel() {
+  const { index, lastRelease } = practice
+  const previous =
+    lastRelease == null ? '' : ' · ' + tr('Forrige slipp') + ' ' + num(lastRelease.toFixed(2)) + ' s'
+  const current = r.air ? ' · ' + num(r.flight.toFixed(2)) + ' s' : ''
+  return tr('Øving') + ' · ' + tr('Hopp ') + (index + 1) + current + previous
+}
 function hud() {
   position()
   const i = r.results.length
   const pop = !r.air && lips[i] - r.s <= r.v * popWindow
   $('pop').classList.toggle('hot', pop)
-  text('score', num(r.score))
+  $('practiceMark').hidden = !practice
+  if (practice) text('practiceMark', practiceLabel())
+  text('score', num(practice ? r.results[practice.index]?.points || 0 : r.score))
   text('combo', '×' + num(r.combo))
   const landed = r.results.at(-1)
   const recent = landed && r.tick - r.landedAt < HZ * 1.65
@@ -332,7 +358,13 @@ function hud() {
       r.pending
         ? num(r.pending) +
             ' p · ' +
-            (r.ready ? (mask & 15 ? tr('Slipp for landing') : tr('Klar for landing')) : tr('I lufta'))
+            (r.ready
+              ? mask & 15
+                ? tr('Slipp for landing')
+                : tr('Klar for landing')
+              : r.unsafe
+                ? tr('Utrygg landing')
+                : tr('I lufta'))
         : r.pop
           ? tr('God sats!')
           : tr('I lufta'),
@@ -343,30 +375,23 @@ function hud() {
     text(
       'reward',
       landed.crash
-        ? tr('Slipp når feltet blir grønt')
+        ? tr('Treff grønt før landing')
         : landed.points
           ? '+' + num(landed.points) + ' p' + (landed.variety ? tr(' · Variasjon') : '')
           : tr('Prøv en salto!'),
     )
   }
-  if (ticket?.error && r.tick < HZ * 2.5 && !r.air) {
+  if (!practice && ticket?.error && r.tick < HZ * 2.5 && !r.air) {
     text('hint', tr('Øvingsrunde uten lagring · ') + ticket.error)
     return
   }
-  text(
-    'hint',
-    recent || i === 3
-      ? ''
-      : r.air
-        ? r.pending
-          ? ''
-          : tr('Hold en pil for å rotere')
-        : i === 0
-          ? tr('Hold Bakover i lufta for en salto')
-          : i === 1
-            ? tr('Prøv en skru med venstre eller høyre')
-            : tr('Kombiner salto og skru'),
-  )
+  let hint = ''
+  if (recent) {
+    if (meets(card.line[i - 1], landed)) hint = '✓ ' + tr(card.line[i - 1])
+  } else if (r.air) {
+    if (!r.pending) hint = tr('Hold en pil for å rotere')
+  } else if (i < lips.length) hint = tr('Hopp ') + (i + 1) + ' · ' + tr(card.line[i])
+  text('hint', hint)
 }
 function row(label, detail, points) {
   const li = document.createElement('li'),
@@ -391,17 +416,37 @@ function finish() {
     showBest()
   }
   $('verdict').textContent =
-    r.score > best ? tr('Ny personlig rekord') : r.results.every((j) => j.points) ? tr('Full serie!') : tr('Triksparken')
+    r.score > best
+      ? tr('Ny personlig rekord')
+      : r.results.every((j) => j.points)
+        ? tr('Full serie!')
+        : tr('Triksparken')
   habitUi.show(r.score, r.score > best)
   $('total').textContent = num(r.score) + ' p'
+  card = refreshCard(playerKey(name), day, r.results)
   $('jumps').replaceChildren(
-    ...r.results.map((j) =>
-      row(trickLabel(j.label), landingLabel(j) + ' · ×' + num(j.multiplier) + (j.variety ? tr(' · Variasjon') : ''), j.points),
-    ),
+    ...r.results.map((j, i) => {
+      const item = row(
+        trickLabel(j.label),
+        landingLabel(j) + ' · ×' + num(j.multiplier) + (j.variety ? tr(' · Variasjon') : ''),
+        j.points,
+      )
+      const brief = document.createElement('i')
+      brief.textContent = (card.marks[i] ? '✓ ' : '○ ') + tr(card.line[i])
+      if (card.marks[i]) brief.className = 'stamped'
+      item.querySelector('span').append(brief)
+      const button = document.createElement('button')
+      button.textContent = tr('Øv')
+      button.ariaLabel = tr('Øv på hopp {0}', i + 1)
+      button.onclick = () => startPractice(run, i)
+      item.append(button)
+      return item
+    }),
   )
   $('status').textContent = tr('Lagrer på topplisten …')
   $('results').showModal()
-  $('again').focus()
+  $('again').focus({ preventScroll: true })
+  $('results').scrollTop = 0
   if (!reduced.matches) {
     const start = performance.now()
     function count(now) {
@@ -422,15 +467,65 @@ function finish() {
     )
   }
   const status = (message) => {
-    if (r === run) $('status').textContent = message
+    if (r === run || practice?.run === run) $('status').textContent = message
   }
   saveRun(ticket, inputs, r, status).then(status)
+}
+
+function startPractice(run, index) {
+  $('results').close()
+  $('practiceResult').close()
+  audio.unlock()
+  const previous = practice
+  practice = practiceJump(run, inputs, index)
+  if (previous) practice.lastRelease = previous.release
+  r = practice.frame
+  elapsed = 0
+  markers.forEach((m, i) => {
+    if (i >= index) m.setAttribute('fill', '#102843')
+  })
+  change('run')
+  hud()
+}
+function finishPractice() {
+  const { index } = practice
+  const landing = r.results[index]
+  change('pause')
+  text('practiceTitle', tr('Hopp ') + (index + 1) + ' · ' + num(landing.points) + ' p')
+  const grade = landing.label === landing.quality ? '' : ' · ' + landingLabel(landing)
+  text(
+    'practiceGrade',
+    trickLabel(landing.label) +
+      grade +
+      ' · ' +
+      (meets(card.line[index], landing) ? '✓ ' : '○ ') +
+      tr(card.line[index]),
+  )
+  $('practiceResult').showModal()
+  $('practiceAgain').focus()
+}
+function returnToResults() {
+  const { run, index } = practice
+  r = run
+  practice = null
+  markers.forEach((m, i) => m.setAttribute('fill', r.results[i].points ? '#62edaf' : '#ff7152'))
+  position()
+  change('result')
+  text('total', num(r.score) + ' p')
+  $('results').showModal()
+  $('jumps').children[index].querySelector('button').focus()
+}
+$('practiceAgain').onclick = () => startPractice(practice.run, practice.index)
+$('practiceBack').onclick = () => $('practiceResult').close()
+$('practiceResult').onclose = () => {
+  if (phase === 'pause' && practice && !$('pauseMenu').open) returnToResults()
 }
 const film = player(audio, reduced, () => {
   if (phase !== 'replay') return
   change('result')
   $('results').showModal()
-  $('again').focus()
+  $('again').focus({ preventScroll: true })
+  $('results').scrollTop = 0
 })
 function watch(highlights) {
   if (phase !== 'result') return
@@ -494,7 +589,8 @@ function loop(now) {
     while (elapsed >= 1 && !r.done) {
       const current = mask | (popped ? 16 : 0)
       popped = false
-      if (previousMask !== current) inputs.push([r.tick, current])
+      if (practice && r.air && r.lastMask & 15 && !(current & 15)) practice.release = r.flight
+      if (!practice && previousMask !== current) inputs.push([r.tick, current])
       previousMask = current
       const before = r.results.length
       step(r, current)
@@ -506,7 +602,10 @@ function loop(now) {
       elapsed--
     }
     hud()
-    if (r.done) return finish()
+    if (practice) {
+      if (r.done || (r.results.length > practice.index && r.tick - r.landedAt > HZ * 0.65))
+        return finishPractice()
+    } else if (r.done) return finish()
     audio.update(r, phase)
   } else if (
     phase === 'ready' &&

@@ -243,7 +243,7 @@ test('Alle fjell samler gjeldende sesong og regelsett før rangering og respekte
     details: { secret: true },
   })
   const prefix = 'seasons/winter/boards/'
-  const first = prefix + 'tur3-123456'
+  const first = prefix + 'tur4-123456'
   await storage.vault.update(first, () => [
     row('Pia', 100, 220),
     row('Bo', 150, 0, '2026-12-14'),
@@ -251,8 +251,8 @@ test('Alle fjell samler gjeldende sesong og regelsett før rangering og respekte
     row('Hidden', 300, 500, undefined, 'hidden'),
     row('Pending', 301, 510, undefined, 'pending'),
   ])
-  await storage.vault.update(prefix + 'tur3-654321', () => [row('PIA', 120, 180)])
-  for (const key of ['boards/tur3-123456', prefix + 'tur3-1234567', prefix + 'tur-123456'])
+  await storage.vault.update(prefix + 'tur4-654321', () => [row('PIA', 120, 180)])
+  for (const key of ['boards/tur4-123456', prefix + 'tur4-1234567', prefix + 'tur-123456', prefix + 'tur3-123456'])
     await storage.vault.update(key, () => [row('Wrong', 999, 999)])
   const pia = { name: 'PIA', ms: 120, seed: 654321 }
   assert.deepEqual(await read('day'), { players: 1, playersToday: 1, scores: [pia] })
@@ -267,7 +267,7 @@ test('Alle fjell samler gjeldende sesong og regelsett før rangering og respekte
     rows.map((r) => (r.name === 'Bo' ? { ...r, status: 'hidden' } : r)),
   )
   assert.deepEqual((await read('week')).scores, [pia])
-  await open().vault.update(prefix + 'tur3-111111', () =>
+  await open().vault.update(prefix + 'tur4-111111', () =>
     Array.from({ length: 101 }, (_, i) => row('N' + i, i + 1, 10)),
   )
   const result = await read('week')

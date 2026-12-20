@@ -83,7 +83,9 @@
       <button id="multiplayer" hidden aria-haspopup="dialog" aria-controls="party">
         <svg aria-hidden="true"><use href="#playersIcon"/></svg>Flerspiller<span>2–4</span>
       </button>
-      <div class="identity"><button id="name" hidden></button><span id="best"></span></div>
+      <div class="identity"><button id="name" hidden></button><span id="best"></span>
+        <button id="lineBook" aria-haspopup="dialog">Mine linjer</button>
+      </div>
     </main>
     <section id="hud" aria-label="Poeng">
       <div id="points">
@@ -96,6 +98,13 @@
         <span><b></b><svg aria-hidden="true"><use href="#arrow"/></svg></span>
       </div>
       <div id="reward" hidden><strong></strong><b></b><small></small></div>
+      <div id="shot" hidden>
+        <div id="shotChoice">
+          <button id="bankStar">Behold ★</button>
+          <button id="riskStars" aria-keyshortcuts="X"><span>Sats på 3 ★</span><kbd>X</kbd></button>
+        </div>
+        <span id="shotPrompt"></span>
+      </div>
       <div id="action"><kbd>Space</kbd><span></span><i></i></div>
       <div id="replaying"><svg><use href="#play"/></svg>Reprise</div>
       <div id="paddles">
@@ -130,6 +139,11 @@
           <button id="partyCopy"><svg aria-hidden="true"><use href="#shareIcon"/></svg><span>Kopier lenke</span></button>
         </div>
         <input id="partyLink" readonly hidden aria-label="Romlenke">
+        <div id="partyFormat" hidden>
+          <button id="partyClassic" aria-pressed="true">Enkeltrunde</button>
+          <button id="partyCup" aria-pressed="false">Cup · 3 runder</button>
+        </div>
+        <p id="partyGoal" hidden></p>
         <ol id="partyRoster" aria-label="Løpere i rommet"></ol>
       </div>
       <p id="partyStatus" role="status"></p>
@@ -149,6 +163,18 @@
       <button id="replaySpeed" aria-label="Velg avspillingsfart">1×</button>
       <button id="replayCamera" aria-label="Bytt kamera">Auto</button>
     </div>
+    <dialog id="lines" class="scoreDialog" aria-labelledby="linesTitle">
+      <form method="dialog">
+        <h2 id="linesTitle">Mine linjer</h2>
+        <button class="dismiss" aria-label="Lukk">×</button>
+      </form>
+      <p>Treff selv på alle tre stoppene. Avslutt med bjella eller kjelken på brygga. Rekordene lagres på denne enheten.</p>
+      <ol id="lineList"></ol>
+      <h3>Lokal bryggeduell</h3>
+      <p>Slå bjellerekorden via brygga fra samme start og mellomstopp. Send kjelken gjennom alle tre fiskekassene for 3 600 ekstra i duellen. Vanlige rekorder og topplisten er uendret.</p>
+      <h3>Trikstreff ved ×4</h3>
+      <p>Få ×4 for én stjerne. Behold den eller sats før sagbruket. Med ×4 kan du få tre stjerner ved å sende en stokk inn i tårnet eller bagasjevogna i bordet på Grand. Bom gir null stjerner. Poengsummen endres ikke.</p>
+    </dialog>
     <dialog id="helpDialog" aria-labelledby="helpTitle">
       <form method="dialog">
         <h2 id="helpTitle">Slik spiller du</h2>
@@ -177,10 +203,16 @@
         <div><dt>Kjedereaksjon</dt><dd id="secondary"></dd></div>
         <div><dt>Beste serie</dt><dd id="bestCombo"></dd></div>
       </dl>
+      <p id="lineResult"></p>
+      <p id="pierDuel" hidden></p>
       <p id="tip"></p>
       <p id="saved" role="status"></p>
       <p id="duelResult" hidden></p>
       <button id="again" class="primary"><svg><use href="#redo"/></svg>Nytt forsøk<kbd>R</kbd></button>
+      <div class="film">
+        <button id="practice"></button>
+        <button id="showLines" aria-haspopup="dialog">Mine linjer</button>
+      </div>
       <div class="film">
         <button id="replay" aria-keyshortcuts="h"><svg><use href="#play"/></svg>Høydepunkter</button>
         <button id="full" aria-keyshortcuts="f">Hele turen</button>

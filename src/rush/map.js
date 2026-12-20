@@ -1,3 +1,5 @@
+import { ghostPosition } from './trial-ui.js'
+import { intervals } from './trial.js'
 import { METRE } from '../physics.js'
 import { decimal, t, translatePage } from '../i18n.js'
 import './map.css'
@@ -251,6 +253,7 @@ export function createMap(container, onSelect) {
   const trails = new Map(),
     buttons = new Map()
   let seed,
+    layout,
     round,
     phase,
     time,
@@ -300,7 +303,8 @@ export function createMap(container, onSelect) {
   }
   function update(course, state, focusId, canDirect = false, trial = null) {
     auto.hidden = !canDirect
-    if (seed !== course.seed) image = terrain = null
+    if (seed !== course.seed || layout !== course.layout) image = terrain = null
+    layout = course.layout
     if (
       seed !== course.seed ||
       round !== state.round ||
@@ -352,8 +356,19 @@ export function createMap(container, onSelect) {
         c.lineWidth = 2
         c.setLineDash([5, 3])
         c.beginPath()
-        for (let i = 0; i < line.length; i++) c.lineTo(x(line[i] / 100), y(course.length * i / (line.length - 1)))
+        const from = trial.practice ? trial.practice.sector * intervals / 3 : 0
+        const to = trial.practice ? from + intervals / 3 : intervals
+        for (let i = from; i <= to; i++) c.lineTo(x(line[i] / 100), y(course.length * i / intervals))
         c.stroke()
+        if (trial.practice) {
+          const at = ghostPosition(trial)
+          const i = Math.floor(at)
+          const lateral = line[i] + ((line[i + 1] ?? line[i]) - line[i]) * (at - i)
+          c.beginPath()
+          c.fillStyle = '#742bea'
+          c.arc(x(lateral / 100), y(course.length * at / intervals), 6, 0, 2 * Math.PI)
+          c.fill()
+        }
         c.restore()
       }
     } else standings(sorted, focusId)

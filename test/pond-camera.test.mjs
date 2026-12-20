@@ -176,14 +176,15 @@ test('wide water chase leaves room to see the wake before the balance bar', () =
   }
 })
 
-test('skim shows the ski nose without disguising a first-gate miss', () => {
+test('the camera follows straight behind across the pond without disguising a first-gate miss', () => {
   const run = runTo(81)
-  const { camera } = posedShot(run, 'play', 1280, 720)
-  const tip = new Vector3(0, 0.1, -1.57).applyEuler(new Euler(run.pitch, 0, 0))
-  tip.add(new Vector3(run.x, run.y, -run.s))
-  const boot = new Vector3(run.x, run.y, -run.s)
-  const pixels = (tip.project(camera).x - boot.project(camera).x) * 640
-  assert.ok(pixels > 11, `nose offset ${pixels} px`)
+  for (const x of [-3, 0, 3]) {
+    for (const mode of ['play', 'replay']) {
+      const { camera } = posedShot({ ...run, x }, mode, 1280, 720)
+      assert.equal(camera.position.x, x)
+      assert.ok(camera.position.z > -run.s)
+    }
+  }
 
   const approach = runTo(58)
   const shot = posedShot(approach, 'play', 1280, 720)

@@ -34,7 +34,7 @@ export function modeHref(mode) {
 
 export function modeLabel(mode) {
   const key = canonicalMode(mode)
-  return tr(disciplines[key] || mode)
+  return key === 'rush' ? 'Fjordrush' : tr(disciplines[key] || mode)
 }
 
 export function todayOslo() {

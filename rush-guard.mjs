@@ -58,6 +58,9 @@ function command(msg, mode) {
     case 'start':
     case 'leave':
       return { type }
+    case 'cup':
+      if (mode === 'krasj' && typeof msg.enabled === 'boolean') return { type, enabled: msg.enabled }
+      break
     case 'vote':
       if (mode !== 'krasj' && Number.isSafeInteger(msg.seed)) return { type, seed: msg.seed }
       break

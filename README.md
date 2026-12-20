@@ -24,7 +24,7 @@ Remember packing snow into a ramp, lining up the little Norwegian ski jumper and
 | ![A red skier throwing sparks from a steel ruler](docs/grind.jpg) | ![Clementines rolling through the snow in front of the skier](docs/clementines.jpg) | ![Four skiers racing off a wooden ramp towards the ice](docs/shore.jpg) |
 | Launch off a cheese slicer. Stay on the rail for 64 cm to earn 160 style points. | Watch for the mitten that knocks over the fruit. A close pass earns 75 points. | Draft behind a rival, cut across the ice and beat them to the water. |
 
-- **Time trial** — Try the daily course without signing in. Reach open water in 31, 37 or 45 seconds for gold, silver or bronze. Chase your own pace at the same distance, check the splits at 28 and 56 metres and open the map to see your best line. The browser keeps the three most recent course records per local profile or guest. These runs never enter the online standings.
+- **Time trial** — Try the daily course without signing in. Reach open water within 31 seconds with two carve bonuses or two shortcuts for gold. Beat or match 37 seconds for silver or 45 for bronze. Practise one sector or share it with a friend. Chase your own pace at the same distance, check the splits at 28 and 56 metres and open the map to see your best line. The browser keeps the three most recent course records per local profile or guest. These runs never enter the online standings.
 - **Public race** — Join the day's course. The first player can start when two are ready. Practise while you wait.
 - **Private room** — Send the invite link to friends. The countdown starts when two players are ready.
 - **Split screen** — Pick a single race or best of three. Steer with **A / D** and **← / →**. Jump with **Space** and **Enter**. On touchscreens each player has their own controls. Compare split times, replay the highlights or swap start lanes for a rematch.
@@ -32,7 +32,7 @@ Remember packing snow into a ramp, lining up the little Norwegian ski jumper and
 <details>
 <summary>Course shortcuts, rail lengths and water physics</summary>
 
-Thread the five yellow gates for up to 20% extra speed each. Dodge sliding thread spools and rotating rolling pins, or follow the turquoise arrows through the trees. The lower shortcut takes you across an icy timber bridge under strings of warm lights. At each of the three jump sections, the cheese slicer is on the left and the red ramp is on the right. The first two rails run 2.96 m down the course and the last one runs 2.64 m. Sparks fly while the metal ski makes contact.
+Thread the five yellow gates for up to 20% extra speed each. Dodge sliding thread spools and rotating rolling pins, or follow the turquoise arrows through the trees. The lower shortcut takes you across an icy timber bridge under strings of warm lights. Look for the cheese slicer and red ramp on opposite sides of each jump. Their sides vary by daily course. The first two rails run 2.96 m down the course and the last one runs 2.64 m. Sparks fly while the metal ski makes contact.
 
 Watch the snow after the first rolling pin. The clementines leave tracks as they roll, skip over the snow and touch down again. A glancing hit nudges the ski. A head-on hit can send you tumbling.
 
@@ -71,6 +71,15 @@ A lost connection reserves your seat for 15 seconds. A normal refresh in the sam
 | :--- | :--- | :--- | :--- |
 | <a href="https://lommehopp.com/duell/6343"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fjellside.webp"><img src="public/modus/fjellside.webp" alt="Carving through the spruce forest at dawn"></picture></a> | <a href="https://lommehopp.com/?hopp"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/hoppbakke.webp"><img src="public/modus/hoppbakke.webp" alt="Taking off from a handmade snow ramp"></picture></a> | <a href="https://lommehopp.com/?fri"><picture><source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Walgermo/lommehopp/main/docs/fri.webp"><img src="public/modus/fri.webp" alt="Dropping into fresh powder above the fjord"></picture></a> | [![Flipping above the park](public/modus/triksparken.webp)](https://lommehopp.com/triksparken.html) |
 | **Downhill** · Race the clock through 33.6 m of snow, ice and trees in Granskaret. | **Ski jumping** · Pick one of 19 gates. Time a single push and land on your ski. | **Freeride** · Link turns, close passes and jumps above a fjord for up to ten minutes. | **Trick park** · Three jumps. Combine flips and spins and land all three tricks for double points on the last jump. |
+
+### Practice and personal challenges
+
+- **Fjellside** — Fine-tune the start with Shift and the arrow keys, pin your best line and compare three sectors. Choose hands off, slalom or rock hop for a local challenge.
+- **Hoppbakke** — Hold 15° in flight, then match the landing slope when the angle indicator switches to ↘. Try Blinken, Stormegga or a two-jump cup against a ghost.
+- **Frikjøring** — Mix skill types to reach ×2. Rewind five seconds to practise a missed line. The new ranking uses the updated terrain and scoring rules. Older personal records stay separate.
+- **Triksparken** — Check the daily judge card, then practise a single jump from your results. Only complete runs count for records.
+- **Vannsklie** — Choose a local course to try two forks. Take the tighter yellow gate or swing wide through blue for 25 additional points. Compare your offsets with your best run.
+- **Krasj** — Track eight routes. At ×4, keep a star or risk it on a chain reaction. Private rooms can play three rounds for the longest chain, precision and damage.
 
 ### Pond Skimming · Vannsklie
 

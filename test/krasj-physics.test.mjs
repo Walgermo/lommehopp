@@ -10,6 +10,8 @@ import {
   groundSlope,
 } from '../src/krasj/physics.js'
 import { LENGTH, OBJECTS, HOUSES, RAMPS, bounds, routeX, height } from '../src/krasj/layout.js'
+import { checkpoint, newGoal, observe, pierBonus, record, risk, saveLine } from '../src/krasj/mastery.js'
+import { practiceFrom, watchRun } from '../src/krasj/run.js'
 import { ISLANDS } from '../src/krasj/islands.js'
 
 function run(input, watch) {
@@ -33,13 +35,13 @@ function run(input, watch) {
 
 // Tap a steering key at most once every 75 ms, aiming just ahead of
 // the skier. Use only the same action masks available to a human.
-function pilot(first, second, finish, braking = true) {
+function pilot(first, second, finish, braking = true, pierOffset = 0) {
   let steer = 0,
     lastKick = 0
   return (r) => {
     if (r.tick % 9 === 0) {
       const s = r.s + 0.14 * r.v
-      const target = routeX(s, s < 184 ? first : s < 308 ? second : finish)
+      const target = routeX(s, s < 184 ? first : s < 308 ? second : finish) + (s >= 312 ? pierOffset : 0)
       const error = target - r.x - r.vx * 0.11
       steer = Math.abs(error) < 0.52 ? 0 : error < 0 ? 4 : 8
     }
@@ -265,4 +267,98 @@ test('Both extreme steers, tuck, braking and mixed controls stay on the surveyed
       },
     )
   }
+})
+
+test('All eight lines require actual hits, with independent star and score records', () => {
+  const indexes = new Set()
+  for (const a of [-1, 1])
+    for (const b of [-1, 1])
+      for (const c of [-1, 1]) {
+        const goal = newGoal()
+        const r = run(pilot(a, b, c), (state) => {
+          observe(goal, state)
+          risk(goal, state)
+        })
+        const { index, stars } = saveLine('Skier', r, goal)
+        indexes.add(index)
+        assert.equal(stars, a === 1 && b === 1 ? 0 : 3)
+        const lower = { ...r, score: r.score - 100 }
+        saveLine('skier', lower, { ...goal, stars: 1 })
+        assert.deepEqual(record('SKIER', index), { score: r.score, duel: r.score, stars: Math.max(stars, 1) })
+        assert.equal(record('Other', index).score, 0)
+        const noFinish = { ...r, events: r.events.filter((e) => e.kind !== (c < 0 ? 'bell' : 'sled')) }
+        assert.equal(saveLine('Other', noFinish, goal), null)
+        const noOpening = { ...r, events: r.events.filter((e) => e.zone !== r.route[0] || e.secondary) }
+        assert.equal(saveLine('Other', noOpening, goal), null)
+        assert.equal(saveLine('Other', r, { ...goal, retry: checkpoint(r, goal) }), null)
+        assert.equal(record('Other', index).score, 0)
+      }
+  assert.equal(indexes.size, 8)
+})
+
+test('Risk can beat or lose to banking without changing a single point or physics tick', () => {
+  for (const first of [-1, 1]) {
+    const safe = newGoal(),
+      wager = newGoal()
+    const r = run(pilot(first, 1, -1), (state) => {
+      for (const goal of [safe, wager]) observe(goal, state)
+      if (safe.stars) safe.banked = true
+      risk(safe, state)
+      risk(wager, state)
+    })
+    assert.deepEqual(r, run(pilot(first, 1, -1)))
+    assert.equal(safe.stars, 1)
+    assert.equal(wager.stars, first < 0 ? 3 : 0)
+    assert.equal(checkpoint(r, wager).kind, first < 0 ? 'finish' : 'shot')
+    const late = newGoal()
+    late.stars = 1
+    risk(late, r)
+    assert.equal(late.riskAt, 0)
+  }
+})
+
+test('Practice rewinds two seconds before the longest dropped link and takes fresh controls', () => {
+  const history = [[0, 1]]
+  const goal = newGoal()
+  const original = run(
+    () => 1,
+    (r) => observe(goal, r),
+  )
+  const retry = checkpoint(original, goal)
+  assert.equal(retry.kind, 'combo')
+  assert.equal(retry.tick, goal.brokenAt - 2 * HZ)
+  const changed = [...history, [retry.tick, 4]]
+  const { run: restored, inputs } = practiceFrom(changed, retry.tick)
+  assert.deepEqual(inputs, history)
+  assert.equal(restored.tick, retry.tick)
+  const next = newGoal()
+  next.retry = retry
+  while (!restored.done) {
+    step(restored, 1)
+    observe(next, restored)
+  }
+  assert.equal(next.saved, false)
+  assert.equal(restored.score, original.score)
+  assert.notEqual(watchRun(changed).score, original.score)
+})
+
+test('The bell beats glancing hits but a full sled sweep takes the local pier duel on each approach', () => {
+  for (const first of [-1, 1])
+    for (const second of [-1, 1]) {
+      const bell = run(pilot(first, second, -1))
+      const skim = newGoal(),
+        sweep = newGoal()
+      const glance = run(pilot(first, second, 1), (state) => observe(skim, state))
+      const precise = run(pilot(first, second, 1, true, 1.2), (state) => observe(sweep, state))
+      assert.equal(sweep.crates, 3)
+      assert.equal(pierBonus(glance, skim), 0)
+      assert.ok(glance.score < bell.score && precise.score < bell.score)
+      assert.ok(precise.score + pierBonus(precise, sweep) > bell.score)
+      const { index } = saveLine('Duel', precise, sweep)
+      saveLine('Duel', glance, skim)
+      const best = record('Duel', index)
+      assert.equal(best.score, Math.max(glance.score, precise.score))
+      assert.equal(best.duel, precise.score + 3600)
+      assert.deepEqual(precise, run(pilot(first, second, 1, true, 1.2)))
+    }
 })

@@ -475,3 +475,110 @@ dialog {
   cursor: pointer;
 }
 
+#pondLayout {
+  display: block;
+  width: 100%;
+  color: white;
+  background: #123555;
+  padding: 8px 10px;
+  border: 1px solid #87d8f4;
+  border-radius: 10px;
+  font: inherit;
+}
+#layoutHint,
+#goal,
+#ghostToggle,
+#progressGoal,
+#gateStats {
+  font-size: 15px;
+  margin-top: 6px;
+}
+#goal,
+#ghostToggle {
+  color: #83f5ed;
+}
+#ghostToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#raceGhost {
+  width: 18px;
+  height: 18px;
+  accent-color: #58faca;
+}
+#ghostDelta {
+  position: fixed;
+  top: calc(var(--top) + 83px);
+  left: var(--left);
+  border-radius: 10px;
+  background: var(--glass);
+  padding: 5px 9px;
+  color: #83f5ed;
+  font-size: 15px;
+}
+#gateStats {
+  background: #d8e9f8;
+  border-radius: 10px;
+  padding: 7px 12px;
+}
+#gateSummary {
+  cursor: pointer;
+  font-weight: 700;
+}
+#gateRows {
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+#results #reviewGate,
+#results #backToCourse {
+  font-size: 16px;
+  min-height: 38px;
+  margin: 6px 0 0;
+}
+#results #backToCourse {
+  color: var(--ink);
+  background: transparent;
+}
+#results #progressGoal {
+  color: #046257;
+}
+
+#films:has(#ranking[hidden]) {
+  grid-template-columns: 1fr;
+}
+#lodge .moves {
+  margin: 10px 0;
+}
+@media (orientation: portrait) and (max-width: 759px) {
+  #lodge {
+    max-height: 65dvh;
+  }
+  #results {
+    max-height: 82dvh;
+  }
+  #ghostDelta {
+    top: calc(var(--top) + 117px);
+    font-size: 13px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #reward:not(:empty) + #ghostDelta {
+    display: none;
+  }
+}
+@media (max-height: 600px) {
+  #lodge .moves {
+    display: none;
+  }
+  #lodge #layoutHint,
+  #lodge #goal,
+  #lodge #ghostToggle {
+    font-size: 13px;
+    margin-top: 3px;
+  }
+  #lodge #pondLayout {
+    padding: 5px;
+  }
+}

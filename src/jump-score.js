@@ -31,7 +31,12 @@ export const windRate = (along) => along * (along < 0 ? 18 : 24)
 export function jumpScore(run) {
   if (run.status !== 'finished') return null
   const { marks, dropped, style } = judgeStyle(styleMarks(run))
-  const distance = distancePoints(run.cm)
+  const distance =
+    run.hill?.id === 'short'
+      ? Math.max(0, 600 - Math.abs(run.cm - run.hill.k) * 6)
+      : run.hill?.id === 'ridge'
+        ? 600 + (run.cm - run.hill.k) * 3
+        : distancePoints(run.cm)
   const wind = Math.round((windRate(run.headwind) + windRate(run.tailwind)) / run.airSteps) || 0
   return { cm: run.cm, distance, style, wind, total: distance + style + wind, marks, dropped }
 }

@@ -27,7 +27,9 @@ import { loadWorkshop, ridersReady } from './riders.js'
 import { makeView } from './view.js'
 import { bindControls } from './controls.js'
 import { createRecap } from './recap.js'
-import { startTrial, trialBest } from './trial.js'
+import { startTrial, trialBest, challengeLine } from './trial.js'
+import { readChallenge } from './sector.js'
+import { recordFinishedRun } from '../habit.js'
 import { trialClock, trialResults, trialTarget } from './trial-ui.js'
 import { bindSplit } from './split.js'
 import { dropFrame } from '../drop.js'
@@ -90,9 +92,9 @@ function toast(message, delay = 2200) {
   $('toast').textContent = message
   if (delay) toastTimer = setTimeout(() => ($('toast').hidden = true), delay)
 }
-function makeCourse(seed) {
-  if (seed !== course?.seed) {
-    course = createCourse(seed)
+function makeCourse(seed, layout = 2) {
+  if (seed !== course?.seed || layout !== course.layout) {
+    course = createCourse(seed, layout)
     view.setCourse(course)
     refreshCabin = true
     for (let i = 1; i <= 2; i++) {
@@ -222,16 +224,18 @@ function practice(on) {
     showLobby()
   }
 }
-function beginTrial() {
+function beginTrial(practice) {
   $('settings').close()
   sound.pause(false)
   $('trialBoard').hidden = true
-  if (!trial) makeCourse(dailySeed())
+  if (practice) makeCourse(practice.reference.seed)
+  else if (!trial) makeCourse(dailySeed())
   document.body.classList.add('trial')
   myId = 'solo'
   const name = nickname($('nick').value) || t('Gjest')
-  trial = startTrial(course, { id: myId, color, name, start: 0 }, storage, currentProfile()?.id)
+  trial = startTrial(course, { id: myId, color, name, start: 0 }, storage, currentProfile()?.id, practice)
   trialAfter = 0
+  $('practiceMark').hidden = !practice
   controls.reset()
   mode('race')
   $('copyRoom').hidden = true
@@ -250,6 +254,7 @@ function exitTrial() {
   $('settings').querySelector('p b').textContent = t('Klokka fortsetter mens menyen er åpen.')
   $('leave').textContent = t('Forlat rommet')
   trial = myId = null
+  $('practiceMark').hidden = true
   document.body.classList.remove('trial')
   controls.reset()
   makeCourse(dailySeed())
@@ -272,6 +277,8 @@ function drawTrial(dt) {
       $('cue').textContent = touchInput.matches ? t('Hold pilene for å styre') : t('← → Styr · Mellomrom for hopp')
     }
     if (trial.result) {
+      if (!trial.practice && trial.result.splits[2] != null)
+        recordFinishedRun('rush', { time: trial.result.splits[2], won: true, gold: trial.result.rank === 0 })
       showMap(false)
       $('controls').hidden = $('showMap').hidden = true
     }
@@ -280,11 +287,13 @@ function drawTrial(dt) {
     trialAfter += dt
     if (trialAfter >= (trial.result.splits[2] == null ? 0 : 1.8)) {
       $('hud').hidden = $('menu').hidden = true
-      trialResults(trial)
+      trialResults(trial, beginTrial)
       return
     }
   }
-  const shot = launchFrame(frame, frame.phase, frame.remaining)
+  // A sector starts in motion. Show the countdown over the actual restored
+  // checkpoint without attaching the summit gondola to the skier.
+  const shot = launchFrame(frame, frame.phase, frame.remaining, !!trial.practice)
   view.draw(trialAfter ? { ...shot, time: frame.time + trialAfter } : shot, myId, frame.phase)
 }
 
@@ -297,8 +306,8 @@ function archive(shots) {
   panel.open = false
 }
 function clipCourse(clip) {
-  const seed = (clip.parts?.[0] ?? clip).frames[0].seed
-  return seed === course.seed ? course : createCourse(seed)
+  const { seed, layout = 1 } = (clip.parts?.[0] ?? clip).frames[0]
+  return seed === course.seed && layout === course.layout ? course : createCourse(seed, layout)
 }
 function play(clip) {
   if (saving && clip) return toast(t('Et klipp lagres allerede.'))
@@ -369,7 +378,7 @@ function update(next) {
   received = performance.now()
   if (changed) playback.reset()
   if (state.phase === 'race') playback.push(state, received)
-  makeCourse(state.seed)
+  makeCourse(state.seed, state.layout ?? 1)
   if (training && training.race.course !== course) practice(false)
   if (changed) {
     training = null
@@ -461,13 +470,14 @@ function raceCue(frame, r, rim, leading, watchingOther) {
   if (r.fall) return t('På beina om ') + Math.ceil(r.fall) + ' s'
   const slide = frame.slides.some((q) => Math.abs(q.x - r.x) < q.r + 4 && r.s - q.s < 16 && q.s - r.s < 3)
   if (slide) return t('Skred!')
-  const workshop = course.decks.some(d => d.rail && d.s > r.s && d.s - r.s < 58 && Math.abs(r.x - d.x) < 13)
+  const workshop = course.decks.find(d => d.rail && d.s > r.s && d.s - r.s < 58 && Math.abs(r.x - d.x) < 13)
   const event = r.event
   if (r.grind && r.grindCm != null) {
     const points = grindBonus(r, frame.time)
     return 'Grind · ' + r.grindCm + ' cm' + (points ? '  +' + points + ' p' : '')
   }
-  if (workshop && !watchingOther) return t('← Ostehøvel · Linjal →')
+  if (workshop && !watchingOther)
+    return workshop.x < course.line(workshop.s) ? t('← Linjal · Ostehøvel →') : t('← Ostehøvel · Linjal →')
   const fork = course.glades.find(g => r.s >= g.start - 6 && r.s < g.exit)
   if (fork && r.s < fork.entry - 29 && (!event || frame.time - event.time > 0.35)) {
     if (fork.covered) return fork.side < 0 ? t('← Trebro') : t('Trebro →')
@@ -532,6 +542,10 @@ function hud(frame, id) {
             ? Math.floor((r.s - r.skim) * METRE) + t(' m på vannet')
             : t('Over vannet')
         : Math.ceil((course.length - r.s) * METRE) + t(' m til fjorden')
+  if (trial?.practice && trial.practice.sector < 2) {
+    const line = (trial.practice.sector + 1) * course.length / 3
+    $('left').textContent = t('{0} m igjen', Math.max(0, Math.ceil((line - r.s) * METRE)))
+  }
   $('progress').firstElementChild.style.width =
     (r.finish != null ? 100 : Math.min(99, (100 * r.s) / (course.length + 36))) + '%'
   for (let i = 1; i <= 2; i++) {
@@ -545,7 +559,7 @@ function hud(frame, id) {
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const recap = createRecap($('recap'), reduced)
-function launchFrame(frame, phase, left) {
+function launchFrame(frame, phase, left, rolling = false) {
   const count = $('count')
   const waiting = phase === 'countdown'
   if (!waiting && (phase !== 'race' || frame.time >= 0.7)) {
@@ -562,7 +576,7 @@ function launchFrame(frame, phase, left) {
     count.dataset.go = String(!waiting)
   }
   count.hidden = !launch.label
-  return waiting ? { ...frame, launch } : frame
+  return waiting && !rolling ? { ...frame, launch } : frame
 }
 
 const camera = lobbyPreview($('view'), invalidateEntry)
@@ -854,7 +868,20 @@ function setup() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && trial && !trial.result && !$('settings').open) $('menu').click()
   })
-  $('trial').onclick = $('trialAgain').onclick = $('restartTrial').onclick = beginTrial
+  $('trial').onclick = () => beginTrial()
+  $('trialAgain').onclick = $('restartTrial').onclick = () => beginTrial(trial?.practice)
+  const challenge = !invited && readChallenge(location.hash)
+  if (challenge) {
+    const button = $('sectorChallenge')
+    button.hidden = false
+    button.textContent = t('Slå vennen din · Etappe {0}', challenge.sector + 1)
+    button.onclick = () => {
+      const hill = challenge.seed === course.seed ? course : createCourse(challenge.seed)
+      const reference = challengeLine(hill, { id: 'solo', start: 0 }, challenge)
+      if (reference) beginTrial({ reference, sector: challenge.sector, friend: true })
+      else toast(t('Kunne ikke spille av etappen.'))
+    }
+  }
   $('trialBack').onclick = exitTrial
   $('split').onclick = () => enter('split')
   $('enter').onclick = () => {
@@ -998,6 +1025,7 @@ try {
     state: () => ({
       playMode: trial?.frame.phase ?? state?.phase ?? 'entry',
       trial: Boolean(trial),
+      sector: trial?.practice?.sector,
       training: Boolean(training),
       split: Boolean(split?.active),
       rider: snapshotRun(trial?.frame.riders[0] ?? racer()),

@@ -81,6 +81,7 @@
           <legend>Draktfarge</legend>
           <div id="colors"></div>
         </fieldset>
+        <button type="button" id="sectorChallenge" hidden></button>
         <button class="primary" id="public">
           <svg><use href="#go" /></svg><span>Dagens fjord · Åpent løp</span>
         </button>
@@ -167,14 +168,14 @@
     </main>
     <div id="hud" hidden>
       <div id="standing">
-        <b id="place"></b><span id="gap"></span>
+        <b id="place"></b><span id="gap"></span><span id="trialSkill"></span>
         <div id="ahead"><span></span><strong></strong></div>
         <div id="behind"><span></span><strong></strong></div>
       </div>
       <div id="pace"><b id="km"></b> km/t <span id="left"></span></div>
       <div id="cue"></div>
       <div id="bonus" hidden></div>
-      <div id="progress"><i></i><em></em><em></em></div>
+      <div id="progress"><i></i><em></em><em></em><span id="practiceMark" hidden></span></div>
       <div id="controls">
         <button data-key="ArrowLeft" aria-label="Venstre">
           <svg><use href="#back" /></svg>
@@ -200,10 +201,12 @@
         <div><b id="trialRating"></b><h2 id="trialTime"></h2></div>
       </div>
       <table>
-        <thead><tr><th>Passering</th><th>Tid</th><th>Mot beste</th></tr></thead>
+        <thead><tr><th>Etappe</th><th>Tid</th><th id="vsBest">Mot beste</th><th>Utfordre</th></tr></thead>
         <tbody id="trialTimes"></tbody>
       </table>
+      <p id="trialHint"></p>
       <p id="trialStats"></p>
+      <p id="trialCopy" role="status"></p>
       <button type="button" class="primary" id="trialAgain">Prøv igjen</button>
       <button type="button" id="trialBack">Tilbake til Fjordrush</button>
     </section>
@@ -249,7 +252,7 @@
         Første kropp i åpent vann vinner. I høy fart kan skiene gli på vannet. Senk tuppen for å komme
         raskere uti. Få dragsug bak en rival og snik deg forbi uten kontakt for ekstra stilpoeng.
       </p>
-      <p>Gule porter gir fart. Styr mellom trådsnellene og unna kjevlene. Ta ostehøvelhoppet til venstre eller treff den røde rampen til høyre. Grind 64 cm på linjalen for stilpoeng.</p>
+      <p>Gule porter gir fart. Styr mellom trådsnellene og unna kjevlene. Følg pilene til ostehøvelen eller den røde rampen. Sidene varierer mellom hoppene. Grind 64 cm på linjalen for stilpoeng.</p>
       <p>Følg den blå isen. Skjær gjennom snøen mellom svingene for å holde farten.</p>
       <p>Et fall koster to sekunder. Når én er i vannet, får resten inntil 20 sekunder på å fullføre.</p>
       <p><b>Klokka fortsetter mens menyen er åpen.</b></p>

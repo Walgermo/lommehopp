@@ -7,7 +7,7 @@ import { protection, Rejection } from './integrity.mjs'
 import { jumpScore } from './src/jump-score.js'
 import { replayFall } from './fall-score.mjs'
 import { nickname } from './src/nickname.js'
-import { createDescent, LIMIT } from './src/wild.js'
+import { createDescent, LIMIT, TOUR_BOARD } from './src/wild.js'
 import { createMountain, startFree, stepFree, validSeed } from './src/freeride.js'
 import { metadata, poster } from './cards/poster.mjs'
 import { createServer } from 'node:http'
@@ -597,14 +597,14 @@ export function createHandler({
       if (url.pathname !== '/api/scores') return await serveFile(req, res, root, url.pathname)
       if (!['GET', 'POST'].includes(req.method)) throw new Rejection(405, 'Metoden støttes ikke.')
       limit(req)
-      // The high-alpine tour has a different height field and collision set.
-      const kind = (!distance && scoring) || (endless ? 'tur3-' + seed : seed ? sport + '-' + seed : sport)
+      // Only rank tours sharing the same terrain, contacts and combo rules.
+      const kind = (!distance && scoring) || (endless ? TOUR_BOARD + '-' + seed : seed ? sport + '-' + seed : sport)
       if (req.method === 'GET') {
         const period = url.searchParams.get('period') ?? 'day'
         const from = dates(now())
         if (url.searchParams.get('stats') === 'today') return send(200, await guard.stats(from.day))
         if (!Object.hasOwn(from, period)) throw new Rejection(400, 'Ugyldig periode.')
-        return send(200, await guard.list(combined ? 'tur3' : kind, board, from[period], from.day, distance))
+        return send(200, await guard.list(combined ? TOUR_BOARD : kind, board, from[period], from.day, distance))
       }
       const data = await readJSON(req, endless)
       const result = await guard.submit(req, data, { sport, seed, kind, board, day: dates(now()).day }, () =>
@@ -625,7 +625,7 @@ export function createHandler({
           const { owner, bound } = await guard.identity(req)
           if (bound && profileId.replaceAll('-', '') !== bound) throw new Error('Profile changed')
           const current = await accounts.update(owner, old =>
-            award(old, profileId, issued, day, sport, result.ms, seed))
+            award(old, profileId, issued, day, endless ? TOUR_BOARD : sport, result.ms, seed))
           if (current?.id === profileId)
             return send(200, { ...result, progress: { id: current.id, best: current.best, days: current.days, last: current.last, seed:current.seed } })
         } catch {

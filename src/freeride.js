@@ -187,6 +187,8 @@ export function startFree(start, m) {
     turnS: 0,
   }
 }
+export const CHAIN_TICKS = 325
+
 export function stepFree(r, dir, m) {
   if (r.status !== 'running') return
   const from = r.s,
@@ -195,23 +197,31 @@ export function stepFree(r, dir, m) {
   step(r, dir, m)
   if (r.status === 'crash') return
   // A bank in mid-air or a collision before touchdown cannot set a length record.
-  if (m.alpine && flight && (r.air === 0 || r.rockTap?.tick === r.tick)) r.longest = Math.max(r.longest, flight)
-  if (r.tick - r.lastMove > 325) r.chain = 0
-  function award(name, base) {
-    r.chain = min(5, r.chain + 1)
+  if (m.alpine && flight && (r.air === 0 || r.rockTap?.tick === r.tick))
+    r.longest = Math.max(r.longest, flight)
+  if (r.tick - r.lastMove > CHAIN_TICKS) r.chain = 0
+  function award(name, base, skill) {
+    if (m.endless && m.version >= 4) {
+      // A pair of landings can start a line. Alternate skills to climb
+      // past ×1.25 and to keep ×2. The base award always counts in full.
+      const repeat = r.chain >= 2 && r.lastSkill === skill
+      r.chain = repeat ? max(2, r.chain - 1) : min(5, r.chain + 1)
+      r.lastSkill = skill
+      r.repeated = repeat
+    } else r.chain = min(5, r.chain + 1)
     r.award = round(base * (1 + 0.25 * (r.chain - 1)))
     r.points += r.award
     r.trick = name
     r.lastMove = r.tick
   }
   if (flight >= 3 && r.air === 0 && r.touchdown < 0.83)
-    award(r.touchdown < 0.32 ? 'Myk landing' : 'Landing', flight * 6 * (1 - 0.7 * r.touchdown))
+    award(r.touchdown < 0.32 ? 'Myk landing' : 'Landing', flight * 6 * (1 - 0.7 * r.touchdown), 'air')
   if (r.v > 8)
     for (const [x, s, type, rad, h] of m.obstacles) {
       if (s <= from || s > r.s || r.air > h) continue
       const gap = abs(r.x - x) - rad - 0.22
       if (gap > 0 && gap < 1.1)
-        award(type === 'rock' ? 'Steinkant' : 'Mellom trær', 35 + 60 * (1 - gap / 1.1))
+        award(type === 'rock' ? 'Steinkant' : 'Mellom trær', 35 + 60 * (1 - gap / 1.1), 'pass')
     }
   // Real lateral travel and loaded edges are needed. Tapping keys in a
   // straight line or holding a single edge doesn't build a chain.
@@ -224,7 +234,7 @@ export function stepFree(r, dir, m) {
     }
     r.turn += r.lean * (r.s - from)
     if (side !== r.prevSide && abs(r.turn) > 2.6 && (r.x - r.turnX) * side > 1.15 && r.s - r.turnS > 4) {
-      award(r.prevSide ? 'S-sving' : 'Skjær', 50)
+      award(r.prevSide ? 'S-sving' : 'Skjær', 50, 'carve')
       r.prevSide = side
     }
   }

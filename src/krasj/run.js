@@ -64,6 +64,13 @@ function player(inputs, legacy) {
   }
 }
 
+// Restore the exact prefix, including pending debris and held controls.
+// A key changing on the checkpoint tick belongs to the new attempt.
+export function practiceFrom(history, tick) {
+  const inputs = history.filter(([at]) => at < tick)
+  return { run: player(inputs, false)(tick), inputs }
+}
+
 export function watchRun(inputs, legacy = false) {
   return player(inputs, legacy)(legacy ? original.MAX_TICKS : MAX_TICKS)
 }

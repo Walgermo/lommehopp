@@ -103,7 +103,10 @@
     <main id="lodge" hidden>
       <small id="best">Fem porter · Én tur</small>
       <h1>Vannsklie</h1>
-      <p>Skli over vannet. Treff portene mellom de gule bøyene for å bygge en serie.</p>
+      <select id="pondLayout" aria-label="Velg løype"></select>
+      <div id="layoutHint"></div>
+      <div id="goal"></div>
+      <label id="ghostToggle" hidden><input id="raceGhost" type="checkbox" checked />Vis rekordsporet</label>
       <div class="moves">
         <b>← →</b><span>Styr mellom bøyene</span><b>↓ ↑</b><span>Løft eller senk skituppen</span>
       </div>
@@ -118,6 +121,7 @@
         <span id="meters"></span>
       </div>
       <div id="reward"></div>
+      <div id="ghostDelta" hidden></div>
       <div id="balance">
         <strong id="cue"></strong>
         <div id="rail">
@@ -172,6 +176,7 @@
         Hvert treff øker neste bonus med 0,5 opp til 3×. Bom bryter serien.
       </p>
       <p>Kom deg over for 600 poeng pluss fartsbonus. Du beholder opptjente poeng selv om du plumper.</p>
+      <p>Lokale løyper har to veivalg. Ta den smale gule porten eller gå bredt mellom de blå bøyene for 25 ekstra poeng. Dagens løype skifter hver dag. Bare Klassisk teller på topplisten.</p>
       <button class="primary closeGuide">Til bakken</button>
     </dialog>
     <dialog id="pauseMenu" aria-labelledby="pauseTitle">
@@ -196,6 +201,12 @@
       <h2 id="total"></h2>
 
       <p id="advice"></p>
+      <div id="progressGoal"></div>
+      <details id="gateStats">
+        <summary id="gateSummary"></summary>
+        <div id="gateRows"></div>
+        <button id="reviewGate"></button>
+      </details>
       <dl id="split">
         <dt id="glide"></dt>
         <dd id="glidePoints"></dd>
@@ -211,6 +222,7 @@
         <a id="habitNextLink" href="/"></a>
       </p>
       <button id="again" class="primary">Nytt forsøk<kbd>Space</kbd></button>
+      <button id="backToCourse">Bytt løype</button>
       <button id="share" hidden>Del utfordring</button>
       <div class="habitExtras">
         <button type="button" id="habitDone" hidden>Ferdig for i dag</button>

@@ -1,0 +1,112 @@
+#jumpHills {
+  position: fixed;
+  top: calc(max(env(safe-area-inset-top), 3.6vh, 18px) + 108px);
+  right: var(--edge, var(--margin));
+  pointer-events: auto;
+  width: min(340px, 92vw);
+  border-radius: 14px;
+  padding: 5px;
+  color: white;
+  background: #0b2443ed;
+  text-align: center;
+  box-shadow: 0 3px 8px #0b294425;
+}
+#jumpHills div {
+  display: flex;
+  gap: 2px;
+}
+#jumpHills a {
+  display: grid;
+  place-content: center;
+  flex: auto;
+  color: white;
+  padding: 0 2px;
+  min-height: 40px;
+  font: 700 16px var(--sport);
+  white-space: nowrap;
+  text-decoration: none;
+  border-radius: 10px;
+}
+#jumpHills [href]:hover {
+  background: #345678;
+}
+#jumpHills [aria-current] {
+  color: var(--ink);
+  background: #e6f5ff;
+}
+#jumpHills [aria-current]:last-child {
+  background: #ffe194;
+}
+#jumpHills p {
+  margin: 6px 0 1px;
+  font: 700 14px Barlow;
+}
+#jumpHills small {
+  display: block;
+  margin-bottom: 3px;
+  font: 600 13px Barlow;
+  color: #ffda77;
+  white-space: pre;
+}
+#cupScore {
+  font: 700 17px Barlow;
+  color: #114f83;
+  margin: 7px 0;
+}
+#technique.jumpAdvice {
+  white-space: pre-line;
+}
+@media (max-width: 730px) and (orientation: portrait) {
+  #jumpHills {
+    top: calc(max(env(safe-area-inset-top), 3.6vh, 18px) + 68px);
+    right: 50%;
+    transform: translateX(50%);
+  }
+  body[data-mode='ready']:has(#jumpHills) #wind {
+    top: calc(max(env(safe-area-inset-top), 3.6vh, 18px) + 173px);
+  }
+}
+@media (max-height: 695px) {
+  #jumpHills small {
+    display: none;
+  }
+  #jumpHills p {
+    margin: 0 0 3px;
+  }
+  body[data-mode='ready']:has(#jumpHills) #wind {
+    top: calc(max(env(safe-area-inset-top), 3.6vh, 18px) + 145px);
+  }
+}
+@media (max-height: 695px) and (orientation: landscape) {
+  #jumpHills {
+    top: calc(max(env(safe-area-inset-top), 3.6vh, 18px) + 58px);
+    width: min(340px, 60vw);
+  }
+  body[data-mode='ready']:has(#jumpHills) #wind {
+    top: calc(max(env(safe-area-inset-top), 3.6vh, 18px) + 74px);
+  }
+}
+@media (max-width: 355px), (max-width: 570px) and (orientation: landscape) {
+  #jumpHills a {
+    font-size: 14px;
+  }
+  #jumpHills p {
+    font-size: 12px;
+  }
+}
+@media (max-width: 800px) and (max-height: 430px) and (orientation: landscape) {
+  #jumpHills {
+    top: calc(max(env(safe-area-inset-top), 20px) + 50px);
+    padding: 2px;
+  }
+  #jumpHills p {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    max-width: 42%;
+    border-radius: 9px;
+    background: #0b2443ed;
+    padding: 5px;
+    text-wrap: balance;
+  }
+}

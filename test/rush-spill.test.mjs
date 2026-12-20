@@ -80,10 +80,10 @@ test('A near miss pays once after tail clearance, never for contact or a wide pa
 })
 
 test('An actual spill can trigger a tumble or a glancing hit and replays from just the wire data', () => {
-  // Seeds retuned after PICNIC_SCALE — trajectories depend on fruit radius.
+  // Seeded deck sides and the upper boost both affect arrival at the picnic.
   for (const [seed, expected] of [
-    [100051, 'crash'],
-    [100374, 'graze'],
+    [100008, 'crash'],
+    [100001, 'graze'],
   ]) {
     const course = createCourse(seed)
     const race = createRace(course, [{ id: 'one', start: 0 }])

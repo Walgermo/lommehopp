@@ -1,12 +1,13 @@
 // Each side lane shares one sampled deck between the ski solver and the mesh.
 // Keep the bend's centre open and put the landing before the next moving arm.
-export function makeWorkshop(line, height) {
+export function makeWorkshop(line, height, pattern = 0) {
   const decks = []
   // Leave a shorter final rail so there is room to turn before the last spinner.
-  for (const [s, span] of [[313, 37], [526, 37], [808, 33]]) {
+  for (const [s, span, bit] of [[313, 37, 1], [526, 37, 2], [808, 33, 4]]) {
+    const side = pattern & bit ? -1 : 1
     for (const rail of [false, true]) {
       const length = rail ? span : 4
-      const x = line(s) + (rail ? 3.3 : -3.3)
+      const x = line(s) + side * (rail ? 3.3 : -3.3)
       const width = rail ? 1.3 : 2.65
       const levels = []
       if (!rail) {

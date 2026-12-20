@@ -1,4 +1,4 @@
-import { GATES, HZ, step } from './physics.js'
+import { GATES, HZ, gatesFor, step } from './physics.js'
 
 const { abs, cos, exp, max, min, sin } = Math
 const stride = HZ / 60
@@ -39,14 +39,25 @@ export function edgeLoad(roll, side) {
 // Render-only contact history. The wave solver runs at 60 Hz on both backends.
 // Buoys respond to the passing ski or the travelling wave, never to wall time.
 export function createPondWake(field) {
-  const buoys = GATES.flatMap((gate, index) =>
-    [-1, 1].map((side) => ({
-      index,
-      side,
-      s: gate.s,
-      home: gate.x + side * gate.half,
-    })),
-  )
+  let layout
+  const buoys = []
+  function select(gates) {
+    layout = gates
+    buoys.length = 0
+    const pair = (gate, index, bank = false) =>
+      [-1, 1].map((side) => ({
+        index,
+        bank,
+        side,
+        s: gate.s,
+        home: gate.x + side * gate.half,
+      }))
+    gates.forEach((g, i) => buoys.push(...pair(g, i)))
+    gates.forEach((g, i) => {
+      if (g.bank) buoys.push(...pair(g.bank, i, true))
+    })
+    clear()
+  }
   let lastTick
   function clear() {
     lastTick = 0
@@ -57,7 +68,7 @@ export function createPondWake(field) {
       b.arrival = Infinity
     }
   }
-  clear()
+  select(GATES)
 
   function respond(b, t, r, pose, crash) {
     if (b.arrival === Infinity) {
@@ -97,6 +108,8 @@ export function createPondWake(field) {
   }
 
   function update(r) {
+    const gates = gatesFor(r.course)
+    if (layout !== gates) select(gates)
     const tick = Math.floor(r.tick / stride) * stride
     if (tick <= lastTick) return
     if (r.entryAt) {
