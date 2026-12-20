@@ -22,6 +22,7 @@ import {
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV, softDisc } from '../gpu/billboards.js'
 import { grindEnergy } from './workbench.js'
+import { edgeLoad } from './edge-load.js'
 import { contacts } from './snow-bed.js'
 import { rockGlideAt } from './joints.js'
 import { createSlipstream } from './slipstream.js'
@@ -212,6 +213,9 @@ export function createSnow(root, course) {
         air: !!r.air,
         pace: min(1, speed / 27),
         vx: r.vx,
+        // Fan existing grains away from the loaded ski without adding
+        // particles or filling the chase camera with extra mist.
+        spread: reduced?.matches || !samples.length ? 0 : edgeLoad(r, time) * 1.4,
         // A distant skier's edge spray should still resolve when seen
         // against snow. Keep the close player's line of sight clear.
         plume: r !== focus && r.s > focus.s && r.s - focus.s < 38 ? min(1, abs(r.lean) * 1.3) : 0,
@@ -292,7 +296,7 @@ export function createSnow(root, course) {
           const side = p.side || (k < 0 ? -1 : 1)
           const lift = 0.048 + life * (load * (3.05 + k + 0.85 * powder) - 4.905 * life)
           if (lift <= 0) continue
-          const lateral = life * (side * load * (3.4 + k) + b.vx * 0.22)
+          const lateral = life * (side * load * (3.4 + k + b.spread) + b.vx * 0.22)
           const x = p.x + (prev ? (prev.x - p.x) * u : 0) + lateral
           const y = p.y + (prev ? (prev.y - p.y) * u : 0) + lift
           const z = -p.s + (prev ? (p.s - prev.s) * u : 0) - life * b.pace * (2.2 + k)

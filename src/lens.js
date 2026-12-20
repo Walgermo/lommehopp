@@ -277,17 +277,19 @@ function shutterFragment(u, freeride) {
     const then = u.backProject.mul(vec4(tex.mul(d), d, 1))
     const travel = then.xy.div(max(then.z, 0.001)).sub(tex)
     const dist = tex.sub(u.subject).mul(ratio)
-    const mask = float(1)
-      .sub(smoothstep(0.052, 0.153, length(dist.mul(vec2(1.44, 0.61)))))
-      .mul(float(1).sub(smoothstep(0.57, 1.76, abs(d.sub(u.focusDepth)))))
+    // A fixed screen ellipse loses the tip on a close side view and
+    // protects too much scenery in a wide shot. Convert the radial offset
+    // back to scene units and track only the toy's depth band.
+    const extent = max(length(dist).mul(d).div(u.focal), abs(d.sub(u.focusDepth)))
+    const mask = smoothstep(FOCUS_MARGIN, FOCUS_MARGIN + 0.52, extent).oneMinus().mul(u.tracking)
     const feather = smoothstep(0.07, 1, length(clip))
-    const path = mix(travel.mul(feather), u.movement.mul(0.57), mask).mul(u.resolution).mul(u.exposure).toVar()
+    const path = travel.mul(feather).mul(mask.oneMinus()).mul(u.resolution).mul(u.exposure).toVar()
     const edge = u.tunnel.mul(smoothstep(0.58, 1.12, length(clip))).mul(float(1).sub(mask)).mul(float(1).sub(smoothstep(10, 48, d)))
     const stretch = edge.mul(min(4, u.resolution.y.mul(0.0037)))
     path.subAssign(clip.mul(ratio).mul(stretch.div(max(0.5, length(clip.mul(ratio))))))
     const pixels = length(path)
-    const coc = miniatureCoC(d, u.focusDepth, u.aperture, u.resolution, dist)
-      .mul(float(1).sub(mask))
+    const coc = miniatureCoC(d, u.focusDepth, u.aperture, u.resolution, dist, u.fieldCurve)
+      .mul(mask.oneMinus())
       .toVar()
 
     If(pixels.greaterThan(0.46).or(coc.greaterThan(0.47)), () => {
@@ -523,7 +525,8 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     aperture: uniform(0),
     focusDepth: uniform(1),
     sunUV: uniform(new T.Vector3()),
-    movement: uniform(new T.Vector2()),
+    tracking: uniform(1),
+    fieldCurve: uniform(0),
     splash: uniform(0),
     edgeSpray: uniform(new T.Vector4()),
     powder: uniform(new T.Vector3()),
@@ -661,10 +664,10 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     focus.applyMatrix4(camera.matrixWorldInverse)
     u.focusDepth.value = Math.max(camera.near, -focus.z)
     focus.applyMatrix4(camera.projectionMatrix)
-    u.movement.value.copy(u.subject.value)
     // QuadMesh flipY=false: NDC y=+1 (top) maps to uv.y≈0, same as sunUV.
     u.subject.value.set(focus.x * 0.5 + 0.5, 0.5 - focus.y * 0.5)
-    u.movement.value.sub(u.subject.value)
+    u.tracking.value = options.firstPerson ? 0 : 1
+    u.fieldCurve.value = options.fieldCurve ?? 0
     u.aspect.value = camera.aspect
     u.focal.value = camera.projectionMatrix.elements[5] * 0.5
     u.aperture.value = tier || options.paused ? macro : 0

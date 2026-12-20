@@ -109,7 +109,7 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
           window.drawCard(1)
         }
         let compact
-        window.drawRuler = (macro, direct) => {
+        window.drawRuler = (macro, direct, moving, fieldCurve) => {
           // Each strip has the same four-pixel stripe period. Sample the
           // foreground, both ski ends, the line ahead and the far scenery.
           renderer.setSize(640, 360)
@@ -134,16 +134,25 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
             })
             return
           }
-          lens(scene, camera, new T.Vector3(0, -0.58, -9), 0, 0, {
+          const options = {
             tier: 1,
             clock: 0,
             windTime: 0,
             macro,
+            fieldCurve,
             splash: 0,
             sky,
             lamp,
             sun,
-          })
+          }
+          const subject = new T.Vector3(0, -0.58, -9)
+          if (moving) {
+            // Pan into the same pose so the stripe phases match the static shot.
+            camera.position.x = -0.5
+            lens(scene, camera, subject, 1, 0, options)
+            camera.position.x = 0
+          }
+          lens(scene, camera, subject, moving ? 1 + 1 / 60 : 0, moving ? 1 : 0, options)
         }
         return !!renderer.backend.isWebGPUBackend
       }, backend)
@@ -207,9 +216,9 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
       const shade = await snow(false)
       const sun = await snow(true)
       assert.ok(shade > sun + 5, 'sky brightness should affect the exposure of the opaque ground')
-      async function contrast(macro, direct) {
+      async function contrast(macro, direct, moving = false, fieldCurve = 0) {
         await page.setViewportSize({ width: 640, height: 360 })
-        await page.evaluate((args) => window.drawRuler(...args), [macro, direct])
+        await page.evaluate((args) => window.drawRuler(...args), [macro, direct, moving, fieldCurve])
         const { data, width } = PNG.sync.read(await page.screenshot())
         const sample = (x, y) => {
           let sum = 0
@@ -228,11 +237,21 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
           sample(448, 180),
           sample(576, 36),
           sample(576, 180),
+          sample(320, 180),
         ]
       }
       for (const direct of [false, true]) {
         const clear = await contrast(0, direct)
         const macro = await contrast(0.017, direct)
+        if (!direct) {
+          const curved = await contrast(0.021, false, false, 0.43)
+          assert.ok(curved[1] < clear[1] * 0.85, 'soften the upper corners of a forest chase')
+          assert.ok(curved[6] > clear[6] * 0.95, 'keep the same-depth rider crisp')
+          const moving = await contrast(0.017, false, true)
+          t.diagnostic(`Pan contrast ${(moving[6] / clear[6]).toFixed(3)}, upper corner ${(curved[1] / clear[1]).toFixed(3)}`)
+          assert.ok(moving[6] > 0.95 * clear[6], 'a camera pan must not smear the ski print')
+          assert.ok(moving[0] < 0.6 * clear[0], 'track the toy without freezing the foreground')
+        }
         const ratio = macro.map((v, i) => v / clear[i])
         assert.ok(
           clear.every((v) => v > 100),

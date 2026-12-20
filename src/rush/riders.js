@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bindFall, fallPose } from '../fall.js'
 import { makeRig } from '../rig.js'
 import { sharedGeometry, distant } from '../gpu/rider-geometry.js'
+import { edgeLoad } from './edge-load.js'
 import { compression, skiLift } from '../ski-motion.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { jointNames } from './joints.js'
@@ -251,12 +252,12 @@ function dress(createJumper, sky) {
       points[jointNames[i]].fromArray(r.joints, i * 3).multiplyScalar(0.01 / scale)
     fall.draw()
   }
-  function ride(r, time, racers, first, stroke, lean) {
+  function ride(r, time, racers, first, stroke, flex, lean) {
     show(r, first)
     root.position.copy(temp.position)
     root.quaternion.copy(temp.quaternion)
     if (r.finish == null) {
-      rig.pose(lean, r.air * 1.6, time, r.shock ?? 0, stroke, stroke, stroke ** 0.75)
+      rig.pose(lean, r.air * 1.6, time, r.shock ?? 0, stroke, flex, stroke ** 0.75)
       return
     }
     rig.pose()
@@ -363,23 +364,21 @@ function poseRider(r, time, course, near, add, racers, dressed, first, still) {
     } else temp.position.set(x, y + 0.03 - sink, -s)
   }
   let stroke = near && s > 0 ? compression(r) : 0
+  let flex = stroke
   let balance = lean - (r.snowRoll || 0) * 1.75
   if (near && !still && s > 0 && !wet && !air && !r.skim && !r.fall && !r.grind) {
     // Counter the slip across the edge without rotating the running ski.
     // All inputs are present in the replay, including the gate impulse.
     const slip = atan2(vx, max(3, v)) - (r.yaw ?? 0)
     balance -= max(-0.18, min(0.18, slip * 2.4))
-    const event = r.event
-    if (event?.kind === 'gate' || event?.kind === 'glade') {
-      const phase = (time - event.time) / 0.34
-      if (phase > 0 && phase < 1) stroke = min(1, stroke + 0.46 * sin(Math.PI * phase) ** 2)
-    }
+    flex = min(1, stroke + 0.38 * edgeLoad(r, time))
+    stroke = min(1, stroke + 0.27 * edgeLoad(r, time, 0.056))
   }
-  if (dressed) return dressed.ride(r, time, racers, first, stroke, balance)
+  if (dressed) return dressed.ride(r, time, racers, first, stroke, flex, balance)
   temp.updateMatrix()
   if (first) {
-    add('Lacquer', temp.matrix, undefined, stroke)
-    add('ski', temp.matrix, undefined, stroke)
+    add('Lacquer', temp.matrix, undefined, flex)
+    add('ski', temp.matrix, undefined, flex)
     return
   }
   add(near ? 'boots' : 'bootsFar', temp.matrix)
@@ -399,8 +398,8 @@ function poseRider(r, time, course, near, add, racers, dressed, first, still) {
     if (!waterPose(r, time, racers, true)) return
     temp.updateMatrix()
   }
-  add('Lacquer', temp.matrix, undefined, stroke)
-  add(near ? 'ski' : 'skiFar', temp.matrix, undefined, stroke)
+  add('Lacquer', temp.matrix, undefined, flex)
+  add(near ? 'ski' : 'skiFar', temp.matrix, undefined, flex)
 }
 
 export function createRiders(scene, course, sky, lighting, reduced) {

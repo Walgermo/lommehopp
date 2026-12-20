@@ -151,7 +151,7 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
           mobile: false,
           tier: 1,
           reduced,
-          sky: { uniforms: { toySky: {} } },
+          sky: { uniforms: { toySky: { snowNormal: uniform(new T.Vector3(0, 1, 0)) } } },
         })
         camera.position.set(0, 3, -89)
         camera.lookAt(-15, 3, -89)
@@ -181,11 +181,36 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         reduced.matches = true
         const still = changes(await crowdFrame(89, 0.32), await gate(true, true))
         const calm = changes(await crowdFrame(89, 0.32), await crowdFrame(89, 0.32, [], 1))
+        // Keep the first pair centred in the dark. Only its two collars
+        // should change as the skier crosses and rewinds the gate.
+        const { GATES } = await import('/src/pond/physics.js')
+        const first = GATES[0]
+        scene.traverse((m) => {
+          if (m.isMesh) m.visible = m.name === 'pondBuoys'
+          if (m.isLight) m.intensity = 0
+        })
+        camera.position.set(first.x, 0.5, -first.s + 4)
+        camera.lookAt(first.x, 0.5, -first.s)
+        arena.reset()
+        // Settle the new material and camera before the pixel comparison.
+        await capture()
+        const lit = await capture()
+        arena.updateBuoys(undefined, 1)
+        const passed = await capture()
+        const collars = [0, 0]
+        for (let i = 0; i < lit.length; i += 4) {
+          if (lit[i + 1] > passed[i + 1] + 80) collars[(i / 4) % size >= size / 2 ? 1 : 0]++
+        }
+        arena.reset()
+        await capture()
+        const rewind = changes(lit, await capture())
         arena.dispose()
         depth.dispose()
         target.dispose()
         renderer.dispose()
         return {
+          collars,
+          rewind,
           occluded,
           remaining,
           moving,
@@ -208,6 +233,7 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
       assert.deepEqual(errors, [])
       const stats = JSON.stringify(result)
       t.diagnostic(stats)
+      assert.ok(result.collars.every((n) => n > 40) && result.rewind === 0, stats)
       assert.ok(result.occluded > 500 && result.remaining < 10, stats)
       assert.ok(result.moving > 100, stats)
       assert.ok(result.mismatch < 100, stats)

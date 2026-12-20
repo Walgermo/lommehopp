@@ -18,6 +18,11 @@ export function miniatureRadius(aperture, resolution, offset) {
   return radius.mul(tilt)
 }
 
-export function miniatureCoC(depth, focusDepth, aperture, resolution, offset) {
-  return miniatureRadius(aperture, resolution, offset).mul(miniatureDefocus(depth, focusDepth))
+export function miniatureCoC(depth, focusDepth, aperture, resolution, offset, fieldCurve) {
+  // Give close treetops at the edge of a chase view a little softness
+  // even when they happen to lie at the same depth as the binding.
+  const crown = smoothstep(0.12, 0.46, offset.y.negate())
+    .mul(smoothstep(0.06, 0.39, abs(offset.x)))
+    .mul(fieldCurve)
+  return miniatureRadius(aperture, resolution, offset).mul(max(crown, miniatureDefocus(depth, focusDepth)))
 }

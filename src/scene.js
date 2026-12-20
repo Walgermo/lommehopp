@@ -1,6 +1,6 @@
 import { frameShowcase } from './showcase.js'
 import { positionReplay } from './replay-camera.js'
-import { crestOffset, frameFreeride, freerideImpact } from './freeride-camera.js'
+import { chaseAngle, frameFreeride, freerideImpact } from './freeride-camera.js'
 import { readCamera, skiView } from './ski-camera.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
@@ -35,11 +35,12 @@ import {
   landingPitch,
   landingClearance,
   landingMotion,
+  jumpSettle,
   landingFlex,
   takeoffFlex,
 } from './ski-motion.js'
 import { collision, beginFall } from './fall.js'
-import { EDGE, HILL } from './jump.js'
+import { EDGE, HILL, styleMarks } from './jump.js'
 import { finishAzimuth } from './finish-camera.js'
 import { skateTime, slideAt, runoutTime } from './finish.js'
 import { clamp } from './physics.js'
@@ -388,6 +389,8 @@ export async function makeScene(canvas, jump = false, mountain) {
           }
         }
       }
+      if (jump && won && !reduced.matches && elapsed < 0.84)
+        motion = jumpSettle(motion, elapsed, styleMarks(hit).landing, hit.error)
       jumper.pose(
         lean - (r.snowRoll || 0) * 1.75,
         ready && !launch ? 0 : clamp(air * 1.6),
@@ -495,10 +498,15 @@ export async function makeScene(canvas, jump = false, mountain) {
     }
     const fast = ease((velocity - 3) / 24)
     const back = close ? (portrait ? 5.18 : 4.45) + 0.65 * fast : 6.22 + fast
-    const playZ = back * cos(heading * 0.61)
+    const first = settings.camera === 'first' && chasing && mode === 'run' &&
+      !launch && !demo && !tumble && !crash && !won && !photo
+    const shoulder = followShot && !jump && !first && !demo && !launch && !photo
+      ? chaseAngle(frames, tick, s, bank, close, portrait, reduced.matches) * (1 - cut)
+      : 0
+    const direction = heading * 0.61 - shoulder
+    const playZ = back * cos(direction)
     const carveOffset = terrain.alpine && !reduced.matches ? bank * fast * 0.33 : 0
-    const shoulder = freeride && !launch && s > 2 ? crestOffset(frames, tick, reduced.matches, close) : 0
-    const followX = x - back * sin(heading * 0.61) - carveOffset + shoulder
+    const followX = x - back * sin(direction) - carveOffset
     const uphill =
       0.5 * height(followX, s - playZ) +
       0.25 * (height(followX, s - playZ - 1.6) + height(followX, s - playZ + 1.6))
@@ -513,7 +521,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     )
     const look = close ? 6 + fast * 3.1 : 7
     // Counter-pan around the bindings so the side view still fits narrow screens.
-    const ahead = x + look * sin(heading * 0.64) - (shoulder * look) / playZ
+    const ahead = x + look * sin(heading * 0.64) - 0.82 * look * Math.tan(shoulder)
     const fallLine =
       (height(ahead, s + look - 3) + 2 * height(ahead, s + look) + height(ahead, s + look + 3)) * 0.25
     const aim = close
@@ -588,6 +596,9 @@ export async function makeScene(canvas, jump = false, mountain) {
       const surface = height(focus.x + (eye.x - focus.x) * u, -focus.z - (eye.z - focus.z) * u)
       eye.y = max(eye.y, focus.y + (surface - focus.y - 0.04) / u + 1.15)
     }
+    // Stay side-on through scored contact, then look down over the binding.
+    // This separates the outstretched arms from the measuring boards.
+    if (jump && won && !reduced.matches) eye.y += (portrait ? 3.1 : 2.1) * ease(post / 0.57)
     camera.fov =
       (portrait ? 55 : 50) +
       (jump ? 0 : wideFov - (portrait ? 55 : 50)) * (1 - f) +
@@ -771,8 +782,6 @@ export async function makeScene(canvas, jump = false, mountain) {
       camera.fov += ((portrait ? 58 : 52) - camera.fov) * blend
       camera.updateProjectionMatrix()
     }
-    const first = settings.camera === 'first' && chasing && mode === 'run' &&
-      !launch && !demo && !tumble && !crash && !won && !photo
     // Keep the near plane close to read steep snow banks and the ski tip.
     jumper.skiOnly(first)
     if (first) {

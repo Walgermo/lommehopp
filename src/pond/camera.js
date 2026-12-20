@@ -44,6 +44,13 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   range -= 6 * skim
   let azimuth = lerp(0.14, -0.09, portrait) * start + 0.025 * x - 0.4 * r.yaw
   let lift = lerp(2.11 + 0.78 * portrait + 0.6 * water, 1.1, start) - 1.18 * finish - fall
+  // Move onto one shoulder to separate the curved tip from the boots.
+  // Keep the narrow chase centred so both buoys stay on the phone.
+  const planing = (1 - portrait) * (1 - fall) * (1 - finish)
+  lift += 0.45 * planing * ease(s, ENTRY - 4, ENTRY + 6)
+  // Clear the first pair vertically before moving sideways. Otherwise
+  // parallax can make a straight miss look aligned with the first gate.
+  if (!reduced) azimuth += planing * ease(s, ENTRY + 5, ENTRY + 19) * (0.154 + 0.31 * r.yaw)
   let bank = reduced ? 0 : 0.09 * r.roll
   let fov = lerp(47 + 11 * start, 71, portrait) + (reduced ? 0 : speed * 4)
   if (!reduced) {

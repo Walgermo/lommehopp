@@ -7,8 +7,12 @@ import {
   positionLocal,
   positionGeometry,
   instanceColor,
+  instanceIndex,
   materialColor,
   normalLocal,
+  normalView,
+  positionViewDirection,
+  dot,
   attribute,
   mix,
   abs as tslAbs,
@@ -311,6 +315,16 @@ function buoys(root, sky) {
   }
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   const paint = vinyl(sky, { vertexColors: true, roughness: 0.34, wet: 0.18 })
+  // Light the reflective collar of the next pair. Base paint and wet
+  // reflections remain visible on every marker, including in the mirror.
+  const next = uniform(0)
+  const intensity = floor(float(instanceIndex).mul(0.5)).equal(next).select(1.085, 0.085)
+  const collar = tslSmoothstep(0.48, 0.49, positionGeometry.y)
+    .mul(tslSmoothstep(0.74, 0.75, positionGeometry.y).oneMinus())
+  const glow = mix(vec3(0.68, 0.135, 0.001), vec3(1, 0.94, 0.7), collar)
+  const facing = tslMax(0, dot(normalView, positionViewDirection))
+  const returnLight = facing.mul(facing).mul(0.78).add(0.12)
+  paint.emissiveNode = paint.emissiveNode.add(glow.mul(returnLight).mul(intensity))
   const pair = new T.InstancedMesh(g, paint, GATES.length * 2)
   pair.name = 'pondBuoys'
   pair.renderOrder = 2
@@ -318,7 +332,8 @@ function buoys(root, sky) {
   root.add(pair)
   const post = new T.Object3D()
   post.scale.setScalar(POND_BUOY_SCALE)
-  return (poses) => {
+  return (poses, passed = 0) => {
+    next.value = passed
     let i = 0
     for (const gate of GATES) {
       for (const side of sides) {

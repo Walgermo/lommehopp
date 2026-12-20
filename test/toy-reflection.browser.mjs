@@ -80,7 +80,7 @@ test('Hopperen speiler aktiv himmel og lokal snøflate uten å endre lyskildene'
 })
 
 test('Iris wet / metal / immersion diverge under fixed lights (optics imports)', async (t) => {
-  const { dryDielectric, wetDielectric, dryMetal, immersed, batched, scalar } = await withProbe(t, (page) =>
+  const { dryDielectric, wetDielectric, dryMetal, immersed, batched, scalar, mould, print, railPrint } = await withProbe(t, (page) =>
     page.evaluate(async () => {
       const T = await import('/node_modules/three/build/three.webgpu.js')
       const { makeSky } = await import('/src/sky.js')
@@ -103,6 +103,12 @@ test('Iris wet / metal / immersion diverge under fixed lights (optics imports)',
           roughness,
           metalness,
         })
+        if (rider === 'print') {
+          // A white texel keeps the albedo identical. Only the print's
+          // exemption from the second plastic lobe should change.
+          mat.map = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+          mat.map.needsUpdate = true
+        }
         if (rider === 'batched') {
           mat.roughnessNode = float(roughness)
           mat.metalnessNode = float(metalness)
@@ -118,10 +124,22 @@ test('Iris wet / metal / immersion diverge under fixed lights (optics imports)',
         renderer.render(scene, camera)
         renderer.setRenderTarget(null)
         scene.remove(mesh)
+        mat.map?.dispose()
         mat.dispose()
         mesh.geometry.dispose()
         const buffer = await renderer.readRenderTargetPixelsAsync(target, 0, 0, 128, 128)
-        return buffer.reduce((sum, byte, i) => sum + (i % 4 === 3 ? 0 : byte), 0)
+        // Linear RGB, excluding the empty (black) background. A white map
+        // preserves projected area and all channels on this brown sphere.
+        let sum = 0
+        let samples = 0
+        for (let i = 0; i < buffer.length; i += 4) {
+          const rgb = buffer[i] + buffer[i + 1] + buffer[i + 2]
+          if (rgb) {
+            sum += rgb
+            samples += 3
+          }
+        }
+        return sum / samples
       }
       return {
         dryDielectric: await paint(0.55, 0, 0, 0),
@@ -130,6 +148,9 @@ test('Iris wet / metal / immersion diverge under fixed lights (optics imports)',
         immersed: await paint(0.55, 0, 0, 1),
         batched: await paint(0.21, 0.78, 0, 0, 'batched'),
         scalar: await paint(0.21, 0.78, 0, 0, 'scalar'),
+        mould: await paint(0.38, 0, 0, 0, 'scalar'),
+        print: await paint(0.38, 0, 0, 0, 'print'),
+        railPrint: await paint(0.21, 0.78, 0, 0, 'print'),
         etaWater: ETA_WATER,
       }
     }),
@@ -138,6 +159,8 @@ test('Iris wet / metal / immersion diverge under fixed lights (optics imports)',
   assert.notEqual(wetDielectric, dryDielectric)
   assert.notEqual(dryMetal, dryDielectric)
   assert.notEqual(immersed, dryDielectric)
+  assert.ok(mould > print && mould - print < 6, 'the mould has a restrained extra sheen')
+  assert.ok(scalar > railPrint, 'steel returns snow light along its grazing edge')
   assert.ok(Math.abs(batched - scalar) < scalar * 0.001, 'batched and standalone ski edges should match')
 })
 

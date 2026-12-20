@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PerspectiveCamera, Vector3 } from 'three/webgpu'
 import { recordSnowFrame } from '../src/edge-spray.js'
-import { crestOffset, frameFreeride, freerideImpact } from '../src/freeride-camera.js'
+import { chaseAngle, crestOffset, frameFreeride, freerideImpact } from '../src/freeride-camera.js'
 
 test('the skier stays in the follow shot over crests, landings and uphill transitions', () => {
   for (const close of [true, false]) {
@@ -75,5 +75,28 @@ test('the shoulder move eases over the crest and settles on seeks without distur
     assert.ok(crestOffset(frames, 106, false, close) > high / 2)
     assert.equal(crestOffset(frames, 150, false, close), 0)
     assert.equal(crestOffset(frames.slice(0, 90), 90, false, close), high)
+  }
+})
+
+test('the mono-ski stays in profile on the ground, easing back into line for turns and portrait', () => {
+  const frames = Array.from({ length: 105 }, (_, i) => ({
+    air: Math.max(0, 5 - 0.2 * Math.abs(i - 38)),
+  }))
+  for (const close of [true, false]) {
+    const angle = (tick, bank = 0, portrait = false) =>
+      chaseAngle(frames, tick, 64, bank, close, portrait, false)
+    const level = angle(105)
+    assert.ok(level < -0.15 && level > -0.26)
+    const peak = angle(44)
+    assert.ok(peak < level && peak > -0.5)
+    assert.ok(Math.abs(angle(44, 0, true)) < Math.abs(peak))
+    assert.ok(Math.abs(angle(44, 1)) < Math.abs(peak))
+    assert.equal(angle(44, 1), angle(44, -1))
+    assert.equal(chaseAngle(frames, 44, 0, 0, close, false, false), 0)
+    assert.equal(chaseAngle(frames, 44, 64, 0, close, false, true), 0)
+    for (let i = 2; i <= frames.length; i++) {
+      assert.ok(Math.abs(angle(i) - angle(i - 1)) < 0.019, 'no abrupt rotation on landing')
+      assert.equal(chaseAngle(frames.slice(0, i), i, 64, 0, close, false, false), angle(i))
+    }
   }
 })

@@ -1,4 +1,5 @@
 import { slideAt } from './finish.js'
+import { styleMarks } from './jump.js'
 import { granules } from './granules.js'
 import * as T from 'three/webgpu'
 import {
@@ -91,14 +92,18 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     const heightAbovePlane = dot(offset, planeAttr)
     const mv = modelViewMatrix.mul(vec4(p, 1))
     const dist = tslMax(0.1, mv.z.negate())
+    // Chunks appear at the edge immediately. Fine powder blooms a little
+    // later, as the tail moves clear of the two expanding fans.
+    const bloom = mix(1, smoothstep(0.02, 0.155, age), dust)
     const alpha = float(1)
       .sub(smoothstep(0.23, 1, t))
+      .mul(bloom)
       .mul(smoothstep(0.8, 2, dist))
       .mul(smoothstep(-0.14, 0.015, heightAbovePlane.add(0.035)))
     const dead = t.greaterThanEqual(1).or(age.lessThan(0)).or(birthAttr.w.equal(0)).or(alpha.lessThan(0.001))
     moteV.assign(vec4(birthAttr.z, select(dead, float(0), alpha), t, dust))
     worldV.assign(p)
-    const diameter = birthAttr.w.mul(float(1).add(dust.mul(2.4).mul(t)))
+    const diameter = birthAttr.w.mul(bloom.add(dust.mul(2.4).mul(t)))
     const size = tslClamp(diameter.mul(pixel).mul(0.5).mul(cameraProjectionMatrix[1].y).div(dist), 1, 190)
     return select(dead, vec4(2, 2, 2, 1), billboardVertex(p, size))
   })()
@@ -168,7 +173,11 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     if (f.air > 0.004 && !crash) return
     const rand = rng(Math.imul(id + 34, 81221) >>> 0)
     if (crash && f.air > 0.004) return
-    const hit = crash ? 0.48 : landing
+    // Clean hill landings leave a lower ribbon. A tip catch punches snow
+    // forward, a tail slap ejects it from behind the binding.
+    const marks = landing && f.jump ? styleMarks(f) : null
+    const hit = crash ? 0.48 : marks ? landing * (1 - 0.052 * marks.landing) : landing
+    const pitchBias = marks ? clamp(f.error / 0.245, -1, 1) : 0
     const skid = f.skid || 0
     const speed = clamp(f.v / 19),
       slide = speed * (1 - 0.74 * f.hard)
@@ -199,7 +208,8 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       const energy = power * (0.44 + min(0.78, vol * 57)) * (1 - 0.32 * f.hard) + hit * 0.89
       const sheet = side * f.lean < 0 ? carve : 0
       const dust = rand() < 0.162 + skid * 0.105 + 0.14 * sheet
-      const eject = side * (0.32 + rand() ** 2 * 3.38) * energy * (1 + skid * 0.28 + sheet * 0.72)
+      const scatter = (0.32 + rand() ** 2 * 3.38) * (1 + skid * 0.28 + sheet * 0.72)
+      const eject = side * (scatter + (dust ? 0.78 * slide : 0) + hit * 1.5) * energy
       let along = hit ? (rand() - 0.52) * 1.65 : -0.21 - rand() * 0.65
       if (f.bed) {
         const i = side < 0 ? 0 : 1
@@ -209,12 +219,13 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         const w = rand() * (nose + mid + heel)
         along = ((w < nose ? 0.68 : w < nose + mid ? 0 : -0.68) + rand() * 0.43 - 0.215) * cos(f.pitch)
       }
+      along -= pitchBias * 0.46
       const cross = side * (0.154 + 0.047 * rand())
       const dx = ax * along + cross * az,
         ds = az * along - cross * ax
       const follow = crash ? 0.1 : rand() * 0.42 + (dust ? 0.1 : 0.28)
       const lift = (0.45 + rand() ** 2 * 3.31 + sheet * (dust ? 1.45 : 0.48)) * energy
-      const slopeLift = clamp((sx * az - ss * ax) * eject, -1, 1.5) * sheet
+      const slopeLift = clamp((sx * az - ss * ax) * eject, -1.5, 1.5) * max(sheet, hit)
       const dv = (rand() - 0.5) * hit * 5
       const size = dust ? 0.2 + rand() * 0.39 : 0.008 + rand() ** 3 * (0.029 + energy * 0.011)
       emit(

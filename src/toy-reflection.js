@@ -341,16 +341,26 @@ export function applyToyReflection(material, sky, trees, options = {}) {
       .mul(0.3183)
       .mul(vec3(0.94, 0.976, 1))
       .mul(float(1).sub(metal))
+    // The unprinted mould and the thin steel rails see sunlit snow below
+    // the horizon. The metal loses diffuse light, but still mirrors the
+    // slope. Reuse the rim of the captured sky so the return follows the
+    // weather and dies away at night. Leave printed lacquer alone.
+    const NoV = max(dot(nView, toyEye), 0)
+    const rim = smoothstep(0.04, 0.56, NoV).oneMinus()
+    const mould = options.rider && !material.map
+    const ground = mould
+      ? snowLight.add(vec3(0.58, 0.68, 0.78).mul(skyLight.g).mul(rim))
+      : snowLight
     const width = float(0.035).add(spread.mul(spread).mul(0.54))
     const elevation = dot(ray, snowNormal)
-    let landscape = mix(snowLight, skyLight, smoothstep(width.negate(), width, elevation))
+    let landscape = mix(ground, skyLight, smoothstep(width.negate(), width, elevation))
 
+    const gloss = smoothstep(0.18, 0.63, spread).oneMinus()
     if (options.rider) {
       // A bright bank just below the reflected horizon. Tilt the toy and
       // the highlight rolls across its curves. A cool snow bounce keeps the
       // ski edge visible at night. Rough, frosted patches stay matte.
       const bank = float(1).sub(smoothstep(0, width.add(0.16), abs(elevation.add(0.16))))
-      const gloss = float(1).sub(smoothstep(0.18, 0.63, spread))
       const ridge = skyLight.mul(2.1).add(vec3(0.14, 0.21, 0.32))
       landscape = landscape.add(ridge.mul(bank).mul(gloss))
     }
@@ -378,7 +388,6 @@ export function applyToyReflection(material, sky, trees, options = {}) {
     const underwater = beerTransmittance(vec3(0.55, 0.18, 0.07), immerAmt.mul(2.8))
     landscape = landscape.mul(mix(vec3(1), underwater, immerAmt))
 
-    const NoV = max(dot(nView, toyEye), 0)
     // Wet film F0 from exact dielectric Fresnel (air→water), not a magic emissive boost.
     const filmF = fresnelDielectric(NoV, float(ETA_AIR), float(ETA_WATER))
     const wetWeight = float(1).add(filmF.mul(wetAmt).mul(0.45))
@@ -393,10 +402,16 @@ export function applyToyReflection(material, sky, trees, options = {}) {
     // Immersion collapses specular faster than diffuse landscape (already Beer-tinted).
     const immerSpec = float(1).sub(immerAmt.mul(0.72))
     let add = landscape.mul(response).mul(fade).mul(immerSpec)
+    if (mould) {
+      // A second, broad reflection from the clear plastic coat. Keep the
+      // peak inside the contour where the curved mould catches the sky.
+      const enamel = smoothstep(0, 0.56, metal).oneMinus().mul(gloss)
+      const roll = smoothstep(0.07, 0.72, NoV).oneMinus().mul(NoV).mul(enamel).mul(immerAmt.oneMinus())
+      add = add.add(skyLight.mul(roll))
+    }
     if (options.rider && sky.shadowFill) {
       // Moonlit snow acts as a broad fill between course lamps. Grazing
       // faces and the thin steel edge catch it even high above the slope.
-      const rim = smoothstep(0.04, 0.56, NoV).oneMinus()
       const cool = vec3(0.17, 0.225, 0.32)
       // Preserve the lacquer print and the amber tint of the visor.
       const accent = material.map ? rim.mul(0.18) : max(specularColorBlended.mul(metal), rim)
