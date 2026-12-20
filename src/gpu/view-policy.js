@@ -109,30 +109,35 @@ export function compactPixelRatio(options) {
 // Resize a compact scene atomically. Setting DPR then size separately
 // allocates an intermediate canvas at the old aspect during rotation.
 // Track DPR even when a browser moves between displays without a resize.
-export function compactViewport(renderer, camera, { tier, mobile, metal = false, budget = null }) {
+// `budget` (Hytta's mobile budget) replaces the ratio; `frame` (frame-budget.js)
+// scales the regular compact ratio by the measured frame rate.
+export function compactViewport(renderer, camera, { tier, mobile, metal = false, budget = null, frame = null }) {
   const webgpu = renderer.backend?.isWebGPUBackend
-  let density, previousBudget
+  let density, previousBudget, previousScale
   const viewport = {
     width: 0,
     height: 0,
     update(width = innerWidth, height = innerHeight, dpr = devicePixelRatio) {
       if (width <= 0 || height <= 0) return
+      const scale = frame?.scale ?? 1
       if (
         width === viewport.width &&
         height === viewport.height &&
         dpr === density &&
-        previousBudget === budget?.current
+        previousBudget === budget?.current &&
+        previousScale === scale
       )
         return
       const ratio = budget
         ? budget.ratio(width, height, dpr)
-        : compactPixelRatio({ dpr, width, height, tier, mobile, metal, webgpu })
+        : compactPixelRatio({ dpr, width, height, tier, mobile, metal, webgpu, scale })
       renderer.setDrawingBufferSize(width, height, ratio)
       camera.aspect = width / height
       viewport.width = width
       viewport.height = height
       density = dpr
       previousBudget = budget?.current
+      previousScale = scale
     },
   }
   return viewport
