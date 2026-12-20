@@ -403,7 +403,14 @@ function park(scene, mobile, evening, boughs, tier, reduced) {
 function gestures({ parts, joints }) {
   const swing = new T.Quaternion(),
     rotation = new T.Euler(),
-    anchor = new T.Vector3()
+    anchor = new T.Vector3(),
+    handAxis = new T.Vector3(),
+    kneeAxis = new T.Vector3(),
+    identity = new T.Quaternion()
+  function rotatePart(part) {
+    part.position.sub(anchor).applyQuaternion(swing).add(anchor)
+    part.quaternion.premultiply(swing)
+  }
   return (air, tuck, fall, time, r, still) => {
     // The hands trail the pop, then follow the knees into compression.
     // Use the simulated touchdown time so a backwards seek repeats it.
@@ -411,6 +418,19 @@ function gestures({ parts, joints }) {
     const age = time - (landing?.time ?? 0)
     const rebound =
       !air && landing && age < 1 ? landingLoad(landing) * sin(age * 18) * Math.exp(-6.4 * age) * 0.66 : 0
+    // Fold from the hips, then aim each mitten at its own knee. Transform
+    // the existing rigid pieces together so their elbow seams stay closed.
+    const grab = air * ease(r.grab, 0, 1)
+    if (grab) {
+      anchor.copy(joints.hipL.position).applyQuaternion(parts.torso.quaternion).add(parts.torso.position)
+      swing.setFromEuler(rotation.set(-1.58 * grab, 0, 0))
+      rotatePart(parts.torso)
+      rotatePart(parts.head)
+      for (const side of ['L', 'R']) {
+        rotatePart(parts['arm' + side])
+        rotatePart(parts['forearm' + side])
+      }
+    }
     const flick = r.pop && r.flight < 0.38 ? 0.32 * sin((Math.PI * r.flight) / 0.38) : 0
     for (const side of ['L', 'R']) {
       const dir = side === 'L' ? -1 : 1
@@ -421,23 +441,28 @@ function gestures({ parts, joints }) {
         .applyQuaternion(parts.torso.quaternion)
         .add(parts.torso.position)
       swing.setFromEuler(rotation.set(sweep, 0, dir * reach))
-      for (const id of ['arm', 'forearm']) {
-        const part = parts[id + side]
-        part.position.sub(anchor).applyQuaternion(swing).add(anchor)
-        part.quaternion.premultiply(swing)
-      }
-      if (still) continue
-      const curl = rebound + flick + air * (0.38 * tuck + dir * 0.19 * r.spinRate)
-      if (!curl) continue
       const upper = parts['arm' + side]
       const hand = parts['forearm' + side]
+      rotatePart(upper)
+      rotatePart(hand)
+      if (grab) {
+        const shin = parts['shin' + side]
+        handAxis.copy(joints['wrist' + side].position).applyQuaternion(hand.quaternion).add(hand.position).sub(anchor)
+        kneeAxis.copy(joints['knee' + side].position).applyQuaternion(shin.quaternion).add(shin.position).sub(anchor)
+        kneeAxis.x += dir * 0.09
+        swing.setFromUnitVectors(handAxis.normalize(), kneeAxis.normalize()).slerp(identity, 1 - grab)
+        rotatePart(upper)
+        rotatePart(hand)
+      }
+      if (still) continue
+      const curl = (1 - grab) * (rebound + flick + air * (0.38 * tuck + dir * 0.19 * r.spinRate))
+      if (!curl) continue
       anchor
         .copy(joints['elbow' + side].position)
         .applyQuaternion(upper.quaternion)
         .add(upper.position)
       swing.setFromEuler(rotation.set(curl, 0, 0))
-      hand.position.sub(anchor).applyQuaternion(swing).add(anchor)
-      hand.quaternion.premultiply(swing)
+      rotatePart(hand)
     }
   }
 }
@@ -607,7 +632,7 @@ export async function makeView(canvas, history = pisteHistory()) {
       ? landingMotion(air, slope(s) * r.v - r.vy, touch, 1, turn)
       : null
     const load = min(1, shock + 0.65 * preload)
-    const stroke = landing ? min(1, load + landing.knees + 0.25 * tuck * soar) : load
+    const stroke = max(soar * r.grab, landing ? min(1, load + landing.knees + 0.25 * tuck * soar) : load)
     let flex = load
     if (landing && air) flex = takeoffFlex(r.flight, r.pop ? 1 : 0.65)
     else if (landing && touch < 0.4) flex = landingFlex(landingLoad(r.landings.at(-1)), touch, load)

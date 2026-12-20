@@ -15,9 +15,8 @@ const { abs, hypot, sin, min, max, random } = Math
 const clamp = (x) => min(1, max(0, x))
 
 // One listener for the tracked rider. No audio contexts or downloads before a gesture.
-export function createSound() {
+export function createSound(muted = storage.getItem('sound') === 'off') {
   let ctx, master, bus, music, track, noise, wind, ski, rival, slide, drag, startTone, courseNoise
-  let muted = storage.getItem('sound') === 'off'
   let paused = false
   let disposed = false
   let phase,
@@ -30,7 +29,7 @@ export function createSound() {
     lastLanding = -1,
     lastRoll = -1
   let song = ''
-  const musicEnabled = storage.getItem('music') !== 'off'
+  let musicEnabled = storage.getItem('music') !== 'off'
   const rideGain = 0.576 * clamp((Number(storage.getItem('ride-volume') ?? 70) || 0) / 100) ** 2
   const voices = storage.getItem('voices') !== 'off'
   const samples = {}
@@ -57,8 +56,13 @@ export function createSound() {
   // Reuse the element unlocked with the first tap. Stream the music instead of
   // decoding full tracks into memory. Only approaching snow ducks the ride mix.
   function soundtrack() {
-    if (!track) return
-    if (muted || paused || document.hidden || disposed) return track.pause()
+    if (!musicEnabled || muted || paused || document.hidden || disposed) return track?.pause()
+    if (!track) {
+      track = new Audio()
+      track.loop = true
+      music = ctx.createGain()
+      ctx.createMediaElementSource(track).connect(music).connect(master)
+    }
     const racing = phase === 'race' || phase === 'countdown'
     const next = racing ? 'fjord-dash' : 'fjorden-at-dusk'
     if (song !== next) {
@@ -97,12 +101,6 @@ export function createSound() {
       .connect(master)
       .connect(ceiling)
       .connect(ctx.destination)
-    if (musicEnabled) {
-      track = new Audio()
-      track.loop = true
-      music = ctx.createGain()
-      ctx.createMediaElementSource(track).connect(music).connect(master)
-    }
     ski = createSkiMix(ctx, bus, comp)
     rockImpact = makeRockImpact(ski)
     noise = ski.air
@@ -580,5 +578,11 @@ export function createSound() {
     }
     ctx?.close().catch(() => {})
   }
-  return { unlock, mute, pause, update, dispose }
+  function toggleMusic() {
+    musicEnabled = !musicEnabled
+    storage.setItem('music', musicEnabled ? 'on' : 'off')
+    if (ctx) soundtrack()
+  }
+
+  return { unlock, mute, pause, update, dispose, toggleMusic, get musicEnabled() { return musicEnabled } }
 }

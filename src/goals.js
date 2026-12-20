@@ -15,7 +15,7 @@ export function dailyGoal(day) {
 }
 // Course versions compete separately but count as a single discipline.
 export function disciplineFor(mode) {
-  if (mode === 'tur4') return 'tur'
+  if (mode === 'tur5' || mode === 'tur4') return 'tur'
   return mode === 'krasj2' ? 'krasj' : mode
 }
 export function disciplineCount(profile) {

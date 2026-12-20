@@ -104,9 +104,13 @@
       <small id="best">Fem porter · Én tur</small>
       <h1>Vannsklie</h1>
       <select id="pondLayout" aria-label="Velg løype"></select>
+      <select id="pondFormat" hidden aria-label="Velg øvelse"></select>
       <div id="layoutHint"></div>
       <div id="goal"></div>
-      <label id="ghostToggle" hidden><input id="raceGhost" type="checkbox" checked />Vis rekordsporet</label>
+      <div id="paceControls">
+        <label id="ghostToggle" hidden><input id="raceGhost" type="checkbox" checked /><span>Vis rekordsporet</span></label>
+        <select id="pondRoute" hidden aria-label="Velg rekordspor"></select>
+      </div>
       <div class="moves">
         <b>← →</b><span>Styr mellom bøyene</span><b>↓ ↑</b><span>Løft eller senk skituppen</span>
       </div>
@@ -121,9 +125,10 @@
         <span id="meters"></span>
       </div>
       <div id="reward"></div>
+      <div id="forkCue" hidden></div>
       <div id="ghostDelta" hidden></div>
       <div id="balance">
-        <strong id="cue"></strong>
+        <strong id="cue"></strong><span id="margin"></span>
         <div id="rail">
           <div id="safe"></div>
           <div id="sweet"></div>
@@ -176,8 +181,15 @@
         Hvert treff øker neste bonus med 0,5 opp til 3×. Bom bryter serien.
       </p>
       <p>Kom deg over for 600 poeng pluss fartsbonus. Du beholder opptjente poeng selv om du plumper.</p>
-      <p>Lokale løyper har to veivalg. Ta den smale gule porten eller gå bredt mellom de blå bøyene for 25 ekstra poeng. Dagens løype skifter hver dag. Bare Klassisk teller på topplisten.</p>
+      <p>På lokale løyper velger du gul eller blå port to ganger. Øvelsen bestemmer bonusen. Tiden ved blått er et anslag mot gul linje. Bare Klassisk teller på topplisten.</p>
       <button class="primary closeGuide">Til bakken</button>
+    </dialog>
+    <dialog id="practiceResult" aria-labelledby="practiceTitle">
+      <small>Øving uten lagring</small>
+      <h2 id="practiceTitle"></h2>
+      <p id="practiceDetail"></p>
+      <button id="trainAgain" class="primary">Prøv porten igjen</button>
+      <button id="trainBack">Til resultatet</button>
     </dialog>
     <dialog id="pauseMenu" aria-labelledby="pauseTitle">
       <h2 id="pauseTitle">Pause</h2>
@@ -207,6 +219,7 @@
         <div id="gateRows"></div>
         <button id="reviewGate"></button>
       </details>
+      <button id="trainGate" hidden></button>
       <dl id="split">
         <dt id="glide"></dt>
         <dd id="glidePoints"></dd>

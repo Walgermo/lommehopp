@@ -2,6 +2,7 @@
 // fixed steps can change a score. Model fragments and camera time never do.
 import { LENGTH, OBJECTS, RAMPS, height, slope, crossSlope, bounds, creek, routeX } from './layout.js'
 import { skimBank } from './islands.js'
+import { targets, markApproach, markFinale, finaleEnd, missedFinale } from './precision.js'
 
 export const HZ = 120
 export const DT = 1 / HZ
@@ -84,6 +85,8 @@ export function createRun() {
     combo: 0,
     bestCombo: 0,
     precision: 0,
+    precisionMarks: [],
+    markTick: -HZ,
     multiplier: 1,
     chain: 0,
     expires: 0,
@@ -207,10 +210,7 @@ function strike(r, o, v, vx, depth = 0, root = o.id) {
   const secondary = depth > 0
   const charged = !secondary && r.tick - r.kickAt < HZ * 0.55
   const offset = secondary ? 0 : (r.x - o.x) / (o.w / 2 + 0.37)
-  // Both final targets are protected from secondary hits. Measure where
-  // the rider connected without changing the classic damage calculation.
-  if (!secondary && (o.kind === 'bell' || (o.zone === 'pier' && o.kind === 'sled')))
-    r.precision = max(1, round(100 * (1 - abs(offset))))
+  if (!secondary) markFinale(r, o, offset)
   const bonus = secondary ? '' : bonusFor(r, o, charged)
   if (bonus) {
     r.lastSetup = r.tick
@@ -358,9 +358,17 @@ export function step(r, mask) {
     r.multiplier = 1
   }
   const before = r.s
+  const beforeX = r.x
   move(r, mask)
-  if (before < 90 && r.s >= 90) r.route[0] = r.x < -5 ? 'creek' : r.x > 9 ? 'cafe' : ''
-  if (before < 232 && r.s >= 232) r.route[1] = r.x < -7 ? 'mill' : r.x > 7 ? 'hotel' : ''
+  if (before < targets[0].s && r.s >= targets[0].s) {
+    r.route[0] = r.x < -5 ? 'creek' : r.x > 9 ? 'cafe' : ''
+    markApproach(r, targets[0], before, beforeX)
+  }
+  if (before < targets[1].s && r.s >= targets[1].s) {
+    r.route[1] = r.x < -7 ? 'mill' : r.x > 7 ? 'hotel' : ''
+    markApproach(r, targets[1], before, beforeX)
+  }
+  if (before <= finaleEnd && r.s > finaleEnd) missedFinale(r)
   if (before < 340 && r.s >= 340) r.route[2] = r.x < -4 ? 'bell' : r.x > 4 ? 'pier' : ''
   // Even at maximum kick a step travels <0.27 m. Direct contacts win
   // ties with flying debris and each target can pay out only once.

@@ -11,7 +11,7 @@ function objective(run, leg) {
   return leg === 1 ? run.bestCombo : leg === 2 ? run.precision : run.score
 }
 
-function rider({ id, name, color, run, dnf, cupPoints }, leg) {
+function rider({ id, name, color, run, dnf, cupPoints }, leg, results) {
   const { tick, score, hits, bestCombo, tumbling, done } = run
   return {
     id,
@@ -25,6 +25,7 @@ function rider({ id, name, color, run, dnf, cupPoints }, leg) {
     done,
     dnf,
     ...(leg && { objective: objective(run, leg), cupPoints }),
+    ...(leg === 2 && results && { marks: run.precisionMarks }),
     x: compact(run.x),
     y: compact(run.y),
     s: compact(run.s),
@@ -267,7 +268,7 @@ export class KrasjRoom extends Room {
         wins,
         ...(this.leg && { cupPoints }),
       })),
-      riders: racing || results ? [...this.entries.values()].map((e) => rider(e, this.leg)) : [],
+      riders: racing || results ? [...this.entries.values()].map((e) => rider(e, this.leg, results)) : [],
       tick: this.tick,
       time: racing ? (now - this.start) / 1000 : this.tick / HZ,
     }

@@ -185,6 +185,12 @@ export function bindMultiplayer(game, invited) {
     const seat = takeSeat(room, profile?.id, navigation, 'krasj')
     if (seat && profile?.emailVerified) join(room, seat)
     else if (validCode(room)) ui.open(room)
+    else if (new URLSearchParams(location.search).get('multiplayer') === '1') {
+      const url = new URL(location.href)
+      url.searchParams.delete('multiplayer')
+      history.replaceState(history.state, '', url)
+      ui.open()
+    }
   }
   window.addEventListener('pagehide', () => link?.park())
   window.addEventListener('pageshow', (e) => {

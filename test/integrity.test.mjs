@@ -65,11 +65,11 @@ test('A guest keeps a name across sessions and the downhill and crash boards sha
   assert.equal((await submit(run, ski, path)).status, 200)
   const auth = await post('admin', { action: 'login', key })
   const cookie = auth.headers.get('set-cookie').split(';')[0]
-  for (const kind of ['tur4-123456', 'fall', 'tur-123456', 'tur3-123456']) {
+  for (const kind of ['tur5-123456', 'fall', 'tur-123456', 'tur3-123456', 'tur4-123456']) {
     const { rows } = await (await post('admin', { action: 'list', kind }, { cookie })).json()
     assert.deepEqual(
       rows.map((row) => row.version),
-      kind === 'tur4-123456' || kind === 'fall' ? [4] : [],
+      kind === 'tur5-123456' || kind === 'fall' ? [5] : [],
     )
   }
 })
@@ -114,7 +114,7 @@ test('Moderator can review both daily records and hiding one preserves the other
   }
   const auth = await post('admin', { action: 'login', key })
   const cookie = auth.headers.get('set-cookie').split(';')[0]
-  const kind = 'tur4-123456'
+  const kind = 'tur5-123456'
   const { rows } = await (await post('admin', { action: 'list', kind }, { cookie })).json()
   assert.deepEqual(
     rows.map((r) => r.jumpCm),

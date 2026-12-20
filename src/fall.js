@@ -362,6 +362,12 @@ function frame(id, p) {
   return null
 }
 
+// Preserve the signed crash trajectory when visual deck clearance changes.
+// The live ragdoll and the score replay must start at the same height.
+export function fallHeight({ y, sink }) {
+  return y + 0.016 - sink * 0.64
+}
+
 export function fallPose({ root, joints }) {
   root.updateMatrixWorld(true)
   const rest = Object.fromEntries(Object.entries(joints).map(([id, j]) => [id, j.getWorldPosition(V())]))

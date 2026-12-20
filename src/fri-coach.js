@@ -1,15 +1,16 @@
 import * as T from 'three/webgpu'
 import { language } from './i18n.js'
 import { storage } from './storage.js'
-import { CHAIN_TICKS } from './freeride.js'
-import { rewind, rewindTicks } from './fri-practice.js'
+import { CHAIN_TICKS, forkEntry, forkBonus } from './freeride.js'
+import { forkFlags } from './fri-flags.js'
+import { rewind, rewindTicks, recordLine, keepLines, pathIndex } from './fri-practice.js'
 import './fri-coach.css'
 
 const t = (nb, en) => (language === 'nb' ? nb : en)
-const stride = 24
 const practice = t('Øving · uranket', 'Practice · unranked')
-const bestLine = t('Rekordspor', 'Best line')
-const lastLine = t('Forrige spor', 'Last line')
+const lineName = (line) =>
+  line < 0 ? t('Pudder', 'Powder') : line > 0 ? t('Stup', 'Drop') : t('Midten', 'Centre')
+const lastLine = t('Siste', 'Latest')
 
 function advice(r) {
   if (r.swept) return t('Rett opp skien når snøen løsner.', 'Flatten the ski as the snow breaks loose.')
@@ -25,19 +26,7 @@ function advice(r) {
   )
 }
 
-// Sample once per ninth of a second. Keep one local trace, even when
-// rerolling through many different mountains on a storage-limited phone.
-function trace(frames) {
-  const path = []
-  for (let i = 0; i < frames.length; i += stride) {
-    const { x, s } = frames[i]
-    path.push(Math.round(x * 10), Math.round(s * 10))
-  }
-  return path
-}
-
-function drawTrack(ctx, path, run) {
-  const anchor = Math.floor(run.tick / stride)
+function drawTrack(ctx, path, run, anchor) {
   ctx.clearRect(0, 0, 208, 128)
   ctx.beginPath()
   for (let i = Math.max(0, anchor - 24); i <= anchor + 45 && i * 2 < path.length; i++) {
@@ -81,13 +70,13 @@ function snowGuide(height, mount) {
   mesh.visible = false
   mount(mesh)
   let first = -1
-  return (path, tick) => {
+  return (path, anchor) => {
     mesh.visible = !!path
     if (!path) {
       first = -1
       return
     }
-    const start = Math.max(0, Math.floor(tick / (stride * 16)) * 16 - 8)
+    const start = Math.max(0, Math.floor(anchor / 16) * 16 - 8)
     if (start === first) return
     first = start
     let n = 0
@@ -114,7 +103,23 @@ export function freerideCoach(mountain, resumePractice, mount) {
   const cue = document.createElement('p')
   const button = document.createElement('button')
   button.id = 'fri-rewind'
-  panel.append(cue, button)
+  const flags = forkFlags(mountain, mount)
+  const bank = document.getElementById('bank')
+  document.getElementById('photoMode').before(bank)
+  const bankLabel = bank.lastChild
+  const finish = bankLabel.textContent
+  const controls = document.createElement('div')
+  const anchor = document.createElement('select')
+  const ghost = document.createElement('select')
+  const split = document.createElement('output')
+  controls.className = 'fri-select'
+  anchor.id = 'fri-anchor'
+  ghost.id = 'fri-ghost'
+  anchor.ariaLabel = t('Øv fra', 'Practise from')
+  ghost.ariaLabel = t('Sammenlign med', 'Compare with')
+  controls.append(anchor, ghost)
+  button.textContent = t('Øv her · uranket', 'Practise here · unranked')
+  panel.append(cue, controls, split, button)
   document.getElementById('technique').after(panel)
   const map = document.createElement('canvas')
   map.width = 208
@@ -135,68 +140,100 @@ export function freerideCoach(mountain, resumePractice, mount) {
     mountain.wind > 0
       ? t('← Pudder · Stup →', '← Powder · Drop →')
       : t('← Stup · Pudder →', '← Drop · Powder →')
-  const key = 'freeride-line-' + mountain.version
   let guide,
-    checkpoint,
-    path,
+    original,
+    chosen,
+    paths,
     practising = false
 
-  function result(frames, personal, replay, start) {
-    panel.hidden = replay && !checkpoint
+  function selectGhost() {
+    chosen = paths[ghost.value]
+    map.ariaLabel = label.textContent = lineName(chosen.line)
+    // Compare at the last split reached by both riders. Favour the first
+    // split after the fork when drilling the opening line.
+    const common = Math.min(original.latest.splits.length, chosen.splits.length)
+    const k = anchor.value === 'fork' && common ? 1 : common
+    split.hidden = !k || original.latest === chosen
+    if (split.hidden) return
+    const score = original.latest.splits[k - 1]
+    const other = chosen.splits[k - 1]
+    const diff = score - other
+    split.textContent =
+      `${k * 10} m · ${t('Du', 'You')} ${score} · ${lineName(chosen.line)} ${other} (${diff > 0 ? '+' : ''}${diff})`
+  }
+  ghost.onchange = anchor.onchange = selectGhost
+
+  function result(frames, _personal, replay, start) {
+    panel.hidden = replay && !original
     if (panel.hidden) return
     const end = frames.at(-1)
     if (!replay && !practising) {
-      checkpoint = rewind(frames, mountain, start)
-      let saved
-      try {
-        saved = JSON.parse(storage.getItem(key))
-      } catch {
-        /* fall back to this line */
-      }
-      if (personal) {
-        saved = { seed: mountain.seed, path: trace(frames) }
-        storage.setItem(key, JSON.stringify(saved))
-      }
-      const best =
-        saved?.seed === mountain.seed &&
-        Array.isArray(saved.path) &&
-        saved.path.length / 2 > checkpoint.run.tick / stride &&
-        saved.path.every(Number.isFinite)
-      path = best ? saved.path : trace(frames)
-      map.ariaLabel = label.textContent = best ? bestLine : lastLine
-      button.textContent =
-        frames.length > rewindTicks
-          ? t('Øv fra 5 s før · uranket', 'Rewind 5 s · unranked')
-          : t('Øv fra start · uranket', 'Practise from start · unranked')
-    }
-    let repeats = 0
-    for (const frame of frames) {
-      if (frame.tick === frame.lastMove && frame.repeated) repeats++
-    }
-    cue.textContent = repeats
-      ? t(`Gjentatte trekk bremset bonusen ${repeats}×. `, `Repeats held back your bonus ${repeats}×. `) +
-        advice(end)
-      : advice(end)
+      const latest = recordLine(frames)
+      original = { frames, latest, start }
+      const saved = keepLines(storage, mountain, latest)
+      paths = [latest, ...saved.filter((line) => line !== latest)]
+      ghost.replaceChildren()
+      paths.forEach((rec, i) =>
+        ghost.add(new Option((i ? lineName(rec.line) : lastLine) + ' · ' + rec.score, i)),
+      )
+      ghost.disabled = paths.length === 1
+      if (paths.length > 1 && paths[1].path.at(-1) >= frames.at(-1).s * 10) ghost.value = '1'
+      anchor.replaceChildren()
+      if (frames.length > rewindTicks) anchor.add(new Option(t('Siste 5 s', 'Last 5 s'), 'last'))
+      if (end.lastMove > rewindTicks / 3) anchor.add(new Option(t('Siste trekk', 'Last move'), 'move'))
+      if (end.s >= forkEntry) anchor.add(new Option(t('Før veivalget', 'Before fork'), 'fork'))
+      anchor.add(new Option(t('Fra start', 'Start'), 'start'))
+    } else if (!replay) original.latest = recordLine(frames)
+    selectGhost()
+    const feedback = end.exitTick
+      ? lineName(end.line) + ' +' + forkBonus + '. '
+      : end.line
+        ? t('Hold linjen mellom flaggene og land mykt. ', 'Stay between the flags and land softly. ')
+        : t('Velg en side for +300. ', 'Take a side line for +300. ')
+    const repeats = frames.some((frame) => frame.repeated)
+    cue.textContent =
+      feedback +
+      (repeats
+        ? t(
+            'Korte hopp gir mindre ved gjentakelse. Prøv en S-sving.',
+            'Repeated short hops pay less. Try an S-turn.',
+          )
+        : advice(end))
     if (practising) document.getElementById('resultLabel').textContent = practice
   }
   button.onclick = () => {
-    if (!checkpoint) return
+    if (!original) return
     guide ??= snowGuide(mountain.height, mount)
+    guide(null) // Invalidate the drawn segment when switching ghosts.
     practising = true
-    resumePractice({ run: { ...checkpoint.run }, prefix: checkpoint.prefix.slice() })
+    bankLabel.textContent = t('Avslutt øving', 'Finish practice')
+    const { frames, start } = original
+    resumePractice(rewind(frames, mountain, start, anchor.value))
   }
   function hud(r, replay) {
+    flags.visible = r.s < 154
     const active = practising && !replay
     if (active) document.getElementById('lapLabel').textContent = practice
-    map.hidden = label.hidden = !active || r.tick > (path.length * stride) / 2
-    guide?.(map.hidden ? null : path, r.tick)
-    if (!map.hidden && ctx) drawTrack(ctx, path, r)
-    if (!r.chain && r.s < 25 && !r.snowLoad && !r.flight) toast.textContent = fork
+    const path = active ? chosen.path : null
+    const index = active ? pathIndex(path, r.s) : 0
+    map.hidden = label.hidden = !active || index * 2 >= path.length
+    guide?.(map.hidden ? null : path, index)
+    if (!map.hidden && ctx) drawTrack(ctx, path, r, index)
+    const earned = r.tick - r.exitTick < 200
+    const approaching = r.s < forkEntry
+    const inLane = r.line && !r.exitTick && !r.missedLine && r.s < 182
+    if ((approaching || inLane || earned) && !(r.snowLoad > 0.38 && !r.air)) {
+      toast.hidden = false
+      toast.classList.toggle('ok', earned)
+      toast.textContent = approaching
+        ? fork
+        : lineName(r.line) + (earned ? ' +' + forkBonus : t(' · Land mykt', ' · Land softly'))
+    }
     bar.hidden = !r.chain || replay
     if (!bar.hidden) {
       bar.style.transform = 'scaleX(' + Math.max(0, 1 - (r.tick - r.lastMove) / CHAIN_TICKS) + ')'
       bar.classList.toggle('repeat', r.repeated)
-      if (r.repeated && toast.classList.contains('ok') && r.tick - r.lastMove > CHAIN_TICKS / 2)
+      if (!earned && r.repeated && toast.classList.contains('ok') && r.tick - r.lastMove > CHAIN_TICKS / 2)
         toast.textContent =
           r.lastSkill === 'air' ? t('Ta en sving', 'Carve next') : t('Land et hopp', 'Land a jump')
     }
@@ -209,8 +246,10 @@ export function freerideCoach(mountain, resumePractice, mount) {
     result,
     reset() {
       practising = false
+      bankLabel.textContent = finish
       guide?.(null)
-      checkpoint = path = null
+      flags.visible = true
+      original = chosen = paths = null
       bar.hidden = map.hidden = label.hidden = true
     },
   }

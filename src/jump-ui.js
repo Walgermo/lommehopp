@@ -1,3 +1,4 @@
+import { hillLink } from './mode-picker.js'
 import { language, decimal, t } from './i18n.js'
 import { HILL, styleMarks } from './jump.js'
 import { venue, venues, short } from './jump-hills.js'
@@ -62,7 +63,33 @@ export function jumpUI() {
   const tabs = document.createElement('div')
   const brief = document.createElement('p')
   const badges = document.createElement('small')
+  const levels = document.createElement('div')
+  levels.id = 'cupLevels'
+  const plan = document.createElement('p')
+  plan.id = 'cupLine'
+  plan.setAttribute('aria-live', 'polite')
+  let gate = 10
   box.append(tabs, brief, badges)
+  if (cup) {
+    box.classList.add('cup')
+    box.append(levels, plan)
+    for (const [level, name] of [
+      ['open', text('Vanlig', 'Open')],
+      ['expert', text('Ekspert', 'Expert')],
+      ['personal', text('Mot egen rekord', 'Race my best')],
+    ]) {
+      const option = document.createElement('button')
+      option.type = 'button'
+      option.dataset.level = level
+      option.textContent = name
+      option.onclick = () => {
+        if (progress.level === level) return
+        progress.select(level)
+        preview(gate)
+      }
+      levels.append(option)
+    }
+  }
   const label = (hill.k / 100).toString().replace('.', decimal) + ' m'
   const ranking = text('Lokalt', 'Local')
   const aim =
@@ -76,12 +103,7 @@ export function jumpUI() {
     url.searchParams.set('hopp', '')
     if (h.id !== 'classic') url.searchParams.set('hill', h.id)
     if (active) url.searchParams.set('cup', '1')
-    for (const key of ['renderer', 'grafikk', 'vaer']) {
-      const value = new URLSearchParams(location.search).get(key)
-      if (value) url.searchParams.set(key, value)
-    }
-    url.hash = 'fortsett'
-    a.href = url.href
+    hillLink(a, url)
     a.textContent = name
     if (current) a.setAttribute('aria-current', 'true')
     if (h === hill && active === cup) a.removeAttribute('href')
@@ -97,6 +119,15 @@ export function jumpUI() {
   scoreline.id = 'cupScore'
   scoreline.hidden = !cup
   $('duelResult').after(scoreline)
+  const rematch = document.createElement('button')
+  rematch.id = 'cupRematch'
+  rematch.textContent = text('Ny cup', 'Rematch')
+  rematch.hidden = true
+  rematch.onclick = () => {
+    progress.restart()
+    $('again').click()
+  }
+  if (cup) $('again').after(rematch)
   if (practice) {
     document.querySelector('.meta').textContent = hill.name + ' · ' + ranking
     $('ranking').hidden = $('fallRank').hidden = true
@@ -108,17 +139,53 @@ export function jumpUI() {
     'Følg 15° i luften. Ved ↘ viser vi forventet vinkel mot bakken. Sikt mot 0°. Tre merker per bakke for K-linjen (±5 cm på Blinken), 45 stilpoeng og to cuphopp innen 10 cm av hverandre. I cupen teller begge hopp. Fall gir null.',
     'Hold 15° in flight. At ↘ aim for 0° relative to the slope. Earn three badges per hill for reaching K (within 5 cm on Blinken), 45 style points and two cup landings within 10 cm. Both cup jumps count. Falls score zero.',
   )
+  if (cup)
+    help.append(
+      text(
+        ' Bomlinjen viser et mulig hopp med sats 10 cm før kanten. Høyere bom gir lengre svev, men hardere landing. Mot egen rekord møter du ditt beste lokale hopp to ganger. Stiloppdrag endrer ikke cupresultatet.',
+        ' The gate example uses a takeoff 10 cm before the edge. Higher gates give more distance but harder landings. Choose Race my best to face your top local jump twice. Style goals never change the cup score.',
+      ),
+    )
   $('modeHelp').append(help)
+  function goalText(goal) {
+    if (goal.style) return text('Stilmål ', 'Style goal ') + points(goal.style)
+    if (!goal.need) return text('Du leder', 'Lead secured')
+    return text('For seier ', 'To win ') + points(goal.need)
+  }
+  function preview(next) {
+    if (!cup) return
+    gate = next
+    const game = progress.cup
+    const goal = game.goal
+    const example = game.preview(gate)
+    levels.hidden = !!goal
+    for (const b of levels.children) {
+      b.hidden = b.dataset.level === 'personal' && !progress.hasPersonal
+      b.setAttribute('aria-pressed', b.dataset.level === progress.level)
+    }
+    const rival = text('Rival ', 'Rival ') + points(game.ghost.total)
+    const target = hill === short ? text('Treff ', 'Hit ') : 'K '
+    brief.textContent = goal
+      ? '2/2 · ' +
+        goalText(goal) +
+        (goal.need > example.total ? text(' · Prøv bom ', ' · Try gate ') + goal.gate : '')
+      : '1/2 · ' + rival + ' · ' + target + label
+    plan.textContent =
+      text('Bom ', 'Gate ') +
+      gate +
+      ' · ' +
+      example.cm +
+      text(' cm · stil ', ' cm · style ') +
+      formatPoints(example.style, decimal) +
+      ' → ' +
+      points(example.total)
+    plan.classList.toggle('enough', !!goal?.need && goal.need <= example.total)
+  }
   function ready() {
-    const need = progress.ready()
+    progress.ready()
     const ghost = ghostTape.current
-    const rival = text('Rival ', 'Rival ') + (ghost ? points(ghost.total) : '')
-    const goal = (hill === short ? text('Treff ', 'Hit ') : 'K ') + label
-    brief.textContent = cup
-      ? (need === null ? '1/2 · ' + rival : '2/2 · ' + text('Trenger ', 'Need ') + points(need)) +
-        ' · ' +
-        goal
-      : aim + (ghost ? ' · ' + text('Egen ', 'PB ') + points(ghost.total) : '')
+    if (cup) preview(gate)
+    else brief.textContent = aim + (ghost ? ' · ' + text('Egen ', 'PB ') + points(ghost.total) : '')
     badges.textContent = [
       hill === short ? '±5 cm' : 'K',
       text('Stil 45', 'Style 45'),
@@ -142,9 +209,12 @@ export function jumpUI() {
       points(round.total) +
       ' / ' +
       points(round.rival) +
-      (round.first ? text(' · Neste mål ', ' · Next target ') + points(round.need) : '')
+      (round.first ? ' · ' + goalText(round.goal) : '')
+    if (!round.first && round.goal.style && score?.style >= round.goal.style)
+      scoreline.append(text(' · Stilmål nådd!', ' · Style goal met!'))
+    rematch.hidden = !(round.first && round.goal.style)
     $('again').textContent = round.first ? text('Hopp 2 av 2', 'Jump 2 of 2') : text('Ny cup', 'Rematch')
   }
   ready()
-  return { ready, finish }
+  return { ready, finish, preview }
 }

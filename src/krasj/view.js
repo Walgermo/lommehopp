@@ -408,5 +408,12 @@ export async function makeView(canvas) {
       }
     })
   }
-  return { draw, renderer, camera, weather }
+  // The renderer has updated camera matrices by the time the HUD is drawn.
+  const point = new T.Vector3()
+  function projectTarget(object) {
+    point.set(object.x, object.base + object.h, -object.s).project(camera)
+    if (point.z > 1 || point.z < -1 || Math.abs(point.x) > .94 || Math.abs(point.y) > .9) return null
+    return point
+  }
+  return { draw, renderer, camera, weather, projectTarget }
 }

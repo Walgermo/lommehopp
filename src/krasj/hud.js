@@ -1,6 +1,7 @@
 import { language, t, translatePage } from '../i18n.js'
 import words from './en.json' with { type: 'json' }
 import { HZ, kickWindow } from './physics.js'
+import { targets, aimOffset } from './precision.js'
 import { LENGTH, OBJECTS } from './layout.js'
 import { OBJECTS as legacyObjects } from './legacy/layout.js'
 
@@ -43,6 +44,36 @@ function guide(r) {
   if (r.s >= 129 && r.s < 216) return forks[1]
   if (r.s >= 254 && r.s < 329) return forks[2]
   return null
+}
+
+// Precision uses the same space as the damage meter and callout. Rebuild
+// it from each replay frame, including the split immediately before a seek.
+function showPrecision(r, reward, fork) {
+  const marks = r.precisionMarks
+  const stage = marks.length
+  const gate = targets[stage]
+  const offset = gate && aimOffset(gate, r.x)
+  write($('multiplier'), Math.min(stage + 1, 3) + '/3')
+  write($('series'), gate ? gate.points + '% · ' + Math.max(0, Math.ceil(gate.s - r.s)) + ' m' : marks.join(' + '))
+  const needle = $('chain')
+  const side = offset == null ? '' : r.x < 0 ? 'left' : 'right'
+  if (fork.dataset.aim !== side) fork.dataset.aim = side
+  if (needle.hidden !== !side) needle.hidden = !side
+  if (!needle.hidden) {
+    const x = 47 + Math.round(Math.max(-1, Math.min(1, offset / 2)) * 47)
+    needle.style.transform = 'translateX(' + x + '%) scaleX(.06)'
+  }
+  const show = stage > 0 && r.tick - r.markTick <= HZ * 1.35
+  if (reward.hidden === show) reward.hidden = !show
+  if (show) {
+    const last = stage - 1
+    const zone = r.route[last]
+    write(reward.children[0], t(zone === 'pier' ? 'Kjelken' : places[zone] ?? 'Midten'))
+    write(reward.children[1], '+' + marks[last] + '/' + targets[last].points)
+    write(reward.children[2], '')
+    const pop = String(stage % 2)
+    if (reward.dataset.pop !== pop) reward.dataset.pop = pop
+  }
 }
 
 function describe(hit, legacy) {
@@ -155,19 +186,24 @@ export function createHud() {
     // actually earned by this tick, never a finish value from the room.
     const leg = document.body.dataset.cupLeg
     write($('score'), leg === '1' ? t('{0} treff', r.bestCombo) : leg === '2' ? r.precision + '%' : number(r.score) + ' p')
-    write($('multiplier'), '×' + number(r.multiplier))
-    write($('series'), t('{0} på rad', r.combo))
-    scale($('chain'), r.chain)
     scale(progress, r.s / LENGTH)
-    const hit = r.events.at(-1)
-    const visible = !!hit && r.tick - hit.tick < HZ * 0.76
-    if (reward.hidden === visible) reward.hidden = !visible
-    if (visible && lastHit !== hit) {
-      lastCause = showImpact(reward, r, lastCause)
-      lastHit = hit
+    if (leg === '2') showPrecision(r, reward, fork)
+    else {
+      write($('multiplier'), '×' + number(r.multiplier))
+      write($('series'), t('{0} på rad', r.combo))
+      if ($('chain').hidden) $('chain').hidden = false
+      scale($('chain'), r.chain)
+      const hit = r.events.at(-1)
+      const visible = !!hit && r.tick - hit.tick < HZ * 0.76
+      if (reward.hidden === visible) reward.hidden = !visible
+      if (visible && lastHit !== hit) {
+        lastCause = showImpact(reward, r, lastCause)
+        lastHit = hit
+      }
     }
     if (phase === 'replay') return
-    const turn = guide(r)
+    const stage = r.precisionMarks?.length
+    const turn = leg !== '2' ? guide(r) : stage < 3 && reward.hidden ? forks[stage] : null
     if (turn !== lastFork) {
       lastFork = turn
       fork.hidden = !turn

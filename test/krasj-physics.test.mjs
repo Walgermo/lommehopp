@@ -10,7 +10,7 @@ import {
   groundSlope,
 } from '../src/krasj/physics.js'
 import { LENGTH, OBJECTS, HOUSES, RAMPS, bounds, routeX, height } from '../src/krasj/layout.js'
-import { checkpoint, newGoal, observe, pierBonus, record, risk, saveLine } from '../src/krasj/mastery.js'
+import { checkpoint, newGoal, observe, pierBonus, record, risk, saveLine, pinShot, pinnedShot } from '../src/krasj/mastery.js'
 import { practiceFrom, watchRun } from '../src/krasj/run.js'
 import { ISLANDS } from '../src/krasj/islands.js'
 
@@ -35,13 +35,14 @@ function run(input, watch) {
 
 // Tap a steering key at most once every 75 ms, aiming just ahead of
 // the skier. Use only the same action masks available to a human.
-function pilot(first, second, finish, braking = true, pierOffset = 0) {
+function pilot(first, second, finish, braking = true, pierOffset = 0, hotelOffset = 0) {
   let steer = 0,
     lastKick = 0
   return (r) => {
     if (r.tick % 9 === 0) {
       const s = r.s + 0.14 * r.v
-      const target = routeX(s, s < 184 ? first : s < 308 ? second : finish) + (s >= 312 ? pierOffset : 0)
+      const target = routeX(s, s < 184 ? first : s < 308 ? second : finish) +
+        (s >= 312 ? pierOffset : s >= 213 && s < 267 ? hotelOffset : 0)
       const error = target - r.x - r.vx * 0.11
       steer = Math.abs(error) < 0.52 ? 0 : error < 0 ? 4 : 8
     }
@@ -361,4 +362,45 @@ test('The bell beats glancing hits but a full sled sweep takes the local pier du
       assert.equal(best.duel, precise.score + 3600)
       assert.deepEqual(precise, run(pilot(first, second, 1, true, 1.2)))
     }
+})
+
+test('Grand pays both a window bank and a cart-rack-crate chain from each opener', () => {
+  for (const first of [-1, 1]) {
+    for (const [offset, trick] of [[-2, 'table'], [0.6, 'bank']]) {
+      const goal = newGoal()
+      const ride = run(pilot(first, 1, 1, true, 0, offset), (state) => {
+        observe(goal, state)
+        risk(goal, state)
+      })
+      assert.equal(goal.trick, trick)
+      assert.equal(goal.stars, 3)
+      if (trick === 'table') assert.equal(OBJECTS[goal.cart.root].kind, 'glass')
+      else assert.equal(goal.rack.root, goal.cart.root)
+      assert.deepEqual(ride, run(pilot(first, 1, 1, true, 0, offset)))
+    }
+  }
+})
+
+test('An earlier rack impact cannot impersonate a cart shot. Pinned approaches restore only the prefix.', () => {
+  const goal = newGoal()
+  const steer = pilot(1, 1, 1)
+  const inputs = []
+  const ride = run((state) => {
+    const mask = steer(state)
+    if (mask !== state.lastMask) inputs.push([state.tick, mask])
+    return mask
+  }, (state) => {
+    observe(goal, state)
+    risk(goal, state)
+  })
+  assert.equal(goal.blocked, 'rack')
+  assert.equal(goal.stars, 0)
+  const retry = checkpoint(ride, goal)
+  pinShot('Pinner', inputs, retry, ride.route[1])
+  const pin = pinnedShot('PINNER')
+  assert.equal(pinnedShot('Someone else'), null)
+  assert.equal(pin.retry.tick, retry.tick)
+  assert.equal(pin.zone, 'hotel')
+  assert.ok(pin.inputs.every(([tick]) => tick < retry.tick))
+  assert.deepEqual(practiceFrom(pin.inputs, pin.retry.tick), practiceFrom(inputs, retry.tick))
 })

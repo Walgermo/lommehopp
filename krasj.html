@@ -98,6 +98,8 @@
         <span><b></b><svg aria-hidden="true"><use href="#arrow"/></svg></span>
       </div>
       <div id="reward" hidden><strong></strong><b></b><small></small></div>
+      <div id="shotMarks" hidden aria-hidden="true"><b>1</b><b>2</b></div>
+      <div id="shotReview" hidden></div>
       <div id="shot" hidden>
         <div id="shotChoice">
           <button id="bankStar">Behold ★</button>
@@ -169,11 +171,12 @@
         <button class="dismiss" aria-label="Lukk">×</button>
       </form>
       <p>Treff selv på alle tre stoppene. Avslutt med bjella eller kjelken på brygga. Rekordene lagres på denne enheten.</p>
+      <button id="savedApproach" hidden></button>
       <ol id="lineList"></ol>
       <h3>Lokal bryggeduell</h3>
       <p>Slå bjellerekorden via brygga fra samme start og mellomstopp. Send kjelken gjennom alle tre fiskekassene for 3 600 ekstra i duellen. Vanlige rekorder og topplisten er uendret.</p>
       <h3>Trikstreff ved ×4</h3>
-      <p>Få ×4 for én stjerne. Behold den eller sats før sagbruket. Med ×4 kan du få tre stjerner ved å sende en stokk inn i tårnet eller bagasjevogna i bordet på Grand. Bom gir null stjerner. Poengsummen endres ikke.</p>
+      <p>Ved ×4 kan du beholde én stjerne eller satse på tre. Send en stokk i tårnet, eller treff bordet med bagasjevogna på Grand. Du kan også sende vogna inn i skistativet så det velter kassa. Bom gir null stjerner. Poengsummen endres ikke.</p>
     </dialog>
     <dialog id="helpDialog" aria-labelledby="helpTitle">
       <form method="dialog">
@@ -204,6 +207,10 @@
         <div><dt>Beste serie</dt><dd id="bestCombo"></dd></div>
       </dl>
       <p id="lineResult"></p>
+      <div class="film" id="trickReview" hidden>
+        <button id="watchShot">Se trikstreffet</button>
+        <button id="pinShot">Lagre øving</button>
+      </div>
       <p id="pierDuel" hidden></p>
       <p id="tip"></p>
       <p id="saved" role="status"></p>

@@ -107,7 +107,12 @@
     <div id="live" hidden>
       <div id="hint" role="status"></div>
       <div id="practiceMark" hidden></div>
-      <div id="trick" hidden><b id="move"></b><span id="reward"></span></div>
+      <div id="trick" hidden>
+        <b id="move"></b><span id="reward"></span>
+        <div id="releaseMeter" hidden aria-label="Perfekt slipp">
+          <span aria-hidden="true">★</span><i></i>
+        </div>
+      </div>
       <div id="controls">
         <button data-bit="4">
           <svg><use href="#turn" /></svg>Venstre<kbd>←</kbd>
@@ -115,7 +120,7 @@
         <button data-bit="8">
           <svg class="mirror"><use href="#turn" /></svg>Høyre<kbd>→</kbd>
         </button>
-        <button data-bit="16" id="pop">Sats<kbd>Space</kbd></button>
+        <button data-bit="16" id="pop"><span id="actionLabel">Sats</span><kbd>Space</kbd></button>
         <button data-bit="2">
           <svg><use href="#spin" /></svg>Bakover<kbd>↓</kbd>
         </button>
@@ -172,6 +177,8 @@
         En perfekt landing gir 25 % ekstra. Baklengs må skiene treffe rettere. Stødig eller perfekt baklengslanding gir 20 % ekstra på trikset. Land flere triks på rad for opptil doble poeng. Fall og rette hopp
         bryter serien.
       </p>
+      <p>Trykk på nytt i lufta og hold Grep i 0,2 s for å gripe rundt knærne. Grep gir merker, men ingen ekstra poeng.</p>
+      <p>Grønt betyr trygg landing. Slipp ved stjernen for perfekt landing. Under øving viser gullfeltet når du skal slippe.</p>
       <p>Etter målgang kan du se høydepunktene eller hele reprisen. Velg kamera med kameraknappen eller C. Trykk 1× for halv fart.</p>
       <p>Velg Øv ved et hopp for å prøve det på nytt uten å endre poengsummen.</p>
       <button class="primary closeGuide">Til bakken</button>
@@ -189,6 +196,8 @@
       <small>Øving uten lagring</small>
       <h2 id="practiceTitle"></h2>
       <p id="practiceGrade"></p>
+      <strong id="practiceTiming"></strong>
+      <p id="practiceMath"></p>
       <button class="primary" id="practiceAgain">Øv igjen<kbd>Space</kbd></button>
       <button id="practiceBack">Til resultatene</button>
     </dialog>

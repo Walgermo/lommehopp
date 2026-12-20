@@ -280,6 +280,8 @@ test('Private cup scores three different replay-derived objectives, then starts 
       assert.deepEqual(frames[i].riders, riders)
       assert.equal(r.score, replay.score)
       assert.equal(r.objective, replay[['', 'bestCombo', 'precision', 'score'][leg]])
+      if (leg === 2) assert.deepEqual(r.marks, replay.precisionMarks)
+      else assert.equal(r.marks, undefined)
       totals[i] += riders.filter((other) => other.objective < r.objective).length
       assert.equal(r.cupPoints, totals[i])
     }

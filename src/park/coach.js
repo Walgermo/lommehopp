@@ -3,6 +3,27 @@ import { storage } from '../storage.js'
 import { judgeLine, judgeRecord, styles } from './judges.js'
 
 export const english = {
+  'Skru med grep': 'Spin with grab',
+  'Salto med grep': 'Flip with grab',
+  'Kombinasjon med grep': 'Combo with grab',
+  'Sats og 540°': 'Pop and 540°',
+  'Skru uten salto og hold Grep i lufta.': 'Spin without flipping and hold Grab in the air.',
+  'Ta en salto uten skru og hold Grep i lufta.': 'Flip without spinning and hold Grab in the air.',
+  'Kombiner salto og skru. Hold Grep før du lander.': 'Flip and spin together. Hold Grab before landing.',
+  'Sats ved kanten og skru halvannen runde.': 'Pop at the lip and spin one and a half turns.',
+  'Trykk på nytt i lufta og hold Grep i 0,2 s for å gripe rundt knærne. Grep gir merker, men ingen ekstra poeng.':
+    'Press again in the air and hold Grab for 0.2 s to grab your knees. Grabs earn stamps without changing the score.',
+  'Grønt betyr trygg landing. Slipp ved stjernen for perfekt landing. Under øving viser gullfeltet når du skal slippe.':
+    'Green means safe. Release on the star for a perfect landing. In practice, aim for the gold band.',
+  Grep: 'Grab',
+  'Perfekt slipp': 'Perfect release',
+  '{0} ms for tidlig': '{0} ms early',
+  '{0} ms for sent': '{0} ms late',
+  'Slipp pilene før landing': 'Release the arrows before landing',
+  'Øv på timingen': 'Practise the timing',
+  'Øv på hopp {0} igjen': 'Retry jump {0}',
+  'Prøv {0}': 'Try {0}',
+  Variasjon: 'Variety',
   'Velg Øv ved et hopp for å prøve det på nytt uten å endre poengsummen.':
     'Choose Practice on any jump to retry it without changing your score.',
   'Dagens dommerkort': 'Daily scorecard',
@@ -38,6 +59,10 @@ export const english = {
 }
 
 const tips = {
+  'Skru med grep': 'Skru uten salto og hold Grep i lufta.',
+  'Salto med grep': 'Ta en salto uten skru og hold Grep i lufta.',
+  'Kombinasjon med grep': 'Kombiner salto og skru. Hold Grep før du lander.',
+  'Sats og 540°': 'Sats ved kanten og skru halvannen runde.',
   'Kun skru': 'Fri skru uten salto. En halv runde er nok.',
   'Kun salto': 'Ta en salto uten å skru.',
   'Land baklengs': 'Land stødig eller perfekt med ryggen først.',

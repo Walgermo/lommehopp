@@ -7,7 +7,7 @@ export const time = (ms) => (ms / 1000).toFixed(3).replace('.', decimal) + ' s'
 const signed = (gap) => (gap > 0 ? '+' : gap < 0 ? '−' : '') + Math.abs(gap) + ' ms'
 
 // Sync both lines to the sector entry. A fast opening can't mask a slower turn.
-function review(current, best, section) {
+function review(current, best, section, opponent, marks) {
   const duration = Math.max(sectorTimes(current)[section], best ? sectorTimes(best)[section] : 0)
   const dialog = document.createElement('dialog')
   dialog.className = 'fjell-panel'
@@ -16,7 +16,7 @@ function review(current, best, section) {
     <button class="x" aria-label="${text('Lukk', 'Close')}">×</button>
     <h2 id="fjell-title">${text('Sektor', 'Sector')} ${section + 1}</h2>
     <div class="fjell-key"><b>${text('Du', 'You')} · ${time(sectorTimes(current)[section])}</b>
-    ${best ? '<b>' + text('Rekord', 'Best') + ' · ' + time(sectorTimes(best)[section]) + '</b>' : ''}</div>
+    ${best ? '<b>' + opponent + ' · ' + time(sectorTimes(best)[section]) + '</b>' : ''}</div>
     <canvas width="900" height="456" role="img" aria-label="${text('Spor i bakken', 'Line down the slope')}"></canvas>
     <div class="fjell-controls">
       <button></button>
@@ -48,6 +48,17 @@ function review(current, best, section) {
     bg.fill()
   }
   for (const s of [origin, origin + 140]) bg.fillRect(X(s), 0, 2, 456)
+  // The same opening the rider had to pass, numbered in race order.
+  for (const [i, mark] of marks.entries()) {
+    if (mark.s < origin || mark.s >= origin + LENGTH / 3) continue
+    const x = X(mark.s)
+    bg.fillStyle = '#a33b08'
+    bg.font = '700 28px Barlow, sans-serif'
+    bg.textAlign = 'center'
+    if (!mark.height) bg.fillText(i + 1, x, Y(mark.x) - 42)
+    bg.fillRect(x - 4, Y(mark.x - mark.radius) - 17, 8, 17)
+    bg.fillRect(x - 4, Y(mark.x + mark.radius), 8, 17)
+  }
   const paths = []
   for (const run of [best, current]) {
     if (!run) continue
@@ -113,7 +124,7 @@ function review(current, best, section) {
   play(!matchMedia('(prefers-reduced-motion: reduce)').matches)
 }
 
-export function sectors(panel, current, best) {
+export function sectors(panel, current, best, opponent = text('Rekord', 'Best'), marks = []) {
   const times = sectorTimes(current)
   if (!times[0]) return
   const reference = best && sectorTimes(best)
@@ -121,7 +132,7 @@ export function sectors(panel, current, best) {
   row.className = 'fjell-sectors'
   const label = document.createElement('small')
   label.textContent = reference
-    ? text('Se sektor mot rekord', 'Replay sector vs best')
+    ? text('Se sektor mot ', 'Replay sector vs ') + opponent
     : text('Se sektor', 'Replay sector')
   row.append(label)
   const gaps = times.map((ms, i) => (ms && reference ? ms - reference[i] : 0))
@@ -131,7 +142,7 @@ export function sectors(panel, current, best) {
     const button = document.createElement('button')
     button.innerHTML = '▶ ' + (i + 1) + '<b>' + (reference ? signed(gaps[i]) : time(ms)) + '</b>'
     if (slow > 0 && gaps[i] === slow) button.className = 'lost'
-    button.onclick = () => review(current, best, i)
+    button.onclick = () => review(current, best, i, opponent, marks)
     row.append(button)
   })
   panel.append(row)

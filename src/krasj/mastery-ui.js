@@ -1,6 +1,17 @@
 import { language, t } from '../i18n.js'
 import { places } from './hud.js'
-import { lines, record, canRisk, saveLine, pierBonus, sweep } from './mastery.js'
+import { OBJECTS } from './layout.js'
+import {
+  lines,
+  record,
+  canRisk,
+  saveLine,
+  pierBonus,
+  sweep,
+  shotHint,
+  pinnedShot,
+  pinShot,
+} from './mastery.js'
 
 const $ = (id) => document.getElementById(id)
 const points = (n) => n.toLocaleString(language) + ' p'
@@ -12,7 +23,12 @@ const labels = {
 const extra = '+' + sweep.toLocaleString(language)
 const tricks = '← Stokk i tårn · Vogn i bord →'
 
-export function bindLines(board) {
+const cart = OBJECTS.find((o) => o.zone === 'hotel' && o.kind === 'cart')
+const table = OBJECTS.find((o) => o.zone === 'hotel' && o.kind === 'table')
+const log = OBJECTS.find((o) => o.zone === 'mill' && o.kind === 'log' && o.s > 240)
+const tower = OBJECTS.find((o) => o.zone === 'mill' && o.kind === 'tower')
+
+export function bindLines(board, practice) {
   const shot = $('shot')
   const choice = $('shotChoice')
   const prompt = $('shotPrompt')
@@ -21,6 +37,16 @@ export function bindLines(board) {
   let last = -1
   function open() {
     const name = board.nickname()
+    const pin = pinnedShot(name)
+    const resume = $('savedApproach')
+    resume.hidden = !pin
+    if (pin) {
+      resume.textContent = t('Øv fra lagret punkt · {0}', t(places[pin.zone] || 'Midten'))
+      resume.onclick = () => {
+        $('lines').close()
+        practice(pin)
+      }
+    }
     let count = 0
     list.replaceChildren()
     lines.forEach((line, i) => {
@@ -44,7 +70,7 @@ export function bindLines(board) {
     $('lines').showModal()
   }
 
-  function result(run, goal, retry, name) {
+  function result(run, goal, retry, name, inputs) {
     const saved = saveLine(name, run, goal)
     last = saved?.index ?? -1
     let award = ''
@@ -55,7 +81,19 @@ export function bindLines(board) {
     if (goal.retry?.kind === 'combo') {
       award = t(goal.saved ? 'Serien reddet!' : 'Serien brutt') + ' · ' + award
     }
-    if (goal.riskAt) award = (goal.stars ? t('Trikstreff!') : t('Bom på trikstreffet')) + ' · ' + award
+    $('trickReview').hidden = !goal.riskAt
+    if (goal.riskAt) {
+      award = t(shotHint(goal, run.route[1])) + ' · ' + award
+      const pin = $('pinShot')
+      pin.hidden = !name || retry.kind !== 'shot' || !!goal.stars
+      pin.disabled = false
+      pin.textContent = t('Lagre øving')
+      pin.onclick = () => {
+        pinShot(name, inputs, retry, run.route[1])
+        pin.disabled = true
+        pin.textContent = t('Øving lagret')
+      }
+    }
     $('lineResult').textContent = '★'.repeat(goal.retry ? 0 : goal.stars) + ' ' + award
     const versus = $('pierDuel')
     const bonus = pierBonus(run, goal)
@@ -90,11 +128,12 @@ export function bindLines(board) {
     if (finale) line = pier[goal.crates]
     else if (offer) line = t(tricks)
     else if (goal.riskAt) {
-      line = goal.stars
-        ? t('Trikstreff!') + ' ★★★'
-        : run.s > 272
-          ? t('Bom på trikstreffet')
-          : '×4 · ' + t(tricks)
+      if (goal.stars) line = t(shotHint(goal, run.route[1])) + ' ★★★'
+      else if (run.s > 272) line = t(shotHint(goal, run.route[1]))
+      else if (run.s < 196 || Math.abs(run.x) < 4) line = '×4 · ' + t(tricks)
+      else if (run.x < 0) line = t(goal.log ? 'Stokk truffet → tårn' : 'Stokk → tårn')
+      else if (goal.rack) line = t('Stativ truffet → kasse')
+      else line = t(goal.cart ? 'Vogn truffet → bord eller stativ' : 'Vogn → bord eller via stativ til kasse')
     } else if (!goal.retry) line = t('Stjerne sikret') + ' ★'
     if (goal.retry?.kind === 'combo') {
       line =
@@ -106,5 +145,34 @@ export function bindLines(board) {
     if (prompt.textContent !== line) prompt.textContent = line
   }
 
-  return { open, result, update }
+  const marks = $('shotMarks')
+  const review = $('shotReview')
+  function mark(run, goal, phase, project) {
+    const active = goal?.riskAt && run.tick >= goal.riskAt
+    const explain = phase === 'replay' && active && run.s >= 195 && run.s < 292
+    if (review.hidden === !!explain) review.hidden = !explain
+    if (explain) {
+      const resolved = goal.trickAt ? run.tick >= goal.trickAt : run.s >= 260
+      const text = resolved ? t(shotHint(goal, run.route[1])) : t(tricks)
+      if (review.textContent !== text) review.textContent = text
+    }
+    const visible =
+      active && (phase === 'run' || explain) && run.s >= 196 && run.s < 256 && Math.abs(run.x) >= 4
+    if (marks.hidden === !!visible) marks.hidden = !visible
+    if (!visible) return
+    function place(marker, target) {
+      const p = !run.broken[target.id] && project(target)
+      if (marker.hidden === !!p) marker.hidden = !p
+      if (p)
+        marker.style.transform =
+          'translate(' +
+          Math.round(((p.x + 1) * innerWidth) / 2) +
+          'px,' +
+          Math.round(((1 - p.y) * innerHeight) / 2) +
+          'px) translate(-50%,-120%)'
+    }
+    place(marks.firstElementChild, run.x < 0 ? log : cart)
+    place(marks.lastElementChild, run.x < 0 ? tower : table)
+  }
+  return { open, result, update, mark }
 }

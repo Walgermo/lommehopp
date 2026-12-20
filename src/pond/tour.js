@@ -2,15 +2,30 @@ import { storage } from '../storage.js'
 import { language, t as tr } from '../i18n.js'
 import { METRE } from '../physics.js'
 import { todayOslo } from '../habit.js'
-import { EVENTS, BANK_BONUS, GATES } from './physics.js'
-import { advanceGoals, eventOfDay, gateReport, replayDriver, verifyReplay } from './challenge.js'
+import { EVENTS, FORMATS, HZ, GATES } from './physics.js'
+import {
+  advanceGoals,
+  eventOfDay,
+  formatOfDay,
+  forkPreview,
+  practiceTarget,
+  routeOf,
+  gateReport,
+  replayDriver,
+  verifyReplay,
+} from './challenge.js'
 
 export const tourWords = {
   'Velg løype': 'Choose course',
   'Vis rekordsporet': 'Show personal ghost',
   'Bytt løype': 'Switch course',
-  'Lokale løyper har to veivalg. Ta den smale gule porten eller gå bredt mellom de blå bøyene for 25 ekstra poeng. Dagens løype skifter hver dag. Bare Klassisk teller på topplisten.':
-    'Local courses have two forks. Take the narrow yellow gate or swing wide between blue buoys for 25 extra points. The featured course changes daily. Only Classic counts on the leaderboard.',
+  'Velg øvelse': 'Choose event',
+  'Velg rekordspor': 'Choose ghost',
+  'Øving uten lagring': 'Unranked practice',
+  'Prøv porten igjen': 'Retry gate',
+  'Til resultatet': 'Back to result',
+  'På lokale løyper velger du gul eller blå port to ganger. Øvelsen bestemmer bonusen. Tiden ved blått er et anslag mot gul linje. Bare Klassisk teller på topplisten.':
+    'On local courses, choose yellow or blue at two forks. The event sets the bonus. The blue time estimates the difference from yellow. Only Classic counts on the leaderboard.',
 }
 const $ = (id) => document.getElementById(id)
 const copy = (nb, en) => (language === 'nb' ? nb : en)
@@ -24,15 +39,66 @@ const titles = {
   cape: copy('Neset', 'The Cape'),
 }
 
+const formats = {
+  open: [
+    copy('Åpen', 'Open'),
+    copy('Blå port gir +25 p. Gul er smalere.', 'Blue gate +25 pts. Yellow is narrower.'),
+  ],
+  sprint: [
+    copy('Sprint', 'Sprint'),
+    copy(
+      'Kryss vannet før 12 s. +50 p per tidel spart.',
+      'Clear the pond before 12 s. Each tenth saved adds 50 pts.',
+    ),
+  ],
+  precision: [
+    copy('Presisjon', 'Precision'),
+    copy(
+      'Blink i veivalg gir +125 p på blått, +50 p på gult.',
+      'At forks, a bullseye adds 125 pts on blue or 50 on yellow.',
+    ),
+  ],
+  BY: [
+    copy('Blå → gul', 'Blue → yellow'),
+    copy(
+      'Først blå, så gul. +125 p per blink i rett farge.',
+      'Blue first, then yellow. Each matching bullseye adds 125 pts.',
+    ),
+  ],
+  YB: [
+    copy('Gul → blå', 'Yellow → blue'),
+    copy(
+      'Først gul, så blå. +125 p per blink i rett farge.',
+      'Yellow first, then blue. Each matching bullseye adds 125 pts.',
+    ),
+  ],
+}
+const routeLabel = (route) =>
+  route
+    .split('')
+    .map((c) => (c === 'B' ? copy('Blå', 'Blue') : copy('Gul', 'Yellow')))
+    .join(' → ')
+const seconds = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format
+
 export function pondTour() {
   const select = $('pondLayout')
-  const today = eventOfDay(todayOslo())
+  const day = todayOslo()
+  const today = eventOfDay(day)
+  const featured = formatOfDay(day)
+  const event = $('pondFormat')
+  const route = $('pondRoute')
+  for (const key of [featured, ...FORMATS.filter((k) => k !== featured), 'open']) {
+    event.add(new Option(formats[key][0] + (key === featured ? copy(' · Dagens', ' · Today') : ''), key))
+  }
+  const format = () => (select.value === 'classic' ? 'open' : event.value)
   for (const key of ['classic', today, ...EVENTS.filter((id) => id !== today)]) {
     const tag =
       key === today ? copy('Dagens', 'Today') : key === 'classic' ? tr('Toppliste') : copy('Lokal', 'Local')
     select.add(new Option(titles[key] + ' · ' + tag, key))
   }
-  let film, best, progress, key, medals
+  let film, best, progress, key, medals, routesKey
+  const ghosts = new Map()
+  const opponent = () => ghosts.get(route.value)?.run ?? best
   function read(id) {
     try {
       return JSON.parse(storage.getItem(id))
@@ -51,33 +117,62 @@ export function pondTour() {
   }
   function load(player) {
     const course = select.value
-    key = 'pond-film-v1-' + course + '-' + player
+    const rule = format()
+    event.hidden = course === 'classic'
+    key =
+      rule === 'open'
+        ? 'pond-film-v1-' + course + '-' + player
+        : 'pond-film-v2-' + rule + '-' + course + '-' + player
+    routesKey = 'pond-routes-v1-' + rule + '-' + course + '-' + player
     medals = 'pond-goals-v1-' + player
     progress = read(medals) || {}
     film = read(key)
-    best = verifyReplay(course, film)
+    best = verifyReplay(course, film, rule)
     $('goal').textContent = target()
     $('ghostToggle').hidden = !best
-    $('layoutHint').textContent =
-      course === 'classic'
-        ? copy('Treff de gule portene for å bygge en serie.', 'Chain the yellow gates for a higher score.')
-        : copy(
-            'Kun lokalt · Ta den smale gule porten eller gå bredt på blått for +',
-            'Local only · Cut through yellow or swing wide through blue for +',
-          ) + BANK_BONUS
+    $('layoutHint').textContent = event.hidden
+      ? copy('Treff de gule portene for å bygge en serie.', 'Chain the yellow gates for a higher score.')
+      : formats[rule][1]
+    const last = route.value
+    ghosts.clear()
+    route.replaceChildren()
+    if (!event.hidden && best) {
+      const saved = read(routesKey)
+      for (const line of ['YY', 'YB', 'BY', 'BB']) {
+        const tape = saved?.[line]
+        const run = verifyReplay(course, tape, rule)
+        if (run?.success && routeOf(run) === line) ghosts.set(line, { film: tape, run })
+      }
+      if (best.success) ghosts.set(routeOf(best), { film, run: best })
+      for (const [line, { run }] of ghosts) {
+        route.add(
+          new Option(
+            routeLabel(line) + ' · ' + seconds(run.exitAt / HZ) + ' s · ' + n(run.score) + ' p',
+            line,
+          ),
+        )
+      }
+      if (!best.success) route.add(new Option(copy('Beste forsøk', 'Best attempt'), ''))
+      route.value = ghosts.has(last) ? last : best.success ? routeOf(best) : ''
+    }
+    route.hidden = route.options.length < 1
+    route.disabled = !$('raceGhost').checked
+    $('raceGhost').onchange = () => {
+      route.disabled = !$('raceGhost').checked
+    }
     return best?.score || 0
   }
   function summary(run, inputs) {
     const course = select.value
-    const replay = { course, inputs, ticks: run.tick, score: run.score }
-    const verified = verifyReplay(course, replay)
-    const rows = gateReport(run, best)
-    const focus = rows.reduce((a, b) => (b.extra > (a?.extra || 0) ? b : a), null)
+    const replay = { course, format: format(), inputs, ticks: run.tick, score: run.score }
+    const verified = verifyReplay(course, replay, format())
+    const rows = gateReport(run, opponent())
+    const focus = practiceTarget(run, rows)
     const centers = rows.filter((x) => x.center).length
     $('gateStats').hidden = !rows.length
     $('gateSummary').textContent =
       centers + '/' + GATES.length + copy(' blink · Se portene', ' bullseyes · Gate details')
-    const old = best
+    const old = opponent()
     const caption = document.createElement('div')
     caption.textContent =
       copy('Avvik fra midten · Poeng', 'Offset from centre · Points') +
@@ -107,7 +202,17 @@ export function pondTour() {
       $('gateRows').append(note)
     }
     $('reviewGate').hidden = !focus
+    $('trainGate').hidden = !focus || !verified
     if (focus) {
+      const colour = focus.bank ? copy('blå', 'blue') : copy('gul', 'yellow')
+      $('trainGate').textContent =
+        copy('Øv på port ', 'Practice gate ') +
+        (focus.index + 1) +
+        ' · ' +
+        colour +
+        ' · +' +
+        n(focus.extra) +
+        ' p'
       const side = focus.offset < 0 ? copy('til høyre', 'right') : copy('til venstre', 'left')
       const hint =
         copy('Port ', 'Gate ') +
@@ -123,7 +228,22 @@ export function pondTour() {
       $('reviewGate').textContent =
         '▶ ' + (run.crash ? hint : copy('Se port ', 'Review gate ') + (focus.index + 1))
     }
+    if (run.success && centers === GATES.length) {
+      $('advice').textContent =
+        copy('Fem blink! ', 'Five bullseyes! ') +
+        (focus
+          ? $('advice').textContent
+          : (routeOf(run) ? routeLabel(routeOf(run)) + ' · ' : '') + seconds(run.exitAt / HZ) + ' s')
+    }
     if (verified) {
+      const line = routeOf(run)
+      if (line && verified.success && verified.score > (ghosts.get(line)?.run.score ?? 0)) {
+        ghosts.set(line, { film: replay, run: verified })
+        storage.setItem(
+          routesKey,
+          JSON.stringify(Object.fromEntries([...ghosts].map(([k, v]) => [k, v.film]))),
+        )
+      }
       progress = advanceGoals(progress, verified, best)
       storage.setItem(medals, JSON.stringify(progress))
       if (!best || run.score > best.score) {
@@ -135,9 +255,39 @@ export function pondTour() {
     $('progressGoal').textContent = target()
     return { focus, verified }
   }
+  let lastRun, lastGate
+  function cue(run) {
+    const i = run.crash ? -1 : run.results.length
+    if (lastRun === run && i === lastGate) return
+    lastRun = run
+    lastGate = i
+    const preview = forkPreview(run, i)
+    const el = $('forkCue')
+    el.hidden = !preview
+    if (!preview) return
+    const { yellow, blue, seconds: cost, blueLeft } = preview
+    const y = document.createElement('b')
+    const b = document.createElement('strong')
+    y.textContent = copy('Gul', 'Yellow') + ' +' + yellow
+    b.textContent =
+      (blueLeft ? '← ' : '→ ') +
+      copy('Blå', 'Blue') +
+      ' +' +
+      blue +
+      '  ≈ ' +
+      (cost > 0 ? '+' : '') +
+      seconds(cost) +
+      ' s'
+    el.replaceChildren(y, '  ·  ', b)
+  }
   return {
+    format,
+    cue,
     load,
     summary,
-    ghost: () => (best && $('raceGhost').checked ? replayDriver(select.value, film.inputs) : null),
+    ghost: () =>
+      best && $('raceGhost').checked
+        ? replayDriver(select.value, (ghosts.get(route.value)?.film ?? film).inputs, format())
+        : null,
   }
 }

@@ -40,7 +40,7 @@ function best(rows, kind, from = '', to = '9999-12-31', field = 'ms') {
 function compact(rows, kind, day) {
   const cutoff = new Date(Date.parse(day) - 7 * 86400000).toISOString().slice(0, 10)
   const keep = new Set(best(rows, kind, '', cutoff))
-  if (/^tur[34]-/.test(kind)) for (const row of best(rows, kind, '', cutoff, 'jumpCm')) keep.add(row)
+  if (/^tur[345]-/.test(kind)) for (const row of best(rows, kind, '', cutoff, 'jumpCm')) keep.add(row)
   // Preserve reviewed decisions. Recent daily results still affect the Oslo week.
   return rows.filter((r) => r.day > cutoff || keep.has(r) || r.status !== 'live' || r.reviewed)
 }
@@ -143,7 +143,7 @@ export function protection(boards, now, adminHash, season = '') {
     const rows = await vault.read(boardKey(kind))
     if (rows) return rows
     // These competitions started with signed runs and have no legacy history.
-    if (season || courses.has(kind) || /^(alp|tur[34])-/.test(kind)) return []
+    if (season || courses.has(kind) || /^(alp|tur[345])-/.test(kind)) return []
     return (await board.history()).map(([day, name, ms, details]) => ({
       id: hash(JSON.stringify([kind, day, name, ms])),
       day,
@@ -360,7 +360,7 @@ export function protection(boards, now, adminHash, season = '') {
     const { kind, id } = data
     if (
       typeof kind !== 'string' ||
-      (!courses.has(kind) && !/^(race|jump|points|fall|(tur|fri|alp|tur[34])-[1-9]\d{5})$/.test(kind))
+      (!courses.has(kind) && !/^(race|jump|points|fall|(tur|fri|alp|tur[345])-[1-9]\d{5})$/.test(kind))
     )
       throw new Rejection(400, 'Ukjent liste.')
     const board = kind.includes('-')

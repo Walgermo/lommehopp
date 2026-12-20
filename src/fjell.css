@@ -117,3 +117,8 @@ body[data-fjell='drop'] :is(#steer, #tilt, #pop) {
   }
 }
 body[data-fjell] #cue { display: none; }
+#fjell-live.ready { background: #006147; color: white; box-shadow: 0 0 0 2px #abffe1; }
+.fjell-rock { background: #e5f2ff; border-radius: 14px; padding: 8px 10px; margin-bottom: 6px; }
+.fjell-rock canvas { display: block; width: min(100%, 360px); margin: 3px auto; }
+.fjell-rock button { height: 44px; font-size: 17px; width: 100%; background: var(--ink); color: white; }
+#fjell-rivals button { font-size: 16px; min-height: 44px; }

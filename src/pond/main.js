@@ -1,16 +1,18 @@
+import { bindPause } from '../pause-menu.js'
 import { language, translatePage, t as tr } from '../i18n.js'
 import { currentProfile } from '../rewards.js'
 import { storage, sessionOnly } from '../storage.js'
 import { nickname } from '../nickname.js'
 import { courseBoard } from '../course-board.js'
 import { createAudio } from './audio.js'
-import { HZ, MAX_TICKS, courseRun, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
+import { HZ, MAX_TICKS, courseRun, gatesFor, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
 import { stepWithTrail, TRAIL_TICKS } from './wake.js'
 import { installGameDebug, snapshotRun } from '../debug-api.js'
 import { resolveWeatherName } from '../graphics.js'
 import { photoMode } from '../photo.js'
 import { bindHabitResults } from '../habit-ui.js'
 import { METRE } from '../physics.js'
+import { gatePractice, gateReport } from './challenge.js'
 import { pondTour, tourWords } from './tour.js'
 const habitUi = bindHabitResults({
   mode: 'pond',
@@ -22,6 +24,7 @@ translatePage(document, tourWords)
 const tour = pondTour()
 const layout = document.getElementById('pondLayout')
 const local = () => layout.value !== 'classic'
+let practicing = false
 let pace,
   focusGate,
   reviewEnd,
@@ -33,7 +36,7 @@ const meters = (d) => num(Math.round(d * METRE * 100) / 100) + ' m'
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const audio = createAudio()
 const silentHandoff = location.hash === '#fortsett-stille'
-if (silentHandoff) history.replaceState(null, '', location.pathname)
+if (silentHandoff) history.replaceState(history.state, '', location.pathname + location.search)
 let muted = storage.getItem('sound') === 'off' || silentHandoff
 let phase = 'loading',
   r = courseRun(layout.value),
@@ -74,12 +77,14 @@ function change(next) {
   if (next === 'play') hud()
   if (next !== 'pause') view.draw(r, time, phase)
 }
-function reset(next) {
+function reset(next, drill = false) {
+  practicing = drill
   view.reset()
-  audio.reset()
   elapsed = time = previousMask = cursor = 0
-  r = courseRun(layout.value)
-  pace = next === 'play' ? tour.ghost() : null
+  r = drill ? gatePractice(result, inputs, focusGate, stepWithTrail) : courseRun(layout.value, tour.format())
+  audio.reset(drill ? r : null)
+  time = r.tick / HZ
+  pace = next === 'play' && !drill ? tour.ghost() : null
   reviewEnd = 0
   change(next)
 }
@@ -137,6 +142,7 @@ $('nick').oninput = () => {
 }
 $('name').onclick = () => edit(false)
 let music = storage.getItem('music') !== 'off'
+bindPause('pond', () => muted)
 function updateMusic() {
   audio.setMusic(music)
   $('music').setAttribute('aria-pressed', String(music))
@@ -169,7 +175,7 @@ $('sound').onclick = () => {
 sound()
 $('sound').hidden = false
 setName(name)
-layout.onchange = () => {
+layout.onchange = $('pondFormat').onchange = () => {
   showBest()
   reset('ready')
 }
@@ -215,7 +221,8 @@ async function showBoard(period = 'day') {
 $('leaders').onclick = $('ranking').onclick = () => showBoard()
 for (const b of document.querySelectorAll('[data-period]')) b.onclick = () => showBoard(b.dataset.period)
 $('board').onclose = () => {
-  if (location.hash === '#toppliste') history.replaceState(null, '', location.pathname)
+  if (location.hash === '#toppliste')
+    history.replaceState(history.state, '', location.pathname + location.search)
 }
 if (location.hash === '#toppliste') showBoard()
 
@@ -226,9 +233,9 @@ async function begin() {
   const label = $('drop').querySelector('span')
   $('drop').disabled = $('name').disabled = true
   label.textContent = tr('Gjør klar …')
-  layout.disabled = true
+  layout.disabled = $('pondFormat').disabled = true
   ticket = local() ? {} : await startRun(name)
-  layout.disabled = false
+  layout.disabled = $('pondFormat').disabled = false
   $('drop').disabled = $('name').disabled = false
   label.textContent = tr('Slipp hopperen')
   if (document.hidden || document.querySelector('dialog[open]')) return
@@ -263,6 +270,7 @@ $('pauseMenu').onclose = () => {
 }
 $('reset').onclick = () => {
   $('pauseMenu').close()
+  if (practicing) return reset('play', true)
   ready()
   begin()
 }
@@ -284,7 +292,7 @@ window.addEventListener('keydown', (e) => {
     return $('photoMode').click()
   if (document.querySelector('dialog[open]')) return
   if (e.code === 'KeyT' && !local() && phase === 'ready' && !e.repeat) return showBoard()
-  if (e.code === 'KeyR' && phase === 'play' && !e.repeat) return ready()
+  if (e.code === 'KeyR' && phase === 'play' && !e.repeat) return practicing ? endPractice() : ready()
   if (phase === 'play' && controls[e.code]) {
     e.preventDefault()
     if (!e.repeat) control(e.code, controls[e.code])
@@ -303,7 +311,7 @@ window.addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => {
   last = performance.now()
   if (document.hidden) pause()
-  else if (phase === 'pause' && !$('pauseMenu').open) $('pauseMenu').showModal()
+  else if (phase === 'pause' && !$('pauseMenu').open && !$('practiceResult').open) $('pauseMenu').showModal()
 })
 
 const markers = GATES.map((gate) => {
@@ -318,35 +326,45 @@ $('sweet').style.width = (SWEET / scale) * 100 + '%'
 function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value
 }
+function rewardText(snow) {
+  if (practicing)
+    return (
+      (focusGate.offset > 0 ? '← ' : '→ ') + num(Math.round(Math.abs(focusGate.offset) * METRE * 100)) + ' cm'
+    )
+  if (r.crash) return tr('Plask!')
+  if (r.success) {
+    const clean = r.results.every((g) => g.center)
+    const title = clean ? (language === 'nb' ? 'Fem blink!' : 'Perfect five!') : tr('I mål!')
+    return title + ' +' + r.finishPoints
+  }
+  const gate = r.results.at(-1)
+  if (gate && r.tick - gate.tick < 0.85 * HZ) {
+    if (gate.hit) return (gate.center ? tr('Blink!') : tr('Port!')) + ' +' + num(gate.points)
+    if (gate.multiplier > 1) return tr('Serien brutt')
+  }
+  return ticket.error && snow ? tr('Øvingsrunde uten lagring · ') + ticket.error : ''
+}
 function hud() {
   const snow = r.phase === 'snow'
-  text('score', num(r.score))
+  tour.cue(r)
+  text('score', practicing ? (language === 'nb' ? 'Øving ' : 'Drill ') + (focusGate.index + 1) : num(r.score))
   $('ghostDelta').hidden = !pace || !r.entryAt
   if (pace && r.entryAt) {
     const diff = r.score - pace.run.score
     text('ghostDelta', (language === 'nb' ? 'Spor ' : 'Ghost ') + (diff > 0 ? '+' : '') + num(diff) + ' p')
   }
   text('combo', '×' + num(r.combo))
-  text('meters', meters(r.distance))
+  text(
+    'meters',
+    r.format === 'sprint'
+      ? num(Math.round(((r.exitAt || r.tick) * 10) / HZ) / 10) + ' s'
+      : meters(r.distance),
+  )
   $('track').style.setProperty('--progress', (r.distance / (EXIT - ENTRY)) * 100 + '%')
   markers.forEach((dot, i) => {
     dot.className = !r.results[i] ? '' : r.results[i].hit ? 'hit' : 'miss'
   })
-  const gate = r.results.at(-1)
-  const recent = gate && r.tick - gate.tick < 0.85 * HZ
-  const reward = r.crash
-    ? tr('Plask!')
-    : r.success
-      ? tr('I mål!') + ' +' + r.finishPoints
-      : recent
-        ? gate.hit
-          ? (gate.center ? tr('Blink!') : tr('Port!')) + ' +' + num(gate.points)
-          : gate.multiplier > 1
-            ? tr('Serien brutt')
-            : ''
-        : ticket.error && snow
-          ? tr('Øvingsrunde uten lagring · ') + ticket.error
-          : ''
+  const reward = rewardText(snow)
   if ($('reward').textContent !== reward) {
     text('reward', reward)
     if (reward && !reduced.matches)
@@ -363,6 +381,8 @@ function hud() {
   $('lift').disabled = snow
   $('rail').hidden = snow
   const diff = r.trim - r.target
+  // Signed angle remaining before the ski leaves the supporting range.
+  text('margin', snow ? '' : ' · ' + num(Math.round(((SAFE - Math.abs(diff)) * 1800) / Math.PI) / 10) + '°')
   $('needle').style.left = 50 + Math.min(49, Math.max(-49, (diff / scale) * 50)) + '%'
   $('balance').className = snow ? '' : Math.abs(diff) <= SWEET ? 'good' : r.danger > 0 ? 'danger' : ''
   text(
@@ -450,6 +470,64 @@ $('replay').onclick = () => {
   $('results').close()
   reset('replay')
 }
+// Practice never appends to the original input stream, saves a score or
+// changes the trial film. Return to the original result even after a crash.
+$('trainGate').onclick = () => {
+  $('results').close()
+  reset('play', true)
+}
+$('trainAgain').onclick = () => {
+  $('practiceResult').close()
+  reset('play', true)
+}
+function endPractice() {
+  practicing = false
+  $('practiceResult').close()
+  endReplay()
+}
+$('trainBack').onclick = endPractice
+$('practiceResult').oncancel = (e) => {
+  e.preventDefault()
+  endPractice()
+}
+function practiceFeedback() {
+  const gate = gateReport(r)[focusGate.index]
+  const delta = (gate?.points ?? 0) - focusGate.points
+  let title = language === 'nb' ? 'Bom' : 'Miss'
+  if (r.crash) title = tr('Plask!')
+  else if (gate.bank !== focusGate.bank) {
+    title = focusGate.bank
+      ? language === 'nb'
+        ? 'Sikt på blå'
+        : 'Aim for blue'
+      : language === 'nb'
+        ? 'Sikt på gul'
+        : 'Aim for yellow'
+  } else if (gate.hit) title = gate.center ? tr('Blink!') : tr('Port!')
+  text('practiceTitle', title)
+  const target = gatesFor(r.course)[focusGate.index]
+  const offset = r.crossings[focusGate.index] - (focusGate.bank ? target.bank : target).x
+  const correction =
+    gate && (!gate.center || gate.bank !== focusGate.bank)
+      ? ' · ' + (offset > 0 ? '← ' : '→ ') + num(Math.round(Math.abs(offset) * METRE * 100)) + ' cm'
+      : ''
+  text(
+    'practiceDetail',
+    (language === 'nb' ? 'Port ' : 'Gate ') +
+      (focusGate.index + 1) +
+      ' · ' +
+      num(gate?.points ?? 0) +
+      ' p (' +
+      (delta > 0 ? '+' : '') +
+      num(delta) +
+      ')' +
+      correction,
+  )
+  view.draw(r, time, 'play')
+  change('pause')
+  $('practiceResult').showModal()
+}
+
 function replayControl() {
   if (inputs[cursor]?.[0] === r.tick) previousMask = inputs[cursor++][1]
 }
@@ -491,7 +569,7 @@ function loop(now) {
       if (phase === 'replay') {
         replayControl()
       } else if (mask !== previousMask) {
-        inputs.push([r.tick, mask])
+        if (!practicing) inputs.push([r.tick, mask])
         previousMask = mask
       }
       stepWithTrail(r, previousMask)
@@ -502,9 +580,14 @@ function loop(now) {
         for (const [id, bit] of held) if (bit === 1) control(id, 0)
       }
       elapsed--
+      if (practicing && (r.results.length > focusGate.index || r.crash)) {
+        time = r.tick / HZ
+        return practiceFeedback()
+      }
     }
     time = r.tick / HZ
     if (reviewEnd && r.tick >= reviewEnd) return endReplay()
+    if (r.done && practicing) return practiceFeedback()
     if (r.done) return phase === 'play' ? finish() : endReplay()
     if (phase === 'play') hud()
     audio.update(r, phase)
@@ -577,6 +660,9 @@ function installPondDebug() {
     state: () => ({
       ...snapshotRun(r),
       playMode: phase,
+      course: layout.value,
+      format: tour.format(),
+      practicing,
       hold,
       weather: resolveWeatherName(location.search, storage.getItem('light')),
       tier: $('view').dataset.graphicsTier,

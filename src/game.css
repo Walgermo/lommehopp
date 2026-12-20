@@ -3856,3 +3856,74 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
   .menuActions #visual svg { display: none; }
 }
 @media (max-width: 355px) { .menuActions #leaders svg {display:none;} }
+
+/* Filter the existing picker without changing card order or launching a room. */
+.modeBar:has(#modeFilter:not([hidden])) {
+  align-self: start;
+  grid-template-columns: 44px minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: clamp(8px, 1.3vw, 22px);
+}
+.modeBar:has(#modeFilter:not([hidden])) #modeTitle {
+  font-size: clamp(26px, 3.4vw, 46px);
+  justify-self: start;
+}
+#modeFilter {
+  display: flex;
+  align-items: center;
+  justify-self: center;
+  padding: 3px;
+  background: #061b37c9;
+  border-radius: 16px;
+  border: 1px solid #c4e1ff4d;
+}
+#modeFilter button {
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font: 800 clamp(15px, 1.5vw, 20px)/1 Barlow, sans-serif;
+  color: #e0efff;
+  padding-inline: clamp(12px, 2.2vw, 30px);
+  box-shadow: none;
+}
+#modeFilter button[aria-pressed="true"] { background: #eef7ff; color: #0e2b4c; }
+#modeFilter button:focus-visible { outline-offset: 1px; outline: 3px solid #ffcc48; }
+#modePicker .groupOnly {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 980px);
+  justify-self: center;
+}
+#modePicker .modes.groupOnly video { height: min(28vw, 38dvh, 270px); }
+#modePicker .groupOnly strong { font-size: clamp(22px, 3.3vw, 40px); }
+#modePicker .groupOnly span { min-height: 0; }
+#modePicker .groupOnly [data-preview=krasj] small { background: #ffce48; color: #10213c; }
+@media (max-width: 900px), (max-height: 540px) {
+  .modeBar:has(#modeFilter:not([hidden])) {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .modeBar:has(#modeFilter:not([hidden])) #modeTitle,
+  .modeBar:has(#modeFilter:not([hidden])) #pickerProfile span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .modeBar:has(#modeFilter:not([hidden])) #pickerProfile svg { display: block; }
+  #modeFilter button { padding-inline: clamp(8px, 3vw, 20px); font-size: clamp(14px, 4vw, 17px); }
+  #modeFilter { border-radius: 14px; padding: 1px; }
+}
+@media (max-width: 650px) and (orientation: portrait) {
+  #modePicker .groupOnly { grid-template-columns: 1fr; }
+  #modePicker .modes.groupOnly video { height: min(49vw, 30dvh); }
+}
+@media (max-height: 450px) {
+  #modePicker .modes.groupOnly video { height: min(36dvh, 22vw); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #modeFilter button { transition: color .15s, background-color .15s; }
+  #modePicker[open] .modes { animation: pickerRise .22s ease-out; }
+  #modePicker[open] .modes.groupOnly { animation-name: pickerPair; }
+  @keyframes pickerRise { from { opacity: .35; translate: 0 8px; } }
+  @keyframes pickerPair { from { opacity: .5; translate: 0 6px; } }
+}

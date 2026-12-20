@@ -1,4 +1,4 @@
-import { HZ, LENGTH, SECOND } from './physics.js'
+import { HZ, HOP_COYOTE_TICKS, LENGTH, SECOND, step } from './physics.js'
 
 // All three trials are overlays. Classic replays, terrain and timing stay identical.
 export const gates = [
@@ -7,6 +7,27 @@ export const gates = [
   { s: 245, x: 1.55, radius: 1.55 },
   { s: 335, x: -1.7, radius: 1.7 },
 ]
+// An unversioned slalom link always opens the original course. New challenges
+// carry the layout explicitly so a rematch survives the daily rotation.
+export const layouts = {
+  original: gates,
+  west: [
+    { s: 85, x: -4.9, radius: 1.6 },
+    { s: 164, x: -1.1, radius: 1.45 },
+    { s: 225, x: 1.2, radius: 1.45 },
+    { s: 335, x: -1.5, radius: 1.55 },
+  ],
+  east: [
+    { s: 85, x: 4.4, radius: 1.6 },
+    { s: 140, x: 5.8, radius: 1.7 },
+    { s: 245, x: 6.2, radius: 1.5 },
+    { s: 315, x: 4.8, radius: 1.65 },
+  ],
+}
+export function dailyLayout(day) {
+  // One different layout per turn of the three-event rotation.
+  return Object.keys(layouts)[Math.floor(Date.parse(day) / (86400000 * 3)) % 3]
+}
 export const rock = { s: 250, x: -1, radius: 1.8, height: 1.85 }
 export const trials = ['drop', 'gates', 'rock']
 export const medalTimes = { drop: [6240, 6343], rock: [6450, 6600], gates: [6500, 6900] }
@@ -18,17 +39,20 @@ export function dailyTrial(day) {
 export function trialFrom(url) {
   const key = url.searchParams.get('fjell')
   const event = url.pathname === '/' && trials.includes(key) ? key : null
+  const layout = url.searchParams.get('layout')
   const pin = Number(url.searchParams.get('pin'))
   const target = Number(url.searchParams.get('beat'))
   return {
     event,
+    layout: event === 'gates' && Object.hasOwn(layouts, layout) ? layout : 'original',
     start: event && Number.isInteger(pin) && Math.abs(pin) <= 900 ? pin / 100 : 0,
     target: event && Number.isInteger(target) && target > 0 && target < 17000 ? target : 0,
   }
 }
 
-export function trialPath(event, start, ms) {
+export function trialPath(event, start, ms, layout = 'original') {
   const query = new URLSearchParams({ fjell: event, pin: Math.round(start * 100) })
+  if (event === 'gates' && layout !== 'original') query.set('layout', layout)
   if (ms) query.set('beat', ms)
   return '/?' + query
 }
@@ -56,10 +80,41 @@ export function passed(mark, point) {
   )
 }
 
-export function medal(event, frames) {
+// Predict a tap with the current steering and trim held. Simulate only
+// during the approach and never borrow a previous jump or a buffered tap.
+// Physics replaces support, snow and contact records, so the live skier
+// is untouched. Snow can only push a grounded ski. Skip the slide
+// replay because touching down before the bar rules out clearance.
+export function rockClearance(r, controls = 0) {
+  if (
+    r.status !== 'running' ||
+    r.s < rock.s - 22 ||
+    r.s >= rock.s ||
+    r.hopLaunch ||
+    r.hopBuffer >= 0 ||
+    (r.air && r.tick + 1 - r.groundedTick > HOP_COYOTE_TICKS)
+  )
+    return false
+  const sim = { ...r, slide: null }
+  step(sim, controls + 16)
+  if (sim.hopTick !== r.tick + 1) return false
+  const before = {}
+  while (sim.status === 'running' && sim.s < rock.s && sim.tick - r.tick <= 180) {
+    before.s = sim.s
+    before.x = sim.x
+    before.air = sim.air
+    before.tick = sim.tick
+    before.hopLaunch = sim.hopLaunch
+    step(sim, controls)
+    if (!sim.hopLaunch) return false
+  }
+  return sim.status === 'running' && before.s != null && passed(rock, crossing([before, sim], rock.s))
+}
+
+export function medal(event, frames, layout = 'original') {
   const last = frames.at(-1)
   if (!event || last?.status !== 'finished') return 0
-  if (event === 'gates' && !gates.every((g) => passed(g, crossing(frames, g.s)))) return 0
+  if (event === 'gates' && !layouts[layout].every((g) => passed(g, crossing(frames, g.s)))) return 0
   if (event === 'rock' && !passed(rock, crossing(frames, rock.s))) return 0
   const [gold, silver] = medalTimes[event]
   return last.ms <= gold ? 3 : last.ms <= silver ? 2 : 1

@@ -1,6 +1,6 @@
 import data from './rig-data.json' with { type: 'json' }
 import { physicsRig } from './src/rig.js'
-import { collision, fallPose, simulateFall } from './src/fall.js'
+import { collision, fallHeight, fallPose, simulateFall } from './src/fall.js'
 import { impactBed } from './src/impact.js'
 import { clamp } from './src/physics.js'
 import { raceTerrain } from './src/finish.js'
@@ -14,8 +14,8 @@ export function replayFall(run, model = 'modern', mountain) {
   const id = model === 'modern' ? 'hopper' : ['gold', 'nineties'].includes(model) ? 'retro' : model
   if (typeof id !== 'string' || !Object.hasOwn(data, id)) return null
   const rig = physicsRig(data[id])
-  const { x, y, s, yaw, pitch, roll, lean, snowRoll = 0, sink, air, tick, shock } = run
-  rig.root.position.set(x, y + 0.016 - sink * 0.64, -s)
+  const { x, s, yaw, pitch, roll, lean, snowRoll = 0, air, tick, shock } = run
+  rig.root.position.set(x, fallHeight(run), -s)
   rig.root.rotation.set(pitch, -yaw, roll + snowRoll * 0.31, 'YXZ')
   rig.pose(lean - snowRoll * 1.75, clamp(air * 1.6), tick / 120, shock)
   const bed = impactBed(terrain)

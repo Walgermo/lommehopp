@@ -989,3 +989,49 @@ body[data-phase='replay']::before {
     padding-inline: 8px;
   }
 }
+
+#trick.perfect #reward {
+  background: #005641;
+  color: #fff2a8;
+  box-shadow: 0 0 0 2px var(--gold), 0 3px 12px #113a3480;
+}
+#releaseMeter {
+  width: min(220px, 65vw);
+  height: 18px;
+  background: var(--glass);
+  border-radius: 12px;
+  position: relative;
+  margin-top: 5px;
+  box-shadow: 0 0 0 1px #ffffff80;
+}
+#releaseMeter span,
+#releaseMeter i {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 8px;
+}
+#releaseMeter span {
+  width: var(--band);
+  height: 100%;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 18px;
+  overflow: hidden;
+}
+#releaseMeter i {
+  left: var(--offset);
+  width: 4px;
+  height: 26px;
+  top: -4px;
+  background: white;
+  box-shadow: 0 0 0 2px #132943;
+}
+#practiceTiming {
+  color: #005641;
+}
+#jumps button.suggested {
+  background: #12345a;
+  color: white;
+}

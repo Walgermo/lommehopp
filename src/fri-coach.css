@@ -5,7 +5,8 @@
 }
 #fri-rewind {
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
+  margin-top: 6px;
   padding: 6px;
   background: #d4e6f8;
   border-radius: 10px;
@@ -49,4 +50,27 @@ body:not([data-mode='run']) :is(#fri-chain, #fri-track-label, #fri-trace),
   #fri-coach p {
     font-size: 13px;
   }
+}
+.fri-select {
+  display: flex;
+  gap: 6px;
+}
+.fri-select select {
+  min-width: 0;
+  width: 50%;
+  min-height: 44px;
+  border: 1px solid #b5cbe2;
+  border-radius: 10px;
+  font: 700 16px Barlow, sans-serif;
+  background: #fff;
+  color: #12395c;
+  padding: 0 6px;
+}
+#fri-coach output {
+  font: 700 14px Barlow, sans-serif;
+  color: #315476;
+}
+#fri-coach output:not([hidden]) {
+  display: block;
+  margin-top: 6px;
 }

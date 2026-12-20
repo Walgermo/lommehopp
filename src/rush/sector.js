@@ -33,14 +33,16 @@ export function unpackTape(tape) {
   return ticks
 }
 
-export function sectorLink(url, seed, sector, tape) {
-  return new URL(url).origin + '/fjordrush.html#s2.' + seed + '.' + sector + '.' + tape
+export const trialVersion = 3
+
+export function sectorLink(url, seed, sector, tape, version = trialVersion) {
+  return new URL(url).origin + '/fjordrush.html#s' + version + '.' + seed + '.' + sector + '.' + tape
 }
 
 export function readChallenge(hash) {
-  const parts = /^#s2\.([1-9]\d{5})\.([012])\.([\w-]+)$/.exec(hash)
-  if (!parts || !unpackTape(parts[3])) return
-  return { seed: Number(parts[1]), sector: Number(parts[2]), tape: parts[3] }
+  const parts = /^#s([23])\.([1-9]\d{5})\.([012])\.([\w-]+)$/.exec(hash)
+  if (!parts || !unpackTape(parts[4])) return
+  return { version: Number(parts[1]), seed: Number(parts[2]), sector: Number(parts[3]), tape: parts[4] }
 }
 
 export const sectorTime = (splits, i) => splits[i] == null ? null : splits[i] - (splits[i - 1] ?? 0)

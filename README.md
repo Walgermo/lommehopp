@@ -24,7 +24,7 @@ Remember packing snow into a ramp, lining up the little Norwegian ski jumper and
 | ![A red skier throwing sparks from a steel ruler](docs/grind.jpg) | ![Clementines rolling through the snow in front of the skier](docs/clementines.jpg) | ![Four skiers racing off a wooden ramp towards the ice](docs/shore.jpg) |
 | Launch off a cheese slicer. Stay on the rail for 64 cm to earn 160 style points. | Watch for the mitten that knocks over the fruit. A close pass earns 75 points. | Draft behind a rival, cut across the ice and beat them to the water. |
 
-- **Time trial** — Try the daily course without signing in. Reach open water within 31 seconds with two carve bonuses or two shortcuts for gold. Beat or match 37 seconds for silver or 45 for bronze. Practise one sector or share it with a friend. Chase your own pace at the same distance, check the splits at 28 and 56 metres and open the map to see your best line. The browser keeps the three most recent course records per local profile or guest. These runs never enter the online standings.
+- **Time trial** — Try the daily course without signing in. Reach open water within 31 seconds with two marks for gold. Each carve bonus or shortcut counts once. Silver takes 37 seconds or less and bronze 45. Check your splits at 28 and 56 metres. A slower finish can still set a personal sector record. Practise or share that sector with a friend.
 - **Public race** — Join the day's course. The first player can start when two are ready. Practise while you wait.
 - **Private room** — Send the invite link to friends. The countdown starts when two players are ready.
 - **Split screen** — Pick a single race or best of three. Steer with **A / D** and **← / →**. Jump with **Space** and **Enter**. On touchscreens each player has their own controls. Compare split times, replay the highlights or swap start lanes for a rematch.
@@ -74,12 +74,12 @@ A lost connection reserves your seat for 15 seconds. A normal refresh in the sam
 
 ### Practice and personal challenges
 
-- **Fjellside** — Fine-tune the start with Shift and the arrow keys, pin your best line and compare three sectors. Choose hands off, slalom or rock hop for a local challenge.
-- **Hoppbakke** — Hold 15° in flight, then match the landing slope when the angle indicator switches to ↘. Try Blinken, Stormegga or a two-jump cup against a ghost.
-- **Frikjøring** — Mix skill types to reach ×2. Rewind five seconds to practise a missed line. The new ranking uses the updated terrain and scoring rules. Older personal records stay separate.
-- **Triksparken** — Check the daily judge card, then practise a single jump from your results. Only complete runs count for records.
-- **Vannsklie** — Choose a local course to try two forks. Take the tighter yellow gate or swing wide through blue for 25 additional points. Compare your offsets with your best run.
-- **Krasj** — Track eight routes. At ×4, keep a star or risk it on a chain reaction. Private rooms can play three rounds for the longest chain, precision and damage.
+- **Fjellside** — Fine-tune your start with Shift and the arrow keys. Compare three splits, follow a rival through rotating slalom layouts or try hands off. In Rock Hop, hold your line when the jump prompt lights up. Retry the approach from the results.
+- **Hoppbakke** — Hold 15° in flight, then match the slope at ↘. Use the gate preview to choose between speed and a safer landing. Try a two-jump cup against an open or expert rival, or your local best.
+- **Frikjøring** — Follow the powder or drop markers and exit cleanly for a bonus. Repeated short hops lose value. Compare route ghosts and rewind to the fork for unranked practice. Current and previous course records stay separate.
+- **Triksparken** — Check the daily judge card. For a grab, release Space after takeoff and hold it again for at least 0.2 seconds in the air. Use the landing forecast to refine a single jump in practice.
+- **Vannsklie** — Choose a local layout and race your route ghost. Aim for speed, centre blue gates for precision or follow the two colours in order. Retry a costly gate without risking your record.
+- **Krasj** — Track eight routes. At ×4, bank a star or risk it on a chain reaction. Review the missing link and practise the approach. Private cups score longest chain, precision and damage in separate rounds. Precision awards up to 20, 30 and 50 points at successive targets.
 
 ### Pond Skimming · Vannsklie
 

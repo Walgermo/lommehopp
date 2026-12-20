@@ -5,6 +5,7 @@ export const HZ = 120,
 export const lips = Object.freeze([48, 144, 252])
 export const length = 356
 export const popWindow = 0.35
+export const grabTicks = 24
 const ramps = [18, 21, 23],
   rises = [4, 5.6, 7]
 const grade = -0.18,
@@ -49,6 +50,11 @@ export function createRun() {
     done: false,
     results: [],
     pending: 0,
+    preview: 0,
+    grade: '',
+    grab: 0,
+    grabHeld: 0,
+    grabbed: false,
     trick: '',
     flight: 0,
     pop: false,
@@ -136,7 +142,17 @@ const falls = (error, rate) => error > 0.145 || (error > 0.085 && rate > 0.9)
 // Being in the assist cone does not guarantee time to settle. Project a
 // hands-off landing with exactly the same angular damping and contact tick.
 // Stop once settled so long flights don't resimulate hundreds of ticks.
-function safeToRelease(r, flips, spins) {
+const grades = ['Fall', 'Ustø', 'Stødig', 'Perfekt']
+const factors = [0, 0.6, 1, 1.25]
+function gradeLanding(r, flips, spins, tolerance, error, rate) {
+  if (falls(error, rate)) return 0
+  const release = max(abs(flips - r.flipRelease), abs(spins - r.spinRelease) / tolerance)
+  if (release <= 0.135 && error < 0.022 && rate < 0.24) return 3
+  if (release <= 0.205 && error < 0.078 && rate < 0.75) return 2
+  return 1
+}
+
+function projectGrade(r, flips, spins) {
   let { s, y, vy, flips: pitch, spins: yaw, flipRate, spinRate } = r
   const tolerance = Math.cos(r.baseYaw + tau * spins) < 0 ? 0.8 : 1
   while (true) {
@@ -146,16 +162,25 @@ function safeToRelease(r, flips, spins) {
     yaw += spinRate * DT
     const error = max(abs(flips - pitch), abs(spins - yaw) / tolerance)
     const rate = max(abs(flipRate), abs(spinRate))
-    if (error < 0.022 && rate < 0.24) return true
-    if (round(pitch) !== flips || nearestSpin(yaw) !== spins) return false
+    if (error < 0.022 && rate < 0.24) return gradeLanding(r, flips, spins, tolerance, error, rate)
+    if (round(pitch) !== flips || nearestSpin(yaw) !== spins) return 0
     s += r.v * DT
     y += (vy - (gravity * DT) / 2) * DT
     vy -= gravity * DT
-    if (y <= height(s)) return !falls(error, rate)
+    if (y <= height(s)) return gradeLanding(r, flips, spins, tolerance, error, rate)
   }
 }
 
 function fly(r, mask, dt) {
+  // A fresh press in flight tucks the toy into a knee grab. Holding the
+  // takeoff button across the lip cannot earn a stamp. Rotation and points
+  // stay identical for existing input logs.
+  if (r.air) {
+    if (!(mask & 16)) r.grabHeld = 0
+    else if (r.popAt === r.tick || r.grabHeld) r.grabHeld++
+    r.grab = max(0, min(1, r.grab + (r.grabHeld ? 1 : -1) / 14))
+    if (r.grabHeld >= grabTicks) r.grabbed = true
+  }
   r.flight += dt
   r.y += (r.vy - (gravity * dt) / 2) * dt
   r.vy -= gravity * dt
@@ -193,10 +218,14 @@ function fly(r, mask, dt) {
   const right = max(r.right, r.left - spins)
   const turns = left + right
   const alignedNow = Boolean(flips || turns) && aligned(r.flips, flips) && aligned(r.spins, spins)
-  r.unsafe = alignedNow && !safeToRelease(r, flips, spins)
-  r.ready = alignedNow && !r.unsafe
+  const projected = alignedNow ? projectGrade(r, flips, spins) : 0
+  r.unsafe = alignedNow && !projected
+  r.ready = projected > 0
+  r.grade = grades[projected]
   r.trick = describe(flips, left, right, r.firstSpin)
   r.pending = value(r, flips, turns).points
+  const bonus = projected >= 2 && Math.cos(r.baseYaw + tau * spins) < 0 ? switchBonus : 0
+  r.preview = round(r.pending * factors[projected] * (1 + bonus / 100))
   if (r.air <= 0 && r.flight > 0) land(r, flips, spins, turns)
 }
 
@@ -223,14 +252,12 @@ function land(r, flips, spins, turns) {
   const yawTolerance = backwards ? 0.8 : 1
   const error = max(abs(flips - r.flips), abs(spins - r.spins) / yawTolerance)
   const rate = max(abs(r.flipRate), abs(r.spinRate))
-  const crash = falls(error, rate)
-  const release = max(abs(flips - r.flipRelease), abs(spins - r.spinRelease) / yawTolerance)
-  const clean = release <= 0.135 && error < 0.022 && rate < 0.24
-  const stable = release <= 0.205 && error < 0.078 && rate < 0.75
+  const result = gradeLanding(r, flips, spins, yawTolerance, error, rate)
+  const crash = !result
   const { points: raw, variety } = value(r, flips, turns)
-  const bonus = backwards && stable && raw > 0 ? switchBonus : 0
-  const points = crash ? 0 : round(raw * (clean ? 1.25 : stable ? 1 : 0.6) * (1 + bonus / 100))
-  const quality = crash ? 'Fall' : !raw ? 'Rett hopp' : clean ? 'Perfekt' : stable ? 'Stødig' : 'Ustø'
+  const bonus = backwards && result >= 2 && raw > 0 ? switchBonus : 0
+  const points = round(raw * factors[result] * (1 + bonus / 100))
+  const quality = !crash && !raw ? 'Rett hopp' : grades[result]
   // A successful landing keeps its heading through the next takeoff.
   // After tumbling, recover pointing downhill.
   r.baseYaw = crash ? tau * round(heading / tau) : heading
@@ -240,6 +267,9 @@ function land(r, flips, spins, turns) {
       quality,
       label: r.trick,
       multiplier: r.combo,
+      base: raw / r.combo - (variety ? 150 : 0),
+      landingFactor: factors[result],
+      grabbed: r.grabbed,
       crash,
       backwards: !crash && backwards,
       switchBonus: bonus,
@@ -275,6 +305,8 @@ function land(r, flips, spins, turns) {
   r.air = r.flight = r.pending = r.flips = r.spins = r.flipRate = r.spinRate = 0
   r.left = r.right = r.firstSpin = 0
   r.flipRelease = r.spinRelease = 0
-  r.pop = r.ready = r.unsafe = false
+  r.pop = r.ready = r.unsafe = r.grabbed = false
+  r.preview = r.grab = r.grabHeld = 0
+  r.grade = ''
   r.trick = ''
 }
