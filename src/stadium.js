@@ -1,5 +1,6 @@
 import { decimal } from './i18n.js'
 import { flutter } from './cloth.js'
+import { edgeWear } from './edge-wear.js'
 import * as T from 'three/webgpu'
 import { profile, grade, EDGE, hill, jumpWind } from './jump.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -143,6 +144,12 @@ export function stadium(scene, lighting) {
       y = profile(s)
     ctx.fillStyle = n === 300 ? '#ce2819' : '#f4d6a3'
     ctx.fillRect(j * 256, 0, 256, 192)
+    ctx.fillStyle = '#48260952'
+    for (let i = 0; i < 16; i++) {
+      const cut = edgeWear(j, i)
+      ctx.fillRect(j * 256 + i * 16, 0, 16, 4 + 6 * cut)
+      if (cut < 0.4) ctx.fillRect(j * 256 + i * 16, 184 + i % 5, 5 + cut * 25, 2)
+    }
     ctx.save()
     ctx.translate(j * 256 + 128, 96)
     ctx.rotate(0.041 * Math.sin(7 * j))
@@ -151,8 +158,20 @@ export function stadium(scene, lighting) {
     ctx.fillStyle = n === 300 ? '#fff2df' : '#352418'
     ctx.fillText((n / 100).toFixed(1).replace('.', decimal) + ' m', 0, 30, 221)
     ctx.restore()
-    pin(x, y + 0.5, s, 0.06, 1.8, wood, 0.03 * Math.sin(j * 4))
+    // Keep the full post behind the print, seated in the back of the board.
+    pin(x, y + 0.5, s + 0.1, 0.06, 1.8, wood, 0.03 * Math.sin(j * 4))
     beam(x, y + 1.31, s, 1.36, 0.956, 0.09, 0, wood)
+    const cap = stock(new T.BoxGeometry(1.41, 0.08, 0.14, 8), white)
+    const p = cap.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const dx = p.getX(i)
+      const snow = edgeWear(j, Math.round(dx * 8 / 1.41) + 4)
+      // Leave room for the small amber light clipped to every full metre.
+      const clip = j % 2 === 1 && Math.abs(dx) < 0.2
+      p.setY(i, p.getY(i) > 0 ? (clip ? 0.01 : 0.042 + snow * 0.063) : -0.013 - snow * 0.018)
+    }
+    cap.computeVertexNormals()
+    add(cap.translate(x, y + 1.788, -s), 0xe4efff)
     const face = new T.PlaneGeometry(1.35, 0.95).translate(x, y + 1.31, -s + 0.051)
     const u = face.attributes.uv
     for (let k = 0; k < 4; k++) u.setX(k, (j + u.getX(k)) / 8)

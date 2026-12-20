@@ -1,4 +1,4 @@
-// One line of spectators behind each landing. The same reaction times and
+// Groups of spectators behind each landing. The same reaction times and
 // cadences drive the mittens and the sound, independent of render rate.
 export const stands = [74, 183, 307]
 
@@ -22,10 +22,15 @@ export function intensity(result) {
 export const fans = Array.from({ length: 38 }, (_, i) => ({
   // Spread the most enthusiastic fans along the whole runout.
   threshold: ((i * 23) % 38) / 38,
-  offset: i * 1.16,
-  delay: 0.13 + ((i * 17) % 29) * 0.011,
+  offset: Math.floor(i / 4) * 4.62 + (i % 4) * 0.84,
+  delay: 0.14 + ((i * 17) % 29) * 0.003,
   period: 0.235 + ((i * 7) % 19) * 0.006,
 }))
+
+// One impulse travelling along the rail. Use the same delay for sound and pose.
+export function reactionDelay(fan, impact) {
+  return fan.delay + Math.min(0.36, Math.abs(fan.offset - impact) * 0.011)
+}
 
 export function clapCount(fan, level) {
   return fan.threshold < level ? 2 + Math.floor(5 * level - fan.threshold * 2) : 0
@@ -69,14 +74,15 @@ export function makeApplause(ctx) {
     for (const [i, fan] of fans.entries()) {
       const count = clapCount(fan, level)
       for (let beat = 0; beat < count; beat++) {
-        const t = fan.delay + beat * fan.period
+        const t = reactionDelay(fan, position) + beat * fan.period
         const offset = Math.round(rate * t)
         // The listener travels along the fence. Emphasise nearby claps,
         // shifting each spectator across the stereo field as we pass.
         const distance = fan.offset - position - velocity * t
         const pan = 0.5 + 0.4 * Math.tanh(distance / 8)
         const volume =
-          ((0.26 + 0.32 * Math.random()) * (1 - (0.55 * beat) / count)) / (1 + (distance / 8.5) ** 2)
+          ((0.26 + 0.32 * Math.random()) * (1 - (0.55 * beat) / count)) /
+          (1 + (distance / 8.5) ** 2)
         const clap = claps[(i + beat) % claps.length]
         for (let j = 0; j < clap.length; j++) {
           const sample = volume * clap[j]

@@ -5,7 +5,7 @@ import * as T from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { assembleProps } from '../src/krasj/props.js'
 import { impacts } from '../src/krasj/impacts.js'
-import { createRun, HZ, step } from '../src/krasj/physics.js'
+import { createRun, groundHeight, HZ, step } from '../src/krasj/physics.js'
 import { OBJECTS } from '../src/krasj/layout.js'
 
 async function kitScene() {
@@ -45,8 +45,8 @@ test('Ski prints follow the bank and stop on timber, with loose snow cleared nea
 test('Krasj breakaways match authored collider bounds and replay at identical transforms', async () => {
   const scene = new T.Scene()
   const update = assembleProps(scene, { tier: 1, mobile: false, reduced: { matches: false } }, await kitScene())
-  for (const kind of new Set(OBJECTS.map(o => o.kind))) {
-    const { w, h, d } = OBJECTS.find(o => o.kind === kind)
+  for (const kind of new Set([...OBJECTS.map(o => o.kind), 'luggage'])) {
+    const { w, h, d } = OBJECTS.find(o => o.kind === (kind === 'luggage' ? 'crate' : kind))
     const body = scene.getObjectByName('krasj-' + kind)
     body.geometry.computeBoundingBox()
     const size = body.geometry.boundingBox.getSize(new T.Vector3())
@@ -72,6 +72,88 @@ test('Krasj breakaways match authored collider bounds and replay at identical tr
   at(350)
   assert.deepEqual(at(OBJECTS[0].s + 1), first)
   assert.deepEqual(at(0), start)
+})
+
+test('Steam follows the two cups on each intact café table, including replay seeks', () => {
+  const scene = new T.Scene()
+  const reduced = { matches: false }
+  const draw = impacts(scene, { tier: 0, mobile: true, reduced })
+  const haze = scene.getObjectByName('powderAndGlints').geometry
+  const tables = OBJECTS.filter(o => o.kind === 'table' && o.house === 'cafe')
+  const r = createRun()
+  r.trail = []
+  r.s = 93
+  r.x = 18
+  const camera = { position: new T.Vector3(r.x, tables[0].base + 3, -r.s + 5) }
+  function sample(time) {
+    draw(r, time, camera)
+    return haze.attributes.particleCenter.array.slice(0, haze.instanceCount * 3)
+  }
+  const steam = sample(2)
+  for (const table of tables) {
+    for (const side of [-1, 1]) {
+      const x = table.x + side * 0.72
+      assert.ok(steam.some((pos, i) => i % 3 === 0 && Math.abs(pos - x) < 0.15 &&
+        steam[i + 1] >= table.base + table.h - 0.01 && steam[i + 2] === -table.s))
+    }
+    r.broken[table.id] = true
+  }
+  assert.equal(sample(2.5).length, 0)
+  r.broken.fill(false)
+  assert.deepEqual(sample(2), steam)
+  reduced.matches = true
+  assert.equal(sample(2).length, 0)
+})
+
+test('Café and Grand glass bounces once, rests on the floor and rewinds exactly', () => {
+  const scene = new T.Scene()
+  const reduced = { matches: false }
+  const draw = impacts(scene, { tier: 1, mobile: false, reduced })
+  const shards = scene.getObjectByName('glassShards')
+  const haze = scene.getObjectByName('powderAndGlints').geometry
+  const glints = () => {
+    for (let i = 0; i < haze.instanceCount; i++) if (haze.attributes.dust.getZ(i) > 0) return true
+    return false
+  }
+  for (const zone of ['cafe', 'hotel']) {
+    const o = OBJECTS.find(o => o.kind === 'glass' && o.zone === zone)
+    const camera = { position: new T.Vector3(o.x, o.base + 5, -o.s + 12) }
+    const hit = { id: o.id, tick: HZ, v: 22, vx: 0, side: 1, reaction: 'hit', bonus: '' }
+    const run = { events: [hit], trail: [], kickAt: -HZ }
+    function at(age) {
+      draw(run, 1 + age, camera)
+      return shards.instanceMatrix.array.slice(0, shards.count * 16)
+    }
+    const air = at(0.18)
+    assert.ok(air.length && air.every(Number.isFinite))
+    assert.equal(glints(), false)
+    assert.equal(scene.getObjectByName('splinters').count, 0)
+    const gaps = []
+    // The first, long-lived piece stays in slot zero throughout its flight.
+    for (let tick = 8; tick < HZ * 1.5; tick++) {
+      const m = at(tick / HZ)
+      gaps.push(m[13] - groundHeight(-m[14], m[12]))
+    }
+    const landed = gaps.findIndex(y => y < 0.055)
+    assert.ok(landed > 0 && Math.max(...gaps.slice(landed)) > 0.065)
+    const rest = at(1.7)
+    assert.ok(rest.length && rest.length < air.length / 3)
+    for (let i = 0; i < rest.length; i += 16) {
+      const gap = rest[i + 13] - groundHeight(-rest[i + 14], rest[i + 12])
+      assert.ok(gap > 0 && gap < 0.05)
+    }
+    assert.deepEqual(at(1.95), rest)
+    assert.equal(at(4).length, 0)
+    assert.deepEqual(at(0.18), air)
+    assert.equal(at(-0.1).length, 0)
+    hit.bonus = 'setup'
+    at(0.18)
+    assert.equal(glints(), true)
+    reduced.matches = true
+    assert.ok(at(0.18).length < air.length)
+    assert.equal(glints(), false)
+    reduced.matches = false
+  }
 })
 
 test('A scored ricochet moves the authored breakaway to its destination at the recorded tick', async () => {

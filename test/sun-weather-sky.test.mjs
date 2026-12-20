@@ -61,7 +61,7 @@ test('lens and pond blit paint a cream core without a dark solar iris', () => {
 test('triksparken composites the depthless sky instead of drawing a hidden dome', () => {
   assert.match(park, /makeAtmospherePass\(\)/)
   assert.match(park, /atmosphere\.capture\(renderer, scene, cam\)/)
-  assert.match(park, /atmosphere\.blit\(renderer, \{ clear: true \}\)/)
+  assert.match(park, /atmosphere\.blit\(renderer, \{ focus: !!frame \}\)/)
   assert.match(park, /renderer\.autoClear = false/)
   assert.doesNotMatch(park, /sky\.children\[0\]\.renderOrder = 5/)
 })

@@ -1,5 +1,6 @@
 import { toyFinish } from './toy-finish.js'
-import { applyToyReflection } from './toy-reflection.js'
+import { bootSnow, contactSnow } from './rider-contact.js'
+import { applyRiderReflection } from './toy-reflection.js'
 import { createScarf } from './skistua/scarf.js'
 import { createGear } from './skistua/equipment.js'
 import { palette } from './wardrobe.js'
@@ -95,8 +96,8 @@ function batch(template, outfit) {
       geo.setAttribute('position', g.attributes.position)
       const count = g.attributes.position.count
       const color = new T.BufferAttribute(new Float32Array(count * 3), 3)
-      const stride = outfit || part.name === 'ski' ? 4 : 3
-      const pbr = new T.BufferAttribute(new Float32Array(count * stride), stride)
+      // Stock and workshop outfits use the same fourth (contact zone) channel.
+      const pbr = new T.BufferAttribute(new Float32Array(count * 4), 4)
       const zone =
         part.name === 'head'
           ? 3
@@ -115,7 +116,7 @@ function batch(template, outfit) {
           : null
       for (let i = 0; i < count; i++) {
         color.setXYZ(i, tint.r * (ao?.getX(i) ?? 1), tint.g * (ao?.getY(i) ?? 1), tint.b * (ao?.getZ(i) ?? 1))
-        if (stride === 4) pbr.setW(i, part.name === 'ski' ? -1 : zone)
+        pbr.setW(i, part.name === 'ski' ? -1 : zone)
         // Classic mittens are moulded into the forearm below the cuff.
         if (glove && g.attributes.position.getY(i) < 0.684) {
           color.setXYZ(i, glove.r, glove.g, glove.b)
@@ -233,7 +234,7 @@ function finish(color, deck, optics) {
     return vPbr.y.mul(float(1).sub(w.frozen))
   })()
 
-  applyToyReflection(material, optics.toySky, optics.trees)
+  applyRiderReflection(material, optics.toySky, optics.trees, optics.film)
   return material
 }
 
@@ -264,6 +265,7 @@ export function createJumper(sky, terrain) {
     flex: uniform(0),
     wear: uniform(0),
     frostLoad: uniform(0),
+    film: terrain.water ? uniform(new T.Vector4(0, 0, 0, 0)) : null,
     packedSnow: uniform(new T.Vector4(0, 0, 0, 0)),
     toySky: sky.toySky,
   }
@@ -278,7 +280,7 @@ export function createJumper(sky, terrain) {
       const [roughness, metalness] = toyFinish('', source)
       Object.assign(material, { roughness, metalness })
       if (source.name === 'Lacquer') material.positionNode = flexDeck(optics.flex)
-      applyToyReflection(material, sky.toySky, optics.trees)
+      applyRiderReflection(material, sky.toySky, optics.trees, optics.film)
       coatings.set(source, material)
     }
     const material = coatings.get(source)
@@ -286,19 +288,19 @@ export function createJumper(sky, terrain) {
     return material
   }
   const surface = finish(color, deck, optics)
+  let retainedBoots = 0
   function polish(r, frames, post) {
+    retainedBoots = 0
     let load = 0
     for (let k = 0; k < 240; k += 5) {
       const f = frames[r.tick - 1 - k]
-      if (f && !f.air)
-        load += Math.exp(-k / 110) * ((f.sink || 0) * 0.44 + 0.018 * Math.abs(f.lean) + 0.044 * f.shock)
+      if (!f || f.air || f.s <= 0) continue
+      const decay = Math.exp(-k / 110)
+      retainedBoots = Math.max(retainedBoots, bootSnow(f) * decay)
+      load += decay * ((f.sink || 0) * 0.44 + 0.018 * Math.abs(f.lean) + 0.044 * f.shock)
     }
-    optics.frostLoad.value = Math.min(
-      0.92,
-      0.76 * load +
-        0.16 * sky.weather.value.z +
-        (current !== custom && r.status === 'crash' ? 0.7 * Math.min(1, post) : 0),
-    )
+    retainedBoots *= Math.exp(-post)
+    optics.frostLoad.value = Math.min(0.64, 0.76 * load + 0.16 * sky.weather.value.z)
     if (!optics.trees) return
     // Reproject the six closest pine crowns into a local reflection probe.
     const d = (o) => (o[0] - r.x) ** 2 + (o[1] - r.s) ** 2
@@ -315,26 +317,16 @@ export function createJumper(sky, terrain) {
   }
   const probe = new T.Vector3()
   const snow = optics.packedSnow.value
-  let lastSnowTime = 0
-  // Cosmetic residue only. Sample the posed joints after a tumble, including
-  // an inverted landing. A landing jolt and wind strip loose grains away.
-  function snowContact(r, time, height, shock = r.shock || 0, snowy = true) {
-    if (current !== custom) return
-    const dt = time - lastSnowTime
-    lastSnowTime = time
-    if (dt < 0 || dt > 0.5 || !time || r.finish != null || r.skim) snow.set(0, 0, 0, 0)
-    if (dt <= 0 || time <= 0 || r.finish != null || r.skim) return
-    const fallen = r.status === 'crash' || r.fall || r.crash
+  // Attached falls have no separate joint simulation. Use their posed
+  // contacts in addition to residue from the recorded run.
+  function snowContact(r, time, height, shock = r.shock || 0, snowy = true, tumble) {
+    contactSnow(snow, r, time, snowy, retainedBoots * (1 - 0.4 * Math.min(1, shock)), tumble)
+    if (tumble || !snowy || time <= 0 || r.finish != null || r.skim) return
+    if (!(r.status === 'crash' || r.fall || r.crash)) return
     const contact = (name, radius) => {
       joints[name].getWorldPosition(probe)
       return probe.y <= height(probe.x, -probe.z) + radius
     }
-    const decay = Math.exp(-Math.min(dt, 0.1) * (0.32 + (r.air ? 0.8 : 0) + shock * 6))
-    snow.multiplyScalar(decay)
-    if (!snowy) return
-    if (!fallen && !r.air && r.s > 0)
-      snow.x = Math.max(snow.x, Math.min(0.76, 0.28 + 3 * (r.sink || 0) + 0.22 * Math.abs(r.lean || 0)))
-    if (!fallen) return
     if (contact('ankleL', 0.21) || contact('ankleR', 0.21)) snow.x = 0.83
     if (contact('neck', 0.2) || contact('hipL', 0.2) || contact('hipR', 0.2)) snow.y = 0.76
     if (contact('wristL', 0.14) || contact('wristR', 0.14)) snow.z = 0.88
@@ -352,7 +344,7 @@ export function createJumper(sky, terrain) {
   })
   let current
   const last = [0, 0, 0, 0]
-  function pose(lean = 0, air = 0, time = 0, impact = 0, stroke = 0, flex = stroke, reach = stroke) {
+  function pose(lean = 0, air = 0, time = 0, impact = 0, stroke = 0, flex = stroke, reach = stroke, landing = null) {
     last[0] = lean
     last[1] = air
     last[2] = time
@@ -360,7 +352,8 @@ export function createJumper(sky, terrain) {
     last[4] = stroke
     last[5] = optics.flex.value = flex
     last[6] = reach
-    current.pose(lean, air, time, impact, stroke, reach)
+    last[7] = landing
+    current.pose(lean, air, time, impact, stroke, reach, landing)
     if (current === custom && scarf?.mesh.parent) scarf.move(time, Math.min(1, 0.58 + air), lean, impact)
   }
   let gear, custom, signature, scarf
@@ -418,6 +411,7 @@ export function createJumper(sky, terrain) {
     pose,
     polish,
     snowContact,
+    film: optics.film?.value,
     skiOnly,
     setColor,
     setType,

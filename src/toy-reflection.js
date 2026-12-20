@@ -10,8 +10,12 @@ import {
   textureLevel,
   uv,
   normalView,
+  positionWorld,
   positionViewDirection,
-  materialRoughness,
+  roughness,
+  metalness,
+  diffuseContribution,
+  materialColor,
   materialMetalness,
   specularColorBlended,
   specularF90,
@@ -204,6 +208,7 @@ export function toySky(renderer, sky) {
   return {
     // Always a valid texture so NodeMaterials can bind before the first capture.
     value: target.texture,
+    shadowFill: uniform(0),
     snowNormal: uniform(new T.Vector3(0, 1, 0)),
     dispose() {
       target.dispose()
@@ -259,6 +264,23 @@ function watchSkyTexture(sky, onChange) {
   onChange(sky.value)
 }
 
+// Both water courses use mean sea level zero. Let the film follow the
+// boots up the exit ramp, but attenuate only fragments actually underwater.
+export function applyRiderReflection(material, sky, trees, film) {
+  if (!film) return applyToyReflection(material, sky, trees, { rider: true })
+  const wet = mix(film.x, film.y, smoothstep(0.21, 0.86, positionWorld.y.sub(film.z)))
+  const immersion = smoothstep(0, 0.6, positionWorld.y.negate()).mul(film.x)
+  const dry = material.roughnessNode ?? float(material.roughness)
+  material.roughnessNode = mix(dry, max(float(0.09), dry.mul(0.53)), wet)
+  if (!material.map) {
+    // The dive camera already attenuates the submerged suit. Darken only
+    // the exposed film so the player's colour remains readable at depth.
+    const filmLoss = wet.mul(immersion.oneMinus()).mul(0.21)
+    material.colorNode = (material.colorNode ?? materialColor.rgb).mul(filmLoss.oneMinus())
+  }
+  return applyToyReflection(material, sky, trees, { rider: true, wet, immersion })
+}
+
 /**
  * Patch a MeshStandardNodeMaterial with toy-sky hemisphere reflection.
  * Replaces onBeforeCompile + toy-reflection.glsl.
@@ -268,6 +290,7 @@ function watchSkyTexture(sky, onChange) {
  * roughness-prefiltered sky, metal kills diffuse snow fill, wet film via fresnelDielectric, immersion via Beer.
  *
  * @param {object} [options]
+ * @param {boolean} [options.rider] Reflect the snow bank on the rider's resolved finish.
  * @param {import('three/tsl').Node} [options.snowNormal] Private snow-plane normal (e.g. cheese slicer grade).
  * @param {import('three/tsl').Node | number} [options.wet] 0..1 wetness (Node or scalar → uniform).
  * @param {import('three/tsl').Node | number} [options.immersion] 0..1 underwater path (Beer extinction).
@@ -297,12 +320,16 @@ export function applyToyReflection(material, sky, trees, options = {}) {
     const nView = normalView
     const viewReflect = positionViewDirection.negate().reflect(nView)
     const ray = normalize(viewReflect.transformDirection(cameraWorldMatrix))
-    const metal = clamp(materialMetalness, 0, 1)
+    // These are the resolved per-fragment PBR values. The material's
+    // scalar defaults miss the zones in both articulated and instanced
+    // riders, including the steel edge and the frosted parts of the suit.
+    const metal = metalness
     const wetAmt = clamp(wet, 0, 1)
     const immerAmt = clamp(immersion, 0, 1)
-    // Wet (glsl-studies Materials / Liquid film): tighter lobe; GGX alpha floor 0.045.
-    const drySpread = materialRoughness
-    const spread = mix(drySpread, max(float(0.045), drySpread.mul(0.42)), wetAmt)
+    // Riders already narrow the wet lobe in their direct light response.
+    const spread = options.rider
+      ? roughness
+      : mix(roughness, max(float(0.045), roughness.mul(0.42)), wetAmt)
     const skyUV = skyReflectionUV(ray)
     // Legacy toy-reflection.glsl: textureLod(toySky, skyUV, spread*6). RT is 128² with mips.
     const lod = clamp(spread.mul(6), 0, 7)
@@ -315,7 +342,18 @@ export function applyToyReflection(material, sky, trees, options = {}) {
       .mul(vec3(0.94, 0.976, 1))
       .mul(float(1).sub(metal))
     const width = float(0.035).add(spread.mul(spread).mul(0.54))
-    let landscape = mix(snowLight, skyLight, smoothstep(width.negate(), width, dot(ray, snowNormal)))
+    const elevation = dot(ray, snowNormal)
+    let landscape = mix(snowLight, skyLight, smoothstep(width.negate(), width, elevation))
+
+    if (options.rider) {
+      // A bright bank just below the reflected horizon. Tilt the toy and
+      // the highlight rolls across its curves. A cool snow bounce keeps the
+      // ski edge visible at night. Rough, frosted patches stay matte.
+      const bank = float(1).sub(smoothstep(0, width.add(0.16), abs(elevation.add(0.16))))
+      const gloss = float(1).sub(smoothstep(0.18, 0.63, spread))
+      const ridge = skyLight.mul(2.1).add(vec3(0.14, 0.21, 0.32))
+      landscape = landscape.add(ridge.mul(bank).mul(gloss))
+    }
 
     if (treeUniforms) {
       const forest = float(0).toVar()
@@ -354,7 +392,18 @@ export function applyToyReflection(material, sky, trees, options = {}) {
     const fade = float(1).sub(spread.mul(mix(float(0.8), float(0.55), metal)))
     // Immersion collapses specular faster than diffuse landscape (already Beer-tinted).
     const immerSpec = float(1).sub(immerAmt.mul(0.72))
-    const add = landscape.mul(response).mul(fade).mul(immerSpec)
+    let add = landscape.mul(response).mul(fade).mul(immerSpec)
+    if (options.rider && sky.shadowFill) {
+      // Moonlit snow acts as a broad fill between course lamps. Grazing
+      // faces and the thin steel edge catch it even high above the slope.
+      const rim = smoothstep(0.04, 0.56, NoV).oneMinus()
+      const cool = vec3(0.17, 0.225, 0.32)
+      // Preserve the lacquer print and the amber tint of the visor.
+      const accent = material.map ? rim.mul(0.18) : max(specularColorBlended.mul(metal), rim)
+      const fill = nView.y.mul(0.57).add(1.32)
+      const wrap = diffuseContribution.mul(fill).add(accent.mul(spread.oneMinus()))
+      add = add.add(cool.mul(wrap).mul(sky.shadowFill).mul(immerSpec))
+    }
     return prevEmissive ? vec3(prevEmissive).add(add) : add
   })()
 

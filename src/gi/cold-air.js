@@ -20,13 +20,14 @@ import {
   varying,
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
+import { windTravel } from './snowfall.js'
 import { valueNoise } from '../gpu/noise.js'
 // Restrict scattered light to the lower few metres of cold air. Bake
 // local elevation and shelter at each vertex and let the scene depth
 // clip the ribbons against the rider, posts and passing debris.
 export function coldAir(
   scene,
-  { light, evening, reduced, banks, lamps, height, slopeHeight = height, spacing = 0.5 },
+  { light, evening, reduced, wind, banks, lamps, height, slopeHeight = height, spacing = 0.5 },
 ) {
   const dusk = uniform(evening ? 1 : 0)
   const shine = lamps.length ? halos(scene, lamps, dusk) : null
@@ -88,13 +89,14 @@ export function coldAir(
     fog: false,
   })
   material.forceSinglePass = true
-  const wind = uniform(0)
+  const clock = uniform(0)
   const air = attribute('density', 'vec2')
   const depth = positionView.z.negate()
-  const p = positionWorld.xz.mul(vec2(0.37, 0.71)).add(vec2(wind, positionWorld.y.mul(1.25)))
+  const drift = varying(windTravel(clock, positionWorld.xz, wind).mul(vec2(0.37, 0.71)))
+  const p = positionWorld.xz.mul(vec2(0.37, 0.71)).add(vec2(0, positionWorld.y.mul(1.25))).sub(drift)
   const volume = valueNoise(p)
     .mul(0.69)
-    .add(valueNoise(p.mul(2.5).sub(vec2(wind.mul(0.6), 0))).mul(0.31))
+    .add(valueNoise(p.mul(2.5).add(drift.mul(0.6))).mul(0.31))
   const haze = smoothstep(0.15, 0.92, volume.sub(air.x.mul(0.48)))
   const range = smoothstep(1.8, 5.5, depth).mul(smoothstep(42, 81, depth).oneMinus())
   const cold = mix(vec3(0.91, 0.98, 1), vec3(0.24, 0.43, 0.78), dusk)
@@ -108,7 +110,7 @@ export function coldAir(
   return {
     setMist,
     update(t, night = evening) {
-      wind.value = reduced.matches ? 0 : -0.56 * t
+      clock.value = reduced.matches ? 0 : t
       dusk.value = night ? 1 : 0
     },
     dispose() {

@@ -129,6 +129,7 @@ export function makeAtmospherePass() {
   })
   target.texture.name = 'skyDepthless'
   const map = texture(target.texture)
+  const skyAlpha = uniform(1)
   const sunUV = uniform(new T.Vector3(0.5, 0.2, 0))
   const aspect = uniform(1)
   const quad = makeShaderQuad({
@@ -144,7 +145,7 @@ export function makeAtmospherePass() {
       const halo = exp(dSun.mul(-48)).mul(float(1).sub(core))
       lit.assign(mix(lit, vec3(1.0, 0.94, 0.78), core.mul(sunUV.z)))
       lit.addAssign(vec3(0.22, 0.14, 0.05).mul(halo).mul(sunUV.z))
-      return vec4(lit, float(1))
+      return vec4(lit, skyAlpha)
     })(),
   })
   const size = new T.Vector2()
@@ -179,10 +180,11 @@ export function makeAtmospherePass() {
     },
     /**
      * @param {import('three').WebGPURenderer} renderer
-     * @param {{ clear?: boolean }} [opts]
+     * @param {{ clear?: boolean, focus?: boolean }} [opts]
      */
     blit(renderer, opts = {}) {
       const clear = opts.clear !== false
+      skyAlpha.value = opts.focus ? 0 : 1
       const prev = renderer.autoClear
       try {
         renderer.autoClear = clear

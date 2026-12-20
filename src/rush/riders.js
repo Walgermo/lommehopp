@@ -1,7 +1,9 @@
 import { toyFinish } from '../toy-finish.js'
-import { applyToyReflection } from '../toy-reflection.js'
+import { applyRiderReflection } from '../toy-reflection.js'
+import { bootSnow, raceFilm } from '../rider-contact.js'
+import { valueNoise } from '../gpu/noise.js'
 import * as T from 'three/webgpu'
-import { Fn, attribute, varying, vec2, uniform, positionLocal } from 'three/tsl'
+import { Fn, attribute, varying, vec2, vec3, uniform, positionLocal, smoothstep } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bindFall, fallPose } from '../fall.js'
@@ -30,6 +32,7 @@ const capacity = 12
 // The model and the fitted outfits survive course changes. Point every
 // material at the current world's snapshot, including crash and far batches.
 const raceSky = { value: null, snowNormal: uniform(new T.Vector3(0, 1, 0)) }
+const contact = attribute('riderContact', 'vec4')
 function enamel() {
   const material = new T.MeshStandardNodeMaterial({ vertexColors: true })
   const finishAttr = attribute('finish', 'vec2')
@@ -40,7 +43,11 @@ function enamel() {
   })()
   material.roughnessNode = Fn(() => vFinish.x)()
   material.metalnessNode = Fn(() => vFinish.y)()
-  applyToyReflection(material, raceSky)
+  // Anchor grains to the original mould, before instance motion.
+  const p = attribute('position', 'vec3')
+  const flecks = smoothstep(0.65, 0.9, valueNoise(p.xy.add(p.z.mul(0.68)).mul(43)))
+  material.emissiveNode = vec3(0.53, 0.66, 0.8).mul(flecks).mul(contact.w)
+  applyRiderReflection(material, raceSky, null, contact)
   return material
 }
 
@@ -63,7 +70,7 @@ function prepare(scene) {
         const nodeMat = new T.MeshStandardNodeMaterial()
         nodeMat.copy(mat)
         Object.assign(nodeMat, { roughness, metalness, map: mat.map })
-        applyToyReflection(nodeMat, raceSky)
+        applyRiderReflection(nodeMat, raceSky, null, contact)
         mesh.material = nodeMat
         // continue with nodeMat below
         mat.map.anisotropy = 4
@@ -128,6 +135,20 @@ function springBatch(batch, transforms) {
   batch.material = material
 }
 
+// Map the network contact bits onto the body-part spans once, off the
+// render loop. Brush the contacting arm rather than dusting both sleeves.
+function touchMask(part) {
+  const side = part.slice(-1)
+  let names
+  if (part === 'torso') names = ['neck', 'belly', 'hipL', 'hipR', 'shoulderL', 'shoulderR']
+  else if (part === 'head') names = ['head']
+  else if (part.startsWith('forearm')) names = ['wrist' + side, 'elbow' + side]
+  else if (part.startsWith('arm')) names = ['elbow' + side, 'shoulder' + side]
+  else if (part.startsWith('thigh')) names = ['hip' + side, 'knee' + side]
+  else names = ['ankle' + side, 'knee' + side]
+  return names.reduce((mask, name) => mask | (1 << jointNames.indexOf(name)), 0)
+}
+
 // A pose is consumed immediately by setMatrixAt, so a single scratch rig
 // suffices even when all 12 riders tumble. No simulation runs on the client.
 function bindRiders(scene, batches) {
@@ -155,7 +176,7 @@ function bindRiders(scene, batches) {
       if (!batches[key]) {
         const span = sharedGeometry(batch.geometry)
         span.setDrawRange(start, 0)
-        batches[key] = { geometry: span, material: batch.material }
+        batches[key] = { geometry: span, material: batch.material, mask: touchMask(part) }
       }
       if (key !== name) batches[key].geometry.drawRange.count += geometry.index.count
       if (!limb.draws.includes(key)) limb.draws.push(key)
@@ -165,6 +186,11 @@ function bindRiders(scene, batches) {
       batches[name + 'Far'] = { geometry: distant(batch.geometry), material: batch.material }
     if (name !== 'boots') springBatch(batch, transforms)
     delete batch.parts
+  }
+  for (const { geometry, material } of Object.values(batches)) {
+    if (!material.isMeshStandardNodeMaterial) continue
+    const attr = new T.InstancedBufferAttribute(new Uint8Array(capacity * 4), 4, true)
+    geometry.setAttribute('riderContact', attr.setUsage(T.DynamicDrawUsage))
   }
   rig.pose(0, 0, 0, 0)
   rig.root.scale.setScalar(scale)
@@ -191,7 +217,7 @@ function dress(createJumper, sky) {
       toySky: raceSky,
       weather: sky.weather,
     },
-    { obstacles: [] },
+    { obstacles: [], water: true },
   )
   const root = rig.root
   let fall, ski, key
@@ -245,7 +271,7 @@ function dress(createJumper, sky) {
         .decompose(ski.position, ski.quaternion, ski.scale)
     }
   }
-  return { root, wear, ride, tumble, snowContact: rig.snowContact }
+  return { root, wear, ride, tumble, film: rig.film, snowContact: rig.snowContact }
 }
 
 const localLook = playableWardrobe()
@@ -385,6 +411,8 @@ export function createRiders(scene, course, sky, lighting, reduced) {
   scene.add(root)
   const snow = createSnow(root, course)
   const meshes = {}
+  const film = new T.Vector4()
+  let packed, touch
   function add(name, matrix, color, stroke = 0) {
     let mesh = meshes[name]
     if (!mesh) {
@@ -403,6 +431,11 @@ export function createRiders(scene, course, sky, lighting, reduced) {
     }
     if (color != null) mesh.setColorAt(mesh.count, paint.set(color))
     const attrs = mesh.geometry.attributes
+    if (attrs.riderContact) {
+      let frost = name.startsWith('boots') || name.startsWith('ski') ? packed : 0
+      if (touch & model.batches[name].mask) frost = 0.78
+      attrs.riderContact.setXYZW(mesh.count, film.x, film.y, 0, frost)
+    }
     if (attrs.travelUp) {
       const e = matrix.elements
       attrs.travelUp.setXYZ(mesh.count, e[4] * stroke, e[5] * stroke, e[6] * stroke)
@@ -450,10 +483,14 @@ export function createRiders(scene, course, sky, lighting, reduced) {
         const changed = dressed.wear(look)
         if (acquired || changed) lighting.rider(dressed.root)
       }
+      const surface = r.s > 0 && r.s < course.length && !r.grind && !r.onDeck && course.surface(r.x, r.s)
+      const snowy = surface === 'snow' || surface === 'powder'
+      raceFilm(dressed?.film ?? film, r, time)
+      packed = snowy && !r.air && !r.fall ? bootSnow(r) : 0
+      touch = snowy ? r.touch : 0
       poseRider(r, time, course, near, add, visible, dressed, first && r === focus, reduced.matches)
       if (dressed) {
-        const surface = r.s < course.length && course.surface(r.x, r.s)
-        dressed.snowContact(r, time, course.height, r.shock, surface === 'snow' || surface === 'powder')
+        dressed.snowContact(r, time, course.height, r.shock, snowy)
       }
     }
     for (const mesh of Object.values(meshes)) {
@@ -463,6 +500,8 @@ export function createRiders(scene, course, sky, lighting, reduced) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       const up = mesh.geometry.attributes.travelUp
       if (up) up.needsUpdate = true
+      const contact = mesh.geometry.attributes.riderContact
+      if (contact) contact.needsUpdate = true
     }
     snow.update(visible, slides, time, focus)
   }

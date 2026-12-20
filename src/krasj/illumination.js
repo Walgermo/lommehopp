@@ -36,8 +36,14 @@ export async function illumination(weather) {
     const reflected = light.mul(base.mul(0.86).add(0.14)).mul(scale)
     material.emissiveNode = material.emissiveNode?.add(reflected) ?? reflected
   }
+  // A wardrobe change can revisit the same shared material many times.
+  const suits = new WeakSet()
   function suit(material) {
-    material.emissiveNode = light.mul(material.colorNode.mul(0.87).add(0.084))
+    if (suits.has(material)) return
+    suits.add(material)
+    const reflected = light.mul(material.colorNode.mul(0.87).add(0.084))
+    material.emissiveNode = material.emissiveNode?.add(reflected) ?? reflected
+    material.needsUpdate = true
   }
   return {
     glow,

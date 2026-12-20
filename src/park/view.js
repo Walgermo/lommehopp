@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { compactLens } from '../gpu/compact-lens.js'
 import {
   Fn,
   float,
@@ -28,6 +29,7 @@ import {
   If,
 } from 'three/tsl'
 import { createGameRenderer } from '../gpu/renderer.js'
+import { snowfall } from '../gi/snowfall.js'
 import { courseLighting } from '../gi/course-light.js'
 import { compactPixelRatio, compactTierIndex, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
@@ -42,6 +44,7 @@ import { forestKit } from '../forest.js'
 import { flutter, PARK_WIND, gustPhase, windDirection } from '../cloth.js'
 import { makeSky } from '../sky.js'
 import { createJumper } from '../jumper.js'
+import { landingFlex, landingMotion, takeoffFlex } from '../ski-motion.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { storage } from '../storage.js'
 import { floodlights, gates, gateOffset, timingLights } from './lighting.js'
@@ -356,6 +359,7 @@ function park(scene, mobile, evening, boughs, tier, reduced) {
   }
   const crossing = lips[1] + 12
   const effects = courseLighting(scene, {
+    wind: PARK_WIND,
     sources,
     mist,
     height: snowLevel,
@@ -472,7 +476,7 @@ export async function makeView(canvas, history = pisteHistory()) {
     mobile,
   })
   canvas.dataset.graphicsTier = tiers[tier]
-  const { renderer } = await createGameRenderer(canvas, { antialias: true, powerPreference: 'high-performance' })
+  const { renderer } = await createGameRenderer(canvas, { antialias: tier === 0, powerPreference: 'high-performance' })
   const cam = new T.PerspectiveCamera(43, 1, 0.07, 5700)
   const scene = new T.Scene()
   const skyName = resolveWeatherName(params, storage.getItem('light'))
@@ -490,6 +494,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   })
   uniforms.quality.value = tier
   const sky = horizon(scene, mobile || tier === 0, uniforms, false, true)
+  const lens = compactLens(renderer, tier, sky)
   sky.rotation.y = yaw
   // Sky dome stays hidden in the depth-bearing scene (Metal LOM-29). Park
   // composites the same depthless capture as vannsklie.
@@ -508,10 +513,15 @@ export async function makeView(canvas, history = pisteHistory()) {
   scene.add(sun, sun.target, hemi)
   const direction = uniforms.daylight.value
   const boughs = []
+  const flakes = snowfall(scene, { snow: preset.snow, mobile, tier, reduced, wind: PARK_WIND })
   const { wave, effects } = park(scene, mobile || tier === 0, evening, boughs, tier, reduced)
   const track = piste(scene, history, effects)
   window.addEventListener('pagehide', (event) => {
-    if (!event.persisted) effects.dispose()
+    if (!event.persisted) {
+      lens.dispose()
+      effects.dispose()
+      flakes?.dispose()
+    }
   })
   const cheer = spectators(scene, mobile || tier === 0, snowLevel)
   const spray = powder(scene, mobile || tier === 0, evening, boughs)
@@ -574,8 +584,18 @@ export async function makeView(canvas, history = pisteHistory()) {
     // unload at the lip. Preserve full control of the rotation in the air.
     const toLip = lips[r.results.length] - s
     const preload = !air && toLip > 0 ? ease(toLip, 0, 2.2) * (1 - ease(toLip, 4, 10)) : 0
-    const stroke = min(1, shock + 0.65 * preload)
-    rider.pose(soar * 0.24 * sin(yaw), soar * tuck, t, stroke, stroke, stroke, stroke ** 0.75)
+    // Look over one shoulder when running switch. In a fast spin, lead
+    // the rotation instead, then pick up the runout as it slows down.
+    const turn = lerp(0.56 * (1 - cos(yaw)), 0.51 * r.spinRate, ease(abs(r.spinRate), 0, 1) * soar)
+    const landing = !reduced.matches && (air || touch < 0.4 || turn)
+      ? landingMotion(air, slope(s) * r.v - r.vy, touch, 1, turn)
+      : null
+    const load = min(1, shock + 0.65 * preload)
+    const stroke = landing ? min(1, load + landing.knees + 0.25 * tuck * soar) : load
+    let flex = load
+    if (landing && air) flex = takeoffFlex(r.flight, r.pop ? 1 : 0.65)
+    else if (landing && touch < 0.4) flex = landingFlex(landingLoad(r.landings.at(-1)), touch, load)
+    rider.pose(soar * 0.24 * sin(yaw), soar * tuck, t, load, stroke, flex, stroke ** 0.75, landing)
     stretch(soar, tuck, tumble + shock * 0.32, t, r, reduced.matches)
     pivot.rotation.set(pitch, yaw, 0.67 * tumble * sin(crash * 7), 'XYZ')
     // Centre the somersault at the hips, with exact ski contact at rest.
@@ -603,6 +623,7 @@ export async function makeView(canvas, history = pisteHistory()) {
     rider.snowContact(r, r.tick / HZ, snowLevel, shock)
     track(r)
     effects.update(t, s)
+    flakes?.update(t)
     wave(reduced.matches ? 0 : t, s)
     cheer(r, touch, reduced.matches)
     spray(r, canvas.height, reduced.matches ? 0 : t)
@@ -611,10 +632,15 @@ export async function makeView(canvas, history = pisteHistory()) {
       const start = 1 - ease(s, 0, 20)
       const portrait = 1 - ease(cam.aspect, 0.5, 1.25)
       const flying = ease(air, 0, 7)
-      const distance = lerp(8.35, 10.55, portrait) - start * 2.4 + flying * 0.97
-      const lead = lerp(2.15, 0.8, portrait) * (1 - 0.66 * start - 0.52 * flying)
+      const distance = max(4.65 / cam.aspect, lerp(8.35, 10.55, portrait) - start * 2.4 + flying * 0.97)
+      const lead = lerp(2.15, 0.56, portrait) * (1 - 0.66 * start - 0.52 * flying)
       const angle = 0.29 + 0.47 * start - 0.07 * flying
-      target.set(0, y + 1.17 - 0.57 * flying - 0.14 * start, -s - lead)
+      const approach = landing?.camera ?? 0
+      target.set(
+        0,
+        y + 1.17 - 0.57 * flying - 0.14 * start - 0.47 * approach,
+        -s - lead - lerp(0.77, 0.14, portrait) * approach,
+      )
       cam.position.set(
         distance * cos(angle),
         y + 2.28 - 0.47 * flying - 0.72 * start,
@@ -641,14 +667,16 @@ export async function makeView(canvas, history = pisteHistory()) {
     atmosphere.capture(renderer, scene, cam)
     atmosphere.aimSun(cam, uniforms.solar.value, uniforms.night.value, uniforms.weather.value.x)
     hideSkyDomeAtmosphere(scene)
-    renderer.setRenderTarget(null)
-    atmosphere.blit(renderer, { clear: true })
-    const prevAutoClear = renderer.autoClear
-    try {
-      renderer.autoClear = false
-      renderer.render(scene, cam)
-    } finally {
-      renderer.autoClear = prevAutoClear
-    }
+    lens.draw(cam, pivot.position, photo ? 0.024 : 0.019, (frame) => {
+      renderer.setRenderTarget(frame)
+      atmosphere.blit(renderer, { focus: !!frame })
+      const prevAutoClear = renderer.autoClear
+      try {
+        renderer.autoClear = false
+        renderer.render(scene, cam)
+      } finally {
+        renderer.autoClear = prevAutoClear
+      }
+    })
   }
 }

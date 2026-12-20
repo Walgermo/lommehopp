@@ -401,7 +401,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       smoothstep(0.16, 0.92, density.mul(bubbles.x.add(bubbles.y).add(0.3))).mul(disturbed),
       rim.mul(float(0.45).add(bubbles.y.mul(0.46))),
     )
-    col.assign(mix(col, vec3(0.81, 0.94, 1), froth))
+    col.assign(mix(col, vec3(0.81, 0.94, 1).mul(uniforms.fill), froth))
     const haze = float(1).sub(exp(distanceToEye.mul(distanceToEye).mul(-0.000011)))
     col.assign(mix(col, vec3(0.34, 0.56, 0.7).mul(uniforms.tint), haze.mul(disturbed.mul(0.65).add(0.04))))
     const clear = uniforms.ski.w.mul(float(1).sub(smoothstep(0.93, 1.94, tslLength(p.sub(uniforms.ski.xy)))))
@@ -414,7 +414,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     )
     // Rider and gates redraw after water, so the sheet can stay translucent
     // enough to read as water without ghosting the skier. Crash still opens a skim hole.
-    const wetBody = mix(float(0.88).sub(clear.mul(0.34)), float(1), max(fresnel.mul(0.72), froth))
+    const wetBody = mix(float(0.88), float(1), max(fresnel.mul(0.72), froth)).sub(clear.mul(0.33))
     const restBody = mix(float(0.96), float(1), max(mirrorMix, froth))
     const body = mix(wetBody, restBody, calm)
     const alpha = body.mul(shoreFade).mul(occlude)
@@ -615,7 +615,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
    * Capture the sky, draw native solids, then overlay water and foreground.
    * Only disturbed water needs a separate opaque capture for SSR.
    */
-  function drawPicture(renderer) {
+  function drawPicture(renderer, frame = null) {
     // Always refresh depthless atmosphere before any canvas/opaque path.
     timePass('atmosphere', () => {
       atmosphere.capture(renderer, scene, camera)
@@ -628,8 +628,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     })
     const drawCheapPicture = () => {
       timePass('picture', () => {
-        renderer.setRenderTarget(null)
-        atmosphere.blit(renderer, { clear: true })
+        renderer.setRenderTarget(frame)
+        atmosphere.blit(renderer, { focus: !!frame })
         const prevAutoClear = renderer.autoClear
         try {
           renderer.autoClear = false
@@ -673,10 +673,10 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
 
     timePass('picture', () => {
       spray ??= scene.getObjectByName('pondSpray')
-      renderer.setRenderTarget(null)
+      renderer.setRenderTarget(frame)
       // Native canvas solids after the sky blit. The scaled opaque RT composite
       // stair-stepped mountain/sky edges on Mac mid-run; SSR still uses that RT.
-      atmosphere.blit(renderer, { clear: true })
+      atmosphere.blit(renderer, { focus: !!frame })
       const nativeHidden = []
       for (const obj of [surface, spray]) {
         if (obj?.visible) {
@@ -719,7 +719,9 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
         // A single pass lets water cover the opaque skier (Mac ghost reflection).
         // Leave rider/buoy materials untouched — mutating NodeMaterial depth
         // flags flattened the jumper into an untextured blob on this path.
-        surface.material.depthTest = false
+        // A tumbling skier is only in the solids pass. Respect its depth
+        // above the waterline while the submerged parts fall behind foam.
+        surface.material.depthTest = !keepRider
         surface.material.depthWrite = false
         sun.shadow.autoUpdate = false
         renderer.autoClear = false

@@ -155,15 +155,17 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         })
         camera.position.set(0, 3, -89)
         camera.lookAt(-15, 3, -89)
-        const crowdFrame = async (s, time, results = []) => {
-          arena.update({ s, x: 0, tick: Math.round(time * 120), results }, time)
+        const crowdFrame = async (s, time, results = [], crashAt = 0) => {
+          arena.update({ s, x: 0, tick: Math.round(time * 120), results, crashAt }, time)
           scene.traverse((m) => {
             if (m.isMesh) m.visible = m.isInstancedMesh === true && m.geometry.type === 'SphereGeometry'
           })
           return capture()
         }
         const crowd = await crowdFrame(89, 0)
-        const cheering = changes(crowd, await crowdFrame(89, 0.32))
+        const cheerFrame = await crowdFrame(89, 0.32)
+        const cheering = changes(crowd, cheerFrame)
+        const impact = changes(cheerFrame, await crowdFrame(89, 0.32, [], 1))
         // This stand is 20 units beyond the first gate. The wave from
         // a centred crossing reaches it a little later than the front row.
         const gate = (hit, center, time = 4.5) => crowdFrame(79, time, [{ hit, center, tick: 480 }])
@@ -178,6 +180,7 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         const nearby = changes(await gate(false, false), await gate(true, false))
         reduced.matches = true
         const still = changes(await crowdFrame(89, 0.32), await gate(true, true))
+        const calm = changes(await crowdFrame(89, 0.32), await crowdFrame(89, 0.32, [], 1))
         arena.dispose()
         depth.dispose()
         target.dispose()
@@ -191,6 +194,8 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
           shadowMoved,
           rush,
           cheering,
+          impact,
+          calm,
           ordinary,
           raised,
           early,
@@ -213,6 +218,7 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         [true, true],
       ])
       assert.ok(result.cheering > 1000 && result.still === 0, stats)
+      assert.ok(result.impact > 1000 && result.calm === 0, stats)
       assert.ok(result.nearby > 1000 && result.raised > 1000 && result.ordinary < 100, stats)
       assert.equal(result.early + result.replay, 0, stats)
     })

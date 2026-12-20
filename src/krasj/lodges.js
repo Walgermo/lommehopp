@@ -15,6 +15,9 @@ const brass = 0xe89536,
 const paint = { lodge: 0xb12317, cafe: 0x00665d, hotel: 0x173956 }
 const plain = [990, 990, 4, 4]
 const grain = [2, 2, 1020, 186]
+const menu = [522, 804, 486, 156]
+const fan = [8, 904, 436, 112]
+const gilt = [462, 974, 496, 40]
 const floors = {
   cafe: [3, 195, 334, 504],
   lodge: [345, 195, 334, 504],
@@ -129,7 +132,67 @@ function floorPrint(c, kind, random) {
   for (let i = 0; i < 300; i++) {
     c.fillRect(random() * w, h - random() ** 3 * 46, 1 + 4 * random(), 2)
   }
+  // Only the four permanent post feet touch the floor. Movable tables
+  // and luggage use the prop shadow batch so their contacts leave too.
+  for (const x of [0, w]) for (const y of [0, h]) {
+    const contact = c.createRadialGradient(x, y, 4, x, y, 39)
+    contact.addColorStop(0, '#170d19ee')
+    contact.addColorStop(0.37, '#30182977')
+    contact.addColorStop(1, '#30182900')
+    c.fillStyle = contact
+    c.fillRect(x - 39, y - 39, 78, 78)
+  }
   c.restore()
+}
+
+// The remaining space below the three name boards fits a chalk menu,
+// Grand's sunburst marquetry and a shared strip of bevelled gold leaf.
+function details(c) {
+  const [x, y, w, h] = menu
+  c.fillStyle = '#0c2c30'
+  c.fillRect(x - 4, y - 4, w + 8, h + 8)
+  c.strokeStyle = '#e4bd88'
+  c.lineWidth = 3
+  c.strokeRect(x + 6, y + 6, w - 12, h - 12)
+  c.font = 'italic 800 55px "Barlow Condensed", Helvetica, sans-serif'
+  for (const [i, item] of ['KAKAO', 'VAFLER'].entries()) {
+    const cy = y + 45 + 65 * i
+    c.fillStyle = '#fff7dc'
+    c.fillText(item, x + 138, cy, 225)
+    c.fillRect(x + 255, cy, 87, 3)
+    c.fillStyle = '#ffbd4f'
+    c.fillText(i ? '55,-' : '45,-', x + 407, cy, 104)
+  }
+  const [fx, fy, fw, fh] = fan
+  c.save()
+  c.translate(fx + fw / 2, fy + fh)
+  c.fillStyle = '#11263d'
+  c.fillRect(-fw / 2 - 4, -fh - 4, fw + 8, fh + 8)
+  c.strokeStyle = '#efa747'
+  c.scale(1.95, 1)
+  for (let i = 1; i < 16; i++) {
+    const a = (Math.PI * i) / 16
+    c.beginPath()
+    c.moveTo(0, 0)
+    c.lineTo(99 * Math.cos(a), -99 * Math.sin(a))
+    c.stroke()
+  }
+  for (const r of [25, 82, 104]) {
+    c.beginPath()
+    c.arc(0, 0, r, Math.PI, 2 * Math.PI)
+    if (r === 25) {
+      c.fillStyle = '#f9bc5a'
+      c.fill()
+    }
+    c.stroke()
+  }
+  c.restore()
+  const [gx, gy, gw, gh] = gilt
+  const shine = c.createLinearGradient(0, gy, 0, gy + gh)
+  const stops = ['#753719', '#ffde85', '#fff2b4', '#e69e40', '#a1582b', '#ffcf52', '#753719']
+  stops.forEach((color, i) => shine.addColorStop(i / (stops.length - 1), color))
+  c.fillStyle = shine
+  c.fillRect(gx - 4, gy - 4, gw + 8, gh + 8)
 }
 
 // A single print sheet for the village. The grain runs across the floor,
@@ -191,6 +254,7 @@ function printSheet() {
       c.restore()
     }
   }
+  details(c)
   const map = new T.CanvasTexture(canvas)
   map.name = 'Fjellvik · painted timber and signs'
   map.colorSpace = T.SRGBColorSpace
@@ -336,6 +400,27 @@ function grand({ w, d }, { part, bulb }, stock) {
   for (let i = -8; i <= 8; i++) bulb(i * 0.69, 4.22, 2.15)
 }
 
+// The drinks shelf rests on the exit lintel above the breakable glass.
+function coffeeShelf({ d }, { part }, stock) {
+  const z = -d + 0.55
+  part(pine, 0, 4.22, z, 9.2, 0.19, 0.97)
+  part(white, 0, 4.24, z + 0.49, 9.24, 0.1, 0.04, gilt)
+  part(cream, 0, 5.06, z, 4.7, 1.53, 0.2)
+  part(white, 0, 5.06, z + 0.11, 4.54, 1.4, 1, menu, 0, stock.panel, 0.57)
+  for (const side of sides) {
+    for (let i = 0; i < 2; i++) {
+      const x = side * (2.92 + 0.9 * i)
+      part(cream, x, 4.36, z, 0.8, 0.09, 0.8, plain, 0, stock.disc)
+      for (let j = 0; j < 3 - i; j++) {
+        const y = 4.62 + 0.35 * j
+        part(j === 1 ? 0xe32c20 : cream, x, y, z, 0.59, 0.44, 0.59, plain, 0, stock.cup)
+        part(cream, x + side * 0.31, y, z, 1, 1, 1, plain, 0, stock.handle)
+        part(paint.cafe, x, y + 0.2, z, 0.61, 0.056, 0.61, plain, 0, stock.disc)
+      }
+    }
+  }
+}
+
 function shell(house, index, stock, compact, evening) {
   const { w, h, d, kind } = house
   const kit = batch(stock, evening)
@@ -359,6 +444,11 @@ function shell(house, index, stock, compact, evening) {
       part(hotel ? slate : oak, x, 2.52, z, 0.41, 0.18, 0.45)
       if (kind === 'lodge') part(oak, x - side * 0.59, 4.73, z, 1.75, 0.2, 0.23, plain, side * 0.77)
     }
+    if (hotel) {
+      // The gallery rails sit above the existing open sides.
+      for (const y of [4.45, 5.52]) part(white, x, y, mid, 0.61, 0.16, d, gilt)
+      for (let i = 0; i <= 20; i++) part(brass, x, 5, -d * i / 20, 0.48, 1.06, 0.09)
+    }
     const panels = hotel ? 5 : 3
     for (let i = 0; i < panels; i++) {
       const z = (-(i + 0.5) * d) / panels
@@ -368,9 +458,20 @@ function shell(house, index, stock, compact, evening) {
       part(trim, x, wy, z, 0.39, 1.45, 0.095)
       part(trim, x, wy + 0.15, z, 0.39, 0.089, 2.48)
       part(snow, x + side * 0.22, wy - 0.68, z, 0.21, 0.14, 2.8)
-      // Pendants sit just below the arcade, leaving room for side entry.
-      part(hotel ? slate : trim, x, 3.74, z, 0.21, 0.55, 1.1)
-      part(kind === 'cafe' ? 0xf14d21 : brass, x, 3.68, z, 0.26, 0.27, 0.72, plain, 0, stock.box, 0.68)
+      // Pendants stay high enough to keep the side exits open.
+      if (hotel) {
+        part(0xffc66d, x, 3.61, z, 0.57, 0.72, 0.57, plain, 0, stock.disc, evening ? 2.9 : 1.3)
+        for (const y of [3.21, 3.96]) part(white, x, y, z, 0.71, 0.14, 0.71, gilt, 0, stock.disc)
+        for (const edge of sides) part(oak, x + edge * 0.2, 3.61, z + 0.2, 0.046, 0.72, 0.046)
+      } else if (kind === 'cafe') {
+        for (let j = -2; j <= 2; j++) {
+          part(j % 2 ? cream : 0xef4521, x, 3.79, z + j * 0.52, 0.61, 0.43, 0.52)
+        }
+        bulb(x, 3.5, z)
+      } else {
+        part(trim, x, 3.74, z, 0.21, 0.55, 1.1)
+        part(brass, x, 3.68, z, 0.26, 0.27, 0.72, plain, 0, stock.box, 0.68)
+      }
     }
     for (const z of [-d * 0.28, -d * 0.7]) {
       const lx = 3.25 * side
@@ -381,7 +482,7 @@ function shell(house, index, stock, compact, evening) {
   }
   for (const z of [0, -d]) {
     part(paint[kind], 0, 5, z, w, 2, 0.26, grain)
-    part(hotel ? brass : oak, 0, 4.11, z, w, 0.23, 0.69)
+    part(hotel ? white : oak, 0, 4.11, z, w, 0.23, 0.69, hotel ? gilt : plain)
     part(trim, 0, h - 0.16, z, w, 0.21, 0.4)
     for (const side of sides) {
       const x = side * (half - 0.42),
@@ -394,8 +495,13 @@ function shell(house, index, stock, compact, evening) {
   const y = hotel ? 5.23 : 5.11
   part(trim, 0, y, 0.27, 8.03, 1.53, 0.2)
   part(white, 0, y, 0.39, 7.91, 1.4, 0.07, board(index), 0, stock.box, evening ? 0.68 : 0.3)
-  if (hotel) grand(house, kit, stock)
-  else roof(house, kit, stock, compact)
+  if (hotel) {
+    for (const x of [-3, 3]) part(white, x, 5, 0.14 - d, 5.84, 1.52, 1, fan, 0, stock.panel, 0.92)
+    grand(house, kit, stock)
+  } else {
+    if (kind === 'cafe') coffeeShelf(house, kit, stock)
+    roof(house, kit, stock, compact)
+  }
   return kit.finish()
 }
 
@@ -426,6 +532,10 @@ export function lodges(scene, { mobile, tier, evening, reduced, light }) {
     back: new T.BoxGeometry(1, 2.45, 0.17).rotateX(-0.78),
     lamp: new T.SphereGeometry(0.5, 6, 4),
     shade: new T.CylinderGeometry(0.14, 0.5, 1, 8),
+    disc: new T.CylinderGeometry(0.5, 0.5, 1, 8),
+    cup: new T.CylinderGeometry(0.5, 0.34, 1, 8, 1, true),
+    handle: new T.TorusGeometry(0.13, 0.035, 4, 8),
+    panel: new T.PlaneGeometry(),
   }
   const material = new T.MeshLambertNodeMaterial({
     map: printSheet(),

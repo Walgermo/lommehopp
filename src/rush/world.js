@@ -44,6 +44,8 @@ import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js
 import { snowWindGradient, snowGlitter, snowBankLight } from '../gpu/snow-surface.js'
 import { terrainNormalView } from '../gpu/terrain-normal.js'
 import { specularGGX } from '../gpu/optics.js'
+import { snowfall } from '../gi/snowfall.js'
+import { raceForecast } from './forecast.js'
 import { courseLighting } from '../gi/course-light.js'
 
 const light = new T.Vector3(-0.84, 0.48, -0.62).normalize()
@@ -472,8 +474,11 @@ export function createWorld(scene, course, renderer, tier, reduced) {
   const root = new T.Group()
   const previousFog = scene.fog
   scene.add(root)
-  scene.fog = new T.FogExp2(0xc1d3e8, 0.00146)
-  const sun = new T.DirectionalLight(0xffc68c, 5.42)
+  const forecast = raceForecast(course)
+  const flakes = snowfall(root, { ...forecast, mobile, tier, reduced, floor: 0 })
+  const snowy = forecast.snow
+  scene.fog = new T.FogExp2(snowy ? 0xc4d6e7 : 0xc1d3e8, snowy ? 0.00212 : 0.00146)
+  const sun = snowy ? new T.DirectionalLight(0xfff4eb, 1.5) : new T.DirectionalLight(0xffc68c, 5.42)
   sun.castShadow = true
   sun.shadow.mapSize.setScalar([1024, mobile ? 1536 : 2048, mobile ? 2048 : 3072][tier])
   Object.assign(sun.shadow.camera, {
@@ -488,12 +493,14 @@ export function createWorld(scene, course, renderer, tier, reduced) {
   sun.shadow.bias = -0.00023
   sun.shadow.normalBias = 0.023
   applySolarPenumbra(sun, { tier, occluderDistance: 18 })
-  const hemi = new T.HemisphereLight(0xb4c8ff, 0xf3d8db, 1.69)
+  const hemi = snowy
+    ? new T.HemisphereLight(0xd3e3f4, 0xb4c7db, 2.47)
+    : new T.HemisphereLight(0xb4c8ff, 0xf3d8db, 1.69)
   balanceSunSky({ sun, hemi }, { evening: false })
   root.add(sun, sun.target, hemi)
   const { uniforms, dispose: disposeSky } = makeSky(renderer, {
     direction: light,
-    preset: { cloud: 0.04, dusk: 0.11 },
+    preset: forecast,
   })
   uniforms.quality.value = tier
   const backdrop = horizon(root, mobile, uniforms, true)
@@ -531,9 +538,11 @@ export function createWorld(scene, course, renderer, tier, reduced) {
       }
     }
     terrain.show(s, time, x, riders, index, spill && start === at ? tracks : null)
-    props(s, time, x, y, riders)
+    const windTime = reduced.matches ? 0 : time
+    flakes?.update(windTime)
+    props(s, time, x, y, riders, windTime)
     lighting.update(time, s)
-    backdrop.userData.seconds.value = time
+    backdrop.userData.seconds.value = windTime
     const focus = Math.min(s + 8, course.length)
     sun.target.position.set(x, course.height(x, focus), -focus)
     sun.position.copy(sun.target.position).addScaledVector(light, 126)
@@ -546,6 +555,7 @@ export function createWorld(scene, course, renderer, tier, reduced) {
     sky: uniforms,
     dispose() {
       scene.remove(root)
+      flakes?.dispose()
       lighting.dispose()
       scene.fog = previousFog
       const resources = new Set()

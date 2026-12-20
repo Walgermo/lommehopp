@@ -30,10 +30,10 @@ import {
   select,
   step,
   sign,
-  fract,
   mod,
   dot,
 } from 'three/tsl'
+import { flakeField, fallingFlake, windTravel } from './gi/snowfall.js'
 import { rng } from './alpine.js'
 import { makeDynamicGi } from './gpu/dynamic-gi.js'
 import { clamp, HZ } from './physics.js'
@@ -350,22 +350,18 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   // Wrap a sparse, world-anchored field of windblown crystals around the eye.
   const windClock = uniform(0),
     seeded = rng(18223)
-  function field(count) {
-    return billboardGeometry({
-      particleCenter: new T.InstancedBufferAttribute(Float32Array.from({ length: count * 3 }, () => seeded()), 3),
-    })
-  }
-  const crystals = field(mobile ? 490 : 1180)
+  const crystals = flakeField(mobile ? 490 : 1180, seeded)
   const glowV = varying(float(), 'spindleGlow')
   const spindleMat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
   spindleMat.vertexNode = Fn(() => {
     const span = vec3(32, 18, 44)
     const t = windClock
     const seed = particleCenter.z.mul(182)
+    const drift = windTravel(t, cameraPosition.xz).mul(particleCenter.y.mul(0.26).add(0.63))
     const travel = vec3(
-      t.mul(float(0.63).add(float(0.26).mul(particleCenter.y))).add(float(0.27).mul(tslSin(seed.add(t.mul(1.4))))),
+      drift.x.add(float(0.27).mul(tslSin(seed.add(t.mul(1.4))))),
       float(-0.31).mul(t).add(float(0.15).mul(tslSin(seed.add(t.mul(1.65))))),
-      t.mul(0.28),
+      drift.y,
     )
     const local = mod(particleCenter.mul(span).add(travel).sub(cameraPosition), span).sub(span.mul(0.5))
     const d = length(local)
@@ -387,7 +383,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   scene.add(spindrift)
   // Sample densely inside the small volume the miniature lamp can reach.
   const flakeCount = mobile ? 8500 : 15800
-  const snowfall = field(flakeCount)
+  const snowfall = flakeField(flakeCount, seeded)
   const driftCentre = uniform(new T.Vector3()),
     observerVelocity = uniform(new T.Vector3()),
     shutter = uniform(0)
@@ -396,22 +392,8 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   const trailV = varying(vec4(), 'flurryTrail')
   const flurryMat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
   flurryMat.vertexNode = Fn(() => {
-    const seed = particleCenter.x.mul(73.5).add(particleCenter.z.mul(192))
-    const size = fract(seed.mul(9.781))
-    const t = windClock
-    const a = seed.add(t.mul(float(2.1).add(particleCenter.y.mul(3.1))))
-    const velocity = vec3(float(0.68).add(float(0.27).mul(particleCenter.z)), float(-1.18).sub(float(1.54).mul(size)), 0.34)
-    const travel = velocity
-      .mul(t)
-      .add(vec3(float(0.117).mul(tslSin(a)), float(0.054).mul(tslSin(a.mul(1.43))), float(0.089).mul(tslCos(a))))
-    const span = vec3(18, 13, 22)
-    const cell = fract(particleCenter.add(travel.sub(driftCentre).div(span))).sub(0.5)
-    const p = driftCentre.add(cell.mul(span))
-    const eye = p.sub(cameraPosition)
-    const d = tslMax(0.001, length(eye))
+    const { p, eye, d, size, a, velocity, fade } = fallingFlake(windClock, driftCentre)
     const mv = modelViewMatrix.mul(vec4(p, 1))
-    const rim = tslMax(tslAbs(cell.x), tslMax(tslAbs(cell.y), tslAbs(cell.z)))
-    const fade = float(1).sub(smoothstep(0.395, 0.5, rim)).mul(smoothstep(0.8, 2.8, d))
     const dead = mv.z.greaterThan(-0.3).or(fade.lessThan(0.001))
     const facet = pow(tslAbs(tslSin(a.mul(1.64).add(dot(normalize(eye), vec3(6, 11, 5))))), 18)
     const brightness = float(0.019)
@@ -468,8 +450,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     if (fixed) observerVelocity.value.setScalar(0)
     shutter.value = blur ? (fixed ? 0.007 : 0.011) : 0
   }
-  let windStart = 0
-  function update(frames, r, extra, pixelHeight, hit, idle, orbit = 0) {
+  function update(frames, r, extra, pixelHeight, hit, weatherTime = r.tick / HZ + extra, orbit = 0) {
     flurry.visible = !!night.value || weather.value.z > 0
     snowfall.instanceCount = Math.floor(flakeCount * [0.48, 0.78, 1][quality.value])
     if (weather.value.z > 0) {
@@ -478,9 +459,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       shutter.value = 0.006
     }
     spindrift.visible = !flurry.visible
-    if (idle != null) windStart = idle
-    windClock.value = night.value ? windStart + r.tick / HZ + extra : (idle ?? r.tick / HZ + extra)
-    windClock.value += orbit
+    windClock.value = weatherTime
     pixel.value = pixelHeight
     clock.value = r.tick / HZ + extra + orbit
     if (r.tick < last || extra * HZ + 1 < postStep || (r.tick === 0 && last > 0)) {

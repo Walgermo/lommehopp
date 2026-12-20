@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import { positionWorld, texture, uniform, vec2, vec3 } from 'three/tsl'
+import { normalWorld, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl'
 import { courseField } from './course-field.js'
 import { coldAir } from './cold-air.js'
 import { courseFlock } from './flock.js'
@@ -11,9 +11,10 @@ export function courseLighting(
   {
     sources = [],
     blockers = [],
-    field = courseField(sources, blockers),
     height,
+    field = courseField(sources, blockers, height),
     mist = [],
+    wind,
     birds,
     reduced = { matches: false },
     mobile = false,
@@ -24,20 +25,26 @@ export function courseLighting(
   },
 ) {
   const { pixels, width, height: rows, scale, minX, minS } = field
-  const map = new T.DataTexture(pixels, width, rows, T.RedFormat)
+  const map = new T.DataTexture(pixels, width, rows, T.RGFormat, T.HalfFloatType)
   map.minFilter = map.magFilter = T.LinearFilter
   map.needsUpdate = true
   const origin = uniform(new T.Vector2(minX, minS))
+  const datum = uniform(field.datum)
   const uv = vec2(positionWorld.x, positionWorld.z.negate())
     .sub(origin)
     .div(scale)
     .add(0.5)
     .div(vec2(width, rows))
-  const flux = texture(map, uv).r
+  const sample = texture(map, uv)
+  const clearance = positionWorld.y.sub(datum).sub(sample.g)
+  const flux = sample.r.mul(smoothstep(1, 4.5, clearance.abs()).oneMinus())
+  // Vapour receives the same falloff, but only solid surfaces face the sky.
+  const facing = smoothstep(-0.65, 0.8, normalWorld.y).mul(0.84).add(0.16)
   const gain = uniform(1)
   const color = new T.Color(tint)
   const glow = vec3(color.r, color.g, color.b)
     .mul(gain)
+    .mul(facing)
     .mul(flux.mul(1.8).div(flux.mul(1.65).add(1)))
   const lamps = sources.filter((p) => Number.isFinite(p[4])).flatMap(([x, s, , , y]) => [x, y, -s])
   const air = coldAir(root, {
@@ -45,6 +52,7 @@ export function courseLighting(
     evening,
     reduced,
     banks: mist,
+    wind,
     lamps,
     height,
     spacing: mobile || !tier ? 1.4 : 0.85,
@@ -78,6 +86,7 @@ export function courseLighting(
   function update(time, s, night = evening, x = 0) {
     if (field.move?.(x, s)) {
       origin.value.set(field.minX, field.minS)
+      datum.value = field.datum
       map.needsUpdate = true
     }
     gain.value = strength * (night ? 1.15 : 0.62)

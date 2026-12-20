@@ -34,11 +34,12 @@ async function withProbe(t, run) {
 }
 
 test('Hopperen speiler aktiv himmel og lokal snøflate uten å endre lyskildene', async (t) => {
-  const [day, night, slope, reset] = await withProbe(t, (page) =>
+  const [day, night, floodlit, slope, reset] = await withProbe(t, (page) =>
     page.evaluate(async () => {
       const T = await import('/node_modules/three/build/three.webgpu.js')
       const { makeSky } = await import('/src/sky.js')
       const { createJumper } = await import('/src/jumper.js')
+      const { skies } = await import('/src/graphics.js')
       const renderer = new T.WebGPURenderer({ forceWebGL: true })
       await renderer.init()
       const scene = new T.Scene()
@@ -61,25 +62,30 @@ test('Hopperen speiler aktiv himmel og lokal snøflate uten å endre lyskildene'
       setLighting({ night: true })
       uniforms.toySky.capture()
       const night = await sample()
+      setLighting({ night: true, preset: skies.natt })
+      const floodlit = await sample()
+      setLighting({ night: true })
       uniforms.toySky.snowNormal.value.set(0, 1, -0.8).normalize()
       const slope = await sample()
       uniforms.toySky.snowNormal.value.set(0, 1, 0)
       setLighting()
       uniforms.toySky.capture()
-      return [day, night, slope, await sample()]
+      return [day, night, floodlit, slope, await sample()]
     }),
   )
   assert.ok(day > night && night > 0)
+  assert.ok(floodlit > night, 'low ambient light should activate the rider fill')
   assert.notEqual(slope, night)
   assert.equal(reset, day)
 })
 
 test('Iris wet / metal / immersion diverge under fixed lights (optics imports)', async (t) => {
-  const { dryDielectric, wetDielectric, dryMetal, immersed } = await withProbe(t, (page) =>
+  const { dryDielectric, wetDielectric, dryMetal, immersed, batched, scalar } = await withProbe(t, (page) =>
     page.evaluate(async () => {
       const T = await import('/node_modules/three/build/three.webgpu.js')
       const { makeSky } = await import('/src/sky.js')
-      const { applyToyReflection } = await import('/src/toy-reflection.js')
+      const { applyToyReflection, applyRiderReflection } = await import('/src/toy-reflection.js')
+      const { float } = await import('/node_modules/three/build/three.tsl.js')
       const { ETA_WATER } = await import('/src/gpu/optics.js')
       const renderer = new T.WebGPURenderer({ forceWebGL: true })
       await renderer.init()
@@ -91,13 +97,20 @@ test('Iris wet / metal / immersion diverge under fixed lights (optics imports)',
       uniforms.toySky.capture()
       scene.add(new T.HemisphereLight(0xa7caff, 0xd7e4ff, 1.94))
       const target = new T.RenderTarget(128, 128)
-      async function paint(roughness, metalness, wet, immersion) {
+      async function paint(roughness, metalness, wet, immersion, rider = null) {
         const mat = new T.MeshStandardNodeMaterial({
           color: metalness > 0.5 ? 0xc0c8d4 : 0x6a4a38,
           roughness,
           metalness,
         })
-        applyToyReflection(mat, uniforms.toySky, null, { wet, immersion })
+        if (rider === 'batched') {
+          mat.roughnessNode = float(roughness)
+          mat.metalnessNode = float(metalness)
+          mat.roughness = 1
+          mat.metalness = 0
+        }
+        if (rider) applyRiderReflection(mat, uniforms.toySky)
+        else applyToyReflection(mat, uniforms.toySky, null, { wet, immersion })
         const mesh = new T.Mesh(new T.SphereGeometry(0.28, 48, 32), mat)
         mesh.position.set(0, 0.2, 0)
         scene.add(mesh)
@@ -115,6 +128,8 @@ test('Iris wet / metal / immersion diverge under fixed lights (optics imports)',
         wetDielectric: await paint(0.55, 0, 1, 0),
         dryMetal: await paint(0.12, 1, 0, 0),
         immersed: await paint(0.55, 0, 0, 1),
+        batched: await paint(0.21, 0.78, 0, 0, 'batched'),
+        scalar: await paint(0.21, 0.78, 0, 0, 'scalar'),
         etaWater: ETA_WATER,
       }
     }),
@@ -123,6 +138,7 @@ test('Iris wet / metal / immersion diverge under fixed lights (optics imports)',
   assert.notEqual(wetDielectric, dryDielectric)
   assert.notEqual(dryMetal, dryDielectric)
   assert.notEqual(immersed, dryDielectric)
+  assert.ok(Math.abs(batched - scalar) < scalar * 0.001, 'batched and standalone ski edges should match')
 })
 
 test('The pond reflects the active sky and scattering follows the course light', async (t) => {

@@ -4,15 +4,32 @@ import { clamp, HZ } from './physics.js'
 // loses the rider when the ground drops out from under the chase camera.
 // Keep some anticipation, with a soft limit even over a sharp ridge.
 export function frameFreeride(eye, target, x, y, s, fov, close, air) {
+  // When the lip drops behind the camera, keep the eye high enough to
+  // see the penumbra on the landing instead of diving after the rider.
+  eye.y = Math.max(eye.y, y + 1.5 + Math.min(6.5, 0.81 * air))
   const back = Math.hypot(eye.x - x, eye.z + s)
   const distance = Math.hypot(target.x - eye.x, target.z - eye.z)
   const slope = Math.atan2(eye.y - y, back)
   const look = Math.atan2(eye.y - target.y, distance)
   const half = Math.tan((fov * Math.PI) / 360)
-  const anchor = (close ? 0.43 : 0.49) - 0.105 * clamp(air / 2)
+  // Leave the receiving slope in frame on high drops as well as the ski.
+  const anchor = (close ? 0.43 : 0.49) - 0.105 * clamp(air / 2) - 0.23 * clamp((air - 2) / 4)
   const angle = slope - Math.atan(half * anchor)
   const pitch = angle + 0.065 * Math.tanh((look - angle) * 4)
   target.y = eye.y - distance * Math.tan(pitch)
+}
+
+// Ease onto one shoulder over the lip. Derive the offset from the recorded
+// flight so scrubbing back through touchdown reproduces the same path.
+export function crestOffset(frames, tick, reduced, close) {
+  if (reduced) return 0
+  let lift = 0
+  for (let k = 36; k >= 0; k -= 3) {
+    const air = frames[tick - 1 - k]?.air ?? 0
+    const t = clamp(air / 4)
+    lift += 0.19 * (t * t * (3 - 2 * t) - lift)
+  }
+  return (close ? 1.74 : 2.72) * lift
 }
 
 // Sample recorded contacts, never render cadence. A pause, seek, or skipped
