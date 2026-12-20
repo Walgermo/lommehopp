@@ -363,7 +363,7 @@ export function lighting(ctx) {
   const firelight = uniform(new T.Vector2(1, 1))
   ctx.firelight = firelight
   const burst = hearthBurst(ctx)
-  fireTongues3D(ctx, seconds, gust, new T.Vector3(0, 0, -49.32))
+  fireTongues3D(ctx, seconds, gust, new T.Vector3(0, 0, -49.32), noise)
   firewood(ctx, noise, flicker)
   embers(scene, seconds, flicker)
   const pendant = new T.PointLight(0xffc285, 39, 10)
