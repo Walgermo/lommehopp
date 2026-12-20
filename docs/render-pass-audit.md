@@ -146,6 +146,8 @@ The lens (main game, Fjordrush) and pond SSR used to draw the scene twice: colou
 - Draws without `depthWrite`, with `allowOverride = false`, points, sprites and particle quads output alpha 0. The view-Z attachment blends by source alpha, so they keep the distance underneath. On WebGL this relies on the material's own blending, so an opaque draw with `depthWrite = false` would still write.
 - Depth stays a private attachment (Metal LOM-29). Nothing samples a `DepthTexture`.
 - Kvalitet/ultra resolve the lens target with 4× MSAA, the same configuration `compactLens` already runs in park, pond and Krasj. At silhouettes the resolved view-Z is the average of both surfaces. Ytelse keeps a single-sample target and canvas MSAA for its direct path.
+- GPU cost of the 4× resolve (`?gpuStamp=1`, Apple Silicon, 1280×720, median of three runs of 180 frames): WebGPU main kvalitet 4.8 → 7.5 ms, Fjordrush kvalitet 17.9 → 22.3 ms, Fjordrush ultra 18.6 → 21.2 ms; WebGL about +1.5–2 ms. 2× is not an option on WebGPU: the spec only allows 1 or 4 samples, and three r187 rounds 2 down to 1 (`WebGPUUtils.getSampleCount`).
+- The main game, Fjordrush and the pond attach `?gpuStamp=1` timestamps, so `__LOMMEHOPP_PASS__.resolveGpuPassFrame()` reports GPU render time in each.
 - The sky dome lives on `SKY_DOME_LAYER`. Captures switch the camera layer mask instead of walking the scene graph each frame.
 
 ## Reproduce
