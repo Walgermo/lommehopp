@@ -1,0 +1,76 @@
+dialog.scoreDialog {
+  width: min(calc(100vw - 28px), 414px);
+  max-height: 86dvh;
+  color: #102843;
+  background: linear-gradient(145deg, #fff, #e5effa);
+  border: 1px solid white;
+  border-radius: 22px;
+  padding: clamp(16px, 5vw, 26px);
+  margin: auto;
+  font: 600 17px/1.3 Barlow, sans-serif;
+  text-align: left;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.scoreDialog::backdrop { background: #061b36ab; }
+.scoreDialog h2 {
+  font: italic 800 clamp(26px, 7vw, 36px)/1 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+  margin: 4px 40px 20px 0;
+}
+.scoreDialog button, .scoreDialog input {
+  font: 700 16px/1.2 Barlow, sans-serif;
+  min-height: 46px;
+  color: #102843;
+  background: #d7e6f5;
+  padding: 10px 6px;
+  border-radius: 10px;
+  border: 0;
+  width: 100%;
+  margin: 0;
+}
+.scoreDialog input {
+  padding-inline: 12px;
+  background: white;
+  border: 1px solid #85a9cd;
+  user-select: text;
+}
+.scoreDialog button.dismiss {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 46px;
+  font: 600 32px/1 Barlow, sans-serif;
+  padding: 0;
+  background: transparent;
+}
+.scoreDialog #nameError { color: #a32c19; }
+.scoreDialog #confirm {
+  background: #eb341b;
+  color: white;
+  font: italic 800 25px/1 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.scoreDialog .periods { display: flex; gap: 6px; }
+.scoreDialog [aria-pressed=true], .scoreDialog .me { color: white; background: #102843; }
+.scoreDialog ol {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.scoreDialog li {
+  display: grid;
+  grid-template-columns: 30px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid #cbddeb;
+  padding: 11px 8px;
+  border-radius: 6px;
+}
+.scoreDialog li::before { content: attr(value); opacity: .8; }
+.scoreDialog li span { overflow-wrap: anywhere; }
+.scoreDialog strong { white-space: nowrap; }
+.scoreDialog #boardMessage:empty { display: none; }

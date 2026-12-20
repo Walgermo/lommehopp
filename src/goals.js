@@ -4,9 +4,15 @@ export const disciplines = {
   tur: 'Frikjøring',
   park: 'Triksparken',
   pond: 'Vannsklie',
+  krasj: 'Krasj',
 }
-export const dailyGoal = (day) =>
-  Object.keys(disciplines)[Math.floor(Date.parse(day) / 86400000) % Object.keys(disciplines).length]
+// Keep the ongoing Fjellside → Vannsklie cycle intact when adding Krasj.
+const cycleStart = Date.parse('2026-12-18')
+const modes = Object.keys(disciplines)
+export function dailyGoal(day) {
+  const offset = Math.floor((Date.parse(day) - cycleStart) / 86400000)
+  return modes[((offset % modes.length) + modes.length) % modes.length]
+}
 export function colorsFor(profile) {
   const modes = Object.keys(profile?.best ?? {}).length
   const colors = []

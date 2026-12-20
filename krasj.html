@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#102843" />
+    <title>Krasj – full fart gjennom fjellbygda | Lommehopp</title>
+    <meta name="description" content="Styr lekehopperen gjennom fjellbygda i Lommehopp. Knus vinduer, velt tårn og sett ny krasjrekord." />
+    <link rel="canonical" href="https://lommehopp.com/krasj.html" />
+    <meta property="og:url" content="https://lommehopp.com/krasj.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="nb_NO" />
+    <meta property="og:site_name" content="Lommehopp" />
+    <meta property="og:title" content="Krasj – full fart gjennom fjellbygda | Lommehopp" />
+    <meta property="og:image" content="https://lommehopp.com/lommehopp.png" />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/krasj/krasj.css" />
+  </head>
+  <body data-phase="loading">
+    <noscript><a href="/spillguide.html">Slå på JavaScript for å spille.</a></noscript>
+    <svg style="display:none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="trophy" viewBox="0 0 24 24">
+        <path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 6m11-6h4q0 7-5 6M12 14v6m-5 1h10" />
+      </symbol>
+      <symbol id="on" viewBox="0 0 24 24">
+        <path d="M2 9h4l5-5v16l-5-5H2zM15 8q4 4 0 8M18 5q7 7 0 14" />
+      </symbol>
+      <symbol id="off" viewBox="0 0 24 24"><path d="M2 9h4l5-5v16l-5-5H2zM16 9l6 6m0-6-6 6" /></symbol>
+      <symbol id="note" viewBox="0 0 24 24"><path d="M9 17V5l12-2v12M9 9l12-2" /><ellipse cx="6" cy="17" rx="3" ry="2.6"/><ellipse cx="18" cy="15" rx="3" ry="2.6"/></symbol>
+      <symbol id="go" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9-14 7 7-7 7" stroke-width="3" /></symbol>
+      <symbol id="exit" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></symbol>
+      <symbol id="redo" viewBox="0 0 24 24"><path d="M3 5v6h6m-5 0a8 8 0 1 1 2 7" /></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z" fill="currentColor"/></symbol>
+      <symbol id="bolt" viewBox="0 0 24 24"><path d="M15 2 3 14h7l-1 8 12-13h-8z" fill="currentColor"/></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M20 12H4m8-8-8 8 8 8" stroke-width="3"/></symbol>
+      <symbol id="left" viewBox="0 0 24 24">
+        <path d="M20 12H4m7-7-7 7 7 7" />
+      </symbol>
+      <symbol id="cameraIcon" viewBox="0 0 24 24">
+        <path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/>
+      </symbol>
+      <symbol id="shareIcon" viewBox="0 0 24 24"><path d="m7 7 5-5 5 5m-5-5v13M5 11H3v10h18V11h-2"/></symbol>
+    </svg>
+    <canvas id="view" aria-label="Krasj i fjellbygda"></canvas>
+    <header>
+      <a id="brand" href="/#modus" aria-label="Lommehopp – velg modus"><img src="/peak.svg" alt="" />LOMMEHOPP</a>
+      <nav>
+        <button id="leaders" aria-label="Toppliste" title="Toppliste" aria-keyshortcuts="t"><svg><use href="#trophy"/></svg></button>
+        <button id="help" aria-label="Slik spiller du" title="Slik spiller du">?</button>
+        <button id="music" aria-label="Musikk" title="Musikk" aria-keyshortcuts="b"><svg><use href="#note"/></svg></button>
+        <button id="audio" aria-label="Lyd" title="Lyd"><svg><use href="#on"/></svg></button>
+        <button id="pause" aria-label="Pause" title="Pause" aria-keyshortcuts="Escape">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg>
+        </button>
+        <button id="exitReplay" aria-label="Avslutt reprise" title="Avslutt reprise" aria-keyshortcuts="Escape">
+          <svg><use href="#exit"/></svg>
+        </button>
+      </nav>
+    </header>
+    <div id="loading" role="status">Bygger fjellbygda …</div>
+    <main id="intro">
+      <div id="headline">
+        <h1>Krasj</h1>
+        <svg id="burst" viewBox="0 0 100 110" aria-hidden="true">
+          <path fill="#ffda56" d="M7 78 41 8 54 0 31 52 94 23 62 58 98 68 44 78 28 70z"/>
+          <path fill="#ff4527" d="m15 80 28-38-5 20 34-19-18 23 26 3-37 8 30 25-38-17-15 20z"/>
+          <path fill="white" d="m12 79 18-18-3 10 25-11-15 15 13 12-20-7-11 11zM70 7l15 3-15 8zM87 87l11-6-2 15z"/>
+        </svg>
+      </div>
+      <p>Knus vinduer, velt tårn og treff mest mulig på vei gjennom bygda.</p>
+      <div id="bindings">
+        <span><kbd>← →</kbd> <b>Styr</b></span>
+        <span><kbd>↑ ↓</kbd> <b>Fart</b></span>
+        <span><kbd>Space</kbd> <b>Hopp eller spark</b></span>
+      </div>
+      <button id="drop" class="primary" aria-keyshortcuts="Space"><svg><use href="#go"/></svg><span>Slipp hopperen</span><kbd>Space</kbd></button>
+      <div class="identity"><button id="name" hidden></button><span id="best"></span></div>
+    </main>
+    <section id="hud" aria-label="Poeng">
+      <div id="points">
+        <strong id="score"></strong><b id="multiplier"></b>
+        <div id="streak"><span id="series"></span><i><i id="chain"></i></i></div>
+      </div>
+      <div id="route"><i></i></div>
+      <div id="reward"><strong></strong><b></b></div>
+      <div id="action"><kbd>Space</kbd><span></span><i></i></div>
+      <div id="replaying"><svg><use href="#play"/></svg>Reprise</div>
+      <div id="paddles">
+        <button data-bit="4" aria-label="Venstre"><svg><use href="#arrow"/></svg></button>
+        <button data-bit="8" aria-label="Høyre"><svg><use href="#arrow"/></svg></button>
+        <button data-bit="2" aria-label="Brems"><svg><use href="#arrow"/></svg></button>
+        <button data-bit="1" aria-label="Mer fart"><svg><use href="#arrow"/></svg></button>
+        <button data-bit="16"><svg><use href="#bolt"/></svg><span></span><i></i></button>
+      </div>
+    </section>
+    <div id="scrub">
+      <button id="replayPause" aria-label="Spill av eller sett på pause">Ⅱ</button>
+      <input id="timeline" type="range" min="0" max="1000" step="1" value="0" aria-label="Tid i reprisen">
+      <button id="replaySpeed" aria-label="Velg avspillingsfart">1×</button>
+      <button id="replayCamera" aria-label="Bytt kamera">Auto</button>
+    </div>
+    <dialog id="helpDialog" aria-labelledby="helpTitle">
+      <form method="dialog">
+        <h2 id="helpTitle">Slik spiller du</h2>
+        <p>Sving med ← og →. Hold ↑ for mer fart og ↓ for å bremse. Bruk pilene på skjermen hvis du spiller med berøring.</p>
+        <p>Treff flere ting før den gule måleren går tom. Da blir hvert treff mer verdt. Ting som flyr videre og velter andre ting gir også poeng.</p>
+        <p>Hopp med mellomrom eller Hopp. Trykk igjen i lufta eller mens du ruller for å sparke deg videre når måleren er full.</p>
+        <p>Mer fart gir flere poeng. Bytt spor mellom treff i samme serie for å få bonus. Spark like før et treff for 50 % ekstra på selve treffet.</p>
+        <button class="primary">Til bakken</button>
+      </form>
+    </dialog>
+    <div id="shade"></div>
+    <section id="paused" class="sheet" aria-labelledby="pauseTitle">
+      <h2 id="pauseTitle">Pause</h2>
+      <button class="primary" id="resume">Fortsett<kbd>Esc</kbd></button>
+      <button id="photoMode" aria-haspopup="dialog" aria-keyshortcuts="f"><svg aria-hidden="true"><use href="#cameraIcon"/></svg>Fotomodus<kbd>F</kbd></button>
+      <button id="restart">Start på nytt</button>
+      <a href="/#modus">Velg modus</a>
+    </section>
+    <section id="results" class="sheet" aria-labelledby="total">
+      <small id="verdict"></small>
+      <h2 id="total"></h2>
+      <span id="resultBest"></span>
+      <dl>
+        <div><dt>Treff</dt><dd id="hits"></dd></div>
+        <div><dt>Kjedereaksjon</dt><dd id="secondary"></dd></div>
+        <div><dt>Beste serie</dt><dd id="bestCombo"></dd></div>
+      </dl>
+      <p id="tip"></p>
+      <p id="saved" role="status"></p>
+      <p id="duelResult" hidden></p>
+      <button id="again" class="primary"><svg><use href="#redo"/></svg>Nytt forsøk<kbd>R</kbd></button>
+      <div class="film">
+        <button id="replay" aria-keyshortcuts="h"><svg><use href="#play"/></svg>Høydepunkter</button>
+        <button id="full" aria-keyshortcuts="f">Hele turen</button>
+      </div>
+      <div class="film">
+        <button id="shareReplay"><svg><use href="#shareIcon"/></svg>Del reprise</button>
+        <button id="resultLeaders"><svg><use href="#trophy"/></svg>Toppliste</button>
+      </div>
+      <span id="shareStatus" role="status"></span>
+      <div class="film closing">
+        <a href="/#modus">Velg modus</a>
+        <button id="share" hidden>Del utfordring</button>
+      </div>
+      <span id="status" role="status"></span>
+      <p id="habitNext" class="habitNext" hidden>
+        <span id="habitNextReason"></span>
+        <a id="habitNextLink" href="/"></a>
+      </p>
+      <div class="habitExtras">
+        <button type="button" id="habitDone" hidden>Ferdig for i dag</button>
+        <button type="button" id="habitRemind" hidden>Påminnelse i morgen</button>
+      </div>
+    </section>
+    <script type="module" src="/src/krasj/main.js"></script>
+  </body>
+</html>
