@@ -29,7 +29,6 @@ test('SSR stores the nearest visible surface in either draw order', async (t) =>
         const T = await import('/node_modules/three/build/three.webgpu.js')
         const { uv } = await import('/node_modules/three/build/three.tsl.js')
         const { makeOpaqueScenePass } = await import('/src/gpu/screen-reflection.js')
-        const { probeViewZ } = await import('/src/gpu/view-z-target.js')
         const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl', antialias: false })
         await renderer.init()
         renderer.setSize(64, 64)
@@ -54,34 +53,34 @@ test('SSR stores the nearest visible surface in either draw order', async (t) =>
         plane(2, 1, new T.MeshBasicMaterial()).rotation.y = Math.PI
         const rows = []
         const formats = []
-        const previous = renderer.getRenderTarget()
-        const read = renderer.readRenderTargetPixelsAsync
-        for (const fail of [true, false]) {
-          // Simulate a silently broken R32F capability on the first probe.
-          renderer.readRenderTargetPixelsAsync = fail ? async () => new Uint8Array(4) : read
-          await probeViewZ(renderer)
-          renderer.readRenderTargetPixelsAsync = read
-          if (renderer.getRenderTarget() !== previous) throw Error('probe leaked its target')
-          const pass = makeOpaqueScenePass({ scene, getHide: () => [], getGuard: () => 0 })
-          const bind = { depth: {}, viewProj: new T.Matrix4(), nearFar: new T.Vector2() }
-          for (const order of [1, -1]) {
-            ridge.renderOrder = order
-            pass.capture(renderer, camera, bind)
-            const target = bind.depth.value.renderTarget
-            const red = target.texture.format === T.RedFormat
-            formats.push(red ? 'R32F' : 'RGBA32F')
-            const pixels = await renderer.readRenderTargetPixelsAsync(target, 0, 32, 64, 1)
-            rows.push([3, 12, 24, 38, 44, 60].map((x) => Math.round(pixels[x * (red ? 1 : 4)])))
-          }
-          pass.dispose()
+        // Half-float bits -> number (readback returns the raw 16-bit words).
+        const half = (h) => {
+          const e = (h >> 10) & 31
+          const m = h & 1023
+          const v = e === 0 ? m * 2 ** -24 : (1 + m / 1024) * 2 ** (e - 15)
+          return h & 32768 ? -v : v
         }
+        const pass = makeOpaqueScenePass({ scene, getHide: () => [], getGuard: () => 0 })
+        const bind = { depth: {}, viewProj: new T.Matrix4(), nearFar: new T.Vector2() }
+        for (const order of [1, -1]) {
+          ridge.renderOrder = order
+          pass.capture(renderer, camera, bind)
+          // Colour and view-Z come from one draw; view-Z is attachment 1.
+          const target = pass.target
+          if (bind.depth.value !== target.textures[1]) throw Error('view-Z not bound')
+          formats.push(target.textures[1].type === T.HalfFloatType ? 'RGBA16F' : 'other')
+          const pixels = await renderer.readRenderTargetPixelsAsync(target, 0, 32, 64, 1, 1)
+          const value = (x) => (pixels instanceof Uint16Array ? half(pixels[x * 4]) : pixels[x * 4])
+          rows.push([3, 12, 24, 38, 44, 60].map((x) => Math.round(value(x))))
+        }
+        pass.dispose()
         const native = !!renderer.backend.isWebGPUBackend
         renderer.dispose()
         return { rows, native, formats }
       }, backend)
       assert.equal(result.native, backend === 'webgpu')
       assert.deepEqual(errors, [])
-      assert.deepEqual(result.formats, ['RGBA32F', 'RGBA32F', 'R32F', 'R32F'])
+      assert.deepEqual(result.formats, ['RGBA16F', 'RGBA16F'])
       // Sky, ridge, alpha hole, solid tree, sightline hole, sky.
       for (const row of result.rows) assert.deepEqual(row, [0, 8, 8, 2, 8, 0])
     })

@@ -1,8 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { DoubleSide, FloatType, NearestFilter, NoBlending, RGBAFormat, Vector3 } from 'three/webgpu'
-import { makeViewZBuffer } from '../src/gpu/view-z-target.js'
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CustomBlending,
+  HalfFloatType,
+  MaterialBlending,
+  Mesh,
+  MeshBasicNodeMaterial,
+  NearestFilter,
+  Points,
+  RGBAFormat,
+  Vector3,
+} from 'three/webgpu'
+import { makeViewZTarget, writesViewZ } from '../src/gpu/view-z-mrt.js'
+import { lensSamples } from '../src/lens.js'
 import { CHEST_OFFSET, crashLensFocus } from '../src/crash-focus.js'
 
 const lens = await readFile(new URL('../src/lens.js', import.meta.url), 'utf8')
@@ -18,42 +31,47 @@ function resultFocus(belly) {
   return focus
 }
 
-test('lens view-Z uses a nearest-filtered colour attachment and keeps private depth on fallback', () => {
-  assert.match(lens, /makeViewZBuffer\(renderer, 'lensViewZ'\)/)
-  assert.match(lens, /primeDepthAttachment\(renderer, viewZTarget\)/)
-  const { target, pass } = makeViewZBuffer({}, 'lensViewZ')
+test('lens draws colour and nearest-filtered view-Z in one MRT pass with private depth', () => {
+  assert.match(lens, /makeViewZTarget\(\{ colour: 'lensScene', viewZ: 'lensViewZ', samples \}\)/)
+  assert.match(lens, /primeDepthAttachment\(renderer, target\)/)
+  assert.doesNotMatch(lens, /overrideMaterial|makeViewZBuffer|viewZPass/)
+  const { target, mrt } = makeViewZTarget({ colour: 'lensScene', viewZ: 'lensViewZ' })
   assert.equal(target.depthBuffer, true)
   assert.equal(target.depthTexture, null)
   assert.equal(target.samples, 0)
-  assert.equal(target.texture.type, FloatType)
-  assert.equal(target.texture.format, RGBAFormat)
-  assert.equal(target.texture.minFilter, NearestFilter)
-  assert.equal(target.texture.magFilter, NearestFilter)
-  pass.dispose()
+  const [colour, viewZ] = target.textures
+  assert.equal(colour.name, 'lensScene')
+  assert.equal(viewZ.name, 'lensViewZ')
+  assert.equal(viewZ.type, HalfFloatType)
+  assert.equal(viewZ.format, RGBAFormat)
+  assert.equal(viewZ.minFilter, NearestFilter)
+  assert.equal(viewZ.magFilter, NearestFilter)
+  // The sky sentinel is the clear value; unowned draws keep the distance below.
+  assert.equal(mrt.getClearColor('lensViewZ').a, 0)
+  assert.equal(mrt.getBlendMode('lensViewZ').blending, CustomBlending)
+  assert.equal(mrt.getBlendMode('lensScene').blending, MaterialBlending)
   target.dispose()
 })
 
-test('view-Z pack depth-tests double-sided summits without blending', () => {
-  const { target, pass } = makeViewZBuffer({}, 'lensViewZ')
-  const scene = {}
-  let drawn = false
-  pass.render(
-    {
-      render() {
-        drawn = true
-        const material = scene.overrideMaterial
-        assert.equal(material.depthTest, true)
-        assert.equal(material.depthWrite, true)
-        assert.equal(material.blending, NoBlending)
-        assert.equal(material.side, DoubleSide)
-      },
-    },
-    scene,
-    {},
-  )
-  assert.ok(drawn)
-  pass.dispose()
-  target.dispose()
+test('quality and ultra multisample the lens target; ytelse stays single-sampled', () => {
+  assert.equal(lensSamples(0), 0)
+  assert.equal(lensSamples(1), 4)
+  assert.equal(lensSamples(2), 4)
+})
+
+test('only opaque depth writers own view-Z, matching the old override pass', () => {
+  const mesh = new Mesh()
+  assert.equal(writesViewZ(new MeshBasicNodeMaterial(), mesh, mesh.geometry), true)
+  const glass = new MeshBasicNodeMaterial({ depthWrite: false, transparent: true })
+  assert.equal(writesViewZ(glass, mesh, mesh.geometry), false)
+  const pinned = new MeshBasicNodeMaterial()
+  pinned.allowOverride = false
+  assert.equal(writesViewZ(pinned, mesh, mesh.geometry), false)
+  const points = new Points()
+  assert.equal(writesViewZ(new MeshBasicNodeMaterial(), points, points.geometry), false)
+  const quads = new BufferGeometry()
+  quads.setAttribute('particleCenter', new BufferAttribute(new Float32Array(3), 3))
+  assert.equal(writesViewZ(new MeshBasicNodeMaterial(), new Mesh(quads), quads), false)
 })
 
 test('crash camera focuses the lens on the fallen jumper and keeps that subject sharp', () => {

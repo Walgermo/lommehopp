@@ -2,6 +2,7 @@ import { column, extraColumns } from './strip.js'
 import { terrainStream } from './terrain-stream.js'
 import * as meadow from './physics.js'
 import * as T from 'three/webgpu'
+import { markSkyDome } from './gpu/atmosphere-pass.js'
 import { uniform } from 'three/tsl'
 import { impactBed } from './impact.js'
 import {
@@ -236,8 +237,9 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
   sky.castShadow = false
   sky.receiveShadow = false
   sky.frustumCulled = false
-  // The direct path reveals the dome before solids. Film and pond capture it separately.
-  sky.visible = false
+  // Own layer: depth passes never see it. The direct path enables the layer
+  // before solids; film and pond capture it separately.
+  markSkyDome(sky)
   dome.userData.skyDome = sky
   dome.add(sky)
   // Successive ridgelines with independent glacial folds, talus and snow cover.

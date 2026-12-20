@@ -43,12 +43,8 @@ import { makeEdgeSpray } from './edge-spray.js'
 import { hash12 } from './gpu/noise.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
-import {
-  beginDepthlessSkyCapture,
-  endDepthlessSkyCapture,
-  hideSkyDomeAtmosphere,
-} from './gpu/atmosphere-pass.js'
-import { makeViewZBuffer } from './gpu/view-z-target.js'
+import { beginDepthlessSkyCapture, endDepthlessSkyCapture, withSkyDome } from './gpu/atmosphere-pass.js'
+import { makeViewZTarget } from './gpu/view-z-mrt.js'
 import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
@@ -461,18 +457,34 @@ function shutterFragment(u, freeride) {
   })()
 }
 
+// Quality and ultra resolve 4× MSAA in the scene target. Ytelse keeps its
+// single-sample target (and the canvas MSAA of its direct path).
+export const lensSamples = (tier) => (tier > 0 ? 4 : 0)
+
 export function makeLens(renderer, mobile, terrain, freeride = false) {
   const spray = makeEdgeSpray()
   const size = new T.Vector2()
-  // Internal depth (auto DepthTexture). samples=0 — MSAA depth broke Metal.
-  // Do NOT attach an explicit Float DepthTexture here: that washed vannsklie to
-  // fog-void (Mac e9fe582). *Atmosphere mats never draw into this RT.
-  const target = new T.RenderTarget(1, 1, {
-    colorSpace: T.SRGBColorSpace,
-    depthBuffer: true,
-    stencilBuffer: false,
-    samples: 0,
-  })
+  // One draw fills colour and packed linear view-Z (MRT, see view-z-mrt.js).
+  // Internal depth only. Do NOT attach an explicit Float DepthTexture here:
+  // that washed vannsklie to fog-void (Mac e9fe582), and post passes never
+  // sample depth (Metal LOM-29). *Atmosphere mats never draw into this RT.
+  // MSAA keeps that depth private too; the resolve averages both colour
+  // attachments, so a silhouette texel holds a blend of the two distances.
+  const scenes = new Map()
+  function sceneTarget(samples) {
+    let pass = scenes.get(samples)
+    if (!pass) {
+      pass = makeViewZTarget({ colour: 'lensScene', viewZ: 'lensViewZ', samples })
+      if (samples) {
+        // Nothing reads the multisampled depth after the pass.
+        pass.target.resolveDepthBuffer = false
+        pass.target.storeMultisampledDepthBuffer = false
+      }
+      scenes.set(samples, pass)
+    }
+    return pass
+  }
+  let scenePass = sceneTarget(0)
   // Depthless atmosphere capture — *Atmosphere pipelines omit depthStencil (LOM-29).
   const skyTarget = new T.RenderTarget(1, 1, {
     colorSpace: T.SRGBColorSpace,
@@ -480,7 +492,6 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     stencilBuffer: false,
   })
   skyTarget.texture.name = 'lensAtmosphere'
-  const { target: viewZTarget, pass: viewZPass } = makeViewZBuffer(renderer, 'lensViewZ')
   const fog = new T.RenderTarget(1, 1, { depthBuffer: false })
   const meters = [0, 1].map(() => new T.RenderTarget(1, 1, { depthBuffer: false }))
   const view = new T.Matrix4(),
@@ -501,7 +512,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     bedCentre: uniform(bed.origin),
     windTime: uniform(0),
     fjordFilm: uniform(false, 'bool'),
-    frame: texture(target.texture),
+    frame: texture(scenePass.colour),
     skyFrame: texture(skyTarget.texture),
     viewZ: texture(viewZPlaceholder),
     resolution: uniform(size),
@@ -554,11 +565,6 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
   if (renderer.info) renderer.info.autoReset = false
 
   function captureSceneAndViewZ(scene, camera) {
-    if (viewZTarget.width !== size.x || viewZTarget.height !== size.y) {
-      viewZTarget.setSize(size.x, size.y)
-    }
-    // Allocate depth format before lensViewZPack compiles (Metal NodeMaterial_359).
-    primeDepthAttachment(renderer, viewZTarget)
     const background = scene.background
     const prevAutoClear = renderer.autoClear
     const hadClearColor = typeof renderer.getClearColor === 'function'
@@ -566,16 +572,13 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     if (hadClearColor) renderer.getClearColor(clearScratch)
     try {
       // Background was captured with the sky. Keep colour coverage and the
-      // distance sentinel at zero until the corresponding pass draws on top.
+      // distance sentinel at zero until the corresponding draw covers them.
       scene.background = null
       if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 0)
       renderer.autoClear = true
-      renderer.setRenderTarget(target)
-      renderer.render(scene, camera)
-      u.frame.value = target.texture
-      renderer.setRenderTarget(viewZTarget)
-      viewZPass.render(renderer, scene, camera)
-      u.viewZ.value = viewZTarget.texture
+      scenePass.render(renderer, scene, camera)
+      u.frame.value = scenePass.colour
+      u.viewZ.value = scenePass.viewZ
     } finally {
       scene.background = background
       renderer.autoClear = prevAutoClear
@@ -624,37 +627,33 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       // in the current viewport (including each half of a Rush split), then
       // let the course cover it. Keep it out of later depth / mirror passes.
       primeDepthAttachment(renderer)
-      const dome = scene.getObjectByName('skyDomeAtmosphereMesh')
-      if (dome) dome.visible = true
-      try {
-        renderer.render(scene, camera)
-      } finally {
-        if (dome) dome.visible = false
-      }
+      withSkyDome(camera, () => renderer.render(scene, camera))
       return
     }
     if (tier !== quality) {
       quality = tier
       u.viewZ.value = viewZPlaceholder
-      // Keep samples at 0 (MSAA depth = Metal NodeMaterial_359). Do not dispose() the RT.
-      target.samples = 0
+      const next = sceneTarget(lensSamples(tier))
+      // Never dispose() a scene target here (bound textures); just let the
+      // idle one give its memory back.
+      if (next !== scenePass) scenePass.target.setSize(1, 1)
+      scenePass = next
       last = -1
     }
     renderer.getDrawingBufferSize(size)
     u.resolution.value.copy(size)
     u.detail.value = 0.18 * displayDetail(innerWidth, innerHeight, devicePixelRatio, size.x)
+    const { target } = scenePass
     if (target.width !== size.x || target.height !== size.y) {
       u.viewZ.value = viewZPlaceholder
       target.setSize(size.x, size.y)
-      skyTarget.setSize(size.x, size.y)
     }
-    if (typeof renderer.initRenderTarget === 'function') {
-      renderer.initRenderTarget(target)
-      renderer.initRenderTarget(skyTarget)
-    }
+    if (skyTarget.width !== size.x || skyTarget.height !== size.y) skyTarget.setSize(size.x, size.y)
+    if (typeof renderer.initRenderTarget === 'function') renderer.initRenderTarget(skyTarget)
+    // Allocate depth before the scene pipelines compile (Metal NodeMaterial_359).
     primeDepthAttachment(renderer, target)
     // Depthless sky only — ridges stay in the main depth pass (bright day sky).
-    const skyCapture = beginDepthlessSkyCapture(scene)
+    const skyCapture = beginDepthlessSkyCapture(scene, camera)
     try {
       renderer.setRenderTarget(skyTarget)
       renderer.render(scene, camera)
@@ -662,7 +661,6 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     } finally {
       endDepthlessSkyCapture(skyCapture)
     }
-    hideSkyDomeAtmosphere(scene)
     captureSceneAndViewZ(scene, camera)
     camera.updateMatrixWorld()
     worldToFilm(camera, view)
