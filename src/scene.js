@@ -1,3 +1,4 @@
+import { calderaReady } from './gpu/caldera.js'
 import { jumpGhost } from './jump-ghost.js'
 import { frameShowcase } from './showcase.js'
 import { positionReplay } from './replay-camera.js'
@@ -66,6 +67,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     height: innerHeight,
     minSide: 570,
   })
+  const surfaces = calderaReady('plaster', 'basalt', 'linen')
   const { renderer } = await createGameRenderer(canvas, {
     viewZ: true,
     antialias: true,
@@ -904,7 +906,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     return snowMix
   }
   return {
-    ready: gondola?.ready,
+    ready: Promise.all([gondola?.ready, surfaces, calderaReady()]),
     mountGuide: (obj) => scene.add(obj),
     draw,
     drawShowcase(demo, time) {

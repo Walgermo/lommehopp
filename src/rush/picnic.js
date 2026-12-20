@@ -1,6 +1,7 @@
 import { hikers } from './banks.js'
 import { glovePose } from './spill.js'
 import { PICNIC_SCALE } from '../diorama-scale.js'
+import { calderaFinish } from '../gpu/caldera.js'
 import * as T from 'three/webgpu'
 import { Fn, vec3, max, dot, transformDirection, normalView, cameraViewMatrix, vertexColor } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -117,10 +118,10 @@ export function createPicnic(root, picnic) {
   }
   rug.computeVertexNormals()
   rug.setAttribute('color', new T.BufferAttribute(shade, 3))
-  const blanket = new T.Mesh(
-    rug,
-    new T.MeshStandardMaterial({ map: weave, vertexColors: true, roughness: 1, side: T.DoubleSide }),
-  )
+  // Keep the tartan dye and the baked folds under the finer linen weave.
+  const tartan = new T.MeshStandardNodeMaterial({ map: weave, vertexColors: true, side: T.DoubleSide })
+  calderaFinish(tartan, 'linen', { repeat: [4.75, 4], strength: 0.32, contrast: 0.56, roughness: 0.55 })
+  const blanket = new T.Mesh(rug, tartan)
   blanket.receiveShadow = true
   scene.add(blanket)
   for (let i = 0; i < 86; i++) {

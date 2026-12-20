@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
+import { calderaReady } from '../gpu/caldera.js'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
 import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
 import { hideSkyDomeAtmosphere } from '../gpu/atmosphere-pass.js'
@@ -28,6 +29,7 @@ import { createSpray } from './spray.js'
 const { smoothstep: ease } = T.MathUtils
 
 export async function makeView(canvas) {
+  const finishes = calderaReady('basalt', 'plaster', 'cedar', 'linen', 'pebbles')
   const mobile = isCompactView({
     coarse: matchMedia('(pointer:coarse)').matches,
     width: innerWidth,
@@ -117,6 +119,7 @@ export async function makeView(canvas) {
   arena.light.rider(rider.root)
   const spray = createSpray(scene, { ...options, hemi, snow: preset.snow })
   const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys })
+  await finishes
   // Sky dome stays off warmCompile; depthStencil format is patched at renderer init.
   hideSkyDomeAtmosphere(scene)
   // r187 parallel pipeline compile — non-blocking; first frames may still hitch slightly.

@@ -1,4 +1,5 @@
 import { mix, positionGeometry, smoothstep, uniform, vec2, vec3 } from 'three/tsl'
+import { calderaReady } from '../../gpu/caldera.js'
 import { fb3 } from '../../gpu/noise.js'
 import { ROOF_CUT, ERUPT, chimneyPosition } from './chimney.js'
 import { bindCabinProbe } from './cabin-surface.js'
@@ -257,7 +258,14 @@ export async function makeView(canvas, programme) {
   const kit = props(ctx)
   const animate = toy(ctx)
   const light = lighting(ctx)
-  const [architecture, furniture, glass] = await Promise.all([interior(ctx), kit, windows(ctx)])
+  const [architecture, furniture, glass] = await Promise.all([
+    interior(ctx),
+    kit,
+    windows(ctx),
+    // Load the facade stencils and the cabin surfaces in parallel with
+    // geometry, before creating the exterior atlas and reflection probe.
+    calderaReady('basalt', 'walnut', 'steel', 'celadon'),
+  ])
   const tv = television(ctx)
   const updates = [
     light,

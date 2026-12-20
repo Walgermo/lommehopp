@@ -15,6 +15,7 @@ import {
   varying,
   positionLocal,
   normalWorld,
+  normalMap,
   vertexColor,
   diffuseColor,
   cameraPosition,
@@ -43,6 +44,7 @@ import { fb, fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { snowWindGradient, snowGlitter, snowBankLight } from '../gpu/snow-surface.js'
 import { terrainNormalView } from '../gpu/terrain-normal.js'
+import { calderaMap } from '../gpu/caldera.js'
 import { specularGGX } from '../gpu/optics.js'
 import { snowfall } from '../gi/snowfall.js'
 import { raceForecast } from './forecast.js'
@@ -313,20 +315,26 @@ function shoreline(xs, end, positions, docks) {
     }
   }
   geo.computeVertexNormals()
-  const mat = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
+  const mat = new T.MeshStandardNodeMaterial({ side: T.DoubleSide })
   const bank = varying(vec3(), 'shoreBank')
   mat.positionNode = Fn(() => {
     bank.assign(positionLocal)
     return positionLocal
   })()
+  // Follow the wall's XY plane in metres. The wet shelves catch the sun
+  // near the tide line, fading to dry stone and then the matte snow cap.
+  const shelf = texture(calderaMap('wetrock'), bank.xy.mul(0.31))
+  const dry = smoothstep(0.18, 3.58, bank.y)
+  mat.roughnessNode = mix(shelf.b.clamp(0.22, 0.76), float(0.87), dry)
+  mat.normalNode = normalMap(vec3(shelf.rg, 1), vec2(smoothstep(3.18, 3.76, bank.y).oneMinus().mul(0.42)))
   mat.colorNode = Fn(() => {
     const uvRock = bank.xy.add(vec2(0.37, -0.18).mul(bank.yx))
     const seam = fb3(uvRock.mul(vec2(1.4, 4)))
-    const fleck = fb3(uvRock.mul(19))
+    const fleck = shelf.a
     const bed = fb(uvRock.mul(vec2(0.91, 1.27)).add(seam.mul(0.48)))
     const lichen = smoothstep(0.56, 0.76, float(0.64).mul(bed).add(float(0.36).mul(fleck)))
     const granite = mix(vec3(0.037, 0.05, 0.068), vec3(0.28, 0.3, 0.32), smoothstep(0.27, 0.7, bed))
-      .mul(float(0.46).add(float(0.42).mul(seam)).add(float(0.64).mul(fleck)))
+      .mul(float(0.26).add(float(0.42).mul(seam)).add(float(1.04).mul(fleck)))
       .add(vec3(0.15, 0.11, 0.05).mul(lichen))
       .mul(float(0.4).add(float(0.6).mul(smoothstep(0.06, 0.62, bank.y.add(seam.mul(0.45))))))
       .toVar()

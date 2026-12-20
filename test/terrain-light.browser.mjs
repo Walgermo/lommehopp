@@ -35,7 +35,8 @@ test('Course paint follows distance and camera roll preserves fixed terrain ligh
         const { forestKit } = await import('/src/forest.js')
         const { makeIceMaterial } = await import('/src/rush/ice-material.js')
         const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl' })
-        await renderer.init()
+        const { calderaReady } = await import('/src/gpu/caldera.js')
+        await Promise.all([renderer.init(), calderaReady('basalt', 'plaster')])
         const width = 512,
           height = 160
         const target = new T.RenderTarget(width, height)

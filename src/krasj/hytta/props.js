@@ -22,7 +22,8 @@ import {
 } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { tableFinish, tableLinen } from './prop-surface.js'
+import { calderaMap } from '../../gpu/caldera.js'
+import { tableFinish } from './prop-surface.js'
 import { OBJECTS } from './layout.js'
 import { HZ } from './physics.js'
 
@@ -166,8 +167,12 @@ function grainUV(g, half, index, kind) {
     const c = position.getComponent(i, (axis + 2) % 3)
     // Keep the brushing parallel to the forging. The metal scratch
     // map is stretched lengthwise on each handle and blade.
-    const along = brushed ? a / 7 : a + (b - c) * 0.045
-    coords.setXY(i, along * scale + index * 0.131, (b + c) * scale + index * 0.293)
+    // On a sawn end, project across both short axes. The longitudinal
+    // projection would collapse into a diagonal stripe across the cut.
+    const end = surface.getZ(i) > 0 && abs(normal.getComponent(i, axis)) > 0.98
+    const along = end ? b : brushed ? a / 7 : a + (b - c) * 0.045
+    const across = end ? c : b + c
+    coords.setXY(i, along * scale + index * 0.131, across * scale + index * 0.293)
     // Slightly burnished edges expose the lighter grain under the stain.
     if (surface.getZ(i) > 0) {
       const face = max(abs(normal.getX(i)), abs(normal.getY(i)), abs(normal.getZ(i)))
@@ -310,24 +315,20 @@ function fit(parts, object) {
   }
 }
 
-function surfaceMaps(low) {
-  const loader = new T.TextureLoader()
-  const names = ['wood_diff', 'wool_diff']
-  if (!low) names.push('wood_nor_gl', 'linen', 'svor')
-  return Promise.all(
-    names.map(async (name) => {
-      if (name === 'linen') return tableLinen()
-      const map = await loader.loadAsync('/hytta/textures/' + name + (name === 'svor' ? '.png' : '.webp'))
-      map.wrapS = map.wrapT = T.RepeatWrapping
-      if (name.endsWith('_diff')) map.colorSpace = T.SRGBColorSpace
-      map.anisotropy = low ? 1 : 4
-      return map
-    }),
-  )
+async function surfaceMaps(low) {
+  const wood = calderaMap('walnut')
+  const linen = calderaMap('linen')
+  if (low) return { wood, linen }
+  const brass = calderaMap('brass')
+  const glaze = calderaMap('celadon')
+  const rind = await new T.TextureLoader().loadAsync('/hytta/textures/svor.png')
+  rind.wrapS = rind.wrapT = T.RepeatWrapping
+  rind.anisotropy = 4
+  return { wood, linen, brass, glaze, rind }
 }
 
 // Each instance selects its first matrix. The vertex selects a part within it.
-function paint(matrices, silhouette, [wood, wool, woodNormal, linen, rind]) {
+function paint(matrices, silhouette, { wood, linen, brass, glaze, rind }) {
   const material = new T.MeshStandardNodeMaterial()
   material.positionNode = Fn(() => {
     const row = attribute('firstPart', 'float').add(attribute('partIndex', 'float')).toInt()
@@ -358,34 +359,44 @@ function paint(matrices, silhouette, [wood, wool, woodNormal, linen, rind]) {
   const pigment = attribute('color', 'vec3')
   const timber = surface.z.max(0)
   const cloth = surface.z.negate().max(0)
-  // Both texture sheets have a linear green mean near 0.18. Use their
-  // contrast without overwriting the rosemaling and dyed wool patterns.
-  const grain = texture(wood).g.sub(0.185).mul(3.4).clamp(-0.62, 0.58)
-  const weave = texture(wool).g.sub(0.18).mul(2.1).clamp(-0.37, 0.37)
-  material.colorNode = pigment.mul(grain.mul(timber).add(weave.mul(cloth)).add(1))
-  let roughness = surface.x.sub(grain.mul(timber).mul(0.22)).add(weave.mul(surface.y.add(cloth)).mul(0.29))
-  material.metalnessNode = surface.y
-  if (woodNormal) {
-    const thread = texture(linen, uv().mul(8))
-    const nap = thread.b.sub(0.563).mul(cloth)
+  // Keep the painted rosemaling and gilt edges. The packed maps only
+  // modulate the pigment and turn highlights as the pieces tumble.
+  const metalness = surface.y.max(0)
+  material.metalnessNode = metalness
+  const walnut = texture(wood, uv().mul(3))
+  // 74 yarns across 128 mm, in the same coordinates as the loose folds.
+  const thread = texture(linen, uv().mul(2))
+  const grain = walnut.a.sub(0.5).mul(timber)
+  const nap = thread.a.sub(0.5).mul(cloth)
+  material.colorNode = pigment.mul(grain.mul(1.3).add(nap.mul(1.35)).add(1))
+  let roughness = surface.x
+    .add(walnut.b.sub(0.355).mul(timber).mul(0.78))
+    .add(thread.b.sub(0.78).mul(cloth).mul(0.64))
+  if (rind) {
+    // Negative metallic values select the fine crazing on the china,
+    // leaving glass, fruit and painted wood free of hairline cracks.
+    const china = surface.y.negate().max(0)
+    const scratch = texture(brass)
+    const crackle = texture(glaze)
     const food = surface.w.negate().max(0)
     const crust = texture(rind)
     const toast = crust.b.sub(0.5).mul(food)
-    const polished = timber.add(cloth).add(food).oneMinus().max(0)
-    const tooth = thread.a.sub(0.5).mul(polished)
     material.colorNode = material.colorNode
-      .mul(nap.mul(0.91).add(1))
+      .mul(crackle.a.sub(0.5).mul(china).mul(0.61).add(1))
+      .mul(scratch.a.sub(0.5).mul(metalness).add(1))
       .mul(toast.mul(vec3(1.17, 1.5, 1.7)).add(1))
     roughness = roughness
       .sub(toast.mul(0.4))
       .sub(food.mul(0.07))
-      .sub(nap.mul(0.17))
-      .add(tooth.mul(surface.y.mul(0.17).add(0.08)))
-    const relief = texture(woodNormal)
-      .rg.sub(0.5)
-      .mul(timber.mul(0.78))
-      .add(thread.rg.sub(0.5).mul(cloth.mul(0.82)))
-      .add(crust.rg.sub(0.5).mul(food.add(polished.mul(0.045))))
+      .add(scratch.b.sub(0.31).mul(metalness))
+      .add(crackle.b.sub(0.14).mul(china))
+    const relief = walnut.rg
+      .sub(0.5)
+      .mul(timber.mul(1.28))
+      .add(thread.rg.sub(0.5).mul(cloth.mul(0.86)))
+      .add(scratch.rg.sub(0.5).mul(metalness))
+      .add(crackle.rg.sub(0.5).mul(china.mul(1.68)))
+      .add(crust.rg.sub(0.5).mul(food))
     material.normalNode = normalMap(vec3(relief.add(0.5), 1), vec2(1))
   }
   material.roughnessNode = roughness.clamp(0.1, 0.97)

@@ -20,7 +20,7 @@ import {
   positionLocal,
   property,
   positionWorld,
-  normalViewGeometry,
+  normalMap,
   normalWorldGeometry,
   negateOnBackSide,
   transformNormal,
@@ -53,6 +53,7 @@ import {
 import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
 import { valueNoise, fb, fb3 } from './gpu/noise.js'
+import { calderaMap } from './gpu/caldera.js'
 import {
   finishGateLayout,
   MODEL_TREE_FAR,
@@ -537,6 +538,10 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
     return pos
   })()
   granite.positionNode = displaceCap
+  // One wrapped turn around the icosahedron must span whole tiles. Vary
+  // the starting seam by instance, independent of the camera and snow cut.
+  const shift = varying(fract(instanceMatrix.mul(vec4(0, 0, 0, 1)).xz.mul(0.31)))
+  const basalt = sampleMap(calderaMap('basalt'), uv().mul(vec2(3, 1.5)).add(shift))
   // The hit mask is interpolated from the same vertices as the displaced
   // crown. A broken fringe follows the veins, while intact snow stays matte.
   const wet = property('float', 'wetGranite')
@@ -549,11 +554,11 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
     const fold = fb3(chart.mul(0.78))
     const band = chart.mul(vec2(0.72, 2.1)).add(vec2(0.38, 1.18).mul(fold))
     const veins = fb(band)
-    const grain = fb3(chart.mul(9.4))
+    const grain = basalt.a
     const seam = abs(fract(band.y.mul(0.49).add(veins.mul(0.32)).add(grain.mul(0.1))).sub(0.5))
     const quartz = float(1).sub(smoothstep(0.004, 0.049, seam)).mul(smoothstep(0.32, 0.71, fold))
     let cliff = mix(vec3(0.023, 0.029, 0.038), vec3(0.23, 0.216, 0.2), veins.mul(veins).add(grain.mul(0.22)))
-    cliff = cliff.add(vec3(0.16, 0.172, 0.185).mul(quartz))
+    cliff = cliff.mul(grain.sub(0.5).mul(1.08).add(1)).add(vec3(0.16, 0.172, 0.185).mul(quartz))
     // Generous upward coat — default quality, no opt-in.
     const up = smoothstep(float(-0.02), float(0.42), normalWorld.y)
     const fleck = float(0.35).mul(fold.sub(0.5)).add(float(0.18).mul(veins.sub(0.5))).add(float(0.1).mul(grain.sub(0.5)))
@@ -573,10 +578,11 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
   const capView = varying(transformNormalToView(transformNormal(capDir, instanceMatrix)), 'graniteCapView')
   granite.normalNode = Fn(() => {
     const coat = smoothstep(float(-0.02), float(0.42), normalWorldGeometry.y)
-    const smooth = mix(normalViewGeometry, normalize(capView), max(coat.mul(0.95), float(0.4)))
-    return negateOnBackSide(normalize(smooth))
+    const face = normalMap(vec3(basalt.rg, 1), vec2(0.66))
+    const crown = negateOnBackSide(normalize(capView))
+    return normalize(mix(face, crown, max(coat.mul(0.95), float(0.4))))
   })()
-  granite.shininessNode = mix(float(18), float(68), wet)
+  granite.shininessNode = mix(mix(float(32), float(10), basalt.b), float(68), wet)
   granite.specularNode = mix(vec3(0.007), vec3(0.035, 0.039, 0.044), wet)
 
   const rockDepth = new T.MeshLambertNodeMaterial()
@@ -756,12 +762,20 @@ function texture(w, h, draw, willReadFrequently = false) {
   return map
 }
 export function raceKit(scene, lighting) {
-  const paint = (color) => new T.MeshPhongNodeMaterial({ color, specular: 0x252525, shininess: 36 })
-  const white = paint(0xfefefe),
-    dark = paint(navy),
-    vermilion = paint(red)
+  // Painted timing posts and equipment housings. The steel shows through
+  // the finish most clearly in the specular response, keeping lane colours.
+  function paint(color, repeat) {
+    const mat = new T.MeshPhongNodeMaterial({ color, specular: 0x252525 })
+    const steel = sampleMap(calderaMap('steel'), uv().mul(repeat))
+    mat.colorNode = materialColor.rgb.mul(steel.a.sub(0.5).mul(0.54).add(1))
+    mat.shininessNode = mix(float(54), float(8), steel.b)
+    return mat
+  }
+  const white = paint(0xfefefe, vec2(1, 0.5)),
+    dark = paint(navy, vec2(1, 1)),
+    vermilion = paint(red, vec2(1, 5))
   lighting?.apply(white, 0.86)
-  lighting?.apply(vermilion, 0.55, materialColor.rgb)
+  lighting?.apply(vermilion, 0.55, vermilion.colorNode)
   function put(geo, mat, x, y, s) {
     const m = new T.Mesh(geo, mat)
     m.position.set(x, y, -s)

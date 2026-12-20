@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import { attribute, cameraViewMatrix, positionView, uniform, vec4, smoothstep, max, length } from 'three/tsl'
 import { keepSightline } from '../forest.js'
+import { joinery, surfaceUV } from './joinery.js'
 import { rng } from '../alpine.js'
 import { OBJECTS, LENGTH, SEA_LEVEL, bounds, height, slope, routeX } from './layout.js'
 import { HZ } from './physics.js'
@@ -68,7 +69,7 @@ function ink() {
 
 // Static pieces share one mesh per neighbourhood. Only parts with relative
 // motion (a boat, cable car, suspended timbers and bunting) get a pivot.
-function kit(scene, evening, light) {
+function kit(scene, evening, light, relief) {
   const material = new T.MeshLambertNodeMaterial({
     map: ink(),
     vertexColors: true,
@@ -76,6 +77,7 @@ function kit(scene, evening, light) {
   // RGB is self-lighting. W keeps walkable boards and painted lines solid
   // as the chase camera cuts away overhanging roofs.
   const detail = attribute('detail', 'vec4')
+  joinery(material, relief)
   material.emissiveNode = detail.xyz
   light.tint(material, 1.1, true)
   const rider = uniform(new T.Vector3())
@@ -107,6 +109,7 @@ function kit(scene, evening, light) {
     uv = [],
     color = [],
     details = [],
+    weights = [],
     indices = []
   const batches = []
   function part(
@@ -128,12 +131,14 @@ function kit(scene, evening, light) {
     obj.updateMatrix()
     n.getNormalMatrix(obj.matrix)
     tint.setHex(paint)
+    const timber = paint === oak || paint === spruce || paint === beam
     for (let i = 0; i < a.position.count; i++) {
       p.fromBufferAttribute(a.position, i).applyMatrix4(obj.matrix)
       position.push(p.x, p.y, p.z)
       p.fromBufferAttribute(a.normal, i).applyNormalMatrix(n)
       normal.push(p.x, p.y, p.z)
       color.push(tint.r, tint.g, tint.b)
+      weights.push(timber ? 0.92 : 0)
       details.push(tint.r * glow, tint.g * glow, tint.b * glow, +solid)
       uv.push((u + a.uv.getX(i) * du) / 512, 1 - (v + (1 - a.uv.getY(i)) * dv) / 512)
     }
@@ -154,6 +159,8 @@ function kit(scene, evening, light) {
       )
       values.length = 0
     }
+    surfaceUV(geometry, weights)
+    weights.length = 0
     geometry.setIndex(indices)
     indices.length = 0
     geometry.translate(-x, -y, s)
@@ -527,8 +534,8 @@ function boat({ part, cylinder, bulb, finish }) {
   })
 }
 
-export function landmarks(scene, { evening, reduced, light }) {
-  const materials = kit(scene, evening, light)
+export function landmarks(scene, { evening, reduced, light, tier }) {
+  const materials = kit(scene, evening, light, tier > 0)
   bridge(materials)
   market(materials)
   cable(materials)

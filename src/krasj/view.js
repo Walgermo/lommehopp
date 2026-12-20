@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
+import { calderaReady } from '../gpu/caldera.js'
 import { createGameRenderer } from '../gpu/renderer.js'
 import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
@@ -402,6 +403,7 @@ export async function makeView(canvas) {
     impacts(scene, options),
   ])
   const animate = skier(scene, sky, light, reduced, silhouette)
+  await calderaReady()
   const viewport = compactViewport(renderer, camera, { tier, mobile })
   const touch = matchMedia('(any-pointer:coarse), (max-width:850px)')
   let rivals

@@ -2,10 +2,12 @@ import { cabinX } from './crossing.js'
 import * as T from 'three/webgpu'
 import {
   Fn, attribute, cameraWorldMatrix, dot, float, max, modelViewMatrix, normalView,
-  positionViewDirection, smoothstep as ramp, texture, uniform, vec4, viewportSize,
+  positionGeometry, positionViewDirection, smoothstep as ramp, texture, uniform, vec2, vec4, viewportSize,
+  materialColor, varying,
   clamp as tslClamp,
 } from 'three/tsl'
 import { skyReflectionUV } from './toy-reflection.js'
+import { calderaFinish, calderaMap } from './gpu/caldera.js'
 import { billboardGeometry, billboardVertex, particleCenter, softDisc } from './gpu/billboards.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -72,13 +74,21 @@ export function gondolaGlass(sky) {
     if (!finish) {
       const { metalness, roughness, vertexColors, side } = m.material
       finish = new T.MeshStandardNodeMaterial({ metalness, roughness, vertexColors, side })
+      // The joined GLB has no UVs. An oblique projection in cabin space
+      // keeps wear on the enamel as the lift moves, including the roof.
+      const glass = attribute('_glass', 'float')
+      const enamel = float(1).sub(glass)
+      const chart = varying(positionGeometry.xy.add(vec2(-0.71, 0.71).mul(positionGeometry.z)))
+      const steel = texture(calderaMap('steel'), chart)
+      finish.colorNode = materialColor.rgb.mul(steel.a.sub(0.5).mul(0.42).mul(enamel).add(1))
+      finish.roughnessNode = steel.b.sub(0.38).mul(0.54).mul(enamel).add(roughness).clamp(0.17, 0.72)
       finish.emissiveNode = Fn(() => {
         const ray = positionViewDirection.negate().reflect(normalView).transformDirection(cameraWorldMatrix)
         const skyLight = map.sample(skyReflectionUV(ray)).level(weather.x.mul(2).add(1.4)).rgb
         const edge = float(1).sub(tslClamp(dot(normalView, positionViewDirection), 0, 1))
         const glint = edge.mul(edge).mul(0.42).add(0.085).mul(float(1).sub(weather.x.mul(0.55)))
         // Fade below the horizon, preserving the baked snow bank at the sill.
-        return skyLight.mul(glint).mul(ramp(-0.32, 0.12, ray.y)).mul(attribute('_glass', 'float'))
+        return skyLight.mul(glint).mul(ramp(-0.32, 0.12, ray.y)).mul(glass)
       })()
     }
     m.material = finish
@@ -113,7 +123,11 @@ async function loadCar() {
     })
   // Two sliding ski supports open before the skier pitches into the slope.
   const frame = new T.Group()
-  const hanger = new T.MeshStandardMaterial({ color: 0x1d2c3b })
+  const hanger = calderaFinish(
+    new T.MeshStandardNodeMaterial({ color: 0x1d2c3b, roughness: 0.52, metalness: 0.28 }),
+    'steel',
+    { repeat: [0.11, 3], strength: 0.38 },
+  )
   const runner = new T.MeshStandardMaterial({ color: 0xf5af27 })
   const arm = new T.Group()
   const shoe = new T.Mesh(new T.BoxGeometry(0.24, 0.06, 1.46), runner)
@@ -170,7 +184,11 @@ export function cableway(scene, height, span, length, station = 0) {
   const base = height(0, station) + (station ? 3.5 : 0)
   const rise = (x) => 0.38 * (x / span) ** 2
   const top = base + 7.82 + rise(span)
-  const steel = new T.MeshStandardMaterial({ color: 0x394b60, roughness: 0.68 })
+  const steel = calderaFinish(
+    new T.MeshStandardNodeMaterial({ color: 0x394b60, roughness: 0.68, metalness: 0.25 }),
+    'steel',
+    { repeat: [1, 6], contrast: 0.52 },
+  )
   const paint = new T.MeshStandardMaterial({ color: 0xc32f1e })
   const structure = new T.Group()
   structure.position.z = -station

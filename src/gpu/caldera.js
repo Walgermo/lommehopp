@@ -1,0 +1,63 @@
+import * as T from 'three/webgpu'
+import { materialColor, materialRoughness, mix, normalMap, texture, uv, vec2 } from 'three/tsl'
+
+// Shared by all renderers on the page. The packed WebPs contain DATA,
+// including in alpha. Premultiplication would distort the tangent normals.
+const tiles = new Map()
+async function load(map, tag) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return
+  try {
+    const loader = new T.ImageBitmapLoader()
+    loader.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' })
+    map.image = await loader.loadAsync('/caldera/' + tag + '.webp')
+    map.flipY = false
+    map.needsUpdate = true
+  } catch (error) {
+    // Texture detail is optional. A missing asset mustn't block the start gate.
+    console.warn('Missing Caldera surface', tag, error)
+    const pixel = document.createElement('canvas')
+    pixel.width = pixel.height = 1
+    const context = pixel.getContext('2d')
+    context.fillStyle = 'rgba(128,128,154,0.5)'
+    context.fillRect(0, 0, 1, 1)
+    map.image = pixel
+    map.needsUpdate = true
+  }
+}
+
+export function calderaMap(tag) {
+  if (!tiles.has(tag)) {
+    const map = new T.Texture()
+    map.name = 'Caldera · ' + tag
+    map.wrapS = map.wrapT = T.RepeatWrapping
+    map.anisotropy = 2
+    tiles.set(tag, { map, ready: load(map, tag) })
+  }
+  return tiles.get(tag).map
+}
+
+// Include deferred TSL lookups before a first render or environment capture.
+export function calderaReady(...tags) {
+  for (const tag of tags) calderaMap(tag)
+  return Promise.all(Array.from(tiles.values(), (tile) => tile.ready))
+}
+
+// Only for simple UV-mapped materials. Batched meshes use calderaMap directly
+// to mask painted signs, snow and glass within their existing draw calls.
+export function calderaFinish(
+  material,
+  tag,
+  { repeat = [1, 1], strength = 0.5, contrast = 0.7, roughness = 0.3 } = {},
+) {
+  const data = texture(calderaMap(tag), uv().mul(vec2(...repeat)))
+  material.colorNode = materialColor.mul(
+    data.a
+      .sub(0.5)
+      .mul(2 * contrast)
+      .add(1),
+  )
+  material.roughnessNode = mix(materialRoughness, data.b, roughness)
+  material.normalNode = normalMap(data.xyz, vec2(strength))
+  material.normalNode.unpackNormalMode = T.NormalRGPacking
+  return material
+}

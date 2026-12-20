@@ -41,7 +41,8 @@ test('Vannsklie is still until contact, focuses sunlight in the wake and resets 
           canvas: document.querySelector('canvas'),
           forceWebGL: backend === 'webgl',
         })
-        await renderer.init()
+        const { calderaReady } = await import('/src/gpu/caldera.js')
+        await Promise.all([renderer.init(), calderaReady('pebbles')])
         renderer.setSize(512, 320)
         const scene = new T.Scene()
         const camera = new T.PerspectiveCamera(100, 512 / 320, 0.1, 100)

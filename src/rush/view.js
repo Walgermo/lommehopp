@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
+import { calderaReady } from '../gpu/caldera.js'
 import { attachGpuTimestamps } from '../gpu/pass-timing.js'
 import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-policy.js'
 import { readCamera, skiView } from '../ski-camera.js'
@@ -479,7 +480,13 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     for (let i = used; i < tagNodes.length; i++) tagNodes[i].hidden = true
   }
   return {
-    ready: Promise.all([drops[0].ready, sceneryReady]),
+    // Courses are built synchronously after readiness, including the
+    // reduced-motion lobby that can stop rendering after its second frame.
+    ready: Promise.all([
+      drops[0].ready,
+      sceneryReady,
+      calderaReady('plaster', 'linen', 'wetrock', 'basalt', 'steel', 'walnut'),
+    ]),
     setCourse,
     draw,
     drawSplit,

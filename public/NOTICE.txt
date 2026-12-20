@@ -24,7 +24,7 @@ SOFTWARE.
 
 Third-party notices
 
-shader-skills
+Caldera v1.0.0 (packed material maps) and shader-skills
 
 MIT License
 

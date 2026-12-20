@@ -55,6 +55,9 @@ function bake(density) {
     const sconce = min(abs(s - 34), abs(abs(s - 34) - bay))
     // The first post on the kitchen side has no lamp above the stove.
     const kitchenSconce = min(abs(s - 34), abs(s - 34 - bay))
+    // Three fixed lamps above the splashback stay lit as the cabinets
+    // scatter. Bake their overlapping pools into the existing light atlas.
+    const stove = bell((s - 26.3) / 1.74, 0)
     const post = min(sconce, abs(s - 18.4), abs(s - 49.6))
     for (let k = 0; k < width; k++) {
       const t = (k + 0.5) / density
@@ -75,6 +78,7 @@ function bake(density) {
           0.62 * bell((s - 18) / 3.3, x / 5)
         const warm =
           0.35 * bell(x / 2.8, (s - 24) / 2.8) +
+          0.47 * stove * bell((x - 8.7) / 2.19, 0) +
           0.17 * bell((side - 1.6) / 1.8, (x > 0 ? kitchenSconce : sconce) / 1.7) +
           0.64 * bell(x / 2.25, (end - 1.2) / 2.9)
         store(ao, 0.43 + 0.31 * beam + 0.48 * warm, warm, sky + 0.94 * beam)
@@ -100,7 +104,8 @@ function bake(density) {
         const cone = bell(lamp / (0.31 + 0.54 * abs(rise)), rise / (rise > 0 ? 1.84 : 1.4))
         const light = 1 / (1 + 5.8 * lamp * lamp + 2.4 * rise * rise)
         const fire = back ? 0.53 * bell(x / 2.1, (y - 1.4) / 1.27) : 0
-        store(ao, 0.58 + 0.28 * light, 1.7 * light + 0.79 * cone + fire, cold)
+        const worktop = kitchen ? 0.75 * stove * bell((y - 1.47) / 0.84, 0) : 0
+        store(ao, 0.58 + 0.28 * light, 1.7 * light + 0.79 * cone + fire + worktop, cold)
       } else {
         const x = t - 38
         const ao = (1 - 0.58 * exp(-post * 3.1)) * (1 - 0.52 * exp(-min(10 - x, end) * 1.6))

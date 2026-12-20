@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { kitchenWall } from './kitchenwall.js'
 import { fireplace } from './fireplace.js'
 import { oilFinish, tapestry } from './cabin-surface.js'
+import { calderaFinish } from '../../gpu/caldera.js'
 import { rng } from '../../alpine.js'
 
 const sides = [-1, 1]
@@ -46,18 +47,18 @@ async function materials(compact) {
     surface('stone', 0.78, 1),
     surface('wool', 0.73, 1),
   ])
-  if (!compact) oilFinish(oak, floor)
+  const hardware = new T.MeshStandardNodeMaterial({ vertexColors: true, metalness: 0.58, roughness: 0.42 })
+  if (!compact) {
+    oilFinish(oak, floor)
+    calderaFinish(hardware, 'brass', { repeat: [2, 2], strength: 0.74, contrast: 0.62, roughness: 0.46 })
+  }
   tapestry(wool)
   return {
     oak,
     floor,
     slate,
     wool,
-    hardware: new T.MeshStandardMaterial({
-      vertexColors: true,
-      metalness: 0.58,
-      roughness: 0.42,
-    }),
+    hardware,
     [lamps]: new T.MeshBasicMaterial({ vertexColors: true }),
   }
 }

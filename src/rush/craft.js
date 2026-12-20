@@ -1,13 +1,15 @@
 import * as T from 'three/webgpu'
 import {
   Fn,
-  If,
   float,
   vec2,
   vec3,
   uniform,
   varying,
   positionLocal,
+  positionGeometry,
+  referenceAttribute,
+  texture,
   uv,
   instanceColor,
   materialColor,
@@ -16,9 +18,7 @@ import {
   materialEmissive,
   vertexColor,
   mix,
-  max,
   min,
-  abs,
   sin,
   cos,
   length,
@@ -32,37 +32,32 @@ import {
 } from 'three/tsl'
 import { applyToyReflection } from '../toy-reflection.js'
 import { valueNoise } from '../gpu/noise.js'
+import { calderaMap } from '../gpu/caldera.js'
 
-// Local coordinates travel with the rollers and reels. Filter fine fibres
-// before they shrink to less than a pixel in either viewport.
+// The winding and the end discs share a batch. Identify the shallow,
+// wide yarn rings in the vertex pass, before Three multiplies in the dye.
 export function latheFinish(mat) {
-  const lathe = varying(vec3(), 'lathePos')
-  const scaleXY = varying(vec2(), 'latheScale')
-  const prevPos = mat.positionNode
+  const yarn = varying(float(), 'reelYarn')
+  const wood = varying(float(), 'reelWood')
   mat.positionNode = Fn(() => {
-    const p = prevPos ?? positionLocal
-    lathe.assign(positionLocal)
-    // gap: instanceMatrix column lengths — approximate unit scale for non-instanced
-    scaleXY.assign(vec2(1, 1))
-    return p
+    const matrix = referenceAttribute('instanceMatrix', 'mat4')
+    const radius = length(matrix.element(0).xyz)
+    const height = length(matrix.element(1).xyz)
+    yarn.assign(step(1.1, radius).mul(step(0.14, height)).mul(step(height, 0.22)))
+    // Exclude the painted red, gold and white sleeves from the grain.
+    wood.assign(step(0.13, instanceColor.g).mul(step(instanceColor.g, 0.65)).mul(step(0.09, instanceColor.b)))
+    return positionLocal
   })()
-  const prevColor = mat.colorNode
+  const weave = texture(calderaMap('linen'), uv().mul(vec2(6, 0.17)))
+  const grain = texture(calderaMap('walnut'), uv().yx)
   mat.colorNode = Fn(() => {
-    const base = prevColor ? vec3(prevColor) : materialColor
-    const thread = lathe.y.mul(6).add(lathe.x.mul(0.57))
+    // UVs travel with the moving reels. One full turn closes the helix.
+    const thread = uv().y.mul(3).add(uv().x)
     const resolve = float(1).sub(smoothstep(0.17, 0.78, fwidth(thread)))
-    const col = base.toVar()
-    If(scaleXY.x.greaterThan(1.1).and(scaleXY.y.lessThan(0.22)).and(scaleXY.y.greaterThan(0.14)), () => {
-      const fibre = sin(float(6.283).mul(thread).add(sin(float(7).mul(lathe.z)).mul(0.57)))
-      col.mulAssign(float(1).sub(float(0.26).mul(resolve).mul(fibre).mul(fibre)))
-    }).ElseIf(col.r.greaterThan(0.52).and(col.g.greaterThan(0.21)).and(col.b.greaterThan(0.045)), () => {
-      const p = vec2(length(lathe.xz.sub(vec2(0.14, 0.05))), lathe.y).mul(scaleXY).toVar()
-      p.x.addAssign(float(0.045).mul(valueNoise(lathe.xz.mul(4))))
-      const grain = valueNoise(p.mul(vec2(47, 2.4)))
-      col.mulAssign(float(0.8).add(float(0.26).mul(grain)).add(float(0.087).mul(sin(p.x.mul(123))).mul(resolve)))
-    })
-    return col
+    const fibre = weave.a.sub(0.5).add(cos(thread.mul(2 * Math.PI)).mul(resolve).mul(0.14))
+    return materialColor.rgb.mul(float(1).add(fibre.mul(yarn)).add(grain.a.sub(0.5).mul(wood)))
   })()
+  mat.roughnessNode = mix(mix(materialRoughness, grain.b, wood), weave.b, yarn)
 }
 
 // The rider already captures the sky. Reuse it on fixed scenery, with the
@@ -74,30 +69,24 @@ export function metalFinish(mat, sky, grade) {
 
   const brushing = varying(vec2(), 'brushUV')
   const bare = varying(float(), 'bareMetal')
-  const vColor = vertexColor()
-  const prevPos = mat.positionNode
   mat.positionNode = Fn(() => {
-    const p = prevPos ?? positionLocal
-    If(float(slope ? 1 : 0).greaterThan(0.5), () => {
-      // Slicer: steel vs wood by vertex colour (not materialColor).
-      bare.assign(step(vColor.r, vColor.b))
-      brushing.assign(positionLocal.xz)
-    }).Else(() => {
+    if (slope) {
+      // Blender slicer has vertex paint and no UVs. Keep the long grain
+      // parallel to its cutting direction and off the wooden handle.
+      bare.assign(step(vertexColor().r, vertexColor().b))
+      brushing.assign(positionGeometry.xz.mul(vec2(0.44, 0.25)))
+    } else {
       bare.assign(step(0.22, instanceColor.b).mul(step(instanceColor.r, instanceColor.b)))
-      brushing.assign(vec2(positionLocal.x.add(positionLocal.y.mul(0.26)), positionLocal.z))
-    })
-    return p
+      brushing.assign(uv())
+    }
+    return positionLocal
   })()
 
-  const baseRough = mat.roughnessNode ?? materialRoughness
-  const baseMetal = mat.metalnessNode ?? materialMetalness
-  mat.roughnessNode = Fn(() => {
-    const grain = brushing.mul(vec2(96, 2))
-    const visibleGrain = float(1).sub(smoothstep(0.22, 0.95, fwidth(grain.x)))
-    const streak = valueNoise(grain).sub(0.5).mul(visibleGrain)
-    return mix(baseRough, float(0.32).add(float(0.19).mul(streak)), bare)
-  })()
-  mat.metalnessNode = Fn(() => mix(baseMetal, float(0.77), bare))()
+  const steel = texture(calderaMap('steel'), brushing)
+  const grip = slope ? texture(calderaMap('walnut'), brushing.yx).a.sub(0.5) : float(0)
+  mat.colorNode = materialColor.rgb.mul(mix(grip, steel.a.sub(0.5).mul(0.7), bare).add(1))
+  mat.roughnessNode = mix(materialRoughness, steel.b.mul(0.7).add(0.055), bare)
+  mat.metalnessNode = mix(materialMetalness, float(0.77), bare)
 }
 
 export function cabinGlass(sky) {

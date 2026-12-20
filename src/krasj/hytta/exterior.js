@@ -1,5 +1,17 @@
 import * as T from 'three/webgpu'
-import { attribute, length, mix, positionGeometry, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl'
+import {
+  attribute,
+  length,
+  mix,
+  normalMap,
+  positionGeometry,
+  smoothstep,
+  texture,
+  uv,
+  vec2,
+  vec3,
+} from 'three/tsl'
+import { calderaMap } from '../../gpu/caldera.js'
 import { freshPowder, snowCrust } from './powder.js'
 import { chimneyPosition, ERUPT } from './chimney.js'
 import { rng } from '../../alpine.js'
@@ -20,7 +32,7 @@ const white = [993, 994, 1, 1],
 const grain = [520, 822, 498, 148],
   check = [521, 505, 492, 299]
 
-// One print sheet for granite, warm glass, plaid and knotty fir.
+// One print sheet for basalt, warm glass, plaid and stained timber.
 function atlas() {
   const random = rng(811)
   const canvas = document.createElement('canvas')
@@ -28,27 +40,25 @@ function atlas() {
   const c = canvas.getContext('2d')
   c.fillStyle = '#fff'
   c.fillRect(0, 0, 1024, 1024)
-  c.save()
-  c.beginPath()
-  c.rect(0, 0, 510, 1024)
-  c.clip()
-  // Foliation and pale quartz inclusions at the edge of the snowpack.
-  c.fillStyle = '#9e9895'
-  c.fillRect(0, 0, 510, 748)
-  for (let i = 0; i < 440; i++) {
-    const y = random() * 900 - 120
-    c.lineWidth = 0.5 + random() ** 3 * 9
-    c.strokeStyle = i % 5 ? '#29242655' : '#ffe8d774'
+  // Use the packed pigment channel as a stencil. Compositing the two
+  // tones once keeps the entire approach in its single atlas draw.
+  function print(tag, x, y, w, h, dark, light) {
+    c.save()
     c.beginPath()
-    for (let x = 0; x <= 512; x += 7)
-      c.lineTo(x, y + x * 0.17 + 14 * sin(x * 0.017 + y * 0.02) + random() * 4)
-    c.stroke()
+    c.rect(x, y, w, h)
+    c.clip()
+    c.clearRect(x, y, w, h)
+    c.drawImage(calderaMap(tag).image, x, y, w, h)
+    c.globalCompositeOperation = 'source-in'
+    c.fillStyle = light
+    c.fillRect(x, y, w, h)
+    c.globalCompositeOperation = 'destination-over'
+    c.fillStyle = dark
+    c.fillRect(x, y, w, h)
+    c.restore()
   }
-  for (let i = 0; i < 8400; i++) {
-    c.fillStyle = i % 3 ? '#241c2099' : '#fffbea91'
-    c.fillRect(random() * 510, random() * 744, 2 + random() * 4, 1 + random() * 2)
-  }
-  c.restore()
+  print('basalt', 0, 0, 510, 748, '#3e3638', '#eee6df')
+  print('walnut', 514, 816, 510, 162, '#b9947e', '#fffdf4')
 
   const warmth = c.createRadialGradient(794, 299, 5, 781, 284, 331)
   for (const [t, color] of [
@@ -75,28 +85,6 @@ function atlas() {
     c.fillRect(514, 500 + i * 19, 510, 7)
     c.fillStyle = '#ffe49cb9'
     c.fillRect(514, 501 + i * 19, 510, 1)
-  }
-  c.fillStyle = '#edddd2'
-  c.fillRect(514, 816, 510, 162)
-  for (let j = 0; j < 135; j++) {
-    c.strokeStyle = j % 3 ? '#ffffff79' : '#64260640'
-    c.lineWidth = 0.7 + random() * 2
-    const y = random() * 158 + 816
-    c.beginPath()
-    for (let i = 0; i <= 506; i += 4)
-      c.lineTo(516 + i, y + 2 * sin(0.027 * i + j * 0.1) + sin(0.069 * i) + random())
-    c.stroke()
-  }
-  for (const [x, y] of [
-    [618, 862],
-    [922, 915],
-  ]) {
-    for (let i = 0; i < 6; i++) {
-      c.beginPath()
-      c.ellipse(x + i, y, 5 + i * 5, 1 + i * 1.9, 0.04, 0, PI * 2)
-      c.strokeStyle = '#7138195a'
-      c.stroke()
-    }
   }
   const map = new T.CanvasTexture(canvas)
   map.name = 'Hytta · glass, carving and rock'
@@ -397,19 +385,18 @@ function facade(part, random) {
   }
 }
 
-// Use the same texture at different scales for vertical soot streaks,
-// pitting and fine circular abrasions in the metal. The height coordinate
-// follows the rolled lip over its top edge and into the dark lining.
+// Wrap mill marks around the pipe with the height coordinate following
+// the rolled lip over its top edge and into the soot-darkened lining.
 function weatheredSteel(map) {
   const material = new T.MeshStandardNodeMaterial({ vertexColors: true, metalness: 0.62 })
   const radius = length(positionGeometry.xz)
   const v = positionGeometry.y.sub(radius)
   const stains = texture(map, vec2(uv().x.mul(4), v.mul(0.62)))
-  const scratches = texture(map, vec2(uv().x.mul(2), v.mul(7)))
-  const specks = texture(map, vec2(uv().x.mul(10), v.mul(6)))
-  const wear = stains.b.mul(0.47).add(scratches.g.mul(0.31)).add(specks.a.mul(0.22))
+  const scratches = texture(calderaMap('steel'), vec2(uv().x.mul(3), v.mul(1.6)))
+  const wear = stains.b.mul(0.34).add(scratches.a.mul(0.66))
   const soot = smoothstep(0.251, 0.275, radius).oneMinus().mul(0.45)
-  material.roughnessNode = wear.mul(0.36).add(0.18).add(soot)
+  material.normalNode = normalMap(vec3(scratches.rg, 1), vec2(0.85))
+  material.roughnessNode = scratches.b.add(soot).min(1)
   material.colorNode = mix(vec3(0.5, 0.52, 0.59), vec3(1.19, 1.24, 1.4), smoothstep(0.2, 0.8, wear)).mul(
     soot.oneMinus(),
   )
