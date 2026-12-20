@@ -1,6 +1,6 @@
 // Distances in shared ski units, phase in radians. The room, course map and cameras
 // all use the same layout and race clock. No client timers or random resets.
-export function raceSections(line, phase, direction) {
+export function raceSections(line, phase, direction, pattern = 0) {
   const sections = []
   function add(kind, s, offset, width) {
     const side = Math.sign(offset) * direction
@@ -10,14 +10,18 @@ export function raceSections(line, phase, direction) {
   // sheltered line stays open, with room outside every moving obstacle.
   add('gate', 70, 0, 7)
   add('buoys', 191, 0, 4.8)
-  add('gate', 281, 0, 4.6)
+  // Feed a rail at speed or dodge a roller before committing to it.
+  // Keep both forks open and the picnic clear of the moving arms.
+  add('gate', pattern & 32 ? 264 : 281, 0, 4.6)
   add('spinner', 378, 3.8, 4.6)
-  add('gate', 494, 0, 4.5)
-  add('spinner', 591, -3.8, 4.6)
+  const gateAfterRail = pattern & 8
+  add(gateAfterRail ? 'spinner' : 'gate', 494, gateAfterRail ? -3.8 : 0, 4.5)
+  add(gateAfterRail ? 'gate' : 'spinner', pattern & 64 ? 607 : 591, gateAfterRail ? 0 : -3.8, 4.6)
   add('buoys', 694, 0, 4.6)
-  add('gate', 783, 0, 4.1)
-  add('spinner', 861, 3.8, 4.6)
-  add('gate', 942, 0, 4)
+  const lateBoost = pattern & 16
+  add(lateBoost ? 'spinner' : 'gate', 783, lateBoost ? 3.8 : 0, 4.1)
+  add(lateBoost ? 'gate' : 'spinner', 861, lateBoost ? 0 : 3.8, 4.6)
+  add('gate', pattern & 128 ? 964 : 942, 0, 4)
   return sections
 }
 

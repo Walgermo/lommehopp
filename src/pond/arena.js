@@ -330,6 +330,21 @@ function buoys(root, sky) {
   pair.renderOrder = 2
   pair.castShadow = pair.receiveShadow = true
   root.add(pair)
+  // Taller blue & white striped cones distinguish the bank alternatives
+  // by shape as well as colour. Their positions use the same wake solver.
+  const bankGeo = g.clone()
+  const stripe = bankGeo.attributes.color
+  for (let i = 0; i < stripe.count; i++) {
+    const y = bankGeo.attributes.position.getY(i)
+    color.set(y > 0.485 && y < 0.745 ? 0xffffff : y < 0.135 ? 0x0745ba : 0x009fff)
+    stripe.setXYZ(i, color.r, color.g, color.b)
+  }
+  const bank = new T.InstancedMesh(bankGeo, vinyl(sky, { vertexColors: true, roughness: 0.3, emissive: 0x003396 }), 4)
+  bank.name = 'pondBank'
+  bank.renderOrder = 2
+  bank.castShadow = bank.receiveShadow = true
+  bank.frustumCulled = false
+  root.add(bank)
   const post = new T.Object3D()
   post.scale.setScalar(POND_BUOY_SCALE)
   return (poses, passed = 0) => {
@@ -345,6 +360,19 @@ function buoys(root, sky) {
       }
     }
     pair.instanceMatrix.needsUpdate = true
+    bank.visible = poses?.length > i
+    if (bank.visible) {
+      post.scale.y = POND_BUOY_SCALE * 1.35
+      for (let j = 0; j < bank.count; j++) {
+        const b = poses[i + j]
+        post.position.set(b.x, BUOY_REST_LIFT + b.lift, -b.s)
+        post.rotation.set(b.lift, 0, b.tilt)
+        post.updateMatrix()
+        bank.setMatrixAt(j, post.matrix)
+      }
+      bank.instanceMatrix.needsUpdate = true
+      post.scale.y = POND_BUOY_SCALE
+    }
   }
 }
 

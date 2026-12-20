@@ -45,7 +45,8 @@ export function receiveProgress({ progress, syncFailed }) {
   }
   const next = { ...current, best }
   if (progress.days >= current.days) Object.assign(next, { days: progress.days, last: progress.last })
-  if (progress.best.tur && progress.best.tur === best.tur) next.seed = progress.seed
+  const tour = best.tur4 ? 'tur4' : 'tur'
+  if (progress.best[tour] && progress.best[tour] === best[tour]) next.seed = progress.seed
   cacheProfile(next)
   const unlocked = unlockedColors().filter((id) => !before.includes(id))
   if (!unlocked.length || !globalThis.document) return

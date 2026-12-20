@@ -19,30 +19,6 @@ export function frameFreeride(eye, target, x, y, s, fov, close, air) {
   target.y = eye.y - distance * Math.tan(pitch)
 }
 
-// Ease onto one shoulder over the lip. Derive the offset from the recorded
-// flight so scrubbing back through touchdown reproduces the same path.
-export function crestOffset(frames, tick, reduced, close) {
-  if (reduced) return 0
-  let lift = 0
-  for (let k = 36; k >= 0; k -= 3) {
-    const air = frames[tick - 1 - k]?.air ?? 0
-    const t = clamp(air / 4)
-    lift += 0.19 * (t * t * (3 - 2 * t) - lift)
-  }
-  return (close ? 1.74 : 2.72) * lift
-}
-
-// Show both edges of the mono-ski and a sliver of the upturned tip. Move
-// on an arc around the binding so changing angle never pulls the toy away.
-// Return to the fall line during deep carving and on very narrow screens.
-export function chaseAngle(frames, tick, s, bank, close, portrait, reduced) {
-  if (reduced || s <= 2) return 0
-  const t = clamp((s - 2) / 13)
-  const settled = t * t * (3 - 2 * t)
-  const lift = crestOffset(frames, tick, reduced, close) * (close ? 0.14 : 0.1)
-  return -(0.22 + lift) * settled * (1 - 0.66 * clamp(Math.abs(bank))) * (portrait ? 0.58 : 1)
-}
-
 // Sample recorded contacts, never render cadence. A pause, seek, or skipped
 // draw produces the same short spring and the same melting snow on the lens.
 export function freerideImpact(out, frames, tick) {

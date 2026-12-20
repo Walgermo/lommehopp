@@ -3,7 +3,7 @@ import { storage } from '../storage.js'
 import { createSkiMix, filter } from '../ski-sound.js'
 import { makeApplause } from '../park/crowd.js'
 import { parkMusic } from '../park/music.js'
-import { GATES, SAFE } from './physics.js'
+import { GATES, SAFE, gatesFor, targetGate } from './physics.js'
 
 const { abs, hypot, min, max, random, sin, tanh } = Math
 const clamp = (v) => max(0, min(1, v))
@@ -150,7 +150,8 @@ export function createAudio() {
 
   function gate(r, index, replay) {
     const result = r.results[index]
-    const pan = 0.65 * tanh((GATES[index].x - r.x) / 3)
+    const target = targetGate(gatesFor(r.course)[index], r.crossings[index])
+    const pan = 0.65 * tanh((target.x - r.x) / 3)
     strike(ski.air, 0.28, pan, 1, 0, [1170, 255, 0.31])
     if (!result.hit) return
     const chain = (result.multiplier - 1) * 2

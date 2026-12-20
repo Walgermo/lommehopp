@@ -187,7 +187,7 @@ export function award(old, id, issued, day, mode, score, seed) {
   if (!improved && !daily) return old
   return {
     ...old,
-    ...(improved && { best: { ...old.best, [mode]: score }, ...(mode === 'tur' && { seed }) }),
+    ...(improved && { best: { ...old.best, [mode]: score }, ...(disciplineFor(mode) === 'tur' && { seed }) }),
     ...(daily && { days: old.days + 1, last: day }),
   }
 }

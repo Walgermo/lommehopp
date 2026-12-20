@@ -4,20 +4,28 @@ import { storage, sessionOnly } from '../storage.js'
 import { nickname } from '../nickname.js'
 import { courseBoard } from '../course-board.js'
 import { createAudio } from './audio.js'
-import { HZ, MAX_TICKS, createRun, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
+import { HZ, MAX_TICKS, courseRun, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
 import { stepWithTrail, TRAIL_TICKS } from './wake.js'
 import { installGameDebug, snapshotRun } from '../debug-api.js'
 import { resolveWeatherName } from '../graphics.js'
 import { photoMode } from '../photo.js'
 import { bindHabitResults } from '../habit-ui.js'
 import { METRE } from '../physics.js'
+import { pondTour, tourWords } from './tour.js'
 const habitUi = bindHabitResults({
   mode: 'pond',
   path: '/vannsklie.html',
   getScore: () => result?.score || 0,
 })
 
-translatePage(document)
+translatePage(document, tourWords)
+const tour = pondTour()
+const layout = document.getElementById('pondLayout')
+const local = () => layout.value !== 'classic'
+let pace,
+  focusGate,
+  reviewEnd,
+  courseBest = 0
 const { startRun, saveRun, leaders } = courseBoard('pond')
 const $ = (id) => document.getElementById(id)
 const num = new Intl.NumberFormat(language).format
@@ -28,7 +36,7 @@ const silentHandoff = location.hash === '#fortsett-stille'
 if (silentHandoff) history.replaceState(null, '', location.pathname)
 let muted = storage.getItem('sound') === 'off' || silentHandoff
 let phase = 'loading',
-  r = createRun(),
+  r = courseRun(layout.value),
   view,
   ticket,
   inputs,
@@ -58,6 +66,7 @@ function change(next) {
   for (const id of ['lodge', 'leaders', 'help', 'brand']) $(id).hidden = next !== 'ready'
   for (const id of ['points', 'hud', 'pause']) $(id).hidden = next !== 'play'
   $('filmTitle').hidden = $('exitReplay').hidden = next !== 'replay'
+  if (local()) $('leaders').hidden = true
   if (next === 'result') $('resultAudio').append($('audioControls'))
   else $('exitReplay').before($('audioControls'))
   audio.update(r, phase)
@@ -69,19 +78,25 @@ function reset(next) {
   view.reset()
   audio.reset()
   elapsed = time = previousMask = cursor = 0
-  r = createRun()
+  r = courseRun(layout.value)
+  pace = next === 'play' ? tour.ghost() : null
+  reviewEnd = 0
   change(next)
 }
 function ready() {
+  showBest()
   reset('ready')
   $('drop').focus({ preventScroll: true })
 }
 const playerKey = (value) => value.normalize('NFKC').toLowerCase()
 function personalBest() {
   if (!name) return 0
-  return Number(storage.getItem('pond-best-' + playerKey(name))) || 0
+  if (local()) return courseBest
+  return Math.max(courseBest, Number(storage.getItem('pond-best-' + playerKey(name))) || 0)
 }
 function showBest() {
+  courseBest = tour.load(playerKey(name))
+  $('nameInfo').hidden = local()
   const best = personalBest()
   $('best').textContent = best ? tr('Lokal rekord · ') + num(best) + ' p' : tr('Fem porter · Én tur')
 }
@@ -154,6 +169,10 @@ $('sound').onclick = () => {
 sound()
 $('sound').hidden = false
 setName(name)
+layout.onchange = () => {
+  showBest()
+  reset('ready')
+}
 function row(label, detail, points) {
   const li = document.createElement('li'),
     span = document.createElement('span'),
@@ -207,7 +226,9 @@ async function begin() {
   const label = $('drop').querySelector('span')
   $('drop').disabled = $('name').disabled = true
   label.textContent = tr('Gjør klar …')
-  ticket = await startRun(name)
+  layout.disabled = true
+  ticket = local() ? {} : await startRun(name)
+  layout.disabled = false
   $('drop').disabled = $('name').disabled = false
   label.textContent = tr('Slipp hopperen')
   if (document.hidden || document.querySelector('dialog[open]')) return
@@ -262,7 +283,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyF' && $('pauseMenu').open && !$('guide').open && !photo() && !e.repeat)
     return $('photoMode').click()
   if (document.querySelector('dialog[open]')) return
-  if (e.code === 'KeyT' && phase === 'ready' && !e.repeat) return showBoard()
+  if (e.code === 'KeyT' && !local() && phase === 'ready' && !e.repeat) return showBoard()
   if (e.code === 'KeyR' && phase === 'play' && !e.repeat) return ready()
   if (phase === 'play' && controls[e.code]) {
     e.preventDefault()
@@ -300,6 +321,11 @@ function text(id, value) {
 function hud() {
   const snow = r.phase === 'snow'
   text('score', num(r.score))
+  $('ghostDelta').hidden = !pace || !r.entryAt
+  if (pace && r.entryAt) {
+    const diff = r.score - pace.run.score
+    text('ghostDelta', (language === 'nb' ? 'Spor ' : 'Ghost ') + (diff > 0 ? '+' : '') + num(diff) + ' p')
+  }
   text('combo', '×' + num(r.combo))
   text('meters', meters(r.distance))
   $('track').style.setProperty('--progress', (r.distance / (EXIT - ENTRY)) * 100 + '%')
@@ -361,16 +387,21 @@ function showResult() {
   change('result')
   $('results').showModal()
   $('again').focus({ preventScroll: true })
+  $('results').scrollTop = 0
 }
 function finish() {
   const run = (result = r)
   const record = r.score > personalBest()
-  if (record) {
+  if (record && !local()) {
     storage.setItem('pond-best-' + playerKey(name), String(r.score))
-    showBest()
   }
   text('verdict', tr(record ? 'Ny personlig rekord' : r.success ? 'I mål!' : 'Plask!'))
-  habitUi.show(r.score, record)
+  $('gateStats').open = false
+  for (const id of ['habitNext', 'share', 'habitDone', 'habitRemind', 'duelResult', 'habitBeat', 'ranking']) {
+    const el = $(id)
+    if (el && (local() || id === 'habitBeat' || id === 'ranking')) el.hidden = local()
+  }
+  if (!local()) habitUi.show(r.score, record)
   text(
     'advice',
     tr(
@@ -383,7 +414,11 @@ function finish() {
   text('glidePoints', num(r.score - r.gatePoints - r.finishPoints) + ' p')
   text('gatePoints', num(r.gatePoints) + ' p')
   text('finishPoints', num(r.finishPoints) + ' p')
-  text('status', tr('Lagrer på topplisten …'))
+  const review = tour.summary(run, inputs)
+  focusGate = review.focus
+  const localStatus = language === 'nb' ? 'Kun lokal rekord' : 'Local record only'
+  const invalid = language === 'nb' ? 'Ugyldig reprise' : 'Invalid replay'
+  text('status', !local() ? tr('Lagrer på topplisten …') : review.verified ? localStatus : invalid)
   showResult()
   const start = performance.now()
   function count(now) {
@@ -396,10 +431,15 @@ function finish() {
   const status = (message) => {
     if (run === result) text('status', message)
   }
-  saveRun(ticket, inputs, run, status).then(status)
+  if (!local()) saveRun(ticket, inputs, run, status).then(status)
 }
 $('results').onclose = () => {
   if (phase === 'result' && !$('results').open) ready()
+}
+$('backToCourse').onclick = () => {
+  $('results').close()
+  ready()
+  layout.focus()
 }
 $('again').onclick = () => {
   $('results').close()
@@ -409,6 +449,22 @@ $('again').onclick = () => {
 $('replay').onclick = () => {
   $('results').close()
   reset('replay')
+}
+function replayControl() {
+  if (inputs[cursor]?.[0] === r.tick) previousMask = inputs[cursor++][1]
+}
+$('reviewGate').onclick = () => {
+  if (!focusGate) return
+  $('results').close()
+  reset('replay')
+  const start = focusGate.tick - HZ
+  while (r.tick < start && !r.done) {
+    replayControl()
+    stepWithTrail(r, previousMask)
+  }
+  reviewEnd = focusGate.tick + HZ / 2
+  time = r.tick / HZ
+  last = performance.now()
 }
 function endReplay() {
   r = result
@@ -430,15 +486,16 @@ function loop(now) {
   const dt = Math.min(TRAIL_TICKS / HZ, Math.max(0, (now - last) / 1000))
   last = now
   if (active) {
-    elapsed += dt * HZ
+    elapsed += dt * HZ * (reviewEnd ? 0.5 : 1)
     while (elapsed >= 1 && !r.done) {
       if (phase === 'replay') {
-        if (inputs[cursor]?.[0] === r.tick) previousMask = inputs[cursor++][1]
+        replayControl()
       } else if (mask !== previousMask) {
         inputs.push([r.tick, mask])
         previousMask = mask
       }
       stepWithTrail(r, previousMask)
+      pace?.advance()
       // A held acceleration button changes function at the waterline.
       // Require a fresh press to lower the tip instead of causing an accidental dive.
       if (phase === 'play' && r.tick === r.entryAt) {
@@ -447,11 +504,12 @@ function loop(now) {
       elapsed--
     }
     time = r.tick / HZ
+    if (reviewEnd && r.tick >= reviewEnd) return endReplay()
     if (r.done) return phase === 'play' ? finish() : endReplay()
     if (phase === 'play') hud()
     audio.update(r, phase)
   } else time += dt
-  view.draw(r, time, phase)
+  view.draw(r, time, phase, undefined, pace?.run)
 }
 async function load() {
   try {

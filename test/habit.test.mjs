@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dailyGoal, disciplines } from '../src/goals.js'
+import { colorsFor, dailyGoal, disciplines } from '../src/goals.js'
 import { award } from '../profiles.mjs'
 
 const memory = new Map()
@@ -105,4 +105,21 @@ test('Week run count tallies finished runs, not unique days', () => {
   recordFinishedRun('race', { score: 2 })
   recordFinishedRun('pond', { score: 3 })
   assert.equal(weekRunCount(), 3)
+})
+
+test('Fjordrush trials can be played again without claiming a ranked daily result', () => {
+  memory.clear()
+  const { next, log } = recordFinishedRun('rush', { time: 30210, won: true })
+  assert.equal(next.label, 'Fjordrush')
+  assert.equal(next.href, '/fjordrush.html')
+  assert.equal(log.last.time, 30210)
+})
+
+test('New tour scores keep the old personal best and count as one discipline', () => {
+  const profile = { created: 10, id: 'test', days: 0, best: { tur: 1200, race: 6000 } }
+  const improved = award(profile, profile.id, 11, '2026-12-20', 'tur4', 970, 123456)
+  assert.deepEqual(improved.best, { tur: 1200, race: 6000, tur4: 970 })
+  assert.equal(improved.seed, 123456)
+  assert.equal(improved.days, 1)
+  assert.deepEqual(colorsFor(improved), [8])
 })

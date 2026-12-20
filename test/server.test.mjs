@@ -427,7 +427,15 @@ test('Serveren verifiserer turen etter oppretting og avviser videre kjøring ett
         ticks: 3366,
       }),
     })
-  assert.equal((await (await post(300)).json()).ms, 967)
+  // The same inputs must still replay on the previous version with the original points.
+  const { createDescent } = await import('../src/wild.js')
+  const { startFree, stepFree } = await import('../src/freeride.js')
+  const mountain = createDescent(123456, 3)
+  const archive = startFree(0, mountain)
+  while (archive.status === 'running' && archive.tick < 3366)
+    stepFree(archive, archive.tick >= 211 && archive.tick < 300 ? 1 : 0, mountain)
+  assert.equal(archive.points, 967)
+  assert.equal((await (await post(300)).json()).ms, 957)
   assert.equal((await post(410)).status, 422)
 })
 

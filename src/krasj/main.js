@@ -4,8 +4,10 @@ import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
 import { photoMode } from '../photo.js'
 import { routeX } from './terrain.js'
 import { HZ } from './physics.js'
-import { freshRun, advance, replay, encodeRun, decodeRun, watchRun } from './run.js'
+import { freshRun, advance, replay, encodeRun, decodeRun, watchRun, practiceFrom } from './run.js'
 import { createHud } from './hud.js'
+import { newGoal, observe, risk, checkpoint } from './mastery.js'
+import { bindLines } from './mastery-ui.js'
 import { bindBoard } from './board.js'
 import { createAudio } from './audio.js'
 import { bindMultiplayer } from './multiplayer.js'
@@ -13,6 +15,8 @@ import { bindMultiplayer } from './multiplayer.js'
 const $ = (id) => document.getElementById(id)
 const hud = createHud()
 const board = bindBoard()
+const lines = bindLines(board)
+let goal, retry
 let photoDirty = false
 const photo = photoMode(
   $('view'),
@@ -108,11 +112,32 @@ async function start() {
   }
   if (party?.active || !entry || document.hidden || document.querySelector('dialog[open]')) return
   ticket = entry
+  goal = newGoal()
+  retry = null
+  delete document.body.dataset.practice
   inputs = []
   run = freshRun()
   time = 0
   document.activeElement.blur()
   change('run')
+}
+function practice() {
+  if (phase !== 'result' || !retry || starting || party?.active) return
+  audio.unlock()
+  document.activeElement.blur()
+  const restored = practiceFrom(inputs, retry.tick)
+  inputs = restored.inputs
+  run = restored.run
+  time = run.tick / HZ
+  ticket = null
+  goal = newGoal()
+  goal.retry = retry
+  goal.count = run.events.length
+  if (retry.kind === 'shot') goal.riskAt = run.tick
+  lines.update(run, goal)
+  document.body.dataset.practice = ''
+  change('run')
+  render()
 }
 function pause() {
   if (phase !== 'run') return
@@ -229,6 +254,16 @@ $('music').onclick = () => {
   storage.setItem('music', music ? 'on' : 'off')
   sound()
 }
+$('lineBook').onclick = $('showLines').onclick = () => {
+  if (!starting) lines.open()
+}
+$('practice').onclick = practice
+$('riskStars').onclick = () => {
+  if (phase === 'run' && goal) risk(goal, run)
+}
+$('bankStar').onclick = () => {
+  if (phase === 'run' && goal) goal.banked = true
+}
 $('pause').onclick = pause
 $('resume').onclick = resume
 $('full').onclick = () => play(false)
@@ -253,6 +288,7 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (e.repeat || phase === 'loading') return
+  if (phase === 'run' && code === 'KeyX' && goal) risk(goal, run)
   if (phase === 'paused' && code === 'KeyF') $('photoMode').click()
   if (code === 'KeyB') $('music').click()
   if (code === 'Escape') {
@@ -324,10 +360,16 @@ function loop(now) {
       const action = readAction()
       if ((inputs.at(-1)?.[1] ?? 0) !== action) inputs.push([run.tick, action])
       advance(run, action)
+      if (goal) observe(goal, run)
       elapsed--
     }
     time = run.tick / HZ
+    lines.update(run, goal)
     if (run.done) {
+      if (goal) {
+        retry ??= checkpoint(run, goal)
+        lines.result(run, goal, retry, ticket?.name ?? board.nickname())
+      }
       change('result')
       board.finish(ticket, inputs, run)
       ticket = null
@@ -374,6 +416,8 @@ function debug() {
       playMode: phase,
       multiplayer: party?.info,
       courseVersion: frame().legacy ? 1 : 2,
+      practice: !!goal?.retry,
+      stars: goal?.stars,
       route: frame().route?.slice(),
       hits: frame().hits,
       combo: frame().combo,
@@ -384,7 +428,8 @@ function debug() {
     scenes: run.legacy ? [] : Object.keys(scenes),
     setScene(name) {
       if (party?.active || run.legacy || !Object.hasOwn(scenes, name)) throw Error(name)
-      film = ticket = null
+      film = ticket = goal = retry = null
+      lines.update(run, null)
       inputs = []
       run = freshRun()
       // Drive the actual simulation to the selected landmark. These previews
@@ -418,7 +463,8 @@ function debug() {
 // Multiplayer never receives a solo ticket. Its input history comes from
 // the room and is replayed using the very same film/highlight controls.
 function presentMatch(next, match) {
-  ticket = film = null
+  ticket = film = goal = retry = null
+  lines.update(run, null)
   run = match?.run ?? freshRun()
   inputs = match?.inputs ?? []
   rivals = next === 'run' ? [] : null

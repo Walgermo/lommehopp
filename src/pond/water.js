@@ -600,7 +600,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     )
     timePass('sim', () => wake.update(r))
     // Keep the mirror, shadow and underwater offsets on the same buoy pose.
-    if (r.entryAt) updateBuoys?.(wake.buoys, r.crash ? GATES.length : r.results?.length)
+    if (r.entryAt || r.tick === 0) updateBuoys?.(wake.buoys, r.crash ? GATES.length : r.results?.length)
     for (let i = 0; i < gateUniforms.length; i++) {
       const left = wake.buoys[2 * i]
       const right = wake.buoys[2 * i + 1]
@@ -700,7 +700,10 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       const solids = []
       scene.traverse((obj) => {
         if (!obj.visible || !isSceneDrawable(obj)) return
-        if (obj === surface || underNamed(obj, spray) || underNamed(obj, buoys) || (keepRider && underNamed(obj, rider))) {
+        if (
+          obj === surface || obj.name === 'pondBank' || obj.name === 'pondPaceSki' ||
+          underNamed(obj, spray) || underNamed(obj, buoys) || (keepRider && underNamed(obj, rider))
+        ) {
           overlay.push(obj)
           return
         }

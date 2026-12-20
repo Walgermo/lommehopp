@@ -95,7 +95,10 @@
         <p>Hold en pil i lufta for salto eller skru. Slipp når poengfeltet blir grønt.</p>
       </div>
       <div id="start">
-        <button id="name" hidden></button>
+        <div class="park-meta">
+          <button id="judgePreview" aria-haspopup="dialog"></button>
+          <button id="name" hidden></button>
+        </div>
         <button class="primary" id="drop" disabled>
           <svg><use href="#go" /></svg><span>Laster bakken …</span><kbd>Space</kbd>
         </button>
@@ -103,6 +106,7 @@
     </main>
     <div id="live" hidden>
       <div id="hint" role="status"></div>
+      <div id="practiceMark" hidden></div>
       <div id="trick" hidden><b id="move"></b><span id="reward"></span></div>
       <div id="controls">
         <button data-bit="4">
@@ -169,7 +173,24 @@
         bryter serien.
       </p>
       <p>Etter målgang kan du se høydepunktene eller hele reprisen. Velg kamera med kameraknappen eller C. Trykk 1× for halv fart.</p>
+      <p>Velg Øv ved et hopp for å prøve det på nytt uten å endre poengsummen.</p>
       <button class="primary closeGuide">Til bakken</button>
+    </dialog>
+    <dialog id="judges" aria-labelledby="judgeTitle">
+      <button class="close" aria-label="Lukk"><svg><use href="#exit" /></svg></button>
+      <h2 id="judgeTitle">Dagens dommerkort</h2>
+      <p>Få alle tre merkene i samme runde. Dommerne gir ingen ekstra poeng.</p>
+      <ol id="judgeList"></ol>
+      <small id="judgeBest"></small>
+      <p id="stampList"></p>
+      <button class="primary" id="judgeBack">Til bakken</button>
+    </dialog>
+    <dialog id="practiceResult" aria-labelledby="practiceTitle">
+      <small>Øving uten lagring</small>
+      <h2 id="practiceTitle"></h2>
+      <p id="practiceGrade"></p>
+      <button class="primary" id="practiceAgain">Øv igjen<kbd>Space</kbd></button>
+      <button id="practiceBack">Til resultatene</button>
     </dialog>
     <dialog id="pauseMenu" aria-labelledby="pauseTitle">
       <h2 id="pauseTitle">Pause</h2>
@@ -188,6 +209,7 @@
       <div id="resultAudio"></div>
       <small id="verdict"></small>
       <h2 id="total"></h2>
+      <button id="judgeSummary" aria-haspopup="dialog"></button>
       <ol id="jumps"></ol>
       <p id="status" role="status"></p>
       <p id="duelResult" hidden></p>

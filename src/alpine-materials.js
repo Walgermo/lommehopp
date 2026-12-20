@@ -76,6 +76,7 @@ import { aurora } from './gpu/aurora.js'
 import { terrainNormalView } from './gpu/terrain-normal.js'
 import { LENGTH, METRE } from './physics.js'
 import { EDGE } from './jump.js'
+import { venue } from './jump-hills.js'
 
 /**
  * Horizon / piste NodeMaterials for WebGPURenderer.
@@ -636,9 +637,9 @@ export function makePisteMaterial({
         const groove = float(1).sub(smoothstep(0.01, 0.045, scrape))
         albedo.mulAssign(float(1).sub(smoothstep(0.63, 0.96, x).mul(0.06).mul(groove)))
       })
-      // Red 3 m line, measured from the takeoff edge.
+      // Red K line, measured from the takeoff edge.
       const mark = float(1)
-        .sub(smoothstep(0.02, 0.093, abs(s.sub(EDGE + 3 / METRE).add(float(0.086).mul(wind.sub(0.5))))))
+        .sub(smoothstep(0.02, 0.093, abs(s.sub(EDGE + venue.hill.k / 100 / METRE).add(float(0.086).mul(wind.sub(0.5))))))
         .mul(float(1).sub(smoothstep(4.3, 4.4, x)))
       albedo.assign(mix(albedo, vec3(0.81, 0.035, 0.014), mark.mul(0.85)))
       // Offset builder's boot prints outside the jump lane.

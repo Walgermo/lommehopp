@@ -25,7 +25,7 @@ const callouts = {
   support: 'Stolpen gikk!',
 }
 
-const places = {
+export const places = {
   creek: 'Juvet',
   cafe: 'Kafé Sol',
   mill: 'Sagbruket',
@@ -151,7 +151,10 @@ export function createHud() {
       }
     }
     if (phase !== 'run' && phase !== 'replay') return
-    write($('score'), number(r.score) + ' p')
+    // Read the current frame so scrubbing a cup replay shows the mark
+    // actually earned by this tick, never a finish value from the room.
+    const leg = document.body.dataset.cupLeg
+    write($('score'), leg === '1' ? t('{0} treff', r.bestCombo) : leg === '2' ? r.precision + '%' : number(r.score) + ' p')
     write($('multiplier'), '×' + number(r.multiplier))
     write($('series'), t('{0} på rad', r.combo))
     scale($('chain'), r.chain)
@@ -171,7 +174,7 @@ export function createHud() {
       if (turn) {
         fork.classList.toggle('brake', turn.length === 1)
         write(signs[0], t(turn[0]))
-        write(signs[1], turn[1] ? t(turn[1]) : '')
+        write(signs[1], leg === '2' && turn === forks[2] ? t('Kjelken') : turn[1] ? t(turn[1]) : '')
       }
     }
     const boost = kickWindow(r)

@@ -3,6 +3,7 @@ import { flutter } from './cloth.js'
 import { edgeWear } from './edge-wear.js'
 import * as T from 'three/webgpu'
 import { profile, grade, EDGE, hill, jumpWind } from './jump.js'
+import { venue } from './jump-hills.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   Fn,
@@ -142,7 +143,7 @@ export function stadium(scene, lighting) {
       s = EDGE + n / 8,
       x = -4.38,
       y = profile(s)
-    ctx.fillStyle = n === 300 ? '#ce2819' : '#f4d6a3'
+    ctx.fillStyle = n === venue.hill.k ? '#ce2819' : '#f4d6a3'
     ctx.fillRect(j * 256, 0, 256, 192)
     ctx.fillStyle = '#48260952'
     for (let i = 0; i < 16; i++) {
@@ -155,7 +156,7 @@ export function stadium(scene, lighting) {
     ctx.rotate(0.041 * Math.sin(7 * j))
     ctx.font = 'italic bold 92px Arial'
     ctx.textAlign = 'center'
-    ctx.fillStyle = n === 300 ? '#fff2df' : '#352418'
+    ctx.fillStyle = n === venue.hill.k ? '#fff2df' : '#352418'
     ctx.fillText((n / 100).toFixed(1).replace('.', decimal) + ' m', 0, 30, 221)
     ctx.restore()
     // Keep the full post behind the print, seated in the back of the board.
@@ -177,12 +178,12 @@ export function stadium(scene, lighting) {
     for (let k = 0; k < 4; k++) u.setX(k, (j + u.getX(k)) / 8)
     plates.push(face)
     // The opposite marker is a small triangular cloth pennant.
-    if (j % 2 === 1) {
+    if (j % 2 === 1 || n === venue.hill.k) {
       pin(8.35, y + 0.61, s, 0.042, 1.8, wood)
       flags.push(
         flutter(scene, 8.35, y + 1.24, s, 0.96, 0.54, {
           wind: jumpWind(s),
-          color: n === 300 ? red : 0x275587,
+          color: n === venue.hill.k ? red : 0x275587,
         }),
       )
     }

@@ -83,6 +83,7 @@ export function createRun() {
     kick: 1,
     combo: 0,
     bestCombo: 0,
+    precision: 0,
     multiplier: 1,
     chain: 0,
     expires: 0,
@@ -206,6 +207,10 @@ function strike(r, o, v, vx, depth = 0, root = o.id) {
   const secondary = depth > 0
   const charged = !secondary && r.tick - r.kickAt < HZ * 0.55
   const offset = secondary ? 0 : (r.x - o.x) / (o.w / 2 + 0.37)
+  // Both final targets are protected from secondary hits. Measure where
+  // the rider connected without changing the classic damage calculation.
+  if (!secondary && (o.kind === 'bell' || (o.zone === 'pier' && o.kind === 'sled')))
+    r.precision = max(1, round(100 * (1 - abs(offset))))
   const bonus = secondary ? '' : bonusFor(r, o, charged)
   if (bonus) {
     r.lastSetup = r.tick

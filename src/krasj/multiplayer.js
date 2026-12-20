@@ -29,6 +29,7 @@ export function bindMultiplayer(game, invited) {
     join: (room) => join(room.toUpperCase()),
     retry: () => join(code || requested),
     start: () => send({ type: 'start' }),
+    cup: (enabled) => send({ type: 'cup', enabled }),
     ready: (ready) => send({ type: 'ready', ready }),
     getName: () => currentProfile()?.name,
     leave,
@@ -46,6 +47,7 @@ export function bindMultiplayer(game, invited) {
     link = code = id = state = match = profileId = requested = null
     online = watching = active = false
     delete document.body.dataset.multiplayer
+    delete document.body.dataset.cupLeg
     address()
     ui.close()
     game.reset()
@@ -73,6 +75,7 @@ export function bindMultiplayer(game, invited) {
       hostId,
       remaining,
       round,
+      leg: state.leg,
       players,
       count,
       public: daily,
@@ -85,6 +88,10 @@ export function bindMultiplayer(game, invited) {
   function receive(frame) {
     const newRound = !state || state.round !== frame.round
     const changed = newRound || frame.phase !== state.phase
+    if (state?.leg !== frame.leg) {
+      if (frame.leg) document.body.dataset.cupLeg = frame.leg
+      else delete document.body.dataset.cupLeg
+    }
     state = frame
     online = true
     if (frame.phase === 'lobby') {
@@ -197,7 +204,16 @@ export function bindMultiplayer(game, invited) {
       return active
     },
     get info() {
-      return active && { code, id, phase: state?.phase, round: state?.round, players: state?.players.length }
+      return (
+        active && {
+          code,
+          id,
+          phase: state?.phase,
+          round: state?.round,
+          leg: state?.leg,
+          players: state?.players.length,
+        }
+      )
     },
     step(now, read) {
       if (!online || !match) return

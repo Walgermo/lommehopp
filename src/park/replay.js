@@ -75,3 +75,16 @@ export function replay(run, inputs, highlights) {
   }
   return { duration, frame, seek }
 }
+
+// Reuse the replay timeline so a practice jump inherits switch stance,
+// approach speed and multiplier, but never owns the original input log.
+export function practiceJump(run, inputs, index) {
+  const { time, s, v } = run.landings[index]
+  const start = time - (s - lips[index]) / v
+  const movie = replay(run, inputs, false)
+  movie.seek(start - 1.35)
+  const release = inputs.findLast(
+    ([tick, mask], i) => tick >= start * HZ && tick < time * HZ && !(mask & 15) && inputs[i - 1]?.[1] & 15,
+  )
+  return { run, index, frame: movie.frame, lastRelease: release ? release[0] / HZ - start : null }
+}

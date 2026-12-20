@@ -14,7 +14,7 @@ export function rememberReel(profileId, clips) {
       }
     })
     sessionStorage.removeItem(key)
-    sessionStorage.setItem(key, JSON.stringify({ profileId, seed: first.seed, looks: first.looks, shots }))
+    sessionStorage.setItem(key, JSON.stringify({ profileId, seed: first.seed, layout: first.layout, looks: first.looks, shots }))
   } catch {
     // The lobby still has its in-memory copy if private browsing or quota blocks storage.
   }
@@ -30,6 +30,7 @@ export function recallReel(profileId) {
       for (const frame of clip.frames) {
         if (!frame.riders?.length || !Array.isArray(frame.slides)) return []
         frame.seed = reel.seed
+        frame.layout = reel.layout ?? 1
         frame.looks = reel.looks
       }
     }

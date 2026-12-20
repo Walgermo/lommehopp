@@ -865,3 +865,127 @@ body[data-phase='replay']::before {
   cursor: pointer;
 }
 
+
+.park-meta {
+  display: flex;
+  gap: 8px;
+  max-width: min(100%, 40vw);
+}
+@media (min-width: 701px) {
+  #start {
+    max-width: 40vw;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.park-meta #name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.park-meta #name::after {
+  margin-left: 9px;
+}
+#judgePreview,
+#judgeSummary {
+  padding: 7px 14px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+#judgePreview {
+  color: var(--gold);
+  flex-shrink: 0;
+}
+#results #habitNextLink {
+  width: auto;
+  margin: 0;
+  min-height: 0;
+  color: #992310;
+}
+#results .habitNext {
+  align-items: center;
+}
+#results #habitNextReason {
+  margin-right: auto;
+}
+#judgeSummary {
+  color: #0a5547;
+  background: #d3f4ed;
+}
+#jumps {
+  margin: 6px 0;
+}
+#jumps li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  gap: 8px;
+  padding: 7px 0;
+}
+#jumps li button {
+  margin: 0;
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 14px;
+  padding-inline: 9px;
+}
+#jumps .stamped {
+  color: #006449;
+  font-weight: 700;
+}
+#practiceMark {
+  position: fixed;
+  bottom: calc(var(--bottom) + 128px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 92%;
+  border-radius: 10px;
+  background: var(--glass);
+  color: var(--gold);
+  font-size: 15px;
+  padding: 6px 12px;
+  pointer-events: none;
+  text-align: center;
+}
+@media (max-width: 410px) {
+  #jumps li {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    gap: 4px 7px;
+  }
+  #jumps li button {
+    grid-row: 1 / 3;
+    grid-column: 3;
+  }
+  #jumps li strong {
+    grid-column: 2;
+    margin-left: 0;
+    font-size: 20px;
+  }
+  #jumps li::before {
+    min-width: 0;
+  }
+}
+@media (max-width: 700px) {
+  .park-meta {
+    max-width: min(100%, calc(100vw - var(--left) - var(--right)));
+  }
+  .park-meta #name {
+    max-width: 34vw;
+    padding: 6px;
+    font-size: 14px;
+  }
+  .park-meta #name::after {
+    display: none;
+  }
+}
+@media (max-height: 650px) {
+  #practiceMark {
+    bottom: calc(var(--bottom) + 70px);
+    font-size: 13px;
+  }
+  #judgePreview {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+}

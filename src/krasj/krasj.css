@@ -23,7 +23,7 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden], body:not([data-phase=loading]) #loading, body[data-phase=loading] header,
 body:not([data-phase=ready]) :is(#intro,#brand,#leaders,#help),
-body:not([data-phase=run]) :is(#pause,#action,#paddles),
+body:not([data-phase=run]) :is(#pause,#action,#paddles,#shot),
 body:not([data-phase=replay]) :is(#exitReplay,#replaying),
 body:not([data-phase=run],[data-phase=replay]) #hud,
 body:not([data-phase=paused]) #paused,
@@ -564,4 +564,52 @@ body:not([data-phase=replay]) #scrub { display: none; }
   #results dl { margin-block: 5px; padding-block: 3px; }
   #results p, #resultBest { margin-block: 4px; font-size: 13px; }
   #results #again { min-height: 44px; margin-top: 4px; font-size: 23px; }
+}
+
+#lineBook { margin-left: auto; padding: 6px 10px; font-size: 14px; }
+#lines { width: min(460px, calc(100vw - 28px)); }
+#lines p { font-size: 15px; margin: 5px 0; text-wrap: pretty; }
+#lines h3 { margin: 10px 0 4px; }
+#lineList { list-style: none; padding: 0; margin: 12px 0; }
+#lineList li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  font-size: 14px;
+  border-bottom: 1px solid #c0d6eb;
+}
+#lineList li::before { content: none; }
+#lineList b { white-space: nowrap; color: #0c5e80; }
+#lineList .latest { border-radius: 6px; background: #ffe890; }
+#lineList small { display: block; text-align: right; color: #88430d; }
+#pierDuel { font-weight: 700; color: #0c5e80; }
+#lineResult { color: #88430d; font-weight: 700; }
+body[data-practice] :is(#resultBest,#saved,#duelResult,#share,#habitNext,.habitExtras,#shareReplay) { display: none; }
+#shot {
+  position: absolute;
+  top: calc(var(--top) + 56px);
+  right: var(--right);
+  max-width: min(47vw, 262px);
+  border-radius: 11px;
+  padding: 8px;
+  background: var(--glass);
+  text-align: center;
+  color: var(--gold);
+  font: 700 15px/1.2 Barlow,sans-serif;
+  text-wrap: balance;
+}
+#shotChoice { display: flex; gap: 4px; margin-bottom: 5px; }
+#shotChoice button { min-height: 44px; pointer-events: auto; flex: 1; padding: 3px 8px; font-size: 15px; background: #2b4c6c; }
+#shotChoice #riskStars { color: var(--ink); background: var(--gold); flex: 1.5; gap: 5px; }
+#riskStars kbd { border-color: currentColor; }
+@media (max-width: 559px) {
+  #shot { top: calc(var(--top) + 115px); padding: 5px; font-size: 14px; }
+  #shotChoice button { padding: 3px 5px; font-size: 14px; }
+  body:has(#shot:not([hidden])) #reward { max-width: 48vw; font-size: clamp(16px, 4.8vw, 23px); }
+}
+@media (max-width: 400px) {
+  #lineBook { padding-inline: 6px; font-size: 13px; }
+  #lineList li { padding: 8px 0; font-size: 13px; }
 }

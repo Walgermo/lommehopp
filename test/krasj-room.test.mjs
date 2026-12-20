@@ -141,10 +141,11 @@ test('Krasj public queue excludes Rush and unavailable groups, with countdown ca
   const a = await join('Ada', 'public')
   const b = await join('Bo', 'public')
   assert.equal(a.room, b.room)
+  a.send({ type: 'cup', enabled: true })
   const rush = await join('Carl', 'public', undefined, 'join')
   assert.notEqual(rush.room, a.room)
   a.send(start)
-  await b.next(countdown)
+  assert.equal((await b.next(countdown)).leg, 0)
   assert.equal((await join('Eve', a.room)).type, 'error')
   a.peer.close()
   await b.next((m) => m.phase === 'lobby' && m.hostId === b.id && !m.players[0].connected)
@@ -223,9 +224,98 @@ test('The guard refuses malformed controls before entering the simulation', asyn
     input(0, 2.5),
     input(3, 1, 0),
     { type: 'score', score: 9000 },
+    { type: 'cup', enabled: 'yes' },
   ].entries()) {
     const p = await join('Test' + id)
     p.send(packet)
     assert.equal((await once(p.peer, 'close'))[0], 1008)
   }
+})
+
+test('Private cup scores three different replay-derived objectives, then starts a fresh rematch', async (t) => {
+  const { join, advance } = await fixture(t)
+  const host = await join('Ada')
+  const players = [host, await join('Bo', host.room), await join('Cam', host.room)]
+  const select = { type: 'cup', enabled: true, leg: 3, cupPoints: 1000 }
+  players[1].send(select)
+  await players[1].flush()
+  const classic = await host.next((m) => m.players.length === 3)
+  assert.equal(classic.leg, 0)
+  host.send(select)
+  const selected = await host.next((m) => m.leg === 1)
+  assert.ok(selected.players.slice(1).every((p) => !p.ready))
+  const totals = [0, 0, 0]
+  for (const leg of [1, 2, 3, 1]) {
+    for (const p of players.slice(1)) p.send(ready)
+    await host.next((m) => m.players.every((p) => p.ready || p.id === host.id))
+    host.send(start)
+    const frame = await host.next(countdown)
+    assert.equal(frame.leg, leg)
+    assert.deepEqual(
+      frame.players.map((p) => p.cupPoints),
+      leg === 1 ? [0, 0, 0] : totals,
+    )
+    if (frame.round === 4) {
+      assert.deepEqual(
+        frame.players.map((p) => p.wins),
+        [1, 1, 1],
+      )
+      break
+    }
+    // Tucking wins for raw damage but loses both the chain and the
+    // precision contest to braking. A third-leg comeback ties the cup.
+    host.send(input(0, 1, frame.round))
+    for (const p of players.slice(1)) p.send(input(0, 2, frame.round))
+    await Promise.all(players.map((p) => p.flush()))
+    advance(3000)
+    await host.next(race)
+    host.send({ type: 'cup', enabled: false })
+    await host.flush()
+    advance(40000)
+    const frames = await Promise.all(players.map((p) => p.next((m) => result(m) && m.round === frame.round)))
+    const riders = frames[0].riders
+    for (const [i, r] of riders.entries()) {
+      const replay = watchRun(frames[i].inputs)
+      assert.equal(frames[i].leg, leg)
+      assert.deepEqual(frames[i].riders, riders)
+      assert.equal(r.score, replay.score)
+      assert.equal(r.objective, replay[['', 'bestCombo', 'precision', 'score'][leg]])
+      totals[i] += riders.filter((other) => other.objective < r.objective).length
+      assert.equal(r.cupPoints, totals[i])
+    }
+    assert.deepEqual(totals, leg === 3 ? [2, 2, 2] : [0, leg, leg])
+    assert.deepEqual(
+      frames[0].players.map((p) => p.wins),
+      leg === 3 ? [1, 1, 1] : [0, 0, 0],
+    )
+    if (leg === 1) {
+      assert.equal((await join('Eve', host.room)).type, 'error')
+      host.send({ type: 'cup', enabled: false })
+      await host.flush()
+    }
+  }
+})
+
+test('A cup survives a cancelled countdown and resets after the last rival leaves', () => {
+  const room = new KrasjRoom('ABCDEF', false)
+  const join = (name) => room.join({ readyState: 1, send() {}, bufferedAmount: 0 }, {}, 1, { name, id: name })
+  const host = join('Ada')
+  room.receive(host, { type: 'cup', enabled: true }, 1)
+  const guest = join('Bo')
+  room.receive(guest, ready, 1)
+  room.receive(host, start, 1)
+  for (let ms = 3001; room.phase !== 'results' && ms < 43001; ms += 1000) room.advance(ms)
+  assert.equal(room.phase, 'results')
+  room.receive(guest, ready, 44001)
+  room.receive(host, start, 44001)
+  room.receive(guest, { type: 'ready', ready: false }, 44002)
+  assert.equal(room.phase, 'lobby')
+  assert.equal(room.leg, 2)
+  assert.equal(typeof join('Cam'), 'string')
+  room.detach(guest, true, 44003)
+  assert.equal(typeof join('Dan'), 'object')
+  assert.equal(room.leg, 1)
+  assert.equal(host.cupPoints, 0)
+  room.receive(host, { type: 'cup', enabled: false }, 44004)
+  assert.equal(room.leg, 0)
 })

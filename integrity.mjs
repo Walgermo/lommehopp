@@ -4,6 +4,7 @@ import { playerCode } from './src/player-code.js'
 import { nickname } from './src/nickname.js'
 import { models } from './src/models.js'
 import { HZ, SECOND } from './src/physics.js'
+import { TOUR_VERSION, TOUR_BOARD } from './src/wild.js'
 import { courses } from './courses.mjs'
 import { disciplineFor } from './src/goals.js'
 
@@ -39,7 +40,7 @@ function best(rows, kind, from = '', to = '9999-12-31', field = 'ms') {
 function compact(rows, kind, day) {
   const cutoff = new Date(Date.parse(day) - 7 * 86400000).toISOString().slice(0, 10)
   const keep = new Set(best(rows, kind, '', cutoff))
-  if (kind.startsWith('tur3-')) for (const row of best(rows, kind, '', cutoff, 'jumpCm')) keep.add(row)
+  if (/^tur[34]-/.test(kind)) for (const row of best(rows, kind, '', cutoff, 'jumpCm')) keep.add(row)
   // Preserve reviewed decisions. Recent daily results still affect the Oslo week.
   return rows.filter((r) => r.day > cutoff || keep.has(r) || r.status !== 'live' || r.reviewed)
 }
@@ -118,7 +119,7 @@ export function protection(boards, now, adminHash, season = '') {
       !Object.hasOwn(models, model)
     )
       throw new Rejection(400, 'Kontroller navn, hopper og startposisjon.')
-    const scope = prefix + JSON.stringify([owner, name, start, model, sport === 'tur' ? 'tur3' : sport, seed])
+    const scope = prefix + JSON.stringify([owner, name, start, model, sport === 'tur' ? TOUR_BOARD : sport, seed])
     return { scope, owner, bound, profileOwner, name, start, model, nameKey: 'names/' + hash(player(name)) }
   }
   function checkOwner(old, owner) {
@@ -142,7 +143,7 @@ export function protection(boards, now, adminHash, season = '') {
     const rows = await vault.read(boardKey(kind))
     if (rows) return rows
     // These competitions started with signed runs and have no legacy history.
-    if (season || courses.has(kind) || /^(alp|tur3)-/.test(kind)) return []
+    if (season || courses.has(kind) || /^(alp|tur[34])-/.test(kind)) return []
     return (await board.history()).map(([day, name, ms, details]) => ({
       id: hash(JSON.stringify([kind, day, name, ms])),
       day,
@@ -158,7 +159,7 @@ export function protection(boards, now, adminHash, season = '') {
   // mountains across periods, even when a different instance moderated a run.
   const mountains = new Map()
   async function allMountains() {
-    const folder = boardKey('tur3-')
+    const folder = boardKey(TOUR_BOARD + '-')
     const entries = []
     for await (const entry of vault.keys(folder, { withVersion: true })) {
       if (/^[1-9]\d{5}$/.test(entry.key)) entries.push(entry)
@@ -180,7 +181,7 @@ export function protection(boards, now, adminHash, season = '') {
     return groups.flat()
   }
   async function list(kind, board, from, to, distance = false) {
-    const combined = kind === 'tur3'
+    const combined = kind === TOUR_BOARD
     const rows = combined ? await allMountains() : await snapshot(kind, board)
     const field = distance ? 'jumpCm' : 'ms'
     const ranked = best(rows, kind, from, to, field)
@@ -266,7 +267,7 @@ export function protection(boards, now, adminHash, season = '') {
         model,
         ticks,
         jumpCm: verified.jumpCm,
-        version: sport === 'tur' ? 3 : (courses.get(sport)?.version ?? 1),
+        version: sport === 'tur' ? TOUR_VERSION : (courses.get(sport)?.version ?? 1),
         log: deflateRawSync(JSON.stringify(data.inputs)).toString('base64'),
       }
       if (seed && kind !== 'fall')
@@ -359,7 +360,7 @@ export function protection(boards, now, adminHash, season = '') {
     const { kind, id } = data
     if (
       typeof kind !== 'string' ||
-      (!courses.has(kind) && !/^(race|jump|points|fall|(tur|fri|alp|tur3)-[1-9]\d{5})$/.test(kind))
+      (!courses.has(kind) && !/^(race|jump|points|fall|(tur|fri|alp|tur[34])-[1-9]\d{5})$/.test(kind))
     )
       throw new Rejection(400, 'Ukjent liste.')
     const board = kind.includes('-')

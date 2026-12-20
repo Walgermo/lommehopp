@@ -1,17 +1,19 @@
 import { createRace, stepRace } from './race.js'
 import { checkpointTimes } from './checkpoints.js'
+import { inputCode, readCode, packTape, unpackTape } from './sector.js'
 
 const limit = 120
-const intervals = 150
+export const intervals = 150
 export const medals = [31000, 37000, 45000]
-const key = (owner) => 'rush-trial-v1:' + (owner ?? 'guest')
+const key = (owner) => 'rush-trial-v2:' + (owner ?? 'guest')
 
 // One reference per player and course. No contact, drafting or room state can
-// be affected by the pace trace. Store only first passage times, not inputs.
+// be affected by the pace trace. Input history restores the exact rolling start.
 export function trialBest(store, owner, seed) {
   const best = records(store, owner).find((r) => r?.seed === seed)
   if (
     best?.seed !== seed ||
+    !unpackTape(best.tape) ||
     !Array.isArray(best.splits) ||
     best.splits.length !== 3 ||
     !Array.isArray(best.line) ||
@@ -44,7 +46,26 @@ function records(store, owner) {
   return []
 }
 
-export function startTrial(course, player, store, owner) {
+export function trialRank(ms, carves, shortcuts) {
+  if (ms == null) return -1
+  return medals.findIndex((limit, i) => ms <= limit && (i > 0 || carves >= 2 || shortcuts >= 2))
+}
+
+// Decode a friend's line locally and derive the target from the simulation.
+// No time or checkpoint state from the link can be written to a record.
+export function challengeLine(course, player, { tape, sector }) {
+  const ticks = unpackTape(tape)
+  if (!ticks) return
+  const replay = startTrial(course, player, null)
+  replay.advance(3)
+  for (const code of ticks) {
+    replay.control(readCode(code))
+    replay.advance(1 / 60)
+    if (replay.splits[sector] != null) return replay.trace()
+  }
+}
+
+export function startTrial(course, player, store, owner, practice) {
   const players = [player]
   const frame = { ...createRace(course, players), players, phase: 'countdown', seed: course.seed, remaining: 3 }
   const [r] = frame.riders
@@ -52,17 +73,59 @@ export function startTrial(course, player, store, owner) {
   const inputs = new Map([[r.id, input]])
   const clocks = checkpointTimes(course)
   const splits = clocks.sample(r, 0)
-  const best = trialBest(store, owner, course.seed)
+  const best = practice?.reference ?? (store && trialBest(store, owner, course.seed))
+  const sector = practice?.sector ?? 2
+  const ticks = []
+  let lastCarve, lastShortcut, lastSteer = -Infinity, carves = 0, shortcuts = 0
   const pace = [0]
   const line = [Math.round(r.x * 100)]
-  const step = course.length / intervals
+  const spacing = course.length / intervals
   let elapsed = 0,
-    countdown = 180,
+    countdown = practice ? 90 : 180,
     result
+  function trace() {
+    return { seed: course.seed, splits, pace, line, tape: packTape(ticks) }
+  }
+  // Replay to the first crossing, including ice, snow pressure, arm phase,
+  // airtime and any ongoing tumble. All timing remains on the race clock.
+  if (practice && sector > 0) {
+    for (const code of unpackTape(best.tape)) {
+      Object.assign(input, readCode(code))
+      step()
+      if (splits[sector - 1] != null) break
+    }
+    input.steer = input.tilt = 0
+  }
+  const startMs = splits[sector - 1] ?? 0
   function control(action) {
-    input.steer = action.steer
-    input.tilt = action.tilt
+    input.steer = action.steer ?? 0
+    input.tilt = action.tilt ?? 0
     if (frame.phase === 'race' && action.jump) input.jump = true
+  }
+  function step() {
+    ticks.push(inputCode(input))
+    if (input.steer && !r.fall) lastSteer = r.s
+    const last = r.s
+    const lastX = r.x
+    stepRace(frame, inputs)
+    input.jump = false
+    clocks.sample(r, frame.time)
+    while (pace.length <= intervals && r.s >= pace.length * spacing) {
+      const fraction = (r.s - pace.length * spacing) / (r.s - last)
+      line.push(Math.round(100 * (r.x - fraction * (r.x - lastX))))
+      pace.push(Math.round((frame.time - fraction / 60) * 1000))
+    }
+    if (r.carveS != null && r.carveS !== lastCarve) {
+      lastCarve = r.carveS
+      carves++
+    }
+    if (r.lastGlade != null && r.lastGlade !== lastShortcut) {
+      lastShortcut = r.lastGlade
+      // On a few mountains the side slope itself funnels an idle ski
+      // through both forks. Require a steering choice on each approach.
+      const gate = course.glades.find(g => g.s === r.lastGlade)
+      if (lastSteer >= gate.start && lastSteer <= gate.exit) shortcuts++
+    }
   }
   function advance(dt) {
     elapsed += dt * 60
@@ -72,44 +135,42 @@ export function startTrial(course, player, store, owner) {
         frame.remaining = --countdown / 60
         if (!countdown) {
           frame.phase = 'race'
-          frame.remaining = limit
+          frame.remaining = limit - frame.time
         }
         continue
       }
-      const last = r.s
-      const lastX = r.x
-      stepRace(frame, inputs)
-      input.jump = false
-      clocks.sample(r, frame.time)
-      while (pace.length <= intervals && r.s >= pace.length * step) {
-        const fraction = (r.s - pace.length * step) / (r.s - last)
-        line.push(Math.round(100 * (r.x - fraction * (r.x - lastX))))
-        pace.push(Math.round((frame.time - fraction / 60) * 1000))
-      }
+      step()
       frame.remaining = Math.max(0, limit - frame.time)
-      if (frame.remaining && r.finish == null) continue
-      const prior = trialBest(store, owner, course.seed) ?? best
-      const pb = r.finish != null && (!prior || splits[2] < prior.splits[2])
-      result = { pb, splits, best: prior, style: r.stats.style, speed: r.stats.speed }
+      if (frame.remaining && splits[sector] == null) continue
+      const prior = practice || !store ? best : trialBest(store, owner, course.seed) ?? best
+      const pb = !!store && !practice && r.finish != null && (!prior || splits[2] < prior.splits[2])
+      const rank = practice ? -1 : trialRank(splits[2], carves, shortcuts)
+      result = { pb, splits, best: prior, rank, style: r.stats.style, speed: r.stats.speed }
       if (pb) {
         const older = records(store, owner)
           .filter((v) => v?.seed !== course.seed)
           .slice(0, 2)
-        store.setItem(key(owner), JSON.stringify([{ seed: course.seed, splits, pace, line }, ...older]))
+        store.setItem(key(owner), JSON.stringify([trace(), ...older]))
       }
       frame.phase = 'results'
     }
   }
   function delta() {
     if (!best) return null
-    if (result) return splits[2] == null ? null : splits[2] - best.splits[2]
+    if (result) return splits[sector] == null ? null : splits[sector] - best.splits[sector]
     if (r.s >= course.length || r.s <= 0) return null
-    const index = r.s / step
+    const index = r.s / spacing
     const i = Math.floor(index)
+    if (i + 1 >= best.pace.length) return null
     return Math.round(frame.time * 1000 - best.pace[i] - (index - i) * (best.pace[i + 1] - best.pace[i]))
   }
   return {
     frame,
+    trace,
+    practice,
+    startMs,
+    get carves() { return carves },
+    get shortcuts() { return shortcuts },
     control,
     advance,
     delta,

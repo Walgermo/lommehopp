@@ -1,3 +1,5 @@
+import { setupFjell } from './fjell.js'
+import { freerideCoach } from './fri-coach.js'
 import { language, decimal, translatePage, t as tr } from './i18n.js'
 import './drop.css'
 import { setupProfile } from './profile.js'
@@ -6,6 +8,9 @@ import { cmToEdge, timingPhase, timingResult } from './timing.js'
 import { cycleCamera, cameraLabels } from './ski-camera.js'
 import { storage, sessionOnly } from './storage.js'
 import { replayShot, cameras } from './replay-camera.js'
+import { venue } from './jump-hills.js'
+import { jumpUI, landingGuide, technique } from './jump-ui.js'
+import './jump-ui.css'
 import { jumpReplay } from './jump-replay.js'
 import { openRun, saveRun, transfer } from './ranking.js'
 import { hopPad } from './hop-pad.js'
@@ -105,7 +110,9 @@ const bestKey = endless
   : free
     ? 'fjell-v1-' + seed
     : jump
-      ? 'mini-best-points-v1'
+      ? venue.practice
+        ? 'jump-local-v1-' + venue.hill.id + '-best'
+        : 'mini-best-points-v1'
       : 'granskaret-v2-best'
 let trigger = false,
   quiet = 0,
@@ -272,6 +279,21 @@ for (const link of [...modes, $('reroll')]) {
   })
 }
 const reviewing = params.has('review')
+const jumpPanel = jump && !reviewing ? jumpUI() : null
+const fjell = sport === 'race' && !reviewing ? setupFjell({ place, mount: scene.mountGuide }) : null
+const coach = endless && !reviewing ? freerideCoach(mountain, resumePractice, scene.mountGuide) : null
+// No competitive side effects for a local event or a rewind.
+const localRun = () => Boolean(fjell?.event || coach?.practising || venue.practice)
+function resumePractice({ run, prefix }) {
+  if (mode !== 'result') return
+  authorization = null
+  runName = ''
+  drop(false)
+  r = run
+  frames = prefix
+  acc = -1
+  updateHud()
+}
 let pullback = 0
 welcome.hidden = reviewing || continued
 function startAudio(event) {
@@ -352,7 +374,7 @@ picker.addEventListener('toggle', () => {
 addEventListener('profilechange', () => {
   if (picker.open) refreshHabitPin()
 })
-const atPickerHome = home && !jump && !free
+const atPickerHome = home && !jump && !free && !fjell?.event
 const cycleLighting = storage.getItem('light') === 'sol' && !params.has('dag') && !params.has('vaer')
 let showcase, showcaseStart
 const openPickerOnLoad = atPickerHome && pickerHandoff && !reviewing
@@ -428,7 +450,10 @@ function place(v) {
   $('slider').ariaValueText =
     start === 0
       ? tr('Midten')
-      : Math.round(Math.abs(start) * METRE * 100) + tr(' cm til ') + (start < 0 ? tr('venstre') : tr('høyre'))
+      : (sport === 'race'
+          ? (Math.abs(start) * METRE * 100).toFixed(2).replace('.', decimal)
+          : Math.round(Math.abs(start) * METRE * 100)) +
+        tr(' cm til ') + (start < 0 ? tr('venstre') : tr('høyre'))
   if (!jump)
     document.querySelector('.aim label').textContent =
       start === 0 ? tr('Velg startposisjon') : $('slider').ariaValueText
@@ -438,7 +463,7 @@ function place(v) {
   }
   r = createRun(start)
 }
-place(0)
+place(fjell?.start ?? 0)
 $('slider').oninput = (e) => place(+e.target.value)
 $('music').onclick = () => {
   sound.toggleMusic()
@@ -526,9 +551,13 @@ function change(next) {
   sound.setLobby(next === 'ready' || next === 'result')
   pullback = 0
   $('wind').hidden = !jump || !['ready', 'run'].includes(next)
-  if (jump && next === 'ready') showWind(EDGE)
+  if (jump && next === 'ready') {
+    showWind(EDGE)
+    jumpPanel?.ready()
+  }
   $('steer').classList.remove('learnt')
   mode = next
+  fjell?.change(next, replay)
   if (next !== 'coast') {
     $('hud').style.removeProperty('--zoom')
     $('hud').classList.remove('timed')
@@ -598,7 +627,7 @@ $('movie').onclick = () => {
     cuts,
     mountain,
     canvas: $('screen'),
-    caption: jump ? 'Hagehoppet' : free ? mountain.name : 'Granskaret',
+    caption: jump ? venue.hill.name : free ? mountain.name : 'Granskaret',
     score: $('resultTitle').textContent,
     done(blob) {
       cancelFilm = null
@@ -610,7 +639,7 @@ $('movie').onclick = () => {
       }
       const filename =
         'Lommehopp-' +
-        (free ? seed : jump ? 'Hagehoppet' : 'Granskaret') +
+        (free ? seed : jump ? venue.hill.name : 'Granskaret') +
         (blob.type.includes('mp4') ? '.mp4' : '.webm')
       movieFile = new File([blob], filename, { type: blob.type })
       $('saveMovie').href = URL.createObjectURL(blob)
@@ -629,6 +658,7 @@ $('sendMovie').onclick = async () => {
   }
 }
 function reset() {
+  coach?.reset()
   $('startCount').textContent = ''
   endReplay = null
   delete $('view').dataset.shot
@@ -651,6 +681,11 @@ function reset() {
 }
 async function requestStart() {
   if (mode !== 'ready' || $('drop').disabled) return
+  if (fjell?.event || venue.practice) {
+    authorization = null
+    runName = ''
+    return drop(false, !jump)
+  }
   if (!playerName) return askName(true)
   const id = attempt, name = playerName, position = start, model = selectedModel
   clear()
@@ -799,7 +834,7 @@ function finish() {
   const violent = !!collision(r, mountain)?.dynamic
   $('fallReplay').hidden = !violent
   $('results').classList.toggle('with-fall', violent)
-  if (!replay && won && isBetter(score, best)) {
+  if (!replay && (!localRun() || venue.practice) && won && isBetter(score, best)) {
     best = score
     personal = true
     storage.setItem(bestKey, best)
@@ -828,42 +863,18 @@ function finish() {
   if (jump) {
     $('distance').textContent = metres(r.cm)
     showJump(points, quietMotion.matches)
-    const gap = r.trigger === null ? null : Math.round(cmToEdge(r.trigger))
-    const angle = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
-    const cue =
-      gap === null
-        ? tr('Prøv å satse 10 cm før kanten.')
-        : timingPhase(cmToEdge(r.trigger)) === 'early'
-          ? tr('Sats litt senere, rundt 10 cm før kanten.')
-          : timingPhase(cmToEdge(r.trigger)) === 'late'
-            ? tr('Sats litt tidligere, rundt 10 cm før kanten.')
-            : angle < 14
-              ? tr('Løft tuppen mot 15° tidligere i svevet.')
-              : angle > 16
-                ? tr('Prøv litt lavere vinkel i svevet.')
-                : !won
-                  ? tr('Prøv én bom lavere for en mykere landing.')
-                  : r.gate < 19
-                    ? tr('Prøv én bom høyere med samme timing.')
-                    : tr('Fin balanse. Prøv å finne 15° enda tidligere.')
     $('technique').hidden = false
-    $('technique').textContent =
-      tr('Bom ') +
-      r.gate +
-      ' · ' +
-      (gap === null ? tr('Uten sats') : tr('Sats ') + gap + tr(' cm før kanten')) +
-      ' · ' +
-      angle +
-      tr('° ved landing. ') +
-      cue
+    $('technique').classList.add('jumpAdvice')
+    $('technique').textContent = technique(r)
+    if (!replay) jumpPanel?.finish(r, points, inputs, personal)
     $('jump').textContent = r.trigger === null ? tr('Ingen') : Math.round(r.quality * 100) + ' %'
   }
-  $('share').hidden = !won
+  $('share').hidden = !won || localRun()
   const habitNext = $('habitNext')
   const habitDone = $('habitDone')
   const habitRemind = $('habitRemind')
   // Keep habit CTAs after a reprise — only refresh them on a real finish.
-  if (!replay && (won || endless)) {
+  if (!replay && !localRun() && (won || endless)) {
     const habit = recordFinishedRun(sport, {
       score,
       best: personal,
@@ -888,11 +899,12 @@ function finish() {
   }
   if (violent) {
     $('crashScore').hidden = false
+    $('fallRank').hidden = localRun()
     if (!endless) $('resultLabel').textContent = tr(r.reason)
     if (!fallDetails && scene.fall?.settled) fallDetails = scene.fall.score()
     showFall(fallDetails, endless)
   }
-  $('duelResult').hidden = !won || !targetMs
+  $('duelResult').hidden = !won || !targetMs || localRun()
   if (won && targetMs) {
     if (free || (jump && !legacyDuel))
       $('duelResult').textContent =
@@ -929,6 +941,8 @@ function finish() {
   $('results').classList.toggle('record-run', personal && !replay)
   $('results').classList.toggle('has-points', !!points)
   if (!replay) $('results').setAttribute('data-burst', '')
+  if (!replay) fjell?.finish({ start, frames, inputs, personal })
+  coach?.result(frames, personal, replay, start)
   $('results').showModal()
   $('results').scrollTop = 0
   $('again').focus({ preventScroll: true })
@@ -1279,6 +1293,12 @@ addEventListener('keydown', (e) => {
   const editing =
     e.target instanceof HTMLElement &&
     (e.target.matches('input:not([type=range]), textarea, select') || e.target.isContentEditable)
+  if (fjell && mode === 'ready' && e.shiftKey && !editing && !dialog &&
+    (code === 'ArrowLeft' || code === 'ArrowRight')) {
+    e.preventDefault()
+    place(start + (code === 'ArrowLeft' ? -0.01 : 0.01))
+    return
+  }
   if (editing || e.shiftKey) return
   if ($('cinema').open) {
     if (code === 'Space' || code === 'Escape') {
@@ -1506,17 +1526,19 @@ function updateHud() {
       }
     }
     const trim = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
-    document.querySelector('#steer .cap').textContent = tr('Vinkel ') + trim + '° / 15°'
+    const guide = landingGuide(r)
+    document.querySelector('#steer .cap').textContent = guide?.label ?? tr('Vinkel ') + trim + '° / 15°'
     const feedback = r.took && r.airSteps < 30
     if (feedback || (!r.took && locked)) cue = timingResult(r.trigger)
     else if (!r.took) cue = ''
+    else if (guide) cue = guide.cue
     else if (r.air < 3 * HILL && r.flight > 10 * HILL) cue = tr('Landing · ⅒×')
     else if (trim > 21) cue = tr('For høyt')
     else if (trim < 5) cue = tr('Løft tuppen')
     else cue = trim >= 14 && trim <= 16 ? tr('Godt løft') : tr('← Løft · Senk →')
     $('cue').classList.toggle(
       'ok',
-      r.took && !feedback ? trim >= 14 && trim <= 16 : locked && timingPhase(cm) === 'hit',
+      r.took && !feedback ? guide?.good ?? (trim >= 14 && trim <= 16) : locked && timingPhase(cm) === 'hit',
     )
   }
   if (free && !cue && !r.chain && r.s < 25) cue = tr('Sving og land mykt for poeng')
@@ -1537,13 +1559,15 @@ function updateHud() {
   const side = jump ? -pitchInput() || steer() : steer()
   $('turnL').classList.toggle('held', side < 0)
   $('turnR').classList.toggle('held', side > 0)
+  if (!replay) fjell?.update(r, frames)
+  coach?.hud(r, replay)
 }
 function advance() {
   if (replay) {
     r = frames[r.tick]
     return r
   }
-  const input = jump
+  const input = fjell?.releaseOnly ? 0 : jump
     ? trigger
       ? 2
       : r.took
@@ -1948,7 +1972,8 @@ async function review() {
 if (params.has('review')) review().catch((error) => alert(error.message))
 
 const targetMs = Number(document.body.dataset.target)
-if (language === 'en' && (free || jump || targetMs)) {
+if (venue.practice) document.title = venue.hill.name + (venue.cup ? ' · Cup' : '') + ' | Lommehopp'
+else if (language === 'en' && (free || jump || targetMs)) {
   const course = free ? tr('Frikjøring · ') + mountain.name : currentBoard.course
   document.title = (targetMs ? tr('Slå ') + (legacyDuel ? metres(targetMs) : clock(targetMs)) + ' · ' : '') +
     course + ' | Lommehopp'

@@ -11,6 +11,35 @@ export const GATES = Object.freeze(
   [-2.8, 3, -3.4, 3.5, -3.8].map((x, i) => Object.freeze({ s: 69 + 22 * i, x, half: 1.8 })),
 )
 
+// Same five timing lines as Classic. Local events add two blue bank
+// alternatives. Each line pays once, even if both routes are in view.
+export const BANK_BONUS = 25
+function fork(xs, first, banks) {
+  return Object.freeze(
+    GATES.map(({ s, half }, i) => {
+      const x = xs[i]
+      const bank = banks[i - first]
+      if (bank == null) return Object.freeze({ s, x, half })
+      return Object.freeze({ s, x, half: 1.35, bank: Object.freeze({ s, x: bank, half: 1.8 }) })
+    }),
+  )
+}
+const courses = {
+  classic: GATES,
+  bay: fork([-2, -0.7, -1.4, 0.6, -3.2], 1, [5.2, 6]),
+  inlet: fork([2.5, -0.7, 1.3, 0.3, 2.2], 2, [-6, -5.4]),
+  cape: fork([2, 1.1, -1.2, -2.2, 3.6], 1, [-3.6, 4]),
+}
+export const EVENTS = Object.freeze(Object.keys(courses).slice(1))
+export function gatesFor(course) {
+  if (course == null || course === 'classic') return GATES
+  if (!EVENTS.includes(course)) throw RangeError('Unknown pond course')
+  return courses[course]
+}
+export function targetGate(gate, x) {
+  return gate.bank && Math.abs(x - gate.bank.x) < Math.abs(x - gate.x) ? gate.bank : gate
+}
+
 // Positive trim raises the tip. Angles and the two tolerances are in radians.
 export const TRIM_MIN = -0.1,
   TRIM_MAX = 0.34,
@@ -35,6 +64,13 @@ export function slope(s) {
   if (s < 50) return (grade * (50 - s)) / 14
   const t = clamp((s - EXIT) / 12, 0, 1)
   return (1.15 * t * (1 - t)) / 2
+}
+
+export function courseRun(course) {
+  gatesFor(course)
+  const r = createRun()
+  if (course !== 'classic') r.course = course
+  return r
 }
 
 export function createRun() {
@@ -138,12 +174,13 @@ function skim(r, mask) {
   r.pitch = r.trim
   r.distance = r.s - ENTRY
   if (error <= SWEET) r.perfect += r.s - s
-  const gate = GATES[r.results.length]
+  const gate = gatesFor(r.course)[r.results.length]
   if (gate && r.s >= gate.s) {
     // Judge the ski where its centre actually crossed the buoy line.
     const crossing = x + ((r.x - x) * (gate.s - s)) / (r.s - s)
     r.crossings.push(crossing)
-    passGate(r, abs(crossing - gate.x), gate.half)
+    const target = targetGate(gate, crossing)
+    passGate(r, abs(crossing - target.x), target.half, target === gate.bank)
   }
   r.score = round(r.distance * 10 + r.perfect * 5) + r.gatePoints
 
@@ -167,15 +204,23 @@ function skim(r, mask) {
   }
 }
 
-function passGate(r, offset, half) {
+export function gatePoints(hit, center, multiplier, bank) {
+  return (center ? 250 : hit ? 150 : 0) * multiplier + (bank && hit ? BANK_BONUS : 0)
+}
+
+export function nextMultiplier(multiplier) {
+  return min(3, multiplier + 0.5)
+}
+
+function passGate(r, offset, half, bank) {
   const hit = offset <= half
   const center = offset <= half / 3
   const multiplier = r.combo
-  const points = (center ? 250 : hit ? 150 : 0) * multiplier
+  const points = gatePoints(hit, center, multiplier, bank)
   r.results.push({ hit, center, points, tick: r.tick, multiplier })
   if (hit) r.hits++
   r.gatePoints += points
-  r.combo = hit ? min(3, multiplier + 0.5) : 1
+  r.combo = hit ? nextMultiplier(multiplier) : 1
 }
 
 function splash(r) {

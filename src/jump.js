@@ -1,5 +1,6 @@
 // A curved inrun, horizontal distance measured from the edge of the table.
 import { clamp, DT, METRE, SECOND, createRun } from './physics.js'
+import { venue } from './jump-hills.js'
 export const HILL = 0.4,
   EDGE = 66 * HILL
 const V = Math.sqrt(HILL)
@@ -9,18 +10,32 @@ const square = (x) => x * x
 function bend(x, len) {
   return x <= 0 ? 0 : x < len ? (x * x) / (2 * len) : x - len * 0.5
 }
-export function profile(s) {
-  return HILL * template(s / HILL)
+export function profile(s, hill = venue.hill) {
+  return HILL * template(s / HILL, hill)
 }
-function template(s) {
+function template(s, hill) {
   const d = s - 66
+  if (d > 0 && hill.knoll)
+    return (
+      -36.12 -
+      3.2 -
+      hill.slope * d -
+      hill.curve * bend(d, 29) +
+      (hill.slope + hill.curve - 0.02) * bend(d - hill.knoll, hill.runout)
+    )
   return s <= 66
     ? -0.7 * s + 0.56 * bend(s - 36, 24)
     : -36.12 - 3.2 - 0.46 * d - 0.24 * bend(d, 29) + 0.68 * bend(d - 77, 65)
 }
-export function grade(s) {
+export function grade(s, hill = venue.hill) {
   s /= HILL
   const d = s - 66
+  if (d > 0 && hill.knoll)
+    return (
+      -hill.slope -
+      hill.curve * clamp(d / 29) +
+      (hill.slope + hill.curve - 0.02) * clamp((d - hill.knoll) / hill.runout)
+    )
   return d <= 0
     ? -0.7 + 0.56 * clamp((s - 36) / 24)
     : -0.46 - 0.24 * clamp(d / 29) + 0.68 * clamp((d - 77) / 65)
@@ -47,19 +62,24 @@ export function hill(x, s) {
 }
 // Repeatable course wind, in m/s. Positive values blow towards the runout
 // or the skier's right. The same field drives the flags, HUD and server replay.
-export function jumpWind(s) {
+export function jumpWind(s, hill = venue.hill) {
   const d = Math.max(0, s - EDGE) * METRE
+  // Sheltered tailwind over the target. The exposed ridge reverses
+  // from a headwind to a following gust midway through the flight.
+  if (hill.id === 'short') return { along: 0.16 + 0.22 * cos(1.85 * d), cross: 0.14 * sin(1.3 * d) }
+  if (hill.id === 'ridge') return { along: -0.81 * cos(1.35 * d) - 0.18, cross: 0.42 * sin(2.1 * d) }
   return { along: -0.48 * Math.cos(1.07 * d) - 0.09, cross: -0.24 * Math.cos(1.64 * d) + 0.05 }
 }
 
-export function createJump(start = 0) {
+export function createJump(start = 0, hill = venue.hill) {
   const s = HILL * (10 - Math.round(clamp(start, -9, 9)))
   return {
     ...createRun(),
     jump: true,
+    hill,
     s,
-    y: profile(s) + 0.48,
-    pitch: atan(grade(s)),
+    y: profile(s, hill) + 0.48,
+    pitch: atan(grade(s, hill)),
     cm: 0,
     gate: start + 10,
     took: false,
@@ -87,12 +107,12 @@ export function stepJump(r, input = 0) {
       r.trigger = r.s
       r.quality = exp(-square(((EDGE - r.trigger) / HILL - 3.1) / 4.15))
     }
-    const a = atan(grade(r.s))
+    const a = atan(grade(r.s, r.hill))
     let speed = hypot(r.vy - r.kick, r.v)
     if (r.air > 0 && !r.rise) {
       r.vy -= 9.81 * t
       r.y += r.vy * t
-      r.air = max(0, r.y - profile(r.s))
+      r.air = max(0, r.y - profile(r.s, r.hill))
       if (r.air) return
       speed = r.vy * sin(a)
       r.shock = 0.5
@@ -116,8 +136,8 @@ export function stepJump(r, input = 0) {
       r.vy += kick
       r.load *= 1 - phase
     }
-    r.y = profile(min(EDGE, r.s)) + r.rise
-    r.pitch = atan(grade(min(EDGE, r.s))) + atan(r.rise * 0.93)
+    r.y = profile(min(EDGE, r.s), r.hill) + r.rise
+    r.pitch = atan(grade(min(EDGE, r.s), r.hill)) + atan(r.rise * 0.93)
     r.sink = 0.008
     r.throwL = r.throwR = 0.0025
     r.top = max(hypot(r.v, r.vy, r.vx), r.top)
@@ -127,14 +147,14 @@ export function stepJump(r, input = 0) {
       r.load = 0
       if (r.trigger !== null) r.quality = r.kick / (3.71 * V)
       r.y += ((r.s - EDGE) * r.vy) / r.v
-      r.air = r.y - profile(r.s)
+      r.air = r.y - profile(r.s, r.hill)
     }
     return
   }
   // The player's trim changes angle of attack. Lift acts normal to the
   // relative wind, drag along it. Excess trim stalls the wing.
   r.angle = clamp(r.angle + ((input === 2 ? 0 : input) * t * 1.13) / V, -1, 1)
-  const wind = jumpWind(r.s)
+  const wind = jumpWind(r.s, r.hill)
   const along = r.v - (wind.along * SECOND) / METRE
   const cross = r.vx - (wind.cross * SECOND) / METRE
   const speed = hypot(along, r.vy, cross),
@@ -159,16 +179,16 @@ export function stepJump(r, input = 0) {
   const before = r.air
   r.s += r.v * t
   r.y += r.vy * t
-  r.air = max(0, r.y - profile(r.s))
+  r.air = max(0, r.y - profile(r.s, r.hill))
   r.flight = r.s - EDGE
   r.longest = r.flight
   r.top = max(r.top, hypot(r.v, r.vy, r.vx))
   if (!r.air) {
     // Interpolate first contact between successive integration samples.
-    r.s -= r.v * t * (1 - before / (before + profile(r.s) - r.y || 1))
+    r.s -= r.v * t * (1 - before / (before + profile(r.s, r.hill) - r.y || 1))
     r.cm = Math.round((r.s - EDGE) * METRE * 100)
-    r.y = profile(r.s)
-    const incline = atan(grade(r.s))
+    r.y = profile(r.s, r.hill)
+    const incline = atan(grade(r.s, r.hill))
     r.impact = r.v * sin(incline) - r.vy * cos(incline)
     r.error = r.pitch - incline
     r.shock = clamp(r.impact / (7 * V))
@@ -182,7 +202,7 @@ export function stepJump(r, input = 0) {
     r.status = r.reason ? 'crash' : 'finished'
     if (!r.reason) {
       r.pitch = incline
-      r.vy = r.v * grade(r.s)
+      r.vy = r.v * grade(r.s, r.hill)
     }
   }
 }

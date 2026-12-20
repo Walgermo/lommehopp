@@ -103,6 +103,16 @@ export async function makeView(canvas) {
     if (obj.isMesh) obj.renderOrder = 2
   })
   scene.add(rider.root)
+  // The ghost follows the stored ski pose. It never writes depth or
+  // contacts water and disappears on top of the player's ski.
+  const ghost = new T.Mesh(
+    new T.CapsuleGeometry(0.18, 1.65, 3, 8).rotateX(Math.PI / 2).scale(1, 0.16, 1),
+    new T.MeshBasicMaterial({ color: 0x14ffcd, transparent: true, opacity: 0.65, depthWrite: false }),
+  )
+  ghost.name = 'pondPaceSki'
+  ghost.visible = false
+  ghost.renderOrder = 3
+  scene.add(ghost)
   const arena = createArena(scene, options)
   arena.light.rider(rider.root)
   const spray = createSpray(scene, { ...options, hemi, snow: preset.snow })
@@ -118,7 +128,7 @@ export async function makeView(canvas) {
   window.addEventListener('wardrobechange', changed)
   window.addEventListener('storage', changed)
   let width, heightPx
-  function draw(r, time, mode, photo) {
+  function draw(r, time, mode, photo, pace) {
     if (dirty && (mode === 'ready' || !r.tick || !width)) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)
@@ -144,6 +154,16 @@ export async function makeView(canvas) {
       renderer.setSize(width, heightPx, false)
     }
     const { x, y, s, pitch, roll, yaw } = r
+    ghost.visible =
+      !!pace &&
+      pace.phase === 'water' &&
+      r.phase === 'water' &&
+      (Math.abs(pace.x - x) > 0.45 || Math.abs(pace.s - s) > 2)
+    if (ghost.visible) {
+      ghost.material.opacity = 0.64 * (1 - ease(s - pace.s, 1, 6))
+      ghost.position.set(pace.x, pace.y + 0.12, -pace.s)
+      ghost.rotation.set(pace.pitch, -pace.yaw, -pace.roll, 'YXZ')
+    }
     framePondCamera(camera, target, r, mode, reduced.matches, width, heightPx, photo)
     dome.position.copy(camera.position)
     dome.position.y += 305

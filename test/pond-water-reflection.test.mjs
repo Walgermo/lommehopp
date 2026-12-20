@@ -88,7 +88,11 @@ test('sky and pond passes submit visible spray only once per view and restore hi
   const sprite = new T.Sprite()
   const rider = new T.Mesh()
   rider.name = 'pondRider'
-  scene.add(dome, spray, line, sprite, sun, rider)
+  const bank = new T.Mesh()
+  bank.name = 'pondBank'
+  const pace = new T.Mesh()
+  pace.name = 'pondPaceSki'
+  scene.add(dome, spray, line, sprite, sun, rider, bank, pace)
   let target = null
   const draws = []
   const renderer = {
@@ -138,6 +142,8 @@ test('sky and pond passes submit visible spray only once per view and restore hi
     assert.deepEqual(passes(sprite), ['planarMirrorColour', 'solids'])
     assert.equal(draws.find(({ pass }) => pass === 'water').waterDepth, false)
     assert.ok(passes(rider).includes('spray'))
+    assert.ok(passes(bank).includes('spray'))
+    assert.ok(passes(pace).includes('spray'))
     assert.equal(draws.at(-1).shadows, false)
     assert.equal(sun.shadow.autoUpdate, true)
     assert.equal(hidden.visible, false)

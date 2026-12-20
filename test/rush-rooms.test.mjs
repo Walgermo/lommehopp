@@ -190,6 +190,7 @@ test('Public heats share the Oslo daily course and change it only between heats'
   const lobby = await a.state((m) => m.phase === 'countdown')
   assert.ok(lobby.daily)
   assert.equal(lobby.seed, dailySeed(new Date(ms)))
+  assert.equal(lobby.layout, 2)
   ms += 2000
   advance(3100)
   assert.equal((await a.state((m) => m.phase === 'race')).seed, lobby.seed)

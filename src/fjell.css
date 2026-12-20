@@ -1,0 +1,119 @@
+#fjell-settings {
+  font: 700 17px var(--sport);
+  display: flex;
+  margin: 0 auto 10px;
+  background: #102f51ea;
+  color: white;
+  height: 38px;
+  box-shadow: 0 2px 0 #071c32;
+}
+#fjell-task {
+  display: block;
+  text-align: center;
+  margin: 0 0 10px;
+  color: #102843;
+  text-shadow: 0 1px 3px white;
+}
+.night #fjell-task { color: white; text-shadow: 0 1px 4px #102843; }
+#fjell-live {
+  position: absolute;
+  top: max(4vh, 22px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: white;
+  background: #102f51de;
+  border-radius: 12px;
+  font: 700 22px var(--sport);
+  text-align: center;
+  padding: 8px 16px;
+}
+body[data-fjell] #best,
+body[data-fjell] #results :is(#ranking, #fallRank),
+body[data-fjell='drop'] :is(#steer, #tilt, #pop) {
+  display: none !important;
+}
+#fjell-summary {
+  text-align: center;
+  margin: 9px 0;
+}
+#fjell-summary:empty { display: none; }
+#fjell-summary > b { display: block; margin: 6px auto; }
+#fjell-summary input { width: 100%; }
+.fjell-invite { font-size: 16px; height: 38px; }
+.fjell-sectors {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.fjell-sectors small { width: 100%; margin-top: 5px; }
+.fjell-sectors button {
+  font: 700 16px var(--sport);
+  padding: 3px;
+  height: 44px;
+  background: #dbe8f7;
+  flex: 1;
+  gap: 5px;
+}
+.fjell-sectors button.lost { background: #ffe1bf; color: #6d3415; }
+.fjell-panel { padding: 25px 23px; }
+.fjell-panel h2 { padding-right: 40px; margin-bottom: 10px; }
+.fjell-panel .x { font: 600 34px/1 Barlow; }
+.fjell-panel .primary { width: 100%; margin: 8px 0; }
+.fjell-panel canvas { display: block; width: 100%; border-radius: 14px; }
+.fjell-controls, .fjell-key { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.fjell-controls > * {
+  background: #dae8f7;
+  padding: 7px;
+  font: 700 18px var(--sport);
+  flex: 1;
+  text-align: center;
+  min-width: 0;
+}
+.fjell-controls output { background: transparent; }
+.fjell-controls button[aria-pressed='true'] { background: var(--ink); color: white; }
+.fjell-controls button:disabled { opacity: .55; cursor: default; }
+.fjell-controls input { flex: 3; }
+.fjell-key { justify-content: space-between; color: #be271a; }
+.fjell-key b + b { color: #00659b; }
+#fjell-options a {
+  display: grid;
+  gap: 2px;
+  padding: 9px;
+  text-decoration: none;
+  color: var(--ink);
+  font-size: 15px;
+  border-radius: 10px;
+}
+#fjell-options b { font: 700 19px var(--sport); }
+#fjell-options a:hover { background: #ccdeef; }
+#fjell-options a[aria-current] { color: white; background: var(--ink); }
+#fjell-options small { display: block; margin-top: 8px; }
+@media (max-width: 650px) {
+  #fjell-live { top: 155px; font-size: 16px; padding: 6px 9px; }
+  #fjell-settings { font-size: 16px; }
+  .fjell-sectors button { flex-direction: column; gap: 0; }
+}
+@media (max-height: 610px) and (orientation: landscape) {
+  #fjell-settings, #fjell-task { position: fixed; left: 50%; transform: translateX(-50%); bottom: 58px; }
+  #fjell-task { bottom: 108px; font-size: 14px; margin: 0; }
+  #fjell-live { top: 8px; font-size: 16px; }
+}
+@media (min-width: 731px) and (min-height: 611px) {
+  #fjell-settings, #fjell-task {
+    position: absolute;
+    right: 0;
+    width: min(270px, calc(50% - 172px));
+  }
+  #fjell-settings { bottom: 78px; }
+  #fjell-task {
+    bottom: 126px;
+    font-size: 16px;
+    background: #f1f8ffdc;
+    border-radius: 11px;
+    padding: 9px;
+    text-shadow: none;
+    color: var(--ink);
+  }
+}
+body[data-fjell] #cue { display: none; }

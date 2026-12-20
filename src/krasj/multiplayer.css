@@ -121,6 +121,40 @@ body[data-multiplayer] :is(#intro,#brand,#help,#leaders,#pause,#results,#shade) 
   color: white;
 }
 #partyLink { margin-top: 8px; }
+#partyFormat {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+#partyFormat button {
+  min-height: 42px;
+  font-size: 16px;
+  padding: 6px;
+}
+#partyFormat button[aria-pressed=true] {
+  background: var(--ink);
+  color: var(--gold);
+}
+#party #partyGoal {
+  font-size: 15px;
+  margin: 9px auto;
+  line-height: 1.2;
+}
+#partyLive:not([data-event=""])::before,
+#partyCount:not([data-event=""])::after {
+  content: attr(data-event);
+  display: block;
+  text-align: center;
+  font: var(--sport);
+  font-size: 17px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+#partyCount:not([data-event=""])::after {
+  font-size: 27px;
+  white-space: nowrap;
+}
+#partyCount { text-align: center; }
 #partyRoster, #partyLive {
   list-style: none;
   margin: 13px 0;

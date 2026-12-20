@@ -1,6 +1,7 @@
+import { jumpGhost } from './jump-ghost.js'
 import { frameShowcase } from './showcase.js'
 import { positionReplay } from './replay-camera.js'
-import { chaseAngle, frameFreeride, freerideImpact } from './freeride-camera.js'
+import { frameFreeride, freerideImpact } from './freeride-camera.js'
 import { readCamera, skiView } from './ski-camera.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
@@ -219,6 +220,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   const drift = powderClouds(scene, terrain, skyUniforms)
   const jumper = createJumper(skyUniforms, terrain)
   scene.add(jumper.root)
+  const ghost = jump && jumpGhost(scene)
   // Every piste strip, including streamed replacements and the crash
   // inset, shares one material. Apply the radiance field exactly once.
   lighting.apply(parts[0].material)
@@ -299,9 +301,9 @@ export async function makeScene(canvas, jump = false, mountain) {
     // Følge and the follow segments of Auto have no explicit replay shot.
     // Share their framing with live play without enabling the live ski mount.
     const cut = ease((s - LENGTH + 17) / 16)
-    const followShot = chasing || (replay && mode === 'run' && !shot)
+    const followShot = chasing || (!jump && replay && mode === 'run' && !shot)
     const freeride = !!mountain && followShot && cut === 0 && !demo && !photo && !tumble && !crash && !won
-    const f = chasing || freeride ? 1 : ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
+    const f = followShot ? 1 : ready ? 0 : ease((tick / 120 - 0.15) / (jump ? 2 : 2.46))
     // Keep the deck above the deformed piste under the runners so groove
     // walls and eject berms cannot cut through the ski tops in photo mode.
     let skiY = ready ? ground + 0.008 : y + 0.028 - r.sink * 0.48
@@ -328,6 +330,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     }
     const fall = crash && !hard ? ease(post * 2.9) : 0
 
+    if (ghost) ghost(r, mode, replay)
     jumper.polish(r, frames, post)
     jumper.root.position.set(launch ? boardingX(x, launch) : x, skiY, -s)
     jumper.root.rotation.set(
@@ -500,10 +503,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     const back = close ? (portrait ? 5.18 : 4.45) + 0.65 * fast : 6.22 + fast
     const first = settings.camera === 'first' && chasing && mode === 'run' &&
       !launch && !demo && !tumble && !crash && !won && !photo
-    const shoulder = followShot && !jump && !first && !demo && !launch && !photo
-      ? chaseAngle(frames, tick, s, bank, close, portrait, reduced.matches) * (1 - cut)
-      : 0
-    const direction = heading * 0.61 - shoulder
+    // Follow the skier's smoothed heading through turns and over crests.
+    const direction = heading * 0.61
     const playZ = back * cos(direction)
     const carveOffset = terrain.alpine && !reduced.matches ? bank * fast * 0.33 : 0
     const followX = x - back * sin(direction) - carveOffset
@@ -513,15 +514,14 @@ export async function makeScene(canvas, jump = false, mountain) {
     const playY = close
       ? max(y + 1.68, uphill + 1.61, y + 2.24 - air * 0.25)
       : max(ground + 3.34 + min(air, 0.95), uphill + 2.18, y + 2.32)
-    const side = replay && !freeride ? 1.45 * sin(s * 0.051) : 0
+    const side = replay && !followShot ? 1.45 * sin(s * 0.051) : 0
     camera.position.set(
       x + nearX * (1 - f) + f * (side + followX - x),
       (ground + startY) * (1 - f) + (playY + (alpine ? (freeride ? 0.44 : 1.62) : 0)) * f,
       s * -1 + startZ * (1 - f) + playZ * f,
     )
     const look = close ? 6 + fast * 3.1 : 7
-    // Counter-pan around the bindings so the side view still fits narrow screens.
-    const ahead = x + look * sin(heading * 0.64) - 0.82 * look * Math.tan(shoulder)
+    const ahead = x + look * sin(heading * 0.64)
     const fallLine =
       (height(ahead, s + look - 3) + 2 * height(ahead, s + look) + height(ahead, s + look + 3)) * 0.25
     const aim = close
@@ -643,7 +643,17 @@ export async function makeScene(canvas, jump = false, mountain) {
     camera.lookAt(target)
     // Only the race chase needs the extra sky framing.
     if (!freeride && !jump && mode === 'run' && !crash && !tumble && cut < 0.2) {
-      camera.rotateX((portrait ? 0.08 : 0.128) * (1 - cut))
+      let lift = (portrait ? 0.08 : 0.128) * (1 - cut)
+      // On a steep release the sky tilt can push the binding below the
+      // frame. Ease the pitch down before the ski reaches the bottom edge.
+      if (followShot && !launch && !demo && !photo && !first) {
+        const slope = Math.atan2(eye.y - skiY, Math.hypot(eye.x - x, eye.z + s))
+        const aim = Math.atan2(eye.y - target.y, Math.hypot(eye.x - target.x, eye.z - target.z))
+        const margin = Math.atan(0.58 * Math.tan(camera.fov * Math.PI / 360))
+        const excess = slope - aim + lift - margin
+        lift -= excess * ease(excess / 0.07) * (1 - ease(cut / 0.2))
+      }
+      camera.rotateX(lift)
     }
     if (!reduced.matches)
       camera.rotateZ(((close ? 0.059 : 0.024) * bank + 0.05 * carveOffset) * f * (1 - cut))
@@ -887,6 +897,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   }
   return {
     ready: gondola?.ready,
+    mountGuide: (obj) => scene.add(obj),
     draw,
     drawShowcase(demo, time) {
       return draw(demo.frame, 'showcase', time, 0, false, demo.frames, '', 0, 0, null, demo.launch, demo)

@@ -13,9 +13,11 @@ function mix(a, b, c) {
   x = imul(x ^ (x >>> 15), 0x846ca68b)
   return (x ^ (x >>> 16)) >>> 0
 }
-export const TOUR_VERSION = 3
+export const TOUR_VERSION = 4
+export const TOUR_BOARD = 'tur' + TOUR_VERSION
 export function createDescent(seed, version = TOUR_VERSION) {
   const alpine = version >= 3
+  const lines = version >= 4
   if (!validSeed(seed)) throw new RangeError('Ugyldig fjellkode')
   const a = mix(seed, 1, 1) * 1.46e-9,
     b = mix(seed, 2, 1) * 1.46e-9,
@@ -27,7 +29,21 @@ export function createDescent(seed, version = TOUR_VERSION) {
   // Each band breaks into buttresses and lower, skiable shoulders. A steep
   // convex lip loses contact with the plate and the rider goes ballistic.
   const strike = 0.27 * sin(a) + 0.16
-  function shelf(x, s) {
+  // Wind scours the upwind chute and deposits a deep bowl in the lee.
+  // The middle of the face retains the old release and broken shelves.
+  // Offset later forks so a long traverse still offers both choices.
+  const wind = mix(seed, 0, 4) & 1 ? 1 : -1
+  function line(x, s) {
+    if (s <= 58 || abs(x) <= 12) return 0
+    const offset = 8 * smooth((s - 150) / 120) * smooth((abs(x) - 12) / 18) * sin(0.013 * s + b)
+    const lateral = (x - offset) % 106
+    const dx = lateral > 53 ? lateral - 106 : lateral < -53 ? lateral + 106 : lateral
+    const d = abs(dx)
+    if (d <= 12 || d >= 51) return 0
+    const scale = smooth((s - 58) / 54) * smooth((d - 12) / 14) * smooth((51 - d) / 16)
+    return (dx < 0 ? -wind : wind) * scale
+  }
+  function shelf(x, s, channel) {
     const along = s + x * strike + 5 * sin(x * 0.069 + b + s * 0.012) + 2 * sin(x * 0.19 + 0.043 * s + c)
     // Retain the opening shoulder. Below it, closer-spaced shelves have
     // the same height and takeoff profile, with room to skirt either end.
@@ -35,7 +51,8 @@ export function createDescent(seed, version = TOUR_VERSION) {
     const k = floor((along + (alpine ? 0 : 12)) / spacing)
     const d = along - spacing * k - 69 - 17 * sin(k * 3.41 + c)
     const face = sin(0.059 * x + 3.9 * k + b) + 0.43 * sin(0.115 * x + 1.85 * k + c)
-    const cliff = smooth((face + 0.55) / 1.38)
+    const rough = smooth((face + 0.55) / 1.38)
+    const cliff = rough + abs(channel) * ((channel > 0 ? 1 : 0) - rough)
     const height = 1.72 + (6.5 + 2.8 * sin(k * 4.31 + a)) * cliff
     const u = d + 0.42 * cliff * sin(1.1 * x + c)
     const fade = alpine ? smooth((spacing * (k + 1) - along) / 6) : 1
@@ -62,6 +79,7 @@ export function createDescent(seed, version = TOUR_VERSION) {
     const run = Math.max(0, s - 18)
     const down = run - 25 * tanh(run / 25)
     const face = (flank - 0.363) * down + 6.2 * (sin(0.015 * down + a) - sin(a))
+    const channel = lines ? line(x, s) : 0
     const ribs =
       3.3 * sin(0.038 * x + 0.014 * s + b + 0.51 * cos(0.023 * s + a)) +
       1.32 * cos(0.079 * x - 0.018 * s + c) +
@@ -70,7 +88,9 @@ export function createDescent(seed, version = TOUR_VERSION) {
       top -
       face +
       smooth(run / 65) * ribs +
-      f * (broad + roll + shelf(x, s) + 0.084 * sin(0.45 * x + 0.26 * s) * cos(0.32 * x - 0.18 * s))
+      f *
+        (broad + roll + shelf(x, s, channel) + 0.084 * sin(0.45 * x + 0.26 * s) * cos(0.32 * x - 0.18 * s)) +
+      (channel < 0 ? 2.2 * channel : 0)
     )
   }
   const slope = (x, s) => [
@@ -78,19 +98,27 @@ export function createDescent(seed, version = TOUR_VERSION) {
     (height(x, s + 0.05) - height(x, s - 0.05)) * 10,
   ]
   const exposure = (s, x = 0) => 1 - 0.27 * lee(x, s)
-  const ice = (x, s) =>
-    smooth((cos(0.087 * x - 0.029 * s + a) + 0.54 * sin(0.13 * x + 0.06 * s + c) - 0.97) * 2) * smooth(s / 32)
-  const powder = (x, s) =>
-    clamp(
-      0.29 +
-        0.22 * cos(0.045 * x + 0.04 * s + c) +
-        0.21 * sin(0.096 * x - 0.014 * s + b) +
-        0.12 * sin(0.19 * x + 0.074 * s + a) +
-        smooth((s - 18) / 48) * (0.31 * lee(x, s) - 0.045),
-      0.06,
-      0.88,
-    ) *
-    (1 - 0.89 * ice(x, s))
+  function ice(x, s, channel = lines ? line(x, s) : 0) {
+    const base =
+      smooth((cos(0.087 * x - 0.029 * s + a) + 0.54 * sin(0.13 * x + 0.06 * s + c) - 0.97) * 2) *
+      smooth(s / 32)
+    return channel > 0 ? Math.max(base, channel * 0.75) : base * (1 + channel)
+  }
+  function powder(x, s) {
+    const channel = lines ? line(x, s) : 0
+    return (
+      clamp(
+        0.29 +
+          0.22 * cos(0.045 * x + 0.04 * s + c) +
+          0.21 * sin(0.096 * x - 0.014 * s + b) +
+          0.12 * sin(0.19 * x + 0.074 * s + a) +
+          smooth((s - 18) / 48) * (0.31 * lee(x, s) - 0.045),
+        0.06 + Math.max(0, -channel) * 0.63,
+        0.88,
+      ) *
+      (1 - 0.89 * ice(x, s, channel))
+    )
+  }
   const cache = new Map()
   function chunk(i, j) {
     const key = i + '/' + j
@@ -126,7 +154,9 @@ export function createDescent(seed, version = TOUR_VERSION) {
     const exposed = alpine
       ? obstacles.filter(
           ([x, s, , radius]) =>
-            radius > 1.24 && sin(0.048 * x + 0.09 * s + a) + 0.6 * cos(0.035 * s + b) > -0.71,
+            radius > 1.24 &&
+            (!lines || abs(line(x, s)) < (s < 258 ? 0.3 : 0.93)) &&
+            sin(0.048 * x + 0.09 * s + a) + 0.6 * cos(0.035 * s + b) > -0.71,
         )
       : obstacles
     const block = { key, i, j, obstacles: exposed, shoots: [] }
@@ -137,6 +167,8 @@ export function createDescent(seed, version = TOUR_VERSION) {
   let ix, iz
   const m = {
     free: true,
+    version,
+    wind,
     alpine,
     endless: true,
     limit: LIMIT,
