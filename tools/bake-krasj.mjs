@@ -3,7 +3,7 @@
 // leaves a shadow in this layer. Three first-order pane deltas per façade
 // reconstruct its eight states without a full solver in the render loop.
 import { writeFileSync } from 'node:fs'
-import { irradiance } from './reciprocal-hrc.mjs'
+import { irradiance } from '../src/gi/reciprocal-hrc.js'
 import { HOUSES, routeX } from '../src/krasj/layout.js'
 import {
   WIDTH,

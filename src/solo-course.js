@@ -34,10 +34,10 @@ export function isAlpineCourse(terrain) {
  * @param {import('three').Scene} scene
  * @param {object} opts
  */
-export function attachSoloDressing(scene, { jump, mountain, alpine, height, length, mobile, terrain, sky }) {
+export function attachSoloDressing(scene, { jump, mountain, alpine, height, length, mobile, terrain, sky, lighting }) {
   const glass = jump ? null : gondolaGlass(sky)
   return {
-    flags: mountain ? summit(scene, mountain) : jump ? stadium(scene) : raceKit(scene),
+    flags: mountain ? summit(scene, mountain) : jump ? stadium(scene, lighting) : raceKit(scene, lighting),
     scaleProps: jump || mountain ? null : reference(scene),
     gondola: jump ? null : createDrop(scene, glass),
     line: jump ? null : cableway(scene, height, 13.8, Math.min(length, 840)),

@@ -19,8 +19,10 @@ import {
   alpinePixelRatio,
   defaultQualityName,
   isCompactView,
+  rushTierIndex,
 } from './gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from './gpu/architectural-light.js'
+import { alpineLight } from './alpine-light.js'
 import { horizon, piste } from './alpine.js'
 import { scenery } from './forest.js'
 import { boardingX, dropFrame, dropTail } from './drop.js'
@@ -179,9 +181,20 @@ export async function makeScene(canvas, jump = false, mountain) {
   const dome = horizon(scene, mobile, skyUniforms, alpine),
     { parts, nx, ny, contactPoint, bed, syncBed, stream } = piste(scene, mobile, terrain, skyUniforms),
     caps = rockSnow(terrain),
-    forest = scenery(scene, mobile, terrain, caps),
+    lighting = alpineLight(scene, terrain, {
+      mobile,
+      reduced,
+      tier: rushTierIndex({
+        requested: new URLSearchParams(location.search).get('grafikk'),
+        stored: storage.getItem('graphics'),
+        mobile,
+        cores: navigator.hardwareConcurrency,
+      }),
+    }),
+    forest = scenery(scene, mobile, terrain, caps, lighting),
     { flags, scaleProps, gondola, line, crossing, shoots } = attachSoloDressing(scene, {
       sky: skyUniforms,
+      lighting,
       jump,
       mountain,
       alpine,
@@ -194,6 +207,10 @@ export async function makeScene(canvas, jump = false, mountain) {
   const drift = powderClouds(scene, terrain, skyUniforms)
   const jumper = createJumper(skyUniforms, terrain)
   scene.add(jumper.root)
+  // Every piste strip, including streamed replacements and the crash
+  // inset, shares one material. Apply the radiance field exactly once.
+  lighting.apply(parts[0].material)
+  lighting.rider(jumper.root)
   const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
   const imprint = tracks(parts, nx, ny, terrain),
     spray = powderFX(
@@ -256,6 +273,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     spray.update(frames, r, extra, canvas.height, contact?.hit, ready ? time : null, fxOrbit)
     const { x, y, s, yaw, air, lean, pitch, roll, tick, shock } = r
     crossing?.(s, tick / 120 + extra, height, reduced.matches)
+    lighting.update(ready ? time : tick / 120 + extra, x, s, skyName === 'natt' || skyName === 'blaatime')
     const portrait = camera.aspect < 0.85
     const ground = height(x, s)
     // The gondola shot already moves into the chase view. Pulling back to
@@ -324,6 +342,13 @@ export async function makeScene(canvas, jump = false, mountain) {
           stroke = clamp(edge + landingStroke(hit.shock, elapsed))
           reach = clamp(edge + landingStroke(hit.shock, elapsed - 0.025))
         } else stroke = reach = compression(r)
+      }
+      // Sweep back as the ski unloads, then reach forward into the
+      // landing. A climb or bank on the free slope opens the arms sooner.
+      if (air && !ready && !launch && !crash && s > (jump ? EDGE : 2)) {
+        const descent = ease(-r.vy / max(2, r.v * 0.7))
+        const balance = jump ? 0.23 * Math.abs(r.angle) : 0.38 * Math.abs(lean)
+        reach = ease(air / 0.9) * (-0.78 + descent * 1.15 + balance)
       }
       jumper.pose(
         lean - (r.snowRoll || 0) * 1.75,
@@ -823,6 +848,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       tumble?.restore()
       tumble = null
       jumper.setType(type, outfit)
+      lighting.rider(jumper.root)
     },
     openingSpan() {
       const origin = new T.Vector3(0, height(0, 0), 0).project(camera)

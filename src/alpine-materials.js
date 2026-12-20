@@ -713,7 +713,11 @@ export function makePisteMaterial({
       .sub(wall.mul(sunlit).mul(0.48))
       .add(rimAmt.mul(0.12))
     // Sparse extras only — broad scatter double-counts MeshLambert and whites out snow.
-    return scatter.add(glitter).mul(cavity).mul(0.22)
+    const light = scatter.add(glitter).mul(cavity).mul(0.22)
+    if (!endless) return light
+    // Pick out wind-swept facets inside the larger pools of ice light.
+    const blueIce = vec3(0.008, 0.03, 0.056).mul(glass).mul(swept).mul(N.y.max(0))
+    return light.add(blueIce.mul(cavity))
   })()
 
   return mat

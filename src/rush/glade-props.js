@@ -98,7 +98,19 @@ export function gladeProps(root, course, box, mobile, breakable, timber) {
             part(box(0xfff4da, x + side * .26, y + 1.94, s - 1.3, .86, .28, .04, 0, 0, -side * .75), piece)
           }
         }
-        if (still || eave) continue
+        if (still) continue
+        if (eave) {
+          // Let the rider's wake shake powder from the two snowy portals.
+          // Reuse the festoon batch and its per-row passage clock.
+          if (row === 0 || row === 3) {
+            const lip = s + (row === 0 ? -1.2 : 1.2)
+            for (let i = 0; i < (mobile ? 13 : 26); i++) {
+              const inset = random() * 3.1
+              dot(x - dir * inset, eave(lip) + 0.5 + inset * 0.34, lip, row, dir * 2)
+            }
+          }
+          continue
+        }
         for (let i = 0; i < (mobile ? 20 : 44); i++)
           dot(x - dir * (1.45 + random() * 1.45), y + 2 + random() * 2.1, s + random() * 2 - 1, row, dir * 2)
       }

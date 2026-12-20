@@ -16,6 +16,7 @@ import {
   positionLocal,
   normalWorld,
   vertexColor,
+  diffuseColor,
   cameraPosition,
   mix,
   max,
@@ -43,8 +44,50 @@ import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js
 import { snowWindGradient, snowGlitter, snowBankLight } from '../gpu/snow-surface.js'
 import { terrainNormalView } from '../gpu/terrain-normal.js'
 import { specularGGX } from '../gpu/optics.js'
+import { courseLighting } from '../gi/course-light.js'
 
 const light = new T.Vector3(-0.84, 0.48, -0.62).normalize()
+
+function mountainLight(root, course, mobile, tier, reduced) {
+  const sources = [], blockers = [], mist = []
+  for (const g of course.glades) {
+    // Each trio of adjacent bulbs contributes one pool. The strings have
+    // their own animated halos, so only bake their spill onto wood and ice.
+    for (let s = g.entry; s <= g.exit; s += 8) {
+      for (const side of [-1, 1]) {
+        for (const u of [0.25, 0.75]) {
+          sources.push([g.x + side * u * g.halfWidth, s, g.covered ? 0.32 : 0.19, 1.1])
+        }
+        const post = g.x + side * g.halfWidth
+        if (g.covered) blockers.push([post, s, 0.63, 0.63])
+      }
+    }
+    mist.push(
+      [g.x + g.side * 7, g.entry - 9, 11, 1.35, 0.65],
+      [g.x - g.side * 6, g.exit + 5, 9, 1.15, 0.53],
+    )
+  }
+  // Only the chalets flanking the racing line have windows close enough
+  // to light the trail. Follow the seeded bend, including mirrored hills.
+  for (const obstacle of course.obstacles) {
+    const { type, x, s, r } = obstacle
+    if (type !== 'cabin' || Math.abs(x - course.line(s)) > 17) continue
+    const inward = Math.sign(course.line(s) - x)
+    const pane = x + inward * (r + 0.125)
+    const y = course.roof(obstacle, s + r) - 1.4
+    blockers.push([x, s, r * 2, r * 2])
+    for (const side of [-1, 1]) sources.push([pane, s + side * 0.42 * r, 1.18, 1.95, y])
+  }
+  // Vapour follows the ragged edge of the ice, leaving the centre dock
+  // clear. The fjord bed is under water, so use the free surface here.
+  for (const x of [-45, -18, 21, 54]) mist.push([x, course.iceEdge(x) + 4, 23, 2.2, 0.82])
+  return courseLighting(root, {
+    sources, blockers, mist, mobile, tier, reduced,
+    height: (x, s) => s > course.length ? 0 : course.height(x, s),
+    birds: { x: -3.5, s: course.iceEdge(-15) + 5, y: 3.2, spread: 10, count: 7 },
+    tint: 0xffb460,
+  })
+}
 
 // Both strips and the moving subdivision sample paint in the same world coordinates.
 function paintCourse(albedo, p, mark, marked, glades, crust, grit, footprint) {
@@ -293,7 +336,7 @@ function shoreline(xs, end, positions, docks) {
   return mesh
 }
 
-export function slopes(root, course, mobile, tier) {
+export function slopes(root, course, mobile, tier, lighting) {
   const strips = []
   // Extend the ridges into broad coastal shoulders beyond the playable area.
   function elevation(x, s) {
@@ -361,6 +404,7 @@ export function slopes(root, course, mobile, tier) {
   function addBed() {
     const bed = snowBed(course)
     bed.material = snow(bed, tier, course)
+    lighting?.apply(bed.material, 0.86, diffuseColor.rgb)
     bed.patch = closeSnow(root, bed.material, geo, cols, start, mobile, bed.origin)
     beds.push(bed)
     return bed
@@ -423,7 +467,7 @@ export function slopes(root, course, mobile, tier) {
   }
 }
 
-export function createWorld(scene, course, renderer, tier) {
+export function createWorld(scene, course, renderer, tier, reduced) {
   const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 740
   const root = new T.Group()
   const previousFog = scene.fog
@@ -457,8 +501,9 @@ export function createWorld(scene, course, renderer, tier) {
   // Water is rendered separately to meet the ski jump and receive splashes.
   backdrop.position.set(0, 394, -1000)
   backdrop.children.find((mesh) => mesh.material?.mirrored || mesh.material?.uniforms?.mirrored).visible = false
-  const terrain = slopes(root, course, mobile, tier)
-  const props = populate(root, course, mobile, terrain.elevation, uniforms.toySky)
+  const lighting = mountainLight(root, course, mobile, tier, reduced)
+  const terrain = slopes(root, course, mobile, tier, lighting)
+  const props = populate(root, course, mobile, terrain.elevation, uniforms.toySky, lighting)
   const picnic = new T.Group()
   root.add(picnic)
   const react = createPicnic(picnic, course.picnic)
@@ -487,6 +532,7 @@ export function createWorld(scene, course, renderer, tier) {
     }
     terrain.show(s, time, x, riders, index, spill && start === at ? tracks : null)
     props(s, time, x, y, riders)
+    lighting.update(time, s)
     backdrop.userData.seconds.value = time
     const focus = Math.min(s + 8, course.length)
     sun.target.position.set(x, course.height(x, focus), -focus)
@@ -496,9 +542,11 @@ export function createWorld(scene, course, renderer, tier) {
   return {
     update,
     sun,
+    lighting,
     sky: uniforms,
     dispose() {
       scene.remove(root)
+      lighting.dispose()
       scene.fog = previousFog
       const resources = new Set()
       root.traverse((o) => {

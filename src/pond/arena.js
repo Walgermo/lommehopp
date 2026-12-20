@@ -5,6 +5,9 @@ import {
   vec2,
   vec3,
   positionLocal,
+  positionGeometry,
+  instanceColor,
+  materialColor,
   normalLocal,
   attribute,
   mix,
@@ -22,6 +25,7 @@ import {
 } from 'three/tsl'
 import { rng } from '../alpine.js'
 import { forestKit } from '../forest.js'
+import { courseLighting } from '../gi/course-light.js'
 import { flutter, POND_WIND } from '../cloth.js'
 import { applyToyReflection } from '../toy-reflection.js'
 import { valueNoise, fb3 } from '../gpu/noise.js'
@@ -37,6 +41,11 @@ const timber = 0x915130,
   rail = 0xba7c4b,
   W = HALF_WIDTH
 const sides = [-1, 1]
+const stands = [
+  [-1, 89],
+  [1, 111],
+  [-1, 156],
+]
 // Course-marker scale for the pond cones. 1.58 made them taller than the
 // ~12 cm toy, so chase and approach read them as giant obstacles.
 export const POND_BUOY_SCALE = 0.82
@@ -85,7 +94,7 @@ function ground(x, s) {
 
 // Cut the basin out of the skiable mesh. A narrow strip of extra vertices
 // rolls the icy edge over to the flat spectator apron on either side.
-function piste(root) {
+function piste(root, light) {
   const xs = [
     // Interior columns keep a continuous submerged bed (was a hard cutout hole).
     W - 8,
@@ -208,6 +217,7 @@ function piste(root) {
     )
     return col
   })()
+  light.apply(snow, 1, snow.colorNode)
   const mound = new T.Mesh(g, snow)
   mound.name = 'pondSnow'
   mound.receiveShadow = true
@@ -240,7 +250,7 @@ function vinyl(sky, options = {}) {
 
 // Print the wordmark around the inflated tube. The ribs pinch in slightly
 // where each heat-welded panel meets the next.
-function finishArch(root, sky) {
+function finishArch(root, sky, light) {
   const map = canvasMap(2048, 512, (c) => {
     c.fillStyle = '#122e59'
     c.fillRect(0, 0, 2048, 512)
@@ -272,6 +282,7 @@ function finishArch(root, sky) {
   }
   g.computeVertexNormals()
   const arch = new T.Mesh(g, vinyl(sky, { map }))
+  light.apply(arch.material, 0.55, materialColor.rgb)
   arch.position.set(0, height(FINISH) - 0.03, -FINISH)
   arch.castShadow = arch.receiveShadow = true
   root.add(arch)
@@ -318,7 +329,8 @@ function buoys(root, sky) {
 function batch(root) {
   const groups = new Map(),
     part = new T.Object3D()
-  const paint = new T.MeshPhongMaterial({ shininess: 24, specular: 0x1b1b1b })
+  const paint = new T.MeshPhongNodeMaterial({ shininess: 24, specular: 0x1b1b1b })
+  const glass = new T.MeshBasicNodeMaterial()
   function add(
     g,
     color,
@@ -340,7 +352,8 @@ function batch(root) {
     part.scale.set(w, h, d)
     part.rotation.set(rx, ry, rz)
     part.updateMatrix()
-    const key = g.id + '-' + material.id + '-' + Math.floor((s + 10) / 76)
+    // All the illuminated panes together fit in a single unshadowed draw.
+    const key = g.id + '-' + material.id + '-' + (material === glass ? 0 : Math.floor((s + 10) / 76))
     if (!groups.has(key)) groups.set(key, { g, material, depth, shadow, items: [], seats: seat ? [] : null })
     const group = groups.get(key)
     group.items.push([part.matrix.clone(), color])
@@ -363,7 +376,7 @@ function batch(root) {
     }
     groups.clear()
   }
-  return { add, finish }
+  return { add, paint, glass, finish }
 }
 
 function trees(add, low) {
@@ -384,7 +397,7 @@ function trees(add, low) {
   return time
 }
 
-function cabins(box) {
+function cabins(box, pane) {
   // Gables face the inrun. White verge boards, sash windows, chimney pots.
   for (const [x, s, wall] of [
     [-19, 65, 0xab3521],
@@ -404,26 +417,81 @@ function cabins(box) {
       box(white, x + side * 3.45, y + 2.67, s - 4, 0.19, 4.57, 0.19)
       for (const z of [-2.38, 0, 2.38]) {
         box(white, x + side * 3.52, y + 2.65, s + z, 0.14, 1.93, 1.52)
-        box(0xffbf59, x + side * 3.59, y + 2.65, s + z, 0.07, 1.67, 1.28)
+        pane(0xffbf59, x + side * 3.59, y + 2.65, s + z, 0.07, 1.67, 1.28)
         box(timber, x + side * 3.64, y + 2.65, s + z, 0.065, 1.67, 0.07)
         box(timber, x + side * 3.64, y + 2.65, s + z, 0.065, 0.08, 1.28)
       }
       const wx = x + side * 2.18
       box(white, wx, y + 2.67, s - 4, 0.99, 1.78, 0.16)
-      box(0xffbf56, wx, y + 2.67, s - 4.1, 0.79, 1.56, 0.08)
+      pane(0xffbf56, wx, y + 2.67, s - 4.1, 0.79, 1.56, 0.08)
       box(timber, wx, y + 2.67, s - 4.15, 0.07, 1.56, 0.08)
       box(timber, wx, y + 2.67, s - 4.15, 0.79, 0.07, 0.08)
     }
     box(white, x, y + 2, s - 4, 2.1, 3.8, 0.17)
     box(0x63321e, x, y + 1.9, s - 4.1, 1.78, 3.66, 0.13)
     box(white, x, y + 5.45, s - 4.06, 1.12, 1.16, 0.16)
-    box(0xffbf56, x, y + 5.45, s - 4.18, 0.9, 0.94, 0.12)
+    pane(0xffbf56, x, y + 5.45, s - 4.18, 0.9, 0.94, 0.12)
     box(0x683b34, x + 1.84, y + 6.81, s + 2.1, 0.79, 2.69, 0.86)
     box(white, x + 1.84, y + 8.18, s + 2.1, 0.96, 0.29, 1.08)
   }
 }
 
-function crowd(add, box, low) {
+// Start bollards, shore markers and lamps suspended under the stands.
+// Keep each luminous pane and the light it casts in the same coordinates.
+function festivalLights(root, box, pane, { mobile, tier, reduced, evening }) {
+  const sources = [],
+    blockers = [],
+    mist = []
+  function lamp(x, s, y, power, radius) {
+    sources.push([x, s, power, radius, y])
+    pane(0xffdd91, x, y, s, 0.46, 0.65, 0.46)
+    box(navy, x, y - 0.36, s, 0.53, 0.09, 0.53)
+    box(red, x, y + 0.36, s, 0.62, 0.11, 0.62)
+    box(white, x, y + 0.44, s, 0.55, 0.08, 0.55)
+    box(white, x, y + 0.5, s, 0.4, 0.06, 0.4)
+    for (const side of sides) {
+      box(navy, x, y + 0.19 * side, s, 0.48, 0.034, 0.48)
+      for (const edge of sides) box(navy, x + 0.225 * side, y, s + 0.225 * edge, 0.048, 0.66, 0.048)
+    }
+  }
+  for (const side of sides) {
+    for (const [dist, s, h, radius] of [
+      [3.78, 1.9, 1.28, 1.95],
+      [W, ENTRY - 1.6, 2.2, 3],
+      [W, FINISH - 3.6, 2.2, 3],
+    ]) {
+      const x = side * dist,
+        y = ground(x, s)
+      box(timber, x, y + h * 0.5 - 0.3, s, 0.25, h, 0.25)
+      box(navy, x, y + 0.14, s, 0.37, 0.52, 0.37)
+      lamp(x, s, y + h, 1.15, radius)
+      if (dist === W) mist.push([x, s - 0.8, 6.4, 1.37, 0.46])
+    }
+  }
+  for (const [side, mid] of stands) {
+    const x = side * (W + 3.18)
+    for (const offset of [-6, 0, 6]) {
+      box(navy, x, 5.62, mid + offset, 0.07, 1.04, 0.07)
+      lamp(x, mid + offset, 4.77, 0.82, 3.3)
+    }
+    for (const offset of [-8.35, 0, 8.35]) blockers.push([side * (W + 3.68), mid + offset, 0.19, 0.2])
+    mist.push([x, mid - 6, 9, 1.8, 0.45], [x, mid + 4, 9, 1.37, 0.39])
+  }
+  return courseLighting(root, {
+    mobile,
+    tier,
+    reduced,
+    evening,
+    strength: evening ? 0.85 : 0.28,
+    sources,
+    blockers,
+    mist,
+    height: ground,
+    birds: { x: -7, s: 126, y: 8.3, spread: 8.5, count: 5 },
+  })
+}
+
+function crowd(add, box, low, light) {
   const rnd = rng(934),
     pick = (palette) => palette[Math.floor(rnd() * palette.length)]
   const coats = [0xc32229, 0xf5a42d, 0x31a697, navy, white, 0x793e71, 0x266baf, 0xf15b12]
@@ -456,6 +524,7 @@ function crowd(add, box, low) {
     return p.add(vec3(0, rise, 0))
   })()
   cloth.castShadowPositionNode = cloth.positionNode
+  light.apply(cloth, 0.68, instanceColor)
   function fan(side, dist, y, s) {
     const x = side * (dist + rnd() * 0.21),
       k = 0.79 + 0.29 * rnd()
@@ -513,7 +582,8 @@ function crowd(add, box, low) {
     for (let s = 41; s < FINISH + 10; s += low ? 1.42 : 1.13) {
       if (abs(s - FINISH) > 2 && rnd() > 0.07) fan(side, W + 2.55, ground(side * (W + 2.55), s) - 0.045, s)
     }
-    for (const mid of side < 0 ? [89, 156] : [111]) {
+    for (const [bank, mid] of stands) {
+      if (side !== bank) continue
       for (let row = 0; row < 3; row++) {
         const dist = W + 4.3 + row * 1.22,
           y = 1.47 + row * 0.75
@@ -541,7 +611,7 @@ function crowd(add, box, low) {
   }
 }
 
-function festival(root, add, box, low) {
+function festival(root, add, box, low, light) {
   const flag = canvasMap(440, 320, (c) => {
     for (const [color, w] of [
       ['#dc1530', 440],
@@ -557,7 +627,21 @@ function festival(root, add, box, low) {
   const triangle = new T.BufferGeometry()
   triangle.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0.5, 0, 0, -0.5, 0.17, -1, 0], 3))
   triangle.computeVertexNormals()
-  const cloth = new T.MeshLambertMaterial({ side: T.DoubleSide })
+  const cloth = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
+  // Pin the rope edge and let only the free point lift in the crosswind.
+  const clock = uniform(0)
+  cloth.positionNode = Fn(() => {
+    const phase = positionLocal.z.mul(-0.87).add(positionLocal.x.mul(0.28))
+    const gust = tslSin(clock.mul(5.4).add(phase))
+      .mul(0.16)
+      .add(tslSin(clock.mul(8.1).sub(phase.mul(0.51))).mul(0.09))
+    const swing = gust.add(0.32)
+    const drop = positionGeometry.y.negate()
+    normalLocal.xy.assign(vec2(tslCos(swing), tslSin(swing)).negate())
+    return positionLocal.add(vec3(tslSin(swing).sub(0.17), tslCos(swing).oneMinus(), 0).mul(drop.mul(0.56)))
+  })()
+  cloth.castShadowPositionNode = cloth.positionNode
+  light.apply(cloth, 0.67, instanceColor)
   const flags = []
   function garland(x, s, length, h, steps, size, sag) {
     const span = length / steps
@@ -630,31 +714,39 @@ function festival(root, add, box, low) {
       add(pole, yellow, x, y + 1.47, s, 0.141, 0.08, 0.141)
     }
   }
-  return (s, t) => {
+  return (s, t, contactTime) => {
+    clock.value = contactTime
     for (const f of flags) if (abs(f.s - s) < (low ? 33 : 75)) f.update(t)
   }
 }
 
-export function createArena(scene, { mobile, tier, reduced, sky }) {
+export function createArena(scene, options) {
+  const { mobile, tier, reduced, sky } = options
   const root = new T.Group()
   const low = mobile || tier === 0
   scene.add(root)
-  piste(root)
-  finishArch(root, sky)
-  const updateBuoys = buoys(root, sky)
-  const { add, finish } = batch(root)
+  const { add, paint, glass, finish } = batch(root)
   const cube = new T.BoxGeometry()
   const box = (...args) => add(cube, ...args)
+  const pane = (...args) => box(...args, 0, 0, 0, glass, null, false)
+  const light = festivalLights(root, box, pane, options)
+  light.apply(paint, 0.71, instanceColor)
+  piste(root, light)
+  finishArch(root, sky, light)
+  const updateBuoys = buoys(root, sky)
   const wind = trees(add, low)
-  cabins(box)
-  const cheer = crowd(add, box, low)
-  const flags = festival(root, add, box, low)
+  cabins(box, pane)
+  const cheer = crowd(add, box, low, light)
+  const flags = festival(root, add, box, low, light)
   finish()
   function update(r, t) {
     if (reduced?.matches) t = 0
+    // Hold new reflected effects on their first frame until actual contact.
+    const contactTime = r.entryAt && !reduced?.matches ? (r.tick - r.entryAt) * DT : 0
+    light.update(contactTime, r.s)
     wind.value = t
     cheer(r, t, reduced?.matches)
-    flags(r.s, t)
+    flags(r.s, t, contactTime)
   }
   function reset() {
     updateBuoys()
@@ -664,8 +756,10 @@ export function createArena(scene, { mobile, tier, reduced, sky }) {
   return {
     update,
     updateBuoys,
+    light,
     reset,
     dispose() {
+      light.dispose()
       scene.remove(root)
       const resources = new Set()
       root.traverse((obj) => {
