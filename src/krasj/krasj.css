@@ -41,6 +41,7 @@ input { user-select: text; -webkit-user-select: text; }
   height: 100%;
   pointer-events: none;
 }
+body[data-phase=replay] #view { pointer-events: auto; }
 body::before {
   content: '';
   z-index: 1;
