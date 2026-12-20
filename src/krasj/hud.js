@@ -25,6 +25,15 @@ function describe(hit) {
   return callouts[OBJECTS[hit.id].kind] ?? 'Krasj!'
 }
 
+function nextRunTip(events) {
+  if (!events.some(hit => hit.switchBonus)) return 'Bytt spor midt i serien for å få bonus!'
+  if (!events.some(hit => hit.charged)) return 'Spark rett før et treff for 50 % ekstra!'
+  const bell = events.find(hit => OBJECTS[hit.id].kind === 'bell')
+  if (bell?.multiplier === 4) return 'Full uttelling på bjella! ×4'
+  if (!bell) return 'Sikt på bjella midt på torget til slutt!'
+  return 'Prøv å treffe bjella med firedoble poeng!'
+}
+
 function write(node, value) {
   if (node.textContent !== value) node.textContent = value
 }
@@ -59,6 +68,7 @@ export function createHud() {
         $('hits').textContent = r.hits
         $('secondary').textContent = r.secondary
         $('bestCombo').textContent = r.bestCombo
+        $('tip').textContent = t(nextRunTip(r.events))
         $('verdict').textContent = t('Krasj i Fjellvik')
         $('results').scrollTop = 0
       }
@@ -74,8 +84,8 @@ export function createHud() {
     scale($('chain'), r.chain)
     scale(progress, r.s / LENGTH)
     const hit = r.events.at(-1)
-    const visible = hit && r.tick - hit.tick < HZ * 0.76
-    reward.hidden = !visible
+    const visible = !!hit && r.tick - hit.tick < HZ * 0.76
+    if (reward.hidden === visible) reward.hidden = !visible
     if (visible && lastHit !== hit.tick) {
       lastHit = hit.tick
       // Group simultaneous breaks and keep the strongest cause on screen.

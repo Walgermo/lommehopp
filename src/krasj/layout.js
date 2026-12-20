@@ -11,7 +11,7 @@ export const OBJECTS = []
 // The integral below and its derivative agree at the edges of the landings.
 function fillet(t) {
   if (t <= 0) return 0
-  return t < 5 ? t * t / 10 : t - 2.5
+  return t < 5 ? (t * t) / 10 : t - 2.5
 }
 export function height(s) {
   let drop = s
@@ -123,5 +123,7 @@ row(0, 317, 'sled', 'snowman', 'sled')
 row(-6, 330, 'barrel', 'crate', 'barrel')
 row(6, 330, 'crate', 'barrel', 'crate')
 row(0, 349, 'tower', 'bell', 'tower')
-OBJECTS.sort((a,b) => a.s - b.s)
-OBJECTS.forEach((item, id) => { item.id = id })
+OBJECTS.sort((a, b) => a.s - b.s)
+OBJECTS.forEach((item, id) => {
+  item.id = id
+})

@@ -15,13 +15,31 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const silent = ['#fortsett-stille', '#toppliste-stille'].includes(location.hash)
 let muted = silent || storage.getItem('sound') === 'off'
 let music = storage.getItem('music') !== 'off'
-let run = freshRun(), phase = 'loading', view, ticket, inputs = [], film
-let hold = false, starting = false, last = 0, elapsed = 0, time = 0
+let run = freshRun(),
+  phase = 'loading',
+  view,
+  ticket,
+  inputs = [],
+  film
+let hold = false,
+  starting = false,
+  last = 0,
+  elapsed = 0,
+  time = 0
 const keys = {
-  ArrowUp:1, KeyW:1, ArrowDown:2, KeyS:2, ArrowLeft:4, KeyA:4, ArrowRight:8, KeyD:8, Space:16,
+  ArrowUp: 1,
+  KeyW: 1,
+  ArrowDown: 2,
+  KeyS: 2,
+  ArrowLeft: 4,
+  KeyA: 4,
+  ArrowRight: 8,
+  KeyD: 8,
+  Space: 16,
 }
 const held = new Map()
-let mask = 0, edge = false
+let mask = 0,
+  edge = false
 const frame = () => film?.shot.frame ?? run
 function control(owner, value) {
   if (value === 16 && !(mask & 16)) edge = true
@@ -42,11 +60,10 @@ function change(next) {
   last = performance.now()
 }
 function sound() {
-  audio.mute(muted)
+  if (phase !== 'loading' || muted) audio.mute(muted)
   audio.setMusic(music)
   const quiet = muted && (silent || sessionOnly('sound'))
-  for (const a of document.querySelectorAll('a[href^="/#modus"]'))
-    a.href = quiet ? '/#modus-stille' : '/#modus'
+  for (const a of document.querySelectorAll('a[href^="/#modus"]')) a.href = quiet ? '/#modus-stille' : '/#modus'
   hud.update(frame(), phase, muted, music)
 }
 function render() {
@@ -76,7 +93,7 @@ async function start() {
 function pause() {
   if (phase !== 'run') return
   change('paused')
-  $('resume').focus({ preventScroll:true })
+  $('resume').focus({ preventScroll: true })
 }
 function resume() {
   if (phase !== 'paused' || starting) return
@@ -85,14 +102,15 @@ function resume() {
   change('run')
 }
 
-const cameras = ['auto','follow','left','right','high','close']
-const angles = language === 'en'
-  ? ['Auto','Follow','Left','Right','Drone','Close']
-  : ['Auto','Følg','Venstre','Høyre','Drone','Nær']
+const cameras = ['auto', 'follow', 'left', 'right', 'high', 'close']
+const angles =
+  language === 'en'
+    ? ['Auto', 'Follow', 'Left', 'Right', 'Drone', 'Close']
+    : ['Auto', 'Følg', 'Venstre', 'Høyre', 'Drone', 'Nær']
 function seek(at) {
   film.at = Math.max(0, Math.min(film.duration, at))
   film.shot = film.seek(film.at, cameras[film.camera], reduced.matches)
-  $('timeline').value = Math.round(1000 * film.at / film.duration)
+  $('timeline').value = Math.round((1000 * film.at) / film.duration)
 }
 function filmUI() {
   $('replayPause').textContent = film.paused ? '▶' : 'Ⅱ'
@@ -102,7 +120,7 @@ function filmUI() {
 }
 function play(highlights, shared = false) {
   if (starting || (!shared && phase !== 'result')) return
-  film = { ...replay(run, inputs, highlights), speed:1, paused:false, shared, camera:0 }
+  film = { ...replay(run, inputs, highlights), speed: 1, paused: false, shared, camera: 0 }
   seek(0)
   filmUI()
   change('replay')
@@ -116,26 +134,30 @@ function exitReplay() {
     run = freshRun()
     inputs = []
     time = 0
-    history.replaceState(null,'',location.pathname + location.search)
+    history.replaceState(null, '', location.pathname + location.search)
   }
   change(shared ? 'ready' : 'result')
   render()
 }
 function pauseFilm() {
+  if (!film) return
   film.paused = !film.paused
   audio.update(frame(), film.paused ? 'paused' : 'replay')
   filmUI()
 }
 $('timeline').oninput = (event) => {
-  seek(film.duration * Number(event.target.value) / 1000)
+  if (!film) return
+  seek((film.duration * Number(event.target.value)) / 1000)
   render()
 }
 $('replayPause').onclick = pauseFilm
 $('replaySpeed').onclick = () => {
+  if (!film) return
   film.speed = film.speed === 1 ? 0.5 : film.speed === 0.5 ? 0.25 : 1
   filmUI()
 }
 $('replayCamera').onclick = () => {
+  if (!film) return
   film.camera = (film.camera + 1) % cameras.length
   seek(film.at)
   filmUI()
@@ -152,19 +174,21 @@ $('shareReplay').onclick = async () => {
   }
 }
 $('drop').onclick = $('again').onclick = $('restart').onclick = start
-$('leaders').onclick = $('resultLeaders').onclick = () => { if (!starting) board.open() }
-$('help').onclick = () => { if (!starting) $('helpDialog').showModal() }
+$('leaders').onclick = $('resultLeaders').onclick = () => {
+  if (!starting) board.open()
+}
+$('help').onclick = () => {
+  if (!starting) $('helpDialog').showModal()
+}
 $('audio').onclick = () => {
   muted = !muted
   storage.setItem('sound', muted ? 'off' : 'on')
   sound()
-  if (!muted) audio.unlock()
 }
 $('music').onclick = () => {
   music = !music
   storage.setItem('music', music ? 'on' : 'off')
   sound()
-  if (music) audio.unlock()
 }
 $('pause').onclick = pause
 $('resume').onclick = resume
@@ -208,7 +232,9 @@ window.addEventListener('keydown', (e) => {
   }
   if (code === 'KeyT' && (phase === 'ready' || phase === 'result')) board.open()
 })
-window.addEventListener('keyup', (e) => { if (held.has(e.code)) control(e.code,0) })
+window.addEventListener('keyup', (e) => {
+  if (held.has(e.code)) control(e.code, 0)
+})
 window.addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -217,8 +243,13 @@ document.addEventListener('visibilitychange', () => {
   }
   last = performance.now()
 })
-$('view').addEventListener('rendererlost', () => { hold = true; pause() })
-window.addEventListener('pagehide', (event) => { if (!event.persisted) audio.dispose() })
+$('view').addEventListener('rendererlost', () => {
+  hold = true
+  pause()
+})
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) audio.dispose()
+})
 
 function loop(now) {
   requestAnimationFrame(loop)
@@ -249,7 +280,7 @@ function loop(now) {
     if (phase === 'ready' && reduced.matches && time > 0.2) return
     if (phase === 'ready' && !reduced.matches) {
       elapsed += dt
-      if (elapsed < 1/30) return
+      if (elapsed < 1 / 30) return
       time += elapsed
       elapsed = 0
     } else time += dt
@@ -259,30 +290,47 @@ function loop(now) {
 }
 
 function debug() {
-  const scenes = { ready:0, early:8, snowman:23, lodge:59, glass:78, interior:86, bakery:181, bell:350, finish:360 }
+  const scenes = {
+    ready: 0,
+    early: 8,
+    snowman: 23,
+    lodge: 59,
+    glass: 78,
+    interior: 86,
+    bakery: 181,
+    bell: 350,
+    finish: 360,
+  }
   installGameDebug({
-    mode:'krasj',
+    mode: 'krasj',
     ready: () => Boolean(view),
     state: () => ({
-      ...snapshotRun(frame()), playMode:phase, hits:frame().hits, combo:frame().combo, hold,
-      tier:$('view').dataset.graphicsTier, weather:view.weather,
+      ...snapshotRun(frame()),
+      playMode: phase,
+      hits: frame().hits,
+      combo: frame().combo,
+      hold,
+      tier: $('view').dataset.graphicsTier,
+      weather: view.weather,
     }),
-    scenes:Object.keys(scenes),
+    scenes: Object.keys(scenes),
     setScene(name) {
-      if (!Object.hasOwn(scenes,name)) throw Error(name)
+      if (!Object.hasOwn(scenes, name)) throw Error(name)
       film = ticket = null
       inputs = []
       run = freshRun()
-      while (run.s < scenes[name] && !run.done) advance(run,0)
-      time = run.tick/HZ
+      while (run.s < scenes[name] && !run.done) advance(run, 0)
+      time = run.tick / HZ
       change(name === 'ready' ? 'ready' : run.done ? 'result' : 'run')
       render()
-      return {state:name, tick:run.tick}
+      return { state: name, tick: run.tick }
     },
-    setPaused(value) { hold = value },
-    camera:() => ({...cameraSnapshot(view.camera),shot:film?.shot.angle ?? phase}),
-    canvas:() => $('view'),
-    renderer:() => view.renderer,
+    setPaused(value) {
+      hold = value
+    },
+    camera: () => ({ ...cameraSnapshot(view.camera), shot: film?.shot.angle ?? phase }),
+    canvas: () => $('view'),
+    renderer: () => view.renderer,
   })
 }
 async function load() {

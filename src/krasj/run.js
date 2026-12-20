@@ -14,9 +14,12 @@ export function advance(r, mask) {
 }
 
 export function encodeRun(inputs) {
-  return '#film1=' + btoa(inputs.map(([tick, mask]) =>
-    String.fromCharCode(tick >> 8, tick & 255, mask)).join(''))
-    .replaceAll('+', '-').replaceAll('/', '_')
+  return (
+    '#film1=' +
+    btoa(inputs.map(([tick, mask]) => String.fromCharCode(tick >> 8, tick & 255, mask)).join(''))
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+  )
 }
 export function decodeRun(hash) {
   if (!/^#film1=[a-zA-Z0-9_-]*$/.test(hash) || hash.length > 7 + MAX_TICKS * 4) return null
@@ -34,7 +37,8 @@ export function decodeRun(hash) {
 }
 
 function player(inputs) {
-  let r = freshRun(), cursor = 0
+  let r = freshRun(),
+    cursor = 0
   return function seek(tick) {
     if (r.tick > tick) {
       r = freshRun()
@@ -56,12 +60,14 @@ export function replay(run, inputs, highlights) {
   const end = run.tick / HZ
   const chosen = []
   if (highlights) {
-    const moments = run.events.filter((e) => !e.secondary).map((e) => {
-      const nearby = run.events.filter((other) => Math.abs(other.tick - e.tick) < HZ * 0.46)
-      let value = nearby.reduce((v, other) => v + other.points, e.points)
-      if (OBJECTS[e.id].kind === 'glass') value += 350
-      return { at: e.tick / HZ, value }
-    })
+    const moments = run.events
+      .filter((e) => !e.secondary)
+      .map((e) => {
+        const nearby = run.events.filter((other) => Math.abs(other.tick - e.tick) < HZ * 0.46)
+        let value = nearby.reduce((v, other) => v + other.points, e.points)
+        if (OBJECTS[e.id].kind === 'glass') value += 350
+        return { at: e.tick / HZ, value }
+      })
     moments.sort((a, b) => b.value - a.value)
     for (const m of moments) {
       if (chosen.every((t) => Math.abs(m.at - t) > 2.45)) chosen.push(m.at)
@@ -75,12 +81,14 @@ export function replay(run, inputs, highlights) {
     duration += (to - from) / rate
   }
   if (!chosen.length) add(0, end, 1, 'follow')
-  chosen.sort((a, b) => a - b).forEach((at, i) => {
-    const angle = ['left', 'close', 'right'][i]
-    add(Math.max(0, at - 1), at - 0.13, 1, angle)
-    add(at - 0.13, at + 0.41, 0.32, angle)
-    add(at + 0.41, Math.min(end + 0.6, at + 1.32), 0.9, angle)
-  })
+  chosen
+    .sort((a, b) => a - b)
+    .forEach((at, i) => {
+      const angle = ['left', 'close', 'right'][i]
+      add(Math.max(0, at - 1), at - 0.13, 1, angle)
+      add(at - 0.13, at + 0.41, 0.32, angle)
+      add(at + 0.41, Math.min(end + 0.6, at + 1.32), 0.9, angle)
+    })
   const sample = player(inputs)
   function seek(t, choice = 'auto', reduced = false) {
     const at = Math.min(duration, Math.max(0, t))

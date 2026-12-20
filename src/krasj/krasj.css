@@ -52,7 +52,7 @@ body[data-phase=ready]::before {
 }
 #shade { background: #03193270; }
 body > header { z-index: 3; }
-body > :not(#view) { z-index: 2; }
+body > :where(:not(#view)) { z-index: 2; }
 :is(button, a) {
   display: inline-flex;
   align-items: center;
@@ -326,6 +326,7 @@ h2 {
 #total { font-size: 60px; margin: 1px 0; }
 #resultBest, #results p { font-size: 15px; }
 #results p { margin: 6px 0; }
+#tip { color: #185b91; }
 #results dl {
   display: grid;
   grid-template-columns: 1fr 1.35fr 1fr;
@@ -341,7 +342,7 @@ h2 {
 .film, .habitExtras { display: flex; gap: 9px; margin-top: 9px; }
 .film > *, .habitExtras button { flex: 1; padding: 5px; font-size: 16px; }
 #results .film.closing { margin-top: 2px; }
-#results .film.closing button, #results .habitExtras button { background: none; }
+#results .film.closing button, #results .habitExtras button { background: none; box-shadow: none; }
 #results .habitExtras { border-top: 1px solid #c0d3e1; }
 #results .habitExtras button { color: #3b5974; font-size: 14px; }
 #results .habitNext { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; }
