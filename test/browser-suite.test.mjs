@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { allChecks, quarantine, shards, suite } from './browser-suite.mjs'
 
-test('every browser check is either run in CI or quarantined with a reason', async () => {
+test('every browser check is either in the suite or quarantined with a reason', async () => {
   const listed = [...suite.map((c) => c.file), ...Object.keys(quarantine)]
   assert.deepEqual([...listed].sort(), await allChecks(), 'add new checks to test/browser-suite.mjs')
   assert.equal(new Set(listed).size, listed.length, 'a check is listed twice')

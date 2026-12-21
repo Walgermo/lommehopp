@@ -165,7 +165,7 @@ runs both backends; "WebGL only" skips the `webgpu` subtests.
 | tools/check-workshop.mjs           | fail 15.3 s (#welcome timeout)       | pass 62.1 s                                                        | yes                                                                                  |
 | tools/playtest-ready.mjs           | pass 211.4 s                         |                                                                    | yes                                                                                  |
 
-32 of 48 run in CI; 16 are quarantined.
+32 of 48 ran in CI at the time; the lists in `test/browser-suite.mjs` are current.
 
 A full CI-style run of both shards at moderate load (load average ~3 on 4 cores): shard 1
 took 360 s and shard 2 255 s of test time, all passing except `check-park` (since
@@ -231,7 +231,7 @@ Baselines are 640×360 PNGs with 5 bits per channel (21 files, 2.9 MB). Comparis
 stride) differs by more than 12 levels on average. The second measure catches a missing
 object or a moved shadow that covers a tiny share of the frame, while isolated shimmering
 pixels average out. On failure it writes `artifacts/visual/<scene>.{expected,actual,diff}.png`
-and `artifacts/visual/report.html`/`report.md` (uploaded by CI).
+and `artifacts/visual/report.html`/`report.md` (uploaded by the GitHub job).
 
 A full run (build included) took 4 min 40 s locally at moderate load; Vannsklie is 172 s of
 that, because its debug scenes redraw the water every 8 ticks to rebuild the wake history.
@@ -293,11 +293,19 @@ After an intended visual change (and after merging other rendering work):
 npm run test:visual -- --update
 ```
 
-Review `git diff --stat test/visual/baselines` and the images before committing. SwiftShader
-output can differ slightly between Chrome versions and CPUs. If the CI job disagrees with
-baselines made locally, run the workflow manually with **update-baselines** ticked
-(Actions → Test and build → Run workflow) and commit the `visual-baselines` artifact; those
-match the CI environment exactly.
+Review `git diff --stat test/visual/baselines` and the images before committing. When only one
+mode changed, add `--only <mode>`.
+
+Baselines are made on the Mac that runs `npm run verify` (Apple Silicon, installed Chrome) since
+22 December 2026; before that GitHub's Linux runner made them. SwiftShader draws the 3D scenes the
+same on both, but text does not match: macOS smooths fonts differently and has its own arrow
+glyphs, which put 20 of 25 scenes over the limit (0.2-2.9% of pixels). A big Chrome update can shift
+them again. If `visual` fails on an unchanged `main` and the diff images show only text, re-render.
+
+For the same reason the manual GitHub `visual` job is expected to report text differences against
+these baselines. Run it with **update-baselines** ticked (Actions → Test and build → Run workflow)
+to get the Linux renders as the `visual-baselines` artifact, for a comparison or to move the
+baselines back to Linux; do not mix images from the two in one commit.
 
 ### Adding a scene
 
@@ -307,12 +315,22 @@ total under ~3 MB. Every mode gets the same adapter from the mode shell (`scenes
 see [architecture.md](architecture.md)); `null` in a page's list captures the view as
 loaded, before any named scene. New scenes have no baseline until someone runs `--update`.
 
+## Local run (Apple Silicon Mac, 22 December 2026)
+
+On an 18-core Mac shared with other work the browser suite takes one to three minutes. Two checks failed
+on an unchanged `main` although they pass on GitHub:
+
+- `test/gamepad.browser.mjs` released A and pressed it again before the next frame polled the
+  pad, so the game never saw the release. The test now waits between the presses.
+- `det tanh` in `test/det-math.test.mjs` still fails: it allows 1 ulp between `src/core/det-math.js`
+  and the engine's `Math.tanh`, and Node's `Math.tanh` on Apple Silicon is up to 3 ulp off for a few
+  inputs (Node 20, 24 and 26 alike). It passes on GitHub's x64 runner. Until the test is changed,
+  `npm run verify` reports the `test` stage as failed on such a Mac.
+
 ## First run on GitHub Actions (PR 80, 21 December 2026)
 
 The hosted runner is slower than the container the survey above was made in. Six checks moved to
 the quarantine list in test/browser-suite.mjs after that run: check-park-audio, playtest-ready,
 pond-events, check-language and check-workshop (hard-coded waits too short for the runner) and
 golden-engines (a real Chrome-versus-Node divergence, see docs/DETERMINISM.md). The visual job now
-gives clicks and screenshots 180 s, and its baselines must be rendered by the runner's own Chrome:
-run the workflow by hand with `update-baselines` ticked and commit the uploaded
-`visual-baselines` artifact to test/visual/baselines/.
+gives clicks and screenshots 180 s.
