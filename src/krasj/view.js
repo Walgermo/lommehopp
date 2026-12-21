@@ -378,7 +378,7 @@ export async function makeView(canvas) {
   })
   sky.quality.value = tier
   const dome = horizon(scene, mobile || !tier, sky, false, true)
-  const lens = compactLens(renderer, tier, dome)
+  const lens = compactLens(renderer, tier, dome, 'krasj')
   // Count every pass, including the scene underneath the lens quad.
   renderer.info.autoReset = false
   const atmosphere = makeAtmospherePass()

@@ -21,12 +21,13 @@ const FEATURES_OFF = Object.freeze({
   ao: null,
   sunCascades: 0,
   sunMapSize: 0,
+  sunReach: 'near',
   bloom: false,
 })
 
 /**
  * Realism building blocks per tier (src/gpu/cutout.js, screen-ao.js,
- * sun-shadow.js). Ytelse keeps every one off so its shaders and passes stay
+ * sun-shadow.js, bloom.js). Ytelse keeps every one off so its shaders and passes stay
  * exactly as they were.
  *
  * @param {number|string} tier index into `tiers` or its name
@@ -54,10 +55,13 @@ export function renderFeatures(tier, { mobile = false, search = '' } = {}) {
       radius: 0.62,
       strength: ultra ? 1.1 : 1,
     }),
-    // Cascaded sun shadows: a tight near cascade for contact sharpness.
-    sunCascades: ultra ? 3 : 2,
+    // Cascaded sun shadows: a tight near cascade for contact sharpness, a
+    // middle one so trees 10–30 units out are sharper than the old single map.
+    sunCascades: 3,
     sunMapSize: ultra ? 2048 : mobile ? 1536 : 2048,
-    bloom: ultra,
+    sunReach: ultra ? 'far' : 'near',
+    // Threshold-free HDR bloom (src/gpu/bloom.js) on every pipeline tier.
+    bloom: true,
   }
   if (off.has('cutout')) f.cutoutCoverage = false
   if (off.has('ao')) f.ao = null

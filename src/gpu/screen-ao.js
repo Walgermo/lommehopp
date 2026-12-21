@@ -305,6 +305,10 @@ export function makeScreenAO(renderer, { name = 'screenAO' } = {}) {
     get valid() {
       return valid
     },
+    /** Switch the AO on (if an estimate exists) or off for the draws that follow. */
+    setActive(on) {
+      u.active.value = on && valid ? 1 : 0
+    },
     /** Run a lit draw with the AO switched on (if an estimate exists). */
     scope(draw) {
       u.active.value = valid ? 1 : 0
@@ -322,6 +326,15 @@ export function makeScreenAO(renderer, { name = 'screenAO' } = {}) {
       blurPass.dispose()
     },
   }
+}
+
+const cutScratch = new T.Matrix4()
+/** Did the camera jump since `view` (world-to-camera) was recorded? A cut leaves nothing to reproject. */
+export function cameraCut(view, camera, distance = 2.5, cosine = 0.94) {
+  camera.updateMatrixWorld()
+  const m = cutScratch.multiplyMatrices(view, camera.matrixWorld).elements
+  // m maps the current camera frame into the previous one.
+  return Math.hypot(m[12], m[13], m[14]) > distance || m[10] < cosine
 }
 
 /** Install `ao`'s getAO hook on the renderer; returns an uninstall function. */

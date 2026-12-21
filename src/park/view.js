@@ -598,7 +598,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   })
   uniforms.quality.value = tier
   const sky = horizon(scene, mobile || tier === 0, uniforms, false, true)
-  const lens = compactLens(renderer, tier, sky)
+  const lens = compactLens(renderer, tier, sky, 'park')
   sky.rotation.y = yaw
   // Sky dome stays hidden in the depth-bearing scene (Metal LOM-29). Park
   // composites the same depthless capture as vannsklie.
