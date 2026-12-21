@@ -5,6 +5,7 @@
 //   MODES=race,pond TIERS=ytelse,ultra FRAMES=300 node tools/bench-run.mjs
 //   BENCH_RENDERER=webgpu BENCH_HOST='Apple M5 Pro' HEADLESS=0 GPU_STAMP=1 \
 //     BENCH_OUT=docs/bench-run-m5pro.json node tools/bench-run.mjs
+//   IDLE=1 node tools/bench-run.mjs   # idle start screens (no script)
 //
 // Each page opens with ?bench=1 (src/gpu/bench.js): a virtual clock advances
 // game time by exactly one 60 Hz step per frame, the mode's fixed script
