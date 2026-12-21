@@ -218,6 +218,10 @@ object or a moved shadow that covers a tiny share of the frame, while isolated s
 pixels average out. On failure it writes `artifacts/visual/<scene>.{expected,actual,diff}.png`
 and `artifacts/visual/report.html`/`report.md` (uploaded by CI).
 
+A full run (build included) took 4 min 40 s locally at moderate load; Vannsklie is 172 s of
+that, because its debug scenes redraw the water every 8 ticks to rebuild the wake history.
+Every scene matched its baseline exactly or within 16 levels on a handful of pixels.
+
 ### Determinism
 
 Three full runs (`node tools/visual.mjs --repeat 3`), worst run-to-run difference per scene:
