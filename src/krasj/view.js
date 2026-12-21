@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { rattle } from '../ski-motion.js'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { createRenderHost } from '../core/render-host.js'
@@ -125,7 +126,10 @@ function skier(scene, sky, light, reduced, silhouette) {
     const lean = r.lean * (1 - abs(slide) - 0.75 * abs(graze)) + slide + 0.75 * graze
     const bend = min(1, r.shock + 0.24 * abs(lean) + (r.lastMask & 1 ? 0.45 : 0) + compress + 0.7 * spin)
     const stroke = bend * (1 - extend)
-    rider.pose(lean, flight, time, r.shock, stroke, stroke * (1 - flight), stroke + extend)
+    // Floors and packed snow both make a loose steel ski chatter.
+    const loose = reduced.matches || r.air ? null : rattle(time, r.v)
+    rider.root.position.y = -0.8 + (loose?.lift ?? 0)
+    rider.pose(lean + (loose?.body ?? 0), flight, time, r.shock, stroke, stroke * (1 - flight), stroke + extend)
     // Use the simulation trail for a delayed response to braking and
     // sideways acceleration. Bindings and collision poses stay unchanged.
     if (!reduced.matches && r.trail.length >= 19) {

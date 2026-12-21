@@ -230,15 +230,22 @@ function snow(bed, tier, { sections, glades }) {
     const crust = crustField.x
     const footprint = max(length(dFdx(p)), length(dFdy(p)))
     const dust = float(1).sub(smoothstep(0.014, 0.08, footprint))
-    const grit = valueNoiseD(
-      vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(26).add(crustField.x),
+    // Two grids at unrelated angles and sizes, the second pushed about by the
+    // first: a single lattice at this scale reads as woven cloth.
+    const coarse = valueNoiseD(
+      vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(17).add(crustField.x),
     ).x
+    const grit = valueNoiseD(
+      vec2(p.x.mul(0.36).sub(p.y.mul(0.93)), p.x.mul(0.93).add(p.y.mul(0.36))).mul(41).add(coarse.mul(2.3)),
+    )
+      .x.mul(0.55)
+      .add(coarse.mul(0.45))
     const ice = smoothstep(0.14, 0.81, vColor.r.add(float(0.25).mul(broad.sub(0.5))))
     const bank = vColor.g.mul(float(0.75).add(float(0.5).mul(crust)))
     const shade = float(0.62)
       .add(float(0.18).mul(broad))
       .add(float(0.155).mul(crust))
-      .add(float(0.39).mul(grit.sub(0.5)).mul(dust))
+      .add(float(0.27).mul(grit.sub(0.5)).mul(dust))
     // Cool powder base — warm Rush sun + pink albedo washed the track salmon.
     const snowCol = mix(vec3(0.86, 0.935, 1), vec3(0.66, 0.8, 1), bank)
     const glass = mix(vec3(0.38, 0.63, 0.83), vec3(0.7, 0.88, 0.99), float(0.43).mul(broad).add(float(0.37).mul(crust)))

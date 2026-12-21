@@ -583,7 +583,8 @@ function crowd(add, box, low, light) {
   const coats = [0xc32229, 0xf5a42d, 0x31a697, navy, white, 0x793e71, 0x266baf, 0xf15b12]
   const faces = [0xf7b990, 0xb9764b, 0xf3a676, 0x975338]
   const sphere = new T.SphereGeometry(1, low ? 7 : 12, low ? 5 : 8)
-  const cloth = new T.MeshStandardNodeMaterial({ roughness: 0.72, metalness: 0 })
+  // Turned wooden figures under two coats of enamel, not people in fabric.
+  const cloth = new T.MeshStandardNodeMaterial({ roughness: 0.31, metalness: 0 })
   const cheer = uniform(new T.Vector3())
   const gate = uniform(new T.Vector4())
   // fanSeat stores distance down-course, pivot yz, and the maximum turn.
@@ -639,6 +640,8 @@ function crowd(add, box, low, light) {
         joint,
       )
     }
+    // Each figure is glued to its own round foot and hops with it.
+    ball(0xd2a064, 0.045, 0, 0.35, 0.062, 0.35)
     for (const arm of sides) {
       ball(navy, 0.35, arm * 0.127, 0.134, 0.419, 0.121)
       if (!low) ball(0x182335, 0.113, arm * 0.127, 0.19, 0.111, 0.12, 0, 0.046)

@@ -15,7 +15,8 @@ const { sin, cos, min, max } = Math
 export function spectators(scene, mobile, snowLevel) {
   const random = rng(183)
   const sphere = new T.SphereGeometry(1, mobile ? 5 : 8, mobile ? 4 : 5)
-  const paint = new T.MeshLambertMaterial()
+  // Enamelled wooden figures, each on a turned foot.
+  const paint = new T.MeshPhongMaterial({ shininess: 62, specular: 0x343434 })
   const part = new T.Object3D()
   const up = new T.Vector3(0, 1, 0)
   const axis = new T.Vector3()
@@ -24,7 +25,7 @@ export function spectators(scene, mobile, snowLevel) {
     let slots = 0
     const people = fans.map((fan, i) => {
       const model = pick(figurines)
-      slots += model.body.length + model.head.length + 6
+      slots += model.body.length + model.head.length + 7
       const x = -5.08 - random() * 0.38 - (i % 4 === 1 ? 0.78 : 0),
         s = start + fan.offset + random() * 0.14
       return {
@@ -78,6 +79,7 @@ export function spectators(scene, mobile, snowLevel) {
           if (init) mesh.setColorAt(slot, new T.Color(color))
           slot++
         }
+        ball(0xd2a064, 0, 0.045, 0, 0.35, 0.062, 0.35)
         for (const side of [-1, 1]) ball(navy, 0, 0.36, 0.125 * side, 0.14, 0.47, 0.132)
         // The baked beads use the same instanced sphere as the six moving limb parts.
         for (const [key, u, v, z, w, h, d] of model.body) ball(person[key], u, v + bob, z, w, h, d)

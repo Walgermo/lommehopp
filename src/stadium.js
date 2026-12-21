@@ -74,6 +74,15 @@ export function stadium(scene, lighting) {
       albedo: hexToRadiance(c, 0.55),
     })
   }
+  // A turned beech peg: painted collar, domed head and a cap of old snow.
+  function peg(x, y, s, r, h, lean = 0) {
+    pin(x, y, s, r, h, wood, lean)
+    const top = y + h / 2
+    const dx = -Math.sin(lean) * (h / 2)
+    add(stock(new T.CylinderGeometry(r * 1.06, r * 1.06, h * 0.085, 14), red).rotateZ(lean).translate(x + dx * 0.86, top - h * 0.07, -s), red)
+    add(stock(new T.SphereGeometry(r, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.55, 1), handle).translate(x + dx, top - 0.004, -s), handle)
+    add(stock(new T.SphereGeometry(r * 0.92, 12, 6).scale(1, 0.42, 1), white).translate(x + dx + r * 0.08, top + r * 0.5, -s), 0xe4efff)
+  }
   // Retaining strips follow the pressed channel, irregularly pegged.
   for (const side of [-1, 1]) {
     for (let i = -5; i < 27; i++) {
@@ -84,7 +93,7 @@ export function stadium(scene, lighting) {
       const x = side * 1.04
       beam(x, y + 0.073, s, 0.113, 0.414, (length + 0.008) / Math.cos(a), a, wood)
       beam(x, y + 0.292, s, 0.115, 0.036, (length + 0.008) / Math.cos(a), a, s > 24 ? 0x26a45c : handle)
-      if ((i + 5) % 4 === 0) pin(x + side * 0.126, y + 0.08, s, 0.071, 0.89, dark, Math.sin(i) * 0.078)
+      if ((i + 5) % 4 === 0) peg(x + side * 0.126, y + 0.08, s, 0.066, 0.89, Math.sin(i) * 0.078)
       if (i >= 0 && i < 8) {
         beam(x, y + 0.313, s, 0.123, 0.015, 0.041, a, red)
       }
@@ -92,7 +101,7 @@ export function stadium(scene, lighting) {
     beam(1.01 * side, profile(EDGE) + 0.15, EDGE, 0.16, 0.39, 0.06, 0, red)
     for (let i = 0; i < 6; i++) {
       const s = EDGE - 1 - i * 2.8
-      beam(side * 2.03, profile(s) - 0.26, s, 0.18, 1.03, 0.28, 0, dark)
+      peg(side * 2.03, profile(s) - 0.26, s, 0.115, 1.12, 0.05 * Math.sin(i * 5 + side))
     }
   }
   // Measurement is horizontal from the lip. Clamp tape flush to the landing.
