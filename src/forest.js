@@ -493,11 +493,11 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
     const bark = mix(vec3(0.027, 0.019, 0.017), vec3(0.21, 0.117, 0.064), grooves.mul(grooves).add(float(0.26).mul(flakes)))
     const coating = float(1).sub(smoothstep(0, 0.026, barkUv.y.sub(float(0.018).mul(flakes))))
     const snowy = mix(bark, vec3(0.69, 0.81, 0.95), coating.mul(0.86))
-    // The turned beech foot, with growth rings and snow caught on top.
+    // The turned beech foot, with growth rings and a little frost.
     const rings = tslSin(footRadius.mul(1100).add(flakes.mul(2.4))).mul(0.12).add(0.94)
     const beech = vec3(0.45, 0.27, 0.13).mul(rings).mul(grooves.mul(0.3).add(0.8))
-    const dust = smoothstep(0.42, 0.62, flakes.mul(0.6).add(grooves.mul(0.4))).mul(0.85)
-    return mix(snowy, mix(beech, vec3(0.74, 0.84, 0.95), dust), smoothstep(0.044, 0.049, footRadius))
+    const frost = smoothstep(0.35, 0.8, flakes).mul(0.22)
+    return mix(snowy, mix(beech, vec3(0.74, 0.84, 0.95), frost), smoothstep(0.044, 0.049, footRadius))
   })()
   const trunk = new T.LatheGeometry(
     [
