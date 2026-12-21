@@ -42,6 +42,8 @@
  * @property {any} endReplay Broadcast replay after a jump.
  * @property {number} podium Podium place to celebrate.
  * @property {number} completeAt Time the score count completes.
+ * @property {(((t: number) => any) | null) | undefined} showcase Picker-home showcase sampler, if running.
+ * @property {number} showcaseStart Session time the showcase started.
  */
 
 /** @type {Session} */
@@ -82,4 +84,6 @@ export const session = {
   endReplay: null,
   podium: 0,
   completeAt: 0,
+  showcase: undefined,
+  showcaseStart: 0,
 }

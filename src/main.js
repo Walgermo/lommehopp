@@ -72,6 +72,48 @@ import { session } from './game/session.js'
 import { $, all } from './game/dom.js'
 import { params, home, jump, free, endless, seed, version, mountain, LENGTH, sport, currentBoard, competition, rankingQuery, fallQuery, legacyDuel, createRun, step, bestKey, metres, clock, isBetter } from './game/discipline.js'
 import { bindShare } from './game/share.js'
+import { bindReview } from './game/review.js'
+import { game, provide } from './game/context.js'
+import { bindDebug } from './game/debug.js'
+import { completeScore, shell, stepper, pose, createLoop } from './game/loop.js'
+// Bindings of this module used by src/game/ modules (read lazily).
+provide(game, {
+  select: () => select,
+  place: () => place,
+  drop: () => drop,
+  scene: () => scene,
+  shell: () => shell,
+  currentShot: () => currentShot,
+  reset: () => reset,
+  finish: () => finish,
+  pressed: () => pressed,
+  updateHud: () => updateHud,
+  advance: () => advance,
+  coast: () => coast,
+  menuSnow: () => menuSnow,
+  touch: () => touch,
+  pad: () => pad,
+  loading: () => loading,
+  welcome: () => welcome,
+  picker: () => picker,
+  quietMotion: () => quietMotion,
+  gameMenu: () => gameMenu,
+  coach: () => coach,
+  startAudio: () => startAudio,
+  chooseMode: () => chooseMode,
+  atPickerHome: () => atPickerHome,
+  cycleLighting: () => cycleLighting,
+  openPickerOnLoad: () => openPickerOnLoad,
+  collection: () => collection,
+  change: () => change,
+  photo: () => photo,
+  drawPaused: () => drawPaused,
+  pause: () => pause,
+  steer: () => steer,
+  clear: () => clear,
+  liveCrash: () => liveCrash,
+  load: () => load,
+})
 const menuSnow = winterMenus()
 const touch = matchMedia('(pointer: coarse)')
 const pad = hopPad()
@@ -142,38 +184,6 @@ try {
 session.resized = true
 session.orbitTime = 0
 session.lastOrbit = -Infinity
-// Physics runs in whole 120 Hz steps; each frame draws an interpolated pose
-// between the last two steps so frames that ran 1 or 2 (3 or 4) steps match.
-const shell = createShell(
-  {
-    name: sport,
-    load,
-    background,
-    pre: holdFrame,
-    throttle,
-    update,
-    simulating: () => live,
-    rate: () => rate,
-    canStep: () => session.r.status === 'running',
-    step: tick,
-    late,
-    render,
-    resize() {
-      session.resized = true
-    },
-    pause(why) {
-      if (why === 'hidden' && (session.runningOut || session.mode === 'ready')) sound.ambience()
-      if (why !== 'lost') clear()
-      pause()
-    },
-    resume: () => startAudio(),
-  },
-  // Slow motion scales simulated time: 1 / SECOND clock units per second.
-  { canvas: $('view'), dt: DT, units: 1 / SECOND, maxDelta: 0.12, pauseOnBlur: true, carry: false },
-)
-const stepper = shell.clock
-const poseKeys = ['x', 'y', 's', 'yaw', 'pitch', 'roll', 'lean', 'trim', 'bank', 'sink', 'vx', 'v', 'vy', 'snowRoll']
-const pose = renderPose(poseKeys)
 session.mode = 'ready'
 session.start = 0
 session.r = createRun()
@@ -352,7 +362,7 @@ addEventListener('profilechange', () => {
 })
 const atPickerHome = home && !jump && !free && !fjell?.event
 const cycleLighting = storage.getItem('light') === 'sol' && !params.has('dag') && !params.has('vaer')
-let showcase, showcaseStart
+
 const openPickerOnLoad = atPickerHome && pickerHandoff && !reviewing
 if (atPickerHome) {
   document.querySelector('.brand').onclick = (event) => {
@@ -1591,352 +1601,8 @@ session.runningOut = false
 session.endReplay = null
 session.podium = 0
 session.completeAt = 0
-function completeScore() {
-  sound.reward('score')
-  session.completeAt = session.elapsed + 0.66
-}
-let repeatWait = 0,
-  lastIdle = -Infinity
-// --- Frame loop on the shared mode shell (src/core/shell.js) -----------------
-// Physics runs in whole 120 Hz steps at the slow-motion rate of the moment;
-// each frame draws the pose interpolated between the last two steps.
-let starting = false,
-  launch,
-  slow = false,
-  rate = 0.5,
-  live = false,
-  broadcast
-// Menus drawn outside the game: the picker's preview clips and menu snow.
-function background(now) {
-  if (collection.open) return false
-  // The preview clips replace the live scene while the picker is open.
-  if (picker.open && !document.hidden) {
-    sound.gateWind(jump, free, session.start, true)
-    if ($('board').open) menuSnow(now)
-    if (!session.resized) return false
-  } else if (!document.hidden && !photo()) menuSnow(now)
-}
-// The pause screen orbits at most 30 Hz; the game menu frames the toy once.
-function holdFrame(dt, now) {
-  if (session.cancelFilm) return true
-  if (session.paused) {
-    const still = quietMotion.matches || photo()
-    if (!still) session.pauseOrbit += dt
-    if (!session.resized && (still || now - lastIdle < 32)) return true
-    session.resized = false
-    lastIdle = now
-    drawPaused()
-    return true
-  }
-  // Frame the selected toy alongside the menu. Only re-render the portrait
-  // on open, resize or a lighting change, leaving the start gate untouched.
-  if (session.mode === 'ready' && gameMenu.open) {
-    sound.gateWind(jump, free, session.start, true)
-    if (!session.resized) return true
-    session.resized = false
-    if (innerWidth >= 900 && innerHeight > 540) {
-      const state = scene.frame(session.r, 'paused', session.elapsed)
-      state.launch = jump ? null : dropFrame(0, 2.65, quietMotion.matches, true)
-      scene.draw(state)
-    } else {
-      scene.draw(scene.frame(session.r, 'ready', session.elapsed))
-    }
-    return true
-  }
-  session.elapsed += dt
-}
-// Leave the physics loop at full cadence. Limit GPU work only while idle on
-// touch devices (time of skipped frames is dropped: shell option carry).
-function throttle() {
-  if (!touch.matches || session.resized || (session.mode !== 'ready' && session.mode !== 'result')) return 0
-  if (document.querySelector('dialog[open]:not(#results):not(#graphics)') && !session.runningOut) return Infinity
-  return session.mode === 'ready' && !pressed.size && !session.drag ? 32 : 0
-}
-function update(dt) {
-  if (session.mode !== 'result' && (!touch.matches || session.mode === 'run')) scene.adapt(dt)
-  launch = undefined
-  broadcast = undefined
-  starting = session.mode === 'countdown'
-  const count = $('startCount')
-  if (starting) {
-    session.countdown += dt
-    launch = dropFrame(session.countdown, session.duration, quietMotion.matches, true)
-    if (tr(launch.label) !== count.textContent) {
-      const number = document.createElement('span')
-      number.textContent = tr(launch.label)
-      count.replaceChildren(number)
-      count.dataset.go = String(launch.left <= 0)
-      if (launch.left > 0) sound.countBeep()
-    }
-    if (!launch.reduced && launch.t >= -0.60 && launch.t - dt < -0.60) sound.tone(640)
-    if (launch.left <= 0) {
-      session.played = true
-      launch = null
-      change('run')
-      sound.raceStart()
-      updateHud()
-    }
-  } else if (count.textContent && (session.mode !== 'run' || (session.countdown += dt) >= session.duration + 0.56)) {
-    count.textContent = ''
-  }
-  if (session.mode === 'ready') {
-    if (welcome.hidden && !picker.open) sound.gateWind(jump, free, session.start)
-    session.pullback = Math.max(0, session.pullback - dt)
-    const d = steer()
-    if (jump) {
-      repeatWait = d ? repeatWait + dt : 0
-      if (repeatWait > 0.29) {
-        place(session.start + d)
-        repeatWait = 0.19
-      }
-    } else if (d) place(session.start + d * dt * 6.5)
-    $('minus').classList.toggle('held', d < 0)
-    $('plus').classList.toggle('held', d > 0)
-  }
-  live = session.mode === 'run' && !starting
-  if (live) {
-    const macroCut = currentShot() === 'macro'
-    slow = macroCut || (jump ? session.r.took && session.r.flight > 10 * HILL && session.r.air < 3 * HILL : session.r.s >= LENGTH - 11)
-    // Score in actual SI time. Keep the inrun rate through takeoff. Only slow the landing.
-    rate = macroCut ? 0.075 : jump ? (slow ? 0.1 : 0.24) : slow ? 0.125 : 0.5
-    if (!jump && !session.replay) $('lapLabel').textContent = free ? tr('Poeng') : tr('Tid')
-  }
-}
-function tick() {
-  const onTable = jump && !session.r.took
-  pose.before(session.r)
-  const frame = advance()
-  if (session.r.rockTap?.tick === session.r.tick) sound.rockGlide(session.r.rockTap.force, session.r.lean)
-  if (onTable && session.r.took) sound.releaseSki(session.r)
-  for (const e of session.r.brushes) if (e.tick === session.r.tick) sound.branch(e)
-  // Detect touchdown in the 120 Hz loop. Several steps can be batched
-  // into one animation frame and the last jump step ends the run.
-  if (frame.snowContact === 'landing') {
-    pad.clear()
-    for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
-    if (session.r.status !== 'crash') {
-      sound.land(session.r, slow)
-      if (!session.replay && !quietMotion.matches) rumble(session.r.shock > 0.55 ? 16 : 8, session.r.shock > 0.55 ? 0.8 : 0.4)
-    }
-  }
-}
-function late(dt, now) {
-  if (live) {
-    sound.ambience(session.r, slow, mountain)
-    updateHud()
-    if (session.r.status !== 'running') {
-      if (session.r.status === 'finished' && !endless) {
-        if (!session.replay && !jump) {
-          sound.tone(523, 0.45)
-          sound.reward('line')
-        }
-      } else if (session.r.status === 'crash') sound.hit(session.r, collision(session.r, mountain))
-      if (endless && session.r.status === 'finished') {
-        finish()
-        return false
-      }
-      coast()
-      sound.stopMotion()
-    }
-  } else if (session.mode === 'coast') {
-    session.post += dt
-    const stopped =
-      session.r.status === 'finished'
-        ? jump
-          ? slideAt(session.frames.at(-1), runoutTime(session.post), jumpField)
-          : slideAt(session.frames.at(-1), skateTime(session.post), mountain)
-        : null
-    sound.coast(stopped || session.r, scene.fall, session.post)
-    if (stopped) $('pace').textContent = Math.round(Math.hypot(stopped.v, stopped.vx, stopped.vy) * KPH)
-    if (scene.fall) {
-      if (scene.impact > 1.25 && session.post > session.lastHit + 0.19) {
-        sound.thump(scene.impact, scene.fall, scene.impactPoint)
-        session.lastHit = session.post
-      }
-      if (scene.fall.settled) session.quiet += dt
-      if (session.quiet > 0.55) finish()
-    } else if (stopped ? (jump ? session.post > 0.72 : stopped.stoppedFor > 0.49 || session.post > 4.25) : session.post > 0.88)
-      finish()
-  }
-  if (session.mode === 'result') {
-    if (jump && updateTally(now, quietMotion.matches) && !session.replay) completeScore()
-    if (!session.replay && session.podium && session.completeAt && session.elapsed >= session.completeAt) {
-      sound.reward(session.podium)
-      session.podium = 0
-      session.completeAt = 0
-    }
-    const gliding = session.runningOut
-    if (gliding) {
-      session.post += dt
-      const glide = slideAt(session.frames.at(-1), runoutTime(session.post), jumpField)
-      if (glide.stoppedFor > 0.36) {
-        session.runningOut = false
-        sound.ambience()
-        if (!session.replay && !quietMotion.matches) session.endReplay = jumpReplay(session.frames)
-      } else sound.coast(glide, null, session.post)
-    } else if (session.endReplay && !quietMotion.matches) {
-      broadcast = session.endReplay(dt)
-      if (broadcast?.release) sound.releaseSki(broadcast.frame)
-      if (!broadcast) {
-        session.endReplay = null
-        delete $('view').dataset.shot
-      } else if ($('view').dataset.shot !== broadcast.shot) $('view').dataset.shot = broadcast.shot
-    } else if (!quietMotion.matches) session.orbitTime += dt
-    if (!session.resized && !gliding && !broadcast && (quietMotion.matches || now - session.lastOrbit < 32)) return false
-    session.lastOrbit = now
-  }
-  session.resized = false
-}
-function render(alpha) {
-  const shot = broadcast?.shot ?? currentShot()
-  // Practice also holds the clock briefly, but the ski is already on the hill.
-  const lift = session.mode === 'run' && !session.r.tick && !coach?.practising && stepper.acc < 0
-  let demo
-  if (atPickerHome && !welcome.hidden && session.mode === 'ready' && !quietMotion.matches) {
-    if (!showcase) {
-      showcase = createShowcase()
-      showcaseStart = session.elapsed
-    }
-    demo = showcase(session.elapsed - showcaseStart)
-    if (!cycleLighting) demo.sky = null
-    welcome.style.setProperty('--fade', demo.fade)
-  } else if (showcase) {
-    showcase = null
-    welcome.style.removeProperty('--fade')
-  }
-  if (demo) {
-    scene.drawShowcase(demo, session.elapsed)
-  } else {
-    const state = scene.frame(
-      broadcast
-        ? broadcast.frame
-        : lift
-          ? { ...session.r, y: session.r.y - 0.48 * (stepper.acc / 0.21) ** 2 }
-          : session.mode === 'run' && session.r.status === 'running'
-            ? pose.sample(session.r, alpha)
-            : session.r,
-      session.mode,
-      session.elapsed,
-    )
-    state.post = broadcast ? broadcast.post : session.post
-    state.replay = session.replay || !!broadcast
-    state.frames = session.frames
-    state.shot = shot
-    state.orbit = session.mode === 'result' ? session.orbitTime : 0
-    state.intro = welcome.hidden && !picker.open ? session.pullback / 0.62 : 1
-    state.launch = launch
-    const snowMix = scene.draw(state)
-    if (session.mode === 'coast' && scene.fall) liveCrash(scene.fall)
-    sound.avalanche(snowMix, session.mode === 'coast' || shot === 'macro')
-  }
-  if (!loading.hidden) {
-    loading.hidden = true
-    document.body.classList.remove('booting')
-    if (openPickerOnLoad) chooseMode()
-  }
-}
-const alpineScenes = jump
-  ? ['ready', 'active-play', 'air', 'finish', 'fall']
-  : ['ready', 'trace', 'air', 'active-play', 'finish', 'fall', 'crash']
-// On /?fri=123456 these distances frame the crest, impact and settling powder.
-const freerideScenes = { crest: 50, airborne: 65, touchdown: 75.4, recovery: 83, clear: 99 }
-if (endless) alpineScenes.push(...Object.keys(freerideScenes))
-function drawRun() {
-  const state = scene.frame(session.r, session.mode, session.elapsed)
-  state.post = session.post
-  state.replay = session.replay
-  state.frames = session.frames
-  return scene.draw(state)
-}
-function setNamedScene(name) {
-  reset()
-  place(free && name === 'fall' ? -6 : name === 'fall' ? 5 : name === 'crash' ? 9 : 0)
-  if (name !== 'ready') {
-    const goal = jump
-      ? { 'active-play': 19, air: 40, finish: 51, fall: 80 }[name]
-      : {
-          ...freerideScenes,
-          fall: 420,
-          'active-play': 154,
-          trace: 33,
-          air: 93,
-          finish: endless ? 190 : LENGTH - 4,
-          crash: 420,
-        }[name]
-    if (!goal) throw Error(name)
-    session.runName = ''
-    drop()
-    while (session.r.s < goal && session.r.status === 'running') {
-      if (jump && name === 'fall' && session.r.took) pressed.set('test', 1)
-      advance()
-    }
-    if (name === 'fall') {
-      coast()
-      session.post = 1.85
-      drawRun()
-    }
-    if (name === 'crash' && session.r.status === 'crash') {
-      session.post = 0.8
-      finish()
-    } else updateHud()
-  }
-  drawRun()
-  return { state: name }
-}
-shell.mode.debug = {
-  ready: () => Boolean(scene?.renderer) && $('loading').hidden,
-  state: () => ({
-    ...snapshotRun(session.r),
-    playMode: session.mode,
-    paused: session.paused,
-    replay: session.replay,
-    shot: currentShot(),
-    follow: scene.settings.camera,
-    weather: resolveWeatherName(params, storage.getItem('light')),
-    tier: $('view').dataset.graphicsTier,
-    settled: scene.fall?.settled,
-    fallSpeed: scene.fall?.speed,
-  }),
-  camera: () => ({
-    follow: scene.settings.camera,
-    shot: currentShot() || '',
-    available: false,
-  }),
-  scenes: alpineScenes,
-  bookmarks: jump ? giCapturePlan() : [],
-  setScene: setNamedScene,
-  motionBlur: () => scene.settings.blur,
-  setMotionBlur: (on) => {
-    scene.settings.blur = on
-    storage.setItem('shutter', on ? 'yes' : 'no')
-    $('motion').querySelector('span').textContent = tr('Fartsuskarphet · ') + (on ? tr('På') : tr('Av'))
-    $('motion').setAttribute('aria-pressed', String(on))
-  },
-}
-if (import.meta.env.DEV) {
-  window.__THREE_GAME_DIAGNOSTICS__ = {
-    get renderer() {
-      return { ...scene.renderer.info.render, ...scene.renderer.info.memory }
-    },
-    get state() {
-      return {
-        ...session.r,
-        mode: session.mode,
-        paused: session.paused,
-        replay: session.replay,
-        shot: currentShot(),
-        settled: scene.fall?.settled,
-        fallSpeed: scene.fall?.speed,
-      }
-    },
-  }
-  window.__THREE_GAME_TEST_HOOKS__ = {
-    setPausedForScreenshot(b) {
-      shell.setHeld(b)
-    },
-    setState: setNamedScene,
-  }
-}
+createLoop()
+bindDebug()
 // Build effect pipelines behind the loading label (?prewarm=0 skips, for A/B).
 async function load() {
   shell.host = scene
@@ -1950,46 +1616,7 @@ async function load() {
 }
 shell.boot()
 
-// Moderators view the same 120 Hz reconstruction with the normal replay camera.
-// Never submit, claim a name or overwrite a local best while reviewing a run.
-async function review() {
-  const kind = params.get('board')
-  const response = await fetch('/api/admin', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'replay', kind, id: params.get('review') }),
-  })
-  const record = await response.json()
-  if (!response.ok) throw Error(record.error)
-  if (
-    session.mode !== 'ready' ||
-    record.version !== version ||
-    record.sport !== (endless ? 'tur' : free ? 'fri' : jump ? 'jump' : 'race') ||
-    (free && record.seed !== seed)
-  )
-    throw Error(tr('Reprisen passer ikke til denne bakken.'))
-  place(record.start)
-  select({ model: record.model, color: models[record.model][2] })
-  session.inputs = record.inputs
-  const run = createRun(session.start)
-  let cursor = 0,
-    control = 0
-  session.frames = []
-  for (let tick = 0; tick < record.ticks; tick++) {
-    if (run.status !== 'running') throw Error(tr('Spillversjonen er endret.'))
-    if (session.inputs[cursor]?.[0] === tick) control = session.inputs[cursor++][1]
-    step(run, control)
-    if (control >= 11) control -= 16
-    if (control === 2) control = 0
-    session.frames.push(recordSnowFrame(run, session.frames.at(-1), tick * DT * SECOND * 2))
-  }
-  if (endless && run.status === 'running') Object.assign(session.frames.at(-1), { status: 'finished', manual: true })
-  if (session.frames.at(-1).status === 'running') throw Error(tr('Spillversjonen er endret.'))
-  $('message').textContent = tr('Kontroll av ') + record.name
-  if (kind === 'fall') session.fallDetails = record.details
-  drop(true)
-}
-if (params.has('review')) review().catch((error) => alert(error.message))
+bindReview()
 
 const targetMs = Number(document.body.dataset.target)
 if (venue.practice) document.title = venue.hill.name + (venue.cup ? ' · Cup' : '') + ' | Lommehopp'
