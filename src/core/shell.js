@@ -89,7 +89,7 @@ export const ABORT = 'abort'
  *   frame. Off: their time is dropped (the main game's touch idle throttle).
  * @property {boolean} [autoStart=true] Start the loop when `load` resolves (Skistua
  *   starts and stops it with its dialog instead).
- * @property {object} [host] Render host (src/core/render-host.js) for `__GAME__.renderer`.
+ * @property {{ renderer?: any } | null} [host] Render host (src/core/render-host.js) for `__GAME__.renderer`.
  * @property {Window & typeof globalThis} [window] For tests.
  * @property {Document} [document] For tests.
  */
@@ -103,7 +103,7 @@ export const ABORT = 'abort'
  * @property {boolean} held Held by a test (`__GAME__.setPaused`).
  * @property {boolean} lost The renderer's device was lost.
  * @property {number} last Timestamp of the previous frame (ms).
- * @property {object | null} host
+ * @property {{ renderer?: any } | null} host
  * @property {() => Promise<void>} boot Run `load`, install debug hooks, start the loop.
  * @property {() => void} start Start (or restart) the frame loop.
  * @property {() => void} stop

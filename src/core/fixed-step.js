@@ -65,6 +65,10 @@ const wrap = (a) => a - TAU * Math.round(a / TAU)
 // continuous(prev, state): when false the frame shows the raw state. The
 //   default requires exactly one step since before(), so resets, seeks and a
 //   run that stopped stepping are never blended across. cut() forces a snap.
+/**
+ * @param {string[]} keys
+ * @param {{ angles?: string[], base?: 'current' | 'previous', continuous?: (prev: any, state: any) => boolean }} [options]
+ */
 export function renderPose(keys, { angles = [], base = 'current', continuous } = {}) {
   const previous = {},
     image = {}
