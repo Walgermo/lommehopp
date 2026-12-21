@@ -33,6 +33,8 @@ export const pages = [
     scenes: ['approach', 'skim', 'shore'],
     hold: true,
     settle: 50,
+    // The debug scenes redraw the water every 8 ticks: over 3 minutes per screenshot on a hosted runner.
+    timeout: 600e3,
   },
   { mode: 'krasj', path: '/krasj.html?', scenes: ['ready', 'bridge', 'cafe'], hold: true },
   {
