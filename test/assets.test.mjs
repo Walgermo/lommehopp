@@ -52,6 +52,69 @@ test('Concurrent loads of one URL share a single request and result', async () =
   assert.equal(net.calls.length, 1)
 })
 
+// A real Response whose body streams `chunks`, as the browser's fetch returns.
+function streamed(chunks, headers) {
+  const body = new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(Uint8Array.from(chunk))
+      controller.close()
+    },
+  })
+  return new Response(body, { headers })
+}
+
+// Vercel serves .glb files brotli-compressed and chunked, without a length.
+test('A streamed response without Content-Length downloads whole', async () => {
+  const assets = createAssets({
+    fetch: async () =>
+      streamed(
+        [
+          [1, 2, 3],
+          [4, 5],
+        ],
+        { 'content-encoding': 'br' },
+      ),
+  })
+  assert.deepEqual([...new Uint8Array(await assets.bytes('/hopper.glb'))], [1, 2, 3, 4, 5])
+  const { loaded, total, done, failed } = assets.progress
+  assert.deepEqual({ loaded, total, done, failed }, { loaded: 5, total: 5, done: 1, failed: 0 })
+})
+
+test('The Content-Length of a compressed response is not taken as the decoded size', async () => {
+  const assets = createAssets({
+    fetch: async () =>
+      streamed(
+        [
+          [1, 2, 3],
+          [4, 5],
+        ],
+        { 'content-encoding': 'br', 'content-length': '2' },
+      ),
+  })
+  assert.deepEqual([...new Uint8Array(await assets.bytes('/hopper.glb'))], [1, 2, 3, 4, 5])
+  const { loaded, total, done, failed } = assets.progress
+  assert.deepEqual({ loaded, total, done, failed }, { loaded: 5, total: 5, done: 1, failed: 0 })
+})
+
+test('An uncompressed response with Content-Length reports progress per chunk', async () => {
+  for (const encoding of [{}, { 'content-encoding': 'identity' }]) {
+    const assets = createAssets({
+      fetch: async () =>
+        streamed(
+          [
+            [1, 2, 3],
+            [4, 5],
+          ],
+          { 'content-length': '5', ...encoding },
+        ),
+    })
+    const seen = []
+    assets.onProgress(({ loaded, total }) => loaded && seen.push(`${loaded}/${total}`))
+    assert.deepEqual([...new Uint8Array(await assets.bytes('/a.bin'))], [1, 2, 3, 4, 5])
+    assert.deepEqual([...new Set(seen)], ['3/5', '5/5'])
+  }
+})
+
 test('Downloads start by priority within the concurrency limit', async () => {
   const net = network()
   const assets = createAssets({ fetch: net.fetch, concurrency: 1 })
