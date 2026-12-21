@@ -49,6 +49,7 @@ import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
 import { cutoutMode, withCutoutCoverage } from './gpu/cutout.js'
 import { installScreenAO, makeScreenAO } from './gpu/screen-ao.js'
 import { pageSearch, renderFeatures } from './graphics.js'
+import { filmShoulder, filmVignette, fjordGrade, PICTURES } from './gpu/picture.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -263,7 +264,9 @@ function filmSample(u, st, scene = u.frame.sample(st), owned = viewZCoverage(u.v
   return scene.rgb.add(u.skyFrame.sample(st).rgb.mul(max(scene.a, owned).oneMinus()))
 }
 
-function shutterFragment(u, freeride) {
+// Exposure comes from the meter; curve, vignette and grade from the shared
+// picture stage (src/gpu/picture.js). Fjordrush switches its grade on per frame.
+function shutterFragment(u, freeride, picture = PICTURES.main) {
   return Fn(() => {
     const tex = uv()
     const clip = tex.mul(2).sub(1)
@@ -427,17 +430,12 @@ function shutterFragment(u, freeride) {
         const refracted = filmSample(u, tex.sub(q.mul(0.044)))
         col.assign(mix(col, refracted.add(float(0.27).mul(float(1).sub(q.y.mul(4)))), alpha))
       })
-      col.assign(min(col, 0.84).add(float(0.16).mul(float(1).sub(exp(max(vec3(0), col.sub(0.84)).mul(-6.25))))))
+      col.assign(filmShoulder(col, picture.knee))
     })
 
-    const k = float(5.4).div(float(5.4).add(dot(clip, clip)))
-    col.mulAssign(mix(float(1), k.mul(k), 0.21))
+    col.assign(filmVignette(col, clip, picture.vignette, picture.vignetteFocal))
     If(u.fjordFilm, () => {
-      const light = dot(col, vec3(0.2126, 0.7152, 0.0722))
-      col.mulAssign(float(1).sub(float(0.13).mul(smoothstep(0.58, 1, tex.y)).mul(smoothstep(0.22, 0.86, light))))
-      col.mulAssign(float(1).add(float(0.33).mul(light.sub(0.42)).mul(float(1).sub(light))))
-      col.addAssign(vec3(0.002, 0.004, 0.007).mul(float(1).sub(smoothstep(0, 0.3, light))))
-      col.mulAssign(mix(vec3(0.964, 1, 1.025), vec3(1.009, 0.998, 0.978), smoothstep(0.15, 0.84, light)))
+      col.assign(fjordGrade(col, tex))
     })
     // Readable core LAST — after gain/tonemap/vignette so clear-day wash cannot erase it.
     // Only on sky: an ungated sticker painted the gondola roof and ignored occlusion.

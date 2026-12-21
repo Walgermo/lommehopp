@@ -161,3 +161,30 @@ test('scene keeps the sun shadow block delimited and cascades tier-gated', async
   assert.match(block, /sunShadowPlan\(renderFeatures\(startProfile/)
   assert.match(block, /mapSize\.setScalar\(mobile \? 1024 : 2048\)/)
 })
+
+test('one picture table drives every mode’s tone stage', async () => {
+  const { ACESFilmicToneMapping, NoToneMapping } = await import('three/webgpu')
+  const { PICTURES, applyRendererPicture, picture } = await import('../src/gpu/picture.js')
+  for (const mode of ['main', 'fjordrush', 'hytta', 'skistua', 'pond', 'park', 'krasj']) assert.ok(picture(mode).curve)
+  assert.throws(() => picture('nope'), RangeError)
+  const renderer = {}
+  assert.equal(applyRendererPicture(renderer, 'hytta').exposure, 1)
+  assert.equal(renderer.toneMapping, ACESFilmicToneMapping)
+  applyRendererPicture(renderer, 'skistua')
+  assert.equal(renderer.toneMappingExposure, 1.04)
+  applyRendererPicture(renderer, 'main')
+  assert.equal(renderer.toneMapping, NoToneMapping)
+  // The lens's former inline constants.
+  assert.equal(PICTURES.main.knee, 0.84)
+  assert.equal(PICTURES.main.vignette, 0.21)
+  const sources = await Promise.all(
+    ['../src/lens.js', '../src/krasj/hytta/view.js', '../src/skistua/workshop.js'].map((f) =>
+      readFile(new URL(f, import.meta.url), 'utf8'),
+    ),
+  )
+  assert.match(sources[0], /filmShoulder\(col, picture\.knee\)/)
+  assert.match(sources[0], /fjordGrade\(col, tex\)/)
+  assert.match(sources[1], /applyRendererPicture\(renderer, 'hytta'\)/)
+  assert.match(sources[2], /applyRendererPicture\(renderer, 'skistua'\)/)
+  for (const s of sources) assert.doesNotMatch(s, /ACESFilmicToneMapping/)
+})
