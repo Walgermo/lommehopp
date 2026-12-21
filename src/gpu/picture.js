@@ -42,11 +42,18 @@ import {
 } from 'three/tsl'
 import { makeShaderQuad } from './shader-quad.js'
 
+// Hytta's row, tuned against the wave-1 ACES reference (docs/picture-pipeline.md).
+const HYTTA_EXPOSURE = 1.38
+const HYTTA_CONTRAST = 1.3
+const HYTTA_SATURATION = 0.9
+const HYTTA_BLOOM = 0.04
+
 /** The one display curve (three's tone mapping constant). */
 export const DISPLAY_TONE_MAPPING = T.NeutralToneMapping
 export const DISPLAY_CURVE = 'neutral'
 
-const mode = (p) => Object.freeze({ curve: DISPLAY_CURVE, vignette: 0, vignetteFocal: 5.4, grade: null, ...p })
+const mode = (p) =>
+  Object.freeze({ curve: DISPLAY_CURVE, vignette: 0, vignetteFocal: 5.4, contrast: 1, grade: null, ...p })
 
 /**
  * Per-mode picture parameters, all on the one curve.
@@ -54,6 +61,9 @@ const mode = (p) => Object.freeze({ curve: DISPLAY_CURVE, vignette: 0, vignetteF
  *   of each mode's light rig; chosen so the mid-tones land where the old
  *   per-mode curve put them, see docs/picture-pipeline.md).
  * - meter: auto-exposure key / clamp for pipelines that meter (null = fixed).
+ * - contrast: scene-linear contrast around mid-grey before the curve
+ *   (`sceneContrast`, the grading contrast of UE/ACES workflows). Above 1 it
+ *   deepens the toe and lifts the upper mid-tones; 1 = off.
  * - bloom: mix factor of the energy-conserving bloom (kvalitet/ultra).
  * - grade: 'fjord' or { saturation } applied in display space.
  */
@@ -72,7 +82,15 @@ export const PICTURES = Object.freeze({
     bloom: 0.035,
   }),
   // ACES (three) pre-scales by 1/0.6; the cabin's dusk keeps that level.
-  hytta: mode({ exposure: 1.4, vignette: 0.42, grade: Object.freeze({ saturation: 0.88 }), bloom: 0.08 }),
+  // Contrast stands in for ACES's deep toe and mid-tone punch, which the
+  // dim interior (firelight against dark timber) was graded on.
+  hytta: mode({
+    exposure: HYTTA_EXPOSURE,
+    vignette: 0.42,
+    contrast: HYTTA_CONTRAST,
+    grade: Object.freeze({ saturation: HYTTA_SATURATION }),
+    bloom: HYTTA_BLOOM,
+  }),
   skistua: mode({ exposure: 1.4 }),
   pond: mode({ exposure: 1.12, bloom: 0.03 }),
   park: mode({ exposure: 1.12, bloom: 0.03 }),
@@ -145,8 +163,26 @@ export function displayTransform(col, st, p, { gain = null, grade = true } = {})
   const clip = st.mul(2).sub(1)
   let c = filmVignette(col, clip, p.vignette, p.vignetteFocal)
   const exposure = gain ? gain.mul(p.exposure) : float(p.exposure)
-  c = neutralToneMapping(c.max(0), exposure)
+  if (p.contrast !== undefined && p.contrast !== 1) {
+    c = neutralToneMapping(sceneContrast(c.max(0).mul(exposure), p.contrast), float(1))
+  } else c = neutralToneMapping(c.max(0), exposure)
   return grade ? pictureGrade(c, st, p) : c
+}
+
+/** Mid-grey the scene-linear contrast pivots on. */
+export const CONTRAST_PIVOT = 0.18
+
+/**
+ * Scene-linear contrast: luminance Y → 0.18 · (Y / 0.18)^k, colour scaled by
+ * the same factor (the power-around-mid-grey "Contrast" of UE's grading and
+ * of ACES/OCIO looks, on luminance so hue and saturation stay where the
+ * artists put them: a per-channel power would also saturate every colour
+ * and turn bright fire pink once the curve desaturates its top). Mid-grey
+ * stays put; darks go deeper and brights higher for k > 1.
+ */
+export function sceneContrast(col, k) {
+  const y = dot(col, vec3(0.2126, 0.7152, 0.0722)).max(1e-5)
+  return col.mul(pow(y.div(CONTRAST_PIVOT), float(k - 1)))
 }
 
 /**
