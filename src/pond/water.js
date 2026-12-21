@@ -57,6 +57,7 @@ import {
   ETA_WATER,
 } from '../gpu/optics.js'
 import { timePass } from '../gpu/pass-timing.js'
+import { OWN_FOCUS, transparentFocus } from '../gpu/transparent-focus.js'
 
 // Keep the bubble field independent of the stones. The bed is sampled in
 // refracted coordinates and never perturbs the mirror or the wake solver.
@@ -178,6 +179,9 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
   material.transparent = true
   material.depthWrite = true
   material.userData.pondReflection = mode
+  // The overlay draws the surface without depth writes; keep its own distance
+  // for the focus anyway, weighted by its opacity.
+  transparentFocus(material, OWN_FOCUS)
 
   material.positionNode = Fn(() => {
     const point = positionLocal.toVar()

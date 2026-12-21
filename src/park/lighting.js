@@ -15,6 +15,7 @@ import {
 } from 'three/tsl'
 import { height, lips, length as courseLength } from './physics.js'
 import { SOLAR_ANGULAR_DIAMETER } from '../gpu/architectural-light.js'
+import { transparentFocus } from '../gpu/transparent-focus.js'
 
 export const gates = [-2.35, ...lips, courseLength]
 export const gateOffset = 2.36
@@ -99,6 +100,7 @@ export function floodlights(scene, snowLevel, add, box, post, low, sources) {
   glowMat.transparent = true
   glowMat.depthWrite = false
   glowMat.blending = T.AdditiveBlending
+  transparentFocus(glowMat)
   glowMat.fragmentNode = Fn(() => {
     const xy = uv().mul(2).sub(1)
     const falloff = max(0, float(1).sub(dot(xy, xy)))

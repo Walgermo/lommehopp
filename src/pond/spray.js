@@ -26,6 +26,7 @@ import { billboardGeometry, billboardVertex, particleCenter } from '../gpu/billb
 import { sprayFootprint, spraySection, waterBead } from '../gpu/water-contact.js'
 import { valueNoise, valueNoiseD } from '../gpu/noise.js'
 import { DT, HZ, FINISH, height, slope } from './physics.js'
+import { transparentFocus } from '../gpu/transparent-focus.js'
 
 const { sin: msin, cos: mcos, min: mmin, max: mmax, PI } = Math
 const span = 44 // Samples from each edge retained in the unbroken sheet.
@@ -65,6 +66,8 @@ function particles(root, count, light) {
   mat.transparent = true
   mat.depthWrite = false
   mat.fog = false
+  // Droplets and the spray sheet stay crisp over the defocused lake (after depth of field).
+  transparentFocus(mat)
   mat.vertexNode = Fn(() => {
     const age = clock.sub(birthAttr.x)
     const t = age.div(max(0.01, birthAttr.y))
@@ -175,6 +178,7 @@ function sheet(root, low, light) {
   mat.depthWrite = false
   mat.side = T.DoubleSide
   mat.forceSinglePass = true
+  transparentFocus(mat)
 
   mat.positionNode = Fn(() => {
     waterV.assign(filmAttr)
