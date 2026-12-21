@@ -38,7 +38,8 @@ export function edgeLoad(roll, side) {
 
 // Render-only contact history. The wave solver runs at 60 Hz on both backends.
 // Buoys respond to the passing ski or the travelling wave, never to wall time.
-export function createPondWake(field) {
+// An optional shore follows the same ticks as the waves that feed it.
+export function createPondWake(field, shore) {
   let layout
   const buoys = []
   function select(gates) {
@@ -148,6 +149,7 @@ export function createPondWake(field) {
         }
         for (const b of buoys) respond(b, t, r, pose, crash)
         field.step()
+        shore?.step(t, r)
       }
       field.upload()
     }
