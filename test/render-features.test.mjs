@@ -195,3 +195,22 @@ test('one picture table drives every mode’s tone stage', async () => {
   assert.match(sources[2], /applyRendererPicture\(renderer, 'skistua'\)/)
   for (const s of sources) assert.doesNotMatch(s, /ACESFilmicToneMapping/)
 })
+
+test('cutout reads the raw alpha: three must not force it opaque first', () => {
+  const material = new MeshLambertNodeMaterial({ alphaTest: 0.34 })
+  const seen = []
+  material.setupDiffuseColor = function () {
+    // three forces alpha to 1 here when isOpaque(); that needs
+    // alphaToCoverage === false and transparent === false.
+    seen.push({ coverage: this.alphaToCoverage, alphaTest: this.alphaTest })
+  }
+  cutout(material)
+  try {
+    material.setupDiffuseColor({})
+  } catch {
+    // The TSL that follows needs a live node builder.
+  }
+  assert.deepEqual(seen, [{ coverage: true, alphaTest: 0 }])
+  assert.equal(material.alphaToCoverage, false)
+  assert.equal(material.alphaTest, 0.34)
+})

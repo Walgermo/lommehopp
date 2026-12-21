@@ -110,20 +110,25 @@ export function cutout(material, { mipScale = 0.25 } = {}) {
     // Run three's colour/opacity setup without its own alpha test, then
     // apply ours. `_alphaTest` bypasses the setter, so the version and the
     // shadow pass's copy of `alphaTest` are untouched.
+    // alphaToCoverage marks the material non-opaque for the duration, so
+    // three leaves the alpha alone instead of forcing it to 1.
     const threshold = this._alphaTest
+    const coverage = this.alphaToCoverage
     this._alphaTest = 0
+    this.alphaToCoverage = true
     try {
       base.call(this, builder)
     } finally {
       this._alphaTest = threshold
+      this.alphaToCoverage = coverage
     }
     // Restored before materialAlphaTest is read as a uniform below.
     const size = this.map?.image?.width ?? 0
     const alpha = diffuseColor.a.toVar('cutoutAlpha')
-    const coverage = cutoutCoverage.greaterThan(0.5)
+    const covering = cutoutCoverage.greaterThan(0.5)
     const sharp = coverageAlpha(alpha, materialAlphaTest, { size, mipScale: this[CUTOUT].mipScale })
-    select(coverage, sharp.lessThanEqual(0), alpha.lessThanEqual(materialAlphaTest)).discard()
-    diffuseColor.a.assign(select(coverage, sharp, float(1)))
+    select(covering, sharp.lessThanEqual(0), alpha.lessThanEqual(materialAlphaTest)).discard()
+    diffuseColor.a.assign(select(covering, sharp, float(1)))
   }
   const key = material.customProgramCacheKey
   material.customProgramCacheKey = function () {
