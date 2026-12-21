@@ -1,6 +1,6 @@
-import { toyFinish } from './toy-finish.js'
+import { toyCoat, toyFinish } from './toy-finish.js'
 import { bootSnow, contactSnow } from './rider-contact.js'
-import { applyRiderReflection } from './toy-reflection.js'
+import { applyCoat, applyRiderReflection, physicalCopy, plasticCoat } from './toy-reflection.js'
 import { createScarf } from './skistua/scarf.js'
 import { createGear } from './skistua/equipment.js'
 import { palette } from './wardrobe.js'
@@ -177,7 +177,7 @@ function flexDeck(load) {
 
 function finish(color, deck, optics) {
   // colorNode already samples vertexColor(); avoid NodeMaterial's extra multiply.
-  const material = new T.MeshStandardNodeMaterial()
+  const material = new T.MeshPhysicalNodeMaterial()
   const rubber = uniform(color)
   const deckU = uniform(deck)
   const pattern = optics.pattern
@@ -210,7 +210,12 @@ function finish(color, deck, optics) {
     const planeUV = vec2(mould.x.add(mould.z.mul(0.16)), mould.z.mul(0.72).add(mould.y))
     const grit = valueNoise(planeUV.mul(154))
     const relief = fb3(planeUV.mul(38))
-    const seam = float(1).sub(smoothstep(0.001, 0.0055, abs(mould.x)))
+    // The two halves of the mould meet along the middle of the head, the body
+    // and each leg. A hairline of flash is left, with its own shadow beside it.
+    const leg = step(mould.y, 0.72).mul(step(0.3, max(vPbr.z, 0)))
+    const parting = mix(mould.x, abs(mould.x).sub(0.086), leg)
+    const seam = float(1).sub(smoothstep(0.0012, 0.0045, abs(parting)))
+    const gap = float(1).sub(smoothstep(0.0015, 0.005, abs(parting.sub(0.0065))))
     const channel = planeUV.x.add(float(0.005).mul(sin(planeUV.y.mul(7))))
     const row = floor(channel.mul(84))
     const dx = fract(channel.mul(84)).sub(hash12(vec2(row, 33)))
@@ -227,7 +232,7 @@ function finish(color, deck, optics) {
       .mul(max(crust, frostLoad))
       .mul(float(0.31).add(upness.mul(0.87)).add(metal.mul(0.32)))
     const frozen = smoothstep(0.23, 0.57, load)
-    return { grit, seam, nick, scuff, skin, load, frozen, metal }
+    return { grit, seam, gap, nick, scuff, skin, load, frozen, metal }
   }
 
   material.colorNode = Fn(() => {
@@ -249,7 +254,7 @@ function finish(color, deck, optics) {
       })
     })
     const w = wearTerms()
-    base.mulAssign(float(1).sub(w.nick.mul(0.46)).add(w.skin.mul(w.seam.mul(0.13).add(float(0.09).mul(w.grit.sub(0.5))))))
+    base.mulAssign(float(1).sub(w.nick.mul(0.46)).add(w.skin.mul(w.seam.mul(0.16).sub(w.gap.mul(0.3)).add(float(0.09).mul(w.grit.sub(0.5))))))
     base.assign(mix(base, vec3(0.65, 0.56, 0.41), w.scuff.mul(0.21).mul(w.skin)))
     base.assign(mix(base, vec3(0.79, 0.89, 0.98).mul(float(0.8).add(w.grit.mul(0.26))), w.frozen))
     return base
@@ -267,6 +272,17 @@ function finish(color, deck, optics) {
     return vPbr.y.mul(float(1).sub(w.frozen))
   })()
 
+  // Frost and scuffs take the polish off the clear skin.
+  const coat = Fn(() => {
+    const vPbr = vPbrV
+    const w = wearTerms()
+    return plasticCoat(vPbr.x, vPbr.y).mul(w.frozen.oneMinus()).mul(w.scuff.mul(0.85).oneMinus())
+  })()
+  const polish = Fn(() => {
+    const w = wearTerms()
+    return float(0.06).add(w.grit.mul(0.03)).add(w.scuff.mul(0.3))
+  })()
+  applyCoat(material, coat, polish)
   applyRiderReflection(material, optics.toySky, optics.trees, optics.film)
   return material
 }
@@ -308,8 +324,8 @@ export function createJumper(sky, terrain) {
   const coatings = new WeakMap()
   function coating(source) {
     if (!coatings.has(source)) {
-      const material = new T.MeshStandardNodeMaterial()
-      material.copy(source)
+      const material = physicalCopy(source)
+      applyCoat(material, ...toyCoat(source))
       const [roughness, metalness] = toyFinish('', source)
       Object.assign(material, { roughness, metalness })
       if (source.name === 'Lacquer') material.positionNode = flexDeck(optics.flex)
@@ -424,7 +440,8 @@ export function createJumper(sky, terrain) {
     optics.pattern.value = outfit?.suit || 0
     lampWanted = !outfit?.lamp
     if (nightKit) nightKit.visible = lampWanted
-    optics.wear.value = type === 'modern' ? 0 : type === 'vintage' ? 1 : 0.47
+    // Even the newest mould has been played with.
+    optics.wear.value = type === 'modern' ? 0.2 : type === 'vintage' ? 1 : 0.47
     deck.set(type === 'nineties' ? '#a71023' : type === 'gold' ? '#1246cb' : '#ffbf0e')
     const index = slot(type)
     const key = outfit && JSON.stringify(outfit)
