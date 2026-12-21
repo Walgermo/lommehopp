@@ -253,6 +253,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   const focusAt = new T.Vector3(),
     centreAt = new T.Vector3(),
     headAt = new T.Vector3(),
+    lensAt = new T.Vector3(),
     scratchA = new T.Vector3(),
     scratchB = new T.Vector3(),
     lensOptions = {},
@@ -877,7 +878,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     if (first) camera.getWorldDirection(focus).multiplyScalar(9).add(camera.position)
     lensFocus.tumbled = !!tumble
     lensFocus.chestCancelled = chestCancelled
-    const lensSubject = crashLensFocus(focus, lensFocus)
+    const lensSubject = crashLensFocus(focus, lensFocus, lensAt)
     // One reused options object: lens() only reads it during the call.
     const o = lensOptions
     o.tier = tier

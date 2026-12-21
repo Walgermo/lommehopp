@@ -1639,6 +1639,15 @@ function completeScore() {
 }
 let repeatWait = 0,
   lastIdle = -Infinity
+// The skier settles into the gate during the start hold: one reused pose
+// object instead of a full-state spread every frame (fresh for a new run).
+let liftPose = {},
+  liftSource = null
+function liftFrame(r) {
+  if (liftSource !== r) ((liftPose = {}), (liftSource = r))
+  Object.assign(liftPose, r).y = r.y - 0.48 * (stepper.acc / 0.21) ** 2
+  return liftPose
+}
 function loop(now) {
   requestAnimationFrame(loop)
   const dt = clamp((now - last) / 1000, 0, 0.12)
@@ -1832,7 +1841,7 @@ function loop(now) {
       broadcast
         ? broadcast.frame
         : lift
-          ? { ...r, y: r.y - 0.48 * (stepper.acc / 0.21) ** 2 }
+          ? liftFrame(r)
           : mode === 'run' && r.status === 'running'
             ? pose.sample(r, stepper.alpha)
             : r,
