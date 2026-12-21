@@ -61,7 +61,10 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
   })
   if (pass.target.samples) {
     pass.target.resolveDepthBuffer = false
-    pass.target.storeMultisampledDepthBuffer = false
+    // Keep the depth: modes draw the sky and then the scene in separate passes,
+    // and the second pass loads it. With false, three makes it a transient
+    // attachment, which WebGPU only allows to be cleared (Hytta went black).
+    pass.target.storeMultisampledDepthBuffer = true
   }
   const frame = pass.target
   const colour = texture(pass.colour)
