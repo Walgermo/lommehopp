@@ -225,8 +225,14 @@ export async function makeView(canvas) {
       reset()
       // Leave the start frame on the canvas while the GPU finishes compiling.
       draw(courseRun(course), 0, 'ready')
+      // WebGL has no device. Cap the wait so a stalled or lost device cannot hold the loading label.
       const done = renderer.backend?.device?.queue.onSubmittedWorkDone()
-      if (done) await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 4000))])
+      let timer
+      if (done)
+        await Promise.race([
+          done.catch(() => {}),
+          new Promise((resolve) => (timer = setTimeout(resolve, 4000))),
+        ]).finally(() => clearTimeout(timer))
     } catch (error) {
       console.warn('[lommehopp] pond prewarm skipped', error)
       reset()
