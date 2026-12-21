@@ -14,10 +14,11 @@
  * - Otherwise it is the classic test, bit for bit: discard at or below the
  *   threshold, opaque alpha above it.
  *
- * `alphaToCoverage` stays set on the material. Both backends enable it only
- * when the current target is multisampled, and with the classic branch the
- * written alpha is 1, which covers every sample, so single-sample targets,
- * the canvas MSAA of ytelse, mirrors and shadow passes see no change.
+ * `alphaToCoverage` is switched on only for the duration of an opted-in draw
+ * (`withCutoutCoverage`). Other multisampled targets (compact-lens, which
+ * keeps its focus mask in the colour alpha; the canvas MSAA of ytelse) and
+ * single-sample targets, mirrors and shadow passes keep the classic test
+ * with the hardware coverage path off, exactly as before.
  *
  * The written colour alpha at a coverage edge is the sharpened alpha, not 1.
  * Composites that read scene alpha as sky coverage should use the view-Z
@@ -28,6 +29,7 @@ import * as T from 'three/webgpu'
 import { diffuseColor, dFdx, dFdy, float, log2, materialAlphaTest, max, select, uniform, uv } from 'three/tsl'
 
 const CUTOUT = Symbol('lommehoppCutout')
+const materials = new Set()
 
 /** 1 while the current draw targets a multisampled colour buffer that opted in. */
 export const cutoutCoverage = uniform(0).setName('cutoutCoverage')
@@ -52,11 +54,15 @@ export function cutoutMode({ enabled = false, samples = 0 } = {}) {
  */
 export function withCutoutCoverage(mode, draw) {
   const previous = cutoutCoverage.value
-  cutoutCoverage.value = mode === 'coverage' ? 1 : 0
+  const on = mode === 'coverage'
+  cutoutCoverage.value = on ? 1 : 0
+  // Both backends read this per draw (WebGL state, WebGPU pipeline key).
+  for (const material of materials) material.alphaToCoverage = on
   try {
     return draw()
   } finally {
     cutoutCoverage.value = previous
+    for (const material of materials) material.alphaToCoverage = previous > 0.5
   }
 }
 
@@ -98,7 +104,8 @@ export function cutout(material, { mipScale = 0.25 } = {}) {
   if (!(material.alphaTest > 0)) throw new RangeError('cutout() needs alphaTest > 0')
   const base = material.setupDiffuseColor
   material[CUTOUT] = { mipScale }
-  material.alphaToCoverage = true
+  materials.add(material)
+  material.addEventListener('dispose', () => materials.delete(material))
   material.setupDiffuseColor = function cutoutDiffuseColor(builder) {
     // Run three's colour/opacity setup without its own alpha test, then
     // apply ours. `_alphaTest` bypasses the setter, so the version and the

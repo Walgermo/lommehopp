@@ -73,9 +73,16 @@ test('cutout keeps alphaTest for the shadow pass and is idempotent', () => {
   assert.equal(cutout(leaves), leaves)
   assert.ok(isCutout(leaves))
   assert.ok(!isCutout(plain))
-  // The shadow override copies alphaTest; the GPU gates coverage by samples.
+  // The shadow override copies alphaTest; hardware coverage only inside an
+  // opted-in draw, so compact-lens's focus alpha never becomes coverage.
   assert.equal(leaves.alphaTest, 0.34)
-  assert.equal(leaves.alphaToCoverage, true)
+  assert.equal(leaves.alphaToCoverage, false)
+  assert.equal(
+    withCutoutCoverage('coverage', () => leaves.alphaToCoverage),
+    true,
+  )
+  assert.equal(leaves.alphaToCoverage, false)
+  assert.equal(plain.alphaToCoverage, false)
   assert.equal(leaves.version, version)
   assert.notEqual(leaves.customProgramCacheKey(), plain.customProgramCacheKey())
   assert.throws(() => cutout(new MeshBasicNodeMaterial()), RangeError)
