@@ -18,6 +18,8 @@ import { createCourse } from './course.js'
 import { METRE, KPH } from '../physics.js'
 import { createRace, stepRace } from './race.js'
 import { connect, createPlayback, takeSeat } from './client.js'
+import { localMotion } from './local-motion.js'
+import { fixedStep } from '../core/fixed-step.js'
 import { createHighlights, withReel, shotAt } from './highlights.js'
 import { rememberReel, recallReel, downloadFilm } from './reel.js'
 import { createSound } from './sound.js'
@@ -218,7 +220,11 @@ function ready(value) {
   link?.send({ type: 'ready', ready: value, start: Number($('start').value) })
 }
 function practice(on) {
-  training = on ? { race: createRace(course, [me()]), input: controls.read(), elapsed: -3 } : null
+  const clock = fixedStep(1 / 60)
+  clock.reset(-3)
+  training = on
+    ? { race: createRace(course, [me()]), input: controls.read(), clock, motion: localMotion() }
+    : null
   controls.reset()
   mode(on ? 'race' : 'lobby')
   if (on) ready(false)
@@ -296,7 +302,7 @@ function drawTrial(dt) {
   }
   // A sector starts in motion. Show the countdown over the actual restored
   // checkpoint without attaching the summit gondola to the skier.
-  const shot = launchFrame(frame, frame.phase, frame.remaining, !!trial.practice)
+  const shot = launchFrame(trial.picture(), frame.phase, frame.remaining, !!trial.practice)
   view.draw(trialAfter ? { ...shot, time: frame.time + trialAfter } : shot, myId, frame.phase)
 }
 
@@ -632,18 +638,24 @@ function draw(now) {
     active = focus,
     phase = state?.phase ?? 'entry'
   if (training) {
-    training.elapsed += dt
-    const waiting = training.elapsed < 0
+    const { clock, motion } = training
+    clock.add(dt)
+    const waiting = clock.acc < 0
     if (waiting) training.input.jump = false
     const inputs = new Map([[myId, training.input]])
-    while (training.elapsed >= 1 / 60) {
+    while (clock.due()) {
+      motion.before(training.race)
       stepRace(training.race, inputs)
       training.input.jump = false
-      training.elapsed -= 1 / 60
+      clock.consume()
     }
     phase = waiting ? 'countdown' : 'race'
-    const remaining = waiting ? -training.elapsed : 120 - training.race.time
-    frame = launchFrame({ ...state, ...training.race, phase, remaining }, phase, remaining)
+    const remaining = waiting ? -clock.acc : 120 - training.race.time
+    frame = launchFrame(
+      motion.sample({ ...state, ...training.race, phase, remaining }, clock.alpha),
+      phase,
+      remaining,
+    )
     hud(frame, myId)
     sound.update(frame, myId, course)
     map.update(course, frame, myId)

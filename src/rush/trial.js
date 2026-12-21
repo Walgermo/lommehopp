@@ -1,6 +1,7 @@
 import { createRace, stepRace } from './race.js'
 import { checkpointTimes } from './checkpoints.js'
 import { inputCode, readCode, packTape, unpackTape, sectorTime, trialVersion } from './sector.js'
+import { localMotion } from './local-motion.js'
 
 const limit = 120
 export const intervals = 150
@@ -119,6 +120,7 @@ function simulate(course, player, store, owner, practice, version) {
   const pace = [0]
   const line = [Math.round(r.x * 100)]
   const spacing = course.length / intervals
+  const motion = localMotion()
   let elapsed = 0,
     countdown = practice ? 90 : 180,
     result
@@ -142,6 +144,7 @@ function simulate(course, player, store, owner, practice, version) {
     if (frame.phase === 'race' && action.jump) input.jump = true
   }
   function step() {
+    motion.before(frame)
     const falling = r.fall
     ticks.push(inputCode(input))
     if (input.steer && !r.fall) lastSteer = r.s
@@ -221,6 +224,8 @@ function simulate(course, player, store, owner, practice, version) {
   }
   return {
     frame,
+    // Interpolated copy for drawing only; elapsed holds the sub-step remainder.
+    picture: () => motion.sample(frame, elapsed),
     trace,
     practice,
     startMs,
