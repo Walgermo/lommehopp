@@ -26,7 +26,7 @@ import { dailySeed, mountainName, validSeed, createMountain, startFree, stepFree
 import { winterMenus } from './menu-snow.js'
 import { finishZoom, skateTime, slideAt, runoutTime } from './finish.js'
 import { graphics, resolveWeatherName } from './graphics.js'
-import { installGameDebug, snapshotRun } from './debug-api.js'
+import { snapshotRun } from './debug-api.js'
 import { giCapturePlan } from './gi/index.js'
 import { photoMode } from './photo.js'
 import { setupRideMusic } from './music.js'
@@ -39,7 +39,8 @@ import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField } from './jump.js
 import { models } from './models.js'
 import { playableWardrobe } from './wardrobe-play.js'
 import { collision } from './fall.js'
-import { fixedStep, renderPose } from './core/fixed-step.js'
+import { renderPose } from './core/fixed-step.js'
+import { createShell } from './core/shell.js'
 import {
   createRun as race,
   step as ski,
@@ -197,22 +198,44 @@ const clock = (ms, discipline = sport) =>
 let resized = true,
   orbitTime = 0,
   lastOrbit = -Infinity
-addEventListener('resize', () => {
-  resized = true
-})
 // Physics runs in whole 120 Hz steps; each frame draws an interpolated pose
 // between the last two steps so frames that ran 1 or 2 (3 or 4) steps match.
-const stepper = fixedStep(DT)
+const shell = createShell(
+  {
+    name: sport,
+    load,
+    background,
+    pre: holdFrame,
+    throttle,
+    update,
+    simulating: () => live,
+    rate: () => rate,
+    canStep: () => r.status === 'running',
+    step: tick,
+    late,
+    render,
+    resize() {
+      resized = true
+    },
+    pause(why) {
+      if (why === 'hidden' && (runningOut || mode === 'ready')) sound.ambience()
+      if (why !== 'lost') clear()
+      pause()
+    },
+    resume: () => startAudio(),
+  },
+  // Slow motion scales simulated time: 1 / SECOND clock units per second.
+  { canvas: $('view'), dt: DT, units: 1 / SECOND, maxDelta: 0.12, pauseOnBlur: true, carry: false },
+)
+const stepper = shell.clock
 const poseKeys = ['x', 'y', 's', 'yaw', 'pitch', 'roll', 'lean', 'trim', 'bank', 'sink', 'vx', 'v', 'vy', 'snowRoll']
 const pose = renderPose(poseKeys)
 let mode = 'ready',
   start = 0,
   r = createRun(),
-  last = 0,
   elapsed = 0,
   post = 0,
   paused = false,
-  hold = false,
   dir = 0,
   frames = [],
   inputs = [],
@@ -618,7 +641,7 @@ function exitMovie() {
   $('cinema').close()
   sound.setLobby(true)
   resized = true
-  last = performance.now()
+  shell.retime()
 }
 $('skipMovie').onclick = exitMovie
 $('cinema').oncancel = (e) => {
@@ -1000,15 +1023,11 @@ $('bank').onclick = () => {
   finish()
 }
 $('stop').onclick = pause
-$('view').addEventListener('rendererlost', () => {
-  hold = true
-  pause()
-})
 $('pauseMenu').onclose = () => {
   $('bank').hidden = true
   sound.pauseMusic(false)
   paused = false
-  last = performance.now()
+  shell.retime()
 }
 $('guide').onclick = () => {
   $('info').showModal()
@@ -1424,17 +1443,7 @@ addEventListener('keydown', (e) => {
   }
 })
 addEventListener('keyup', (e) => pressed.delete(e.code))
-addEventListener('blur', () => {
-  clear()
-  pause()
-})
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    if (runningOut || mode === 'ready') sound.ambience()
-    clear()
-    pause()
-  } else startAudio()
-})
+// Blur, a hidden tab and device loss pause through the shell (pause hook).
 for (const [key, d] of [
   ['minus', -1],
   ['plus', 1],
@@ -1646,32 +1655,42 @@ function completeScore() {
 }
 let repeatWait = 0,
   lastIdle = -Infinity
-function loop(now) {
-  requestAnimationFrame(loop)
-  const dt = clamp((now - last) / 1000, 0, 0.12)
-  last = now
-  if (collection.open) return
+// --- Frame loop on the shared mode shell (src/core/shell.js) -----------------
+// Physics runs in whole 120 Hz steps at the slow-motion rate of the moment;
+// each frame draws the pose interpolated between the last two steps.
+let starting = false,
+  launch,
+  slow = false,
+  rate = 0.5,
+  live = false,
+  broadcast
+// Menus drawn outside the game: the picker's preview clips and menu snow.
+function background(now) {
+  if (collection.open) return false
   // The preview clips replace the live scene while the picker is open.
   if (picker.open && !document.hidden) {
     sound.gateWind(jump, free, start, true)
     if ($('board').open) menuSnow(now)
-    if (!resized) return
+    if (!resized) return false
   } else if (!document.hidden && !photo()) menuSnow(now)
-  if (hold || document.hidden || cancelFilm) return
+}
+// The pause screen orbits at most 30 Hz; the game menu frames the toy once.
+function holdFrame(dt, now) {
+  if (cancelFilm) return true
   if (paused) {
     const still = quietMotion.matches || photo()
     if (!still) pauseOrbit += dt
-    if (!resized && (still || now - lastIdle < 32)) return
+    if (!resized && (still || now - lastIdle < 32)) return true
     resized = false
     lastIdle = now
     drawPaused()
-    return
+    return true
   }
   // Frame the selected toy alongside the menu. Only re-render the portrait
   // on open, resize or a lighting change, leaving the start gate untouched.
   if (mode === 'ready' && gameMenu.open) {
     sound.gateWind(jump, free, start, true)
-    if (!resized) return
+    if (!resized) return true
     resized = false
     if (innerWidth >= 900 && innerHeight > 540) {
       const state = scene.frame(r, 'paused', elapsed)
@@ -1680,18 +1699,22 @@ function loop(now) {
     } else {
       scene.draw(scene.frame(r, 'ready', elapsed))
     }
-    return
+    return true
   }
   elapsed += dt
-  // Leave the physics loop at full cadence. Limit GPU work only while idle.
-  if (touch.matches && !resized && (mode === 'ready' || mode === 'result')) {
-    const menu = document.querySelector('dialog[open]:not(#results):not(#graphics)')
-    if ((menu && !runningOut) || (mode === 'ready' && !pressed.size && !drag && now - lastIdle < 32)) return
-    lastIdle = now
-  }
+}
+// Leave the physics loop at full cadence. Limit GPU work only while idle on
+// touch devices (time of skipped frames is dropped: shell option carry).
+function throttle() {
+  if (!touch.matches || resized || (mode !== 'ready' && mode !== 'result')) return 0
+  if (document.querySelector('dialog[open]:not(#results):not(#graphics)') && !runningOut) return Infinity
+  return mode === 'ready' && !pressed.size && !drag ? 32 : 0
+}
+function update(dt) {
   if (mode !== 'result' && (!touch.matches || mode === 'run')) scene.adapt(dt)
-  let launch
-  const starting = mode === 'countdown'
+  launch = undefined
+  broadcast = undefined
+  starting = mode === 'countdown'
   const count = $('startCount')
   if (starting) {
     countdown += dt
@@ -1727,32 +1750,36 @@ function loop(now) {
     } else if (d) place(start + d * dt * 6.5)
     $('minus').classList.toggle('held', d < 0)
     $('plus').classList.toggle('held', d > 0)
-  } else if (mode === 'run' && !starting) {
+  }
+  live = mode === 'run' && !starting
+  if (live) {
     const macroCut = currentShot() === 'macro'
-    const slow = macroCut || (jump ? r.took && r.flight > 10 * HILL && r.air < 3 * HILL : r.s >= LENGTH - 11)
+    slow = macroCut || (jump ? r.took && r.flight > 10 * HILL && r.air < 3 * HILL : r.s >= LENGTH - 11)
     // Score in actual SI time. Keep the inrun rate through takeoff. Only slow the landing.
-    const rate = macroCut ? 0.075 : jump ? (slow ? 0.1 : 0.24) : slow ? 0.125 : 0.5
-    stepper.add((dt * rate) / SECOND)
+    rate = macroCut ? 0.075 : jump ? (slow ? 0.1 : 0.24) : slow ? 0.125 : 0.5
     if (!jump && !replay) $('lapLabel').textContent = free ? tr('Poeng') : tr('Tid')
-    while (stepper.due() && r.status === 'running') {
-      const onTable = jump && !r.took
-      pose.before(r)
-      const frame = advance()
-      if (r.rockTap?.tick === r.tick) sound.rockGlide(r.rockTap.force, r.lean)
-      if (onTable && r.took) sound.releaseSki(r)
-      for (const e of r.brushes) if (e.tick === r.tick) sound.branch(e)
-      // Detect touchdown in the 120 Hz loop. Several steps can be batched
-      // into one animation frame and the last jump step ends the run.
-      if (frame.snowContact === 'landing') {
-        pad.clear()
-        for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
-        if (r.status !== 'crash') {
-          sound.land(r, slow)
-          if (!replay && !quietMotion.matches) rumble(r.shock > 0.55 ? 16 : 8, r.shock > 0.55 ? 0.8 : 0.4)
-        }
-      }
-      stepper.consume()
+  }
+}
+function tick() {
+  const onTable = jump && !r.took
+  pose.before(r)
+  const frame = advance()
+  if (r.rockTap?.tick === r.tick) sound.rockGlide(r.rockTap.force, r.lean)
+  if (onTable && r.took) sound.releaseSki(r)
+  for (const e of r.brushes) if (e.tick === r.tick) sound.branch(e)
+  // Detect touchdown in the 120 Hz loop. Several steps can be batched
+  // into one animation frame and the last jump step ends the run.
+  if (frame.snowContact === 'landing') {
+    pad.clear()
+    for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
+    if (r.status !== 'crash') {
+      sound.land(r, slow)
+      if (!replay && !quietMotion.matches) rumble(r.shock > 0.55 ? 16 : 8, r.shock > 0.55 ? 0.8 : 0.4)
     }
+  }
+}
+function late(dt, now) {
+  if (live) {
     sound.ambience(r, slow, mountain)
     updateHud()
     if (r.status !== 'running') {
@@ -1764,7 +1791,7 @@ function loop(now) {
       } else if (r.status === 'crash') sound.hit(r, collision(r, mountain))
       if (endless && r.status === 'finished') {
         finish()
-        return
+        return false
       }
       coast()
       sound.stopMotion()
@@ -1789,7 +1816,6 @@ function loop(now) {
     } else if (stopped ? (jump ? post > 0.72 : stopped.stoppedFor > 0.49 || post > 4.25) : post > 0.88)
       finish()
   }
-  let broadcast
   if (mode === 'result') {
     if (jump && updateTally(now, quietMotion.matches) && !replay) completeScore()
     if (!replay && podium && completeAt && elapsed >= completeAt) {
@@ -1814,10 +1840,12 @@ function loop(now) {
         delete $('view').dataset.shot
       } else if ($('view').dataset.shot !== broadcast.shot) $('view').dataset.shot = broadcast.shot
     } else if (!quietMotion.matches) orbitTime += dt
-    if (!resized && !gliding && !broadcast && (quietMotion.matches || now - lastOrbit < 32)) return
+    if (!resized && !gliding && !broadcast && (quietMotion.matches || now - lastOrbit < 32)) return false
     lastOrbit = now
   }
   resized = false
+}
+function render(alpha) {
   const shot = broadcast?.shot ?? currentShot()
   // Practice also holds the clock briefly, but the ski is already on the hill.
   const lift = mode === 'run' && !r.tick && !coach?.practising && stepper.acc < 0
@@ -1843,7 +1871,7 @@ function loop(now) {
         : lift
           ? { ...r, y: r.y - 0.48 * (stepper.acc / 0.21) ** 2 }
           : mode === 'run' && r.status === 'running'
-            ? pose.sample(r, stepper.alpha)
+            ? pose.sample(r, alpha)
             : r,
       mode,
       elapsed,
@@ -1913,15 +1941,13 @@ function setNamedScene(name) {
   drawRun()
   return { state: name }
 }
-installGameDebug({
-  mode: sport,
+shell.mode.debug = {
   ready: () => Boolean(scene?.renderer) && $('loading').hidden,
   state: () => ({
     ...snapshotRun(r),
     playMode: mode,
     paused,
     replay,
-    hold,
     shot: currentShot(),
     follow: scene.settings.camera,
     weather: resolveWeatherName(params, storage.getItem('light')),
@@ -1934,14 +1960,9 @@ installGameDebug({
     shot: currentShot() || '',
     available: false,
   }),
-  canvas: () => $('view'),
-  renderer: () => scene.renderer,
   scenes: alpineScenes,
   bookmarks: jump ? giCapturePlan() : [],
   setScene: setNamedScene,
-  setPaused: (held) => {
-    hold = held
-  },
   motionBlur: () => scene.settings.blur,
   setMotionBlur: (on) => {
     scene.settings.blur = on
@@ -1949,7 +1970,7 @@ installGameDebug({
     $('motion').querySelector('span').textContent = tr('Fartsuskarphet · ') + (on ? tr('På') : tr('Av'))
     $('motion').setAttribute('aria-pressed', String(on))
   },
-})
+}
 if (import.meta.env.DEV) {
   window.__THREE_GAME_DIAGNOSTICS__ = {
     get renderer() {
@@ -1969,16 +1990,23 @@ if (import.meta.env.DEV) {
   }
   window.__THREE_GAME_TEST_HOOKS__ = {
     setPausedForScreenshot(b) {
-      hold = b
+      shell.setHeld(b)
     },
     setState: setNamedScene,
   }
 }
 // Build effect pipelines behind the loading label (?prewarm=0 skips, for A/B).
-Promise.resolve(scene.ready)
-  .then(() => params.get('prewarm') !== '0' && scene.prewarm(warmupStates({ createRun, step, record: recordSnowFrame, start, jump })))
-  .catch((error) => console.warn('[lommehopp] prewarm skipped', error))
-  .then(() => requestAnimationFrame(loop))
+async function load() {
+  shell.host = scene
+  try {
+    await scene.ready
+    if (params.get('prewarm') !== '0')
+      await scene.prewarm(warmupStates({ createRun, step, record: recordSnowFrame, start, jump }))
+  } catch (error) {
+    console.warn('[lommehopp] prewarm skipped', error)
+  }
+}
+shell.boot()
 
 // Moderators view the same 120 Hz reconstruction with the normal replay camera.
 // Never submit, claim a name or overwrite a local best while reviewing a run.
