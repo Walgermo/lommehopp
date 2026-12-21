@@ -31,6 +31,16 @@ and painted objects there (the Skistua jumper and turntable, Hytta tableware) lo
 different; the visual baselines were refreshed for it. Outside those two, the outdoor modes
 match r187 within the suite's tolerance.
 
+## Test harness
+
+`__GAME__.setScene` now calls `renderer.updateFrame()` before a named jump. r188 updates
+shadow maps once per camera per frame id, and the visual suite holds the draw loop, so
+without a new frame id a jump drew with the previous scene's shadows (seen as missing tree
+shadows in about one of three Fjellside runs). The refreshed baselines also fix stale
+shadows that the wave 2 baselines had on r187 (checked by letting frames advance on r187:
+same result as r188 with the fix). Wave 2's own multi-bounce AO is skipped for
+`MeshStandardNodeMaterial`, because r188's physical lighting model now applies it itself.
+
 ## Free with the bump
 
 Faster `compileAsync()` warm-up, bone matrices uploaded once per frame, cheaper shadow

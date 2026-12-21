@@ -31,7 +31,7 @@ export const passTiming = {
 
 /** Renderers created with `?gpuStamp=1` (see createGameRenderer). */
 const stamped = new WeakSet()
-/** @type {WeakMap<object, { timer: GPUTimer, running: boolean }>} */
+/** @type {WeakMap<any, { timer: GPUTimer, running: boolean }>} */
 const laps = new WeakMap()
 
 /** @type {import('three/webgpu').WebGPURenderer | null} */
@@ -40,7 +40,7 @@ let timestampRenderer = null
 /**
  * Opt a renderer into GPU timing. createGameRenderer calls this for `?gpuStamp=1`.
  *
- * @param {object | null | undefined} renderer
+ * @param {any} renderer
  */
 export function enableGpuStamp(renderer) {
   if (renderer) stamped.add(renderer)
@@ -50,7 +50,7 @@ export function enableGpuStamp(renderer) {
  * Whether GPU frame times can be read for this renderer: opted in and the
  * backend has timestamp queries.
  *
- * @param {object | null | undefined} renderer
+ * @param {any} renderer
  */
 export function gpuStampAvailable(renderer) {
   return Boolean(renderer && stamped.has(renderer) && renderer.backend?.hasTimestamp)
@@ -61,7 +61,7 @@ export function gpuStampAvailable(renderer) {
  * Resolves to the GPU time (ms) of the passes since the previous lap, or null
  * when timing is unavailable or this was the first lap.
  *
- * @param {object | null | undefined} renderer
+ * @param {any} renderer
  * @returns {Promise<number | null>}
  */
 export function lapGpuTimer(renderer) {
