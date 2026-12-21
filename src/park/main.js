@@ -16,6 +16,7 @@ import { makeAudio } from './audio.js'
 import { leaders, startRun, saveRun } from './board.js'
 import { bindHabitResults } from '../habit-ui.js'
 import { HZ, createRun, step, height, lips, length, popWindow } from './physics.js'
+import { fixedStep, renderPose } from '../core/fixed-step.js'
 import { installGameDebug, snapshotRun } from '../debug-api.js'
 import { resolveWeatherName } from '../graphics.js'
 const habitUi = bindHabitResults({
@@ -42,13 +43,18 @@ if (silentHandoff)
     location.pathname + location.search + (location.hash === '#toppliste-stille' ? '#toppliste' : ''),
   )
 let muted = storage.getItem('sound') === 'off' || silentHandoff
+// Tick-unit clock; the rider is drawn between the last two ticks. Flips and
+// spins accumulate whole turns, so the angles blend along the short arc.
+const stepper = fixedStep(1)
+const pose = renderPose(['s', 'y', 'v', 'vy', 'pitch', 'yaw', 'roll'], {
+  angles: ['pitch', 'yaw', 'roll'],
+})
 let r = createRun(),
   phase = 'ready',
   draw,
   ticket,
   inputs,
   previousMask,
-  elapsed = 0,
   last = 0,
   hold = false
 let name = nickname(storage.getItem('nick'))
@@ -177,7 +183,7 @@ async function begin() {
   updateCard()
   inputs = []
   coach = releaseCoach()
-  elapsed = previousMask = 0
+  stepper.acc = previousMask = 0
   change('run')
   document.activeElement.blur()
   hud()
@@ -550,7 +556,7 @@ function startPractice(run, index) {
   practice = practiceJump(run, inputs, index)
   if (previous) practice.lastRelease = previous.release
   r = practice.frame
-  elapsed = 0
+  stepper.acc = 0
   markers.forEach((m, i) => {
     if (i >= index) m.setAttribute('fill', '#102843')
   })
@@ -659,9 +665,9 @@ function loop(now) {
     return drawStill()
   }
   if (phase === 'run') {
-    elapsed += Math.max(0, Math.min(0.25, (now - last) / 1000)) * HZ
+    stepper.add(Math.max(0, Math.min(0.25, (now - last) / 1000)) * HZ)
     last = now
-    while (elapsed >= 1 && !r.done) {
+    while (stepper.due() && !r.done) {
       const current = mask | (popped ? 16 : 0)
       popped = false
       if (practice && r.air && r.lastMask & 15 && !(current & 15)) practice.release = r.flight
@@ -669,6 +675,7 @@ function loop(now) {
       previousMask = current
       const before = r.results.length
       coach.beforeStep(r, current, practice)
+      pose.before(r)
       step(r, current)
       if (before !== r.results.length) {
         coach.finish(r)
@@ -676,7 +683,7 @@ function loop(now) {
         pulse($('score'))
         pulse($('move'))
       }
-      elapsed--
+      stepper.consume()
     }
     hud()
     if (practice) {
@@ -692,7 +699,7 @@ function loop(now) {
   )
     last = now
   else return
-  draw(r, now / 1000, phase)
+  draw(phase === 'run' ? pose.sample(r, stepper.alpha) : r, now / 1000, phase)
 }
 async function load() {
   try {
@@ -721,7 +728,7 @@ function setParkScene(name) {
   ticket = { error: 'debug' }
   inputs = []
   coach = releaseCoach()
-  elapsed = previousMask = 0
+  stepper.acc = previousMask = 0
   r = createRun()
   change('run')
   const goal = { approach: lips[0] - 7, lip: lips[0] - 1, air: lips[0] + 4, finish: length - 8 }[name]

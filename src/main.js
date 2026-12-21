@@ -38,6 +38,7 @@ import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField } from './jump.js
 import { models } from './models.js'
 import { playableWardrobe } from './wardrobe-play.js'
 import { collision } from './fall.js'
+import { fixedStep, renderPose } from './core/fixed-step.js'
 import {
   createRun as race,
   step as ski,
@@ -196,10 +197,14 @@ let resized = true,
 addEventListener('resize', () => {
   resized = true
 })
+// Physics runs in whole 120 Hz steps; each frame draws an interpolated pose
+// between the last two steps so frames that ran 1 or 2 (3 or 4) steps match.
+const stepper = fixedStep(DT)
+const poseKeys = ['x', 'y', 's', 'yaw', 'pitch', 'roll', 'lean', 'trim', 'bank', 'sink', 'vx', 'v', 'vy', 'snowRoll']
+const pose = renderPose(poseKeys)
 let mode = 'ready',
   start = 0,
   r = createRun(),
-  acc = 0,
   last = 0,
   elapsed = 0,
   post = 0,
@@ -293,7 +298,7 @@ function resumePractice({ run, prefix }) {
   drop(false)
   r = run
   frames = prefix
-  acc = -1
+  stepper.acc = -1
   updateHud()
 }
 let pullback = 0
@@ -672,7 +677,8 @@ function reset() {
   attempt++
   all('dialog[open]').forEach((d) => d.close())
   paused = replay = false
-  acc = post = 0
+  stepper.acc = post = 0
+  pose.cut()
   inputs = []
   frames = []
   clear()
@@ -757,7 +763,7 @@ function drop(again = false, staged = false) {
   trigger = false
   quiet = lastHit = 0
   post = dir = 0
-  acc = -0.21
+  stepper.acc = -0.21
   paused = false
   if (jump) {
     $('push').disabled = false
@@ -766,7 +772,7 @@ function drop(again = false, staged = false) {
   if (staged) {
     duration = played || quietMotion.matches ? 2 : 2.65
     countdown = 0
-    acc = 0
+    stepper.acc = 0
     change('countdown')
     return
   }
@@ -789,7 +795,7 @@ $('replay').onclick = () => drop(true)
 $('fallReplay').onclick = () => {
   drop(true)
   r = frames[Math.max(0, frames.length - 162)]
-  acc = 0
+  stepper.acc = 0
 }
 function pop() {
   if (!jump && mode === 'run' && !paused && !replay) trigger = true
@@ -1704,10 +1710,11 @@ function loop(now) {
     const slow = macroCut || (jump ? r.took && r.flight > 10 * HILL && r.air < 3 * HILL : r.s >= LENGTH - 11)
     // Score in actual SI time. Keep the inrun rate through takeoff. Only slow the landing.
     const rate = macroCut ? 0.075 : jump ? (slow ? 0.1 : 0.24) : slow ? 0.125 : 0.5
-    acc += (dt * rate) / SECOND
+    stepper.add((dt * rate) / SECOND)
     if (!jump && !replay) $('lapLabel').textContent = free ? tr('Poeng') : tr('Tid')
-    while (acc >= DT && r.status === 'running') {
+    while (stepper.due() && r.status === 'running') {
       const onTable = jump && !r.took
+      pose.before(r)
       const frame = advance()
       if (r.rockTap?.tick === r.tick) sound.rockGlide(r.rockTap.force, r.lean)
       if (onTable && r.took) sound.releaseSki(r)
@@ -1722,7 +1729,7 @@ function loop(now) {
           if (!replay && !quietMotion.matches) navigator.vibrate?.(r.shock > 0.55 ? 16 : 8)
         }
       }
-      acc -= DT
+      stepper.consume()
     }
     sound.ambience(r, slow, mountain)
     updateHud()
@@ -1791,7 +1798,7 @@ function loop(now) {
   resized = false
   const shot = broadcast?.shot ?? currentShot()
   // Practice also holds the clock briefly, but the ski is already on the hill.
-  const lift = mode === 'run' && !r.tick && !coach?.practising && acc < 0
+  const lift = mode === 'run' && !r.tick && !coach?.practising && stepper.acc < 0
   let demo
   if (atPickerHome && !welcome.hidden && mode === 'ready' && !quietMotion.matches) {
     if (!showcase) {
@@ -1809,7 +1816,13 @@ function loop(now) {
     scene.drawShowcase(demo, elapsed)
   } else {
     const snowMix = scene.draw(
-      broadcast ? broadcast.frame : lift ? { ...r, y: r.y - 0.48 * (acc / 0.21) ** 2 } : r,
+      broadcast
+        ? broadcast.frame
+        : lift
+          ? { ...r, y: r.y - 0.48 * (stepper.acc / 0.21) ** 2 }
+          : mode === 'run' && r.status === 'running'
+            ? pose.sample(r, stepper.alpha)
+            : r,
       mode,
       elapsed,
       broadcast ? broadcast.post : post,
