@@ -59,17 +59,39 @@ function restore(changed, from = 0) {
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 /**
- * Wait for submitted GPU work (WebGPU pipeline creation is asynchronous on
- * the driver). WebGL links synchronously in render(); it has no device.
- * Capped so a stalled or lost device cannot hold the loading state.
+ * WebGL: wait on a fence. The browser queues GL calls to its GPU process, so
+ * the main thread is done with the warm-up draws long before they have run
+ * (7-8 s on SwiftShader). Until they have, no frame is shown and no input is
+ * delivered, so ending the loading state early only shows a dead start button.
  */
-export async function settleGpu(renderer, timeout = 4000) {
+async function settleWebGL(gl, timeout) {
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  if (!sync) return // Context lost.
+  gl.flush()
+  const end = realNow() + timeout
+  try {
+    do await new Promise((resolve) => setTimeout(resolve, 16))
+    while (!gl.isContextLost() && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED && realNow() < end)
+  } finally {
+    gl.deleteSync(sync)
+  }
+}
+
+/**
+ * Wait for submitted GPU work: pipeline creation on WebGPU, queued draws on
+ * WebGL. Capped so a stalled or lost device cannot hold the loading state.
+ * The WebGL cap is only a backstop: the page cannot respond before the queue
+ * is empty anyway.
+ */
+export async function settleGpu(renderer, timeout) {
+  const gl = renderer?.backend?.isWebGLBackend && renderer.backend.gl
+  if (gl) return settleWebGL(gl, timeout ?? 60000)
   const done = renderer?.backend?.device?.queue?.onSubmittedWorkDone?.()
   if (!done) return
   let timer
   await Promise.race([
     done.catch(() => {}),
-    new Promise((resolve) => (timer = setTimeout(resolve, timeout))),
+    new Promise((resolve) => (timer = setTimeout(resolve, timeout ?? 4000))),
   ]).finally(() => clearTimeout(timer))
 }
 
@@ -109,10 +131,10 @@ export function withReveal(renderer, scenes, draw, exclude) {
  * @param {import('three').Object3D[]} options.scenes Scenes whose hidden objects are revealed while drawing.
  * @param {Array<() => void>} options.draws The mode's real draw in each state to warm.
  * @param {(object: import('three').Object3D) => boolean} [options.exclude]
- * @param {number} [options.timeout] Cap on the final GPU wait (ms).
+ * @param {number} [options.timeout] Cap on the final GPU wait (ms); see settleGpu.
  * @returns {Promise<{ pipelines: number, programs: number, compute: number, ms: number, draws: number } | null>}
  */
-export async function prewarm(renderer, { scenes, draws, exclude, timeout = 4000 }) {
+export async function prewarm(renderer, { scenes, draws, exclude, timeout }) {
   if (!renderer || !draws?.length) return null
   const before = compileSnapshot()
   const started = realNow()
