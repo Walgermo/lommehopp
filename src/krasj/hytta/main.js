@@ -3,7 +3,8 @@ import { ERUPT, APEX } from './chimney.js'
 import { metal, mac, portable, profileUrl } from './profile.js'
 import { benchmarkTape, crashMeter, benchmarkKey, benchmarkBest, finishBenchmark } from './benchmark.js'
 import { OBJECTS } from './layout.js'
-import { cameraSnapshot, installGameDebug, snapshotRun } from '../../debug-api.js'
+import { cameraSnapshot, snapshotRun } from '../../debug-api.js'
+import { BREAK, createShell } from '../../core/shell.js'
 import { language } from '../../i18n.js'
 import { createAudio } from './audio.js'
 import { createUI } from './ui.js'
@@ -19,12 +20,6 @@ arrival.querySelector('span').textContent =
   language === 'nb' ? 'Fyrer i peisen …' : 'Lighting the fireplace …'
 const programme = programmeVideo()
 const audio = createAudio(programme)
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    programme.pause()
-    if (bench) stopReplay()
-  }
-})
 const previous = bestFilm()
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 let phase = 'loading',
@@ -35,10 +30,44 @@ let phase = 'loading',
   film
 let bench
 let measurements = []
-let last = 0,
-  elapsed = 0,
-  held = false,
-  time = 0
+let time = 0,
+  stepping = false
+// The shared mode shell (src/core/shell.js). Each camera shot sets the
+// playback rate, so a tick lasts 1/rate ticks of real time (stride).
+const shell = createShell(
+  {
+    name: 'hytta',
+    load: boot,
+    fail,
+    pre: () => phase === 'paused',
+    throttle,
+    update,
+    simulating: () => stepping,
+    stride: () => 1 / cameraShot().rate,
+    step: tick,
+    late,
+    render: (alpha, dt, now) => {
+      render(dt)
+      measure(now)
+    },
+    resize() {
+      if (bench) stopReplay()
+      render(0)
+      showBest()
+    },
+    // A hidden tab or a lost device stops the broadcast and any benchmark.
+    pause() {
+      programme.pause()
+      if (bench) stopReplay()
+    },
+    dispose({ persisted }) {
+      programme.pause()
+      if (!persisted) audio.dispose()
+    },
+    debug: debug(),
+  },
+  { canvas, units: HZ, maxDelta: 0.1 },
+)
 const frame = () => film?.run ?? run
 const cameraShot = () => film?.shot ?? shot
 
@@ -61,8 +90,8 @@ function change(next, resume = false) {
   if (next !== 'run' && next !== 'replay') programme.pause()
   moving = false
   phase = next
-  elapsed = 0
-  last = performance.now()
+  shell.clock.acc = 0
+  shell.retime()
   time = frame().tick / HZ
   ui.update(frame(), phase)
   audio.update(frame(), phase, view.camera, 0, cameraShot().rate, cut)
@@ -182,7 +211,7 @@ function render(dt) {
   const edit = cameraShot()
   const rate = edit.rate
   // Keep the last intact TV pose until the broadcast has gone dark.
-  const fraction = cut >= 0 ? 0 : elapsed * rate
+  const fraction = cut >= 0 ? 0 : shell.clock.acc * rate
   const image = moving || cut >= 0 ? motion.sample(frame(), fraction) : frame()
   if (moving) motion.shot.age = (image.tick - motion.shot.cut) / HZ
   view.draw(
@@ -198,14 +227,12 @@ function render(dt) {
   ui.update(frame(), phase)
   audio.update(frame(), phase, view.camera, dt, rate, cut)
 }
-function loop(now) {
-  requestAnimationFrame(loop)
-  // No simulation runs behind these panels. Keep the snowfall, TV and
-  // northern lights alive without drawing at 120 Hz while choosing a line.
-  if (portable && (phase === 'ready' || phase === 'result') && now - last < 32) return
-  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
-  last = now
-  if (held || phase === 'paused' || document.hidden) return
+// No simulation runs behind these panels. Keep the snowfall, TV and
+// northern lights alive without drawing at 120 Hz while choosing a line.
+function throttle() {
+  return portable && (phase === 'ready' || phase === 'result') ? 32 : 0
+}
+function update(dt) {
   if (cut >= 0) {
     cut += dt
     if (cut >= RESUME_AT) {
@@ -213,42 +240,43 @@ function loop(now) {
       moving = false
     }
     render(dt)
-    return
+    return false
   }
-  if (phase === 'run' || film) {
-    elapsed += dt * HZ
-    while (elapsed >= 1 / cameraShot().rate) {
-      elapsed -= 1 / cameraShot().rate
-      const firstHit = frame().events.length
-      motion.before(frame(), cameraShot())
-      moving = true
-      if (film) {
-        const r = film.run
-        advance(r, film.shot, film.inputs[r.tick], film.at)
-        if (r.done || r.tick >= film.until) {
-          if (bench) nextLap()
-          else stopReplay()
-        }
-      } else {
-        const mask = run.jumpAt < 0 ? ui.mask() : 0
-        tape.push(mask)
-        advance(run, shot, mask)
-        if (run.done) {
-          record(run, tape)
-          change('result')
-        }
-      }
-      // Only a live crossing counts. Seeking a highlight and benchmarking
-      // must not insert a pause or alter the measured workload.
-      if (moving && !bench && directTVHit(frame().events, firstHit)) {
-        setCut(programme.error ? STATIC_AT : 0)
-        elapsed = 0
-        break
-      }
+  stepping = phase === 'run' || !!film
+  if (!stepping) time += dt
+}
+function tick() {
+  const firstHit = frame().events.length
+  motion.before(frame(), cameraShot())
+  moving = true
+  if (film) {
+    const r = film.run
+    advance(r, film.shot, film.inputs[r.tick], film.at)
+    if (r.done || r.tick >= film.until) {
+      if (bench) nextLap()
+      else stopReplay()
     }
-    time = frame().tick / HZ
-  } else time += dt
-  render(dt)
+  } else {
+    const mask = run.jumpAt < 0 ? ui.mask() : 0
+    tape.push(mask)
+    advance(run, shot, mask)
+    if (run.done) {
+      record(run, tape)
+      change('result')
+    }
+  }
+  // Only a live crossing counts. Seeking a highlight and benchmarking
+  // must not insert a pause or alter the measured workload.
+  if (moving && !bench && directTVHit(frame().events, firstHit)) {
+    setCut(programme.error ? STATIC_AT : 0)
+    shell.clock.acc = 0
+    return BREAK
+  }
+}
+function late() {
+  if (stepping) time = frame().tick / HZ
+}
+function measure(now) {
   if (bench && film.run.s >= 18 && !film.run.finishAt) {
     bench.meter.sample(now, view.renderer.info.render.triangles)
     if (now >= bench.nextLabel && bench.meter.fps) {
@@ -299,11 +327,8 @@ function debug() {
     barrage: 60,
     result: 51,
   }
-  installGameDebug({
-    mode: 'hytta',
+  return {
     ready: () => !!view,
-    canvas: () => canvas,
-    renderer: () => view.renderer,
     camera: () => cameraSnapshot(view.camera),
     state: () => {
       const r = frame()
@@ -331,10 +356,9 @@ function debug() {
       }
     },
     scenes: Object.keys(scenes),
-    setPaused: (value) => {
+    paused(value) {
       if (bench) stopReplay()
-      held = value
-      if (held) programme.pause()
+      if (value) programme.pause()
     },
     setScene(name) {
       if (!Object.hasOwn(scenes, name)) throw new Error('Unknown scene')
@@ -374,42 +398,34 @@ function debug() {
       render(0)
       return snapshotRun(run)
     },
-  })
-}
-async function boot() {
-  try {
-    view = await makeView(canvas, programme)
-    if (!view) return
-    if (new URLSearchParams(location.search).get('prewarm') !== '0') await view.prewarm(warmDraws())
-    if (mac && !portable && canvas.dataset.rendererBackend === 'webgpu') {
-      const link = document.getElementById('metal')
-      link.href = profileUrl(!metal)
-      link.hidden = false
-    }
-    change('ready')
-    render(0)
-    debug()
-    showBest()
-    window.addEventListener('resize', () => {
-      if (bench) stopReplay()
-      render(0)
-      showBest()
-    })
-    window.addEventListener('pagehide', (e) => {
-      programme.pause()
-      if (!e.persisted) audio.dispose()
-    })
-    arrival.remove()
-    requestAnimationFrame(loop)
-  } catch (error) {
-    console.error(error)
-    const retry = document.createElement('button')
-    retry.textContent = language === 'nb' ? 'Prøv igjen' : 'Try again'
-    retry.onclick = () => location.reload()
-    const back = document.createElement('a')
-    back.href = '/krasj.html'
-    back.textContent = language === 'nb' ? 'Til fjellbygda' : 'Back to the village'
-    arrival.replaceChildren(retry, back)
   }
 }
-boot()
+async function boot() {
+  view = await makeView(canvas, programme)
+  // makeView() has moved to another renderer profile: nothing to run here.
+  if (!view) throw leaving
+  shell.host = view.host
+  await view.prewarm(warmDraws())
+  if (mac && !portable && canvas.dataset.rendererBackend === 'webgpu') {
+    const link = document.getElementById('metal')
+    link.href = profileUrl(!metal)
+    link.hidden = false
+  }
+  change('ready')
+  render(0)
+  showBest()
+  arrival.remove()
+}
+const leaving = Symbol('leaving')
+function fail(error) {
+  if (error === leaving) return
+  console.error(error)
+  const retry = document.createElement('button')
+  retry.textContent = language === 'nb' ? 'Prøv igjen' : 'Try again'
+  retry.onclick = () => location.reload()
+  const back = document.createElement('a')
+  back.href = '/krasj.html'
+  back.textContent = language === 'nb' ? 'Til fjellbygda' : 'Back to the village'
+  arrival.replaceChildren(retry, back)
+}
+shell.boot()

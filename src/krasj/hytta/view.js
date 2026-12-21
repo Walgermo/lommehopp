@@ -9,10 +9,8 @@ import { metal, extreme, portable, profileUrl } from './profile.js'
 import * as T from 'three/webgpu'
 import { applyRendererPicture } from '../../gpu/picture.js'
 import { compactLens } from '../../gpu/compact-lens.js'
-import { createGameRenderer } from '../../gpu/renderer.js'
-import { shadowPolicy } from '../../gpu/shadow-policy.js'
-import { prewarm } from '../../gpu/prewarm.js'
-import { compactTierIndex, compactViewport, isCompactView } from '../../gpu/view-policy.js'
+import { createRenderHost } from '../../core/render-host.js'
+import { compactTierIndex, isCompactView } from '../../gpu/view-policy.js'
 import { skyPreset, tiers } from '../../graphics.js'
 import { storage } from '../../storage.js'
 import { makeSky } from '../../sky.js'
@@ -221,7 +219,10 @@ export async function makeView(canvas, programme) {
           mobile,
         })
   canvas.dataset.graphicsTier = portable ? 'portable' : extreme ? 'extreme' : metal ? 'metal' : tiers[tier]
-  const { renderer } = await createGameRenderer(canvas, { antialias: !tier && !portable })
+  // Renderer and shadow policy from the shared render host. Hytta sizes its
+  // buffer with its own mobile budget (mobile-budget.js), not the frame budget.
+  const host = await createRenderHost(canvas, { tier, mobile, budget: false, antialias: !tier && !portable })
+  const { renderer } = host
   if (metal && !renderer.backend.isWebGPUBackend) {
     location.replace(profileUrl(false))
     return null
@@ -229,7 +230,7 @@ export async function makeView(canvas, programme) {
   renderer.info.autoReset = false
   applyRendererPicture(renderer, 'hytta')
   const scene = new T.Scene()
-  shadowPolicy(scene, { tier: () => tier })
+  host.shadows(scene)
   const camera = new T.PerspectiveCamera(55, 1, 0.015, 5700)
   const focus = new T.Vector3()
   const { uniforms: sky } = makeSky(renderer, { night: false, preset: skyPreset('blaatime') })
@@ -316,11 +317,11 @@ export async function makeView(canvas, programme) {
   pmrem.dispose()
   const nightSky = nordlys(dome, ctx.reduced, tier)
   const lens = compactLens(renderer, tier, dome, cabinLens, 1.55 * TOY_SCALE)
-  const viewport = compactViewport(renderer, camera, { tier, mobile, metal, budget })
+  host.viewport(camera, { metal, budget })
   function draw(r, time, phase, dt, shot, rate, benchmark, cut = -1) {
     renderer.info.reset()
     budget?.sample(dt, phase === 'run' || phase === 'replay', benchmark)
-    viewport.update()
+    host.frame(phase)
     if (cut >= 0) tv.closeup(cut)
     else follow(ctx, r, phase, focus, shot)
     const pivot = animate(r, time)
@@ -335,6 +336,6 @@ export async function makeView(canvas, programme) {
     })
   }
   // Build effect pipelines behind the loading label (src/gpu/prewarm.js).
-  const warm = (draws) => prewarm(renderer, { scenes: [scene], draws })
-  return { draw, camera, renderer, prewarm: warm }
+  const warm = (draws) => host.prewarm([scene], draws)
+  return { host, draw, camera, renderer, prewarm: warm }
 }

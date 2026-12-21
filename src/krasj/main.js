@@ -561,30 +561,28 @@ function presentMatch(next, match) {
 }
 async function load() {
   sound()
-  {
-    const shared = decodeRun(location.hash)
-    const { makeView } = shared?.legacy ? await import('./legacy/view.js') : await import('./view.js')
-    view = await makeView($('view'))
-    shell.host = view.host
-    await view.prewarm?.(warmDraws())
-    if (shared) {
-      inputs = shared.inputs
-      run = watchRun(inputs, shared.legacy)
-      play(false, true)
-    } else {
-      change('ready')
-      render()
-    }
-    if (__RUSH_ENABLED__ && !shared?.legacy) {
-      party = bindMultiplayer({
-        joinProfile: board.joinProfile,
-        unlock: () => audio.unlock(),
-        reset: () => presentMatch('ready'),
-        begin: (match) => presentMatch('run', match),
-        finish: (match) => presentMatch('result', match),
-        play,
-      }, !shared)
-    }
+  const shared = decodeRun(location.hash)
+  const { makeView } = shared?.legacy ? await import('./legacy/view.js') : await import('./view.js')
+  view = await makeView($('view'))
+  shell.host = view.host
+  await view.prewarm?.(warmDraws())
+  if (shared) {
+    inputs = shared.inputs
+    run = watchRun(inputs, shared.legacy)
+    play(false, true)
+  } else {
+    change('ready')
+    render()
+  }
+  if (__RUSH_ENABLED__ && !shared?.legacy) {
+    party = bindMultiplayer({
+      joinProfile: board.joinProfile,
+      unlock: () => audio.unlock(),
+      reset: () => presentMatch('ready'),
+      begin: (match) => presentMatch('run', match),
+      finish: (match) => presentMatch('result', match),
+      play,
+    }, !shared)
   }
 }
 function fail(error) {
