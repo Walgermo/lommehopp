@@ -12,9 +12,14 @@ import { realNow } from './real-clock.js'
  * - the light, its target (the shadow frustum centre) or the shadow camera
  *   bounds / map size changed since the last update (position tolerance a
  *   quarter shadow texel, so a slow drift still accumulates into an update);
- * - any visible shadow caster changed: its world matrix, visibility,
- *   instance matrices / count, geometry, draw range, morph weights or
- *   skeleton (the rider, ragdoll, props, streamed terrain);
+ * - any visible shadow caster changed: its world matrix by more than a
+ *   quarter of the finest shadow texel at its bounding radius (idle sway on
+ *   start screens stays below that), visibility, instance matrices / count,
+ *   geometry, draw range, morph weights or skeleton (the rider, ragdoll,
+ *   props, streamed terrain);
+ * - cascaded shadows (three's CSMShadowNode, src/gpu/sun-shadow.js) are
+ *   lights owned by the cascade node, outside the scene graph: they follow
+ *   the same rule, and also update when the camera they split moves;
  * - `invalidate()` was called (camera cuts, teleports, resets);
  * - nothing of the above changed for `idleRefresh[tier]` frames, so casters
  *   animated in a vertex shader (wind sway) or by rewriting their vertices
@@ -31,6 +36,20 @@ export const IDLE_REFRESH = [12, 6, 3]
 
 const EPSILON = 1e-6
 const drawable = (o) => o.isMesh || o.isPoints || o.isLine || o.isSprite
+// matrixWorld elements: rotation/scale block and translation column.
+const LINEAR = [0, 1, 2, 4, 5, 6, 8, 9, 10]
+const TRANSLATION = [12, 13, 14]
+
+/** Bounding radius of a caster's geometry (local units), cached on the geometry. */
+function radiusOf(g) {
+  if (!g) return 0
+  if (!g.boundingSphere && g.attributes?.position) g.computeBoundingSphere()
+  const sphere = g.boundingSphere
+  return sphere ? sphere.radius + sphere.center.length() : 0
+}
+
+/** The cascade node's own lights (CSMShadowNode), if this light uses cascades. */
+const cascadesOf = (light) => light.shadow?.shadowNode?.lights ?? null
 
 function grow(array, n) {
   if (array.length >= n) return array
@@ -57,6 +76,8 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
     previousLength = -1,
     lightState = new Float64Array(64),
     previousLights = new Float64Array(64),
+    finest = Infinity,
+    exact = false,
     previousLightCount = -1,
     idle = 0,
     forced = true,
@@ -79,6 +100,7 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
       const m = o.matrixWorld.elements
       for (let i = 0; i < 16; i++) push(m[i])
       const g = o.geometry
+      push(radiusOf(g))
       if (g) {
         // Vertex animation (flags, cloth) is left to the idle refresh, like
         // shader-animated casters: a fluttering flag would otherwise
@@ -100,12 +122,20 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
     for (let i = 0; i < children.length; i++) sample(children[i])
   }
 
+  // One record per light: [length, id, texel, light matrix (16), target
+  // matrix (16), camera bounds, map size, angle, distance (11)] and, with
+  // cascades, [count, view camera matrix (16), projection (16)].
+  const LIGHT = 3,
+    TARGET = 19,
+    VIEW = 3 + 16 + 16 + 11 + 1
   function lightsMoved() {
     let k = 0
     const write = (v) => {
       if (k >= lightState.length) lightState = grow(lightState, k + 1)
       lightState[k++] = v
     }
+    finest = Infinity
+    exact = false
     for (const light of lights) {
       const { shadow } = light
       shadowCameras.add(shadow.camera)
@@ -115,6 +145,23 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
       }
       const cam = shadow.camera
       const texel = cam.isOrthographicCamera ? (cam.right - cam.left) / shadow.mapSize.x : 0
+      const cascades = cascadesOf(light)
+      if (cascades) {
+        for (const cascade of cascades) {
+          const s = cascade.shadow
+          shadowCameras.add(s.camera)
+          if (s.autoUpdate) {
+            s.autoUpdate = false
+            forced = true
+          }
+          const c = s.camera
+          if (c.isOrthographicCamera && c.right > c.left) finest = Math.min(finest, (c.right - c.left) / s.mapSize.x)
+        }
+      } else if (texel > 0) finest = Math.min(finest, texel)
+      // Perspective maps (spot, point) have no single texel size: exact checks.
+      else exact = true
+      const start = k
+      write(0)
       write(light.id)
       write(texel)
       for (const v of light.matrixWorld.elements) write(v)
@@ -124,22 +171,31 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
       ;(write(cam.near), write(cam.far), write(cam.fov ?? 0))
       ;(write(shadow.mapSize.x), write(shadow.mapSize.y))
       ;(write(light.angle ?? 0), write(light.distance ?? 0))
+      // The cascades are refitted to this camera's frustum every frame.
+      const view = light.shadow.shadowNode?.camera
+      if (cascades && view) {
+        write(cascades.length)
+        for (const v of view.matrixWorld.elements) write(v)
+        for (const v of view.projectionMatrix.elements) write(v)
+      }
+      lightState[start] = k - start
     }
     let moved = k !== previousLightCount
-    for (let i = 0; i < k && !moved;) {
+    for (let i = 0; i < k && !moved; i += lightState[i]) {
       // Positions (translation columns) may drift up to a quarter texel.
-      const texel = lightState[i + 1]
-      const end = i + 2 + 16 + 16 + 11
-      for (let j = i; j < end && j < k; j++) {
-        const column = (j - i - 2) % 16
-        const translation = j >= i + 2 && j < i + 34 && column >= 12 && column <= 14
-        const tolerance = translation && texel > 0 ? texel * 0.25 : EPSILON
+      const texel = lightState[i + 2]
+      for (let j = i; j < i + lightState[i]; j++) {
+        const off = j - i
+        const light = off >= LIGHT + 12 && off < LIGHT + 15,
+          target = off >= TARGET + 12 && off < TARGET + 15,
+          view = off >= VIEW + 12 && off < VIEW + 15
+        const tolerance =
+          (light || target) && texel > 0 ? texel * 0.25 : view && finest < Infinity ? finest * 0.25 : EPSILON
         if (Math.abs(lightState[j] - previousLights[j]) > tolerance) {
           moved = true
           break
         }
       }
-      i = end
     }
     return { moved, length: k }
   }
@@ -163,14 +219,25 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
     const light = lightsMoved()
     let changed = forced || light.moved || n !== previousLength
     if (changed) stats.cause = forced ? 'forced' : light.moved ? 'light' : 'casters'
-    for (let i = 0; i < n && !changed; i++)
-      if (Math.abs(casters[i] - previous[i]) > EPSILON) {
-        changed = true
-        // Name the caster that forced the update (debugging aid).
-        let k = starts.length - 1
-        while (k > 0 && starts[k] > i) k--
-        stats.cause = owners[k]?.name || owners[k]?.type || 'caster'
-      }
+    // Casters: a rigid motion counts once some point within the bounding
+    // radius may have moved a quarter of the finest texel (accumulated
+    // against the last rendered map); everything else must match exactly.
+    const tolerance = finest < Infinity && !exact ? finest * 0.25 : EPSILON
+    for (let c = 0; c < starts.length && !changed; c++) {
+      const s = starts[c],
+        e = c + 1 < starts.length ? starts[c + 1] : n
+      let move = 0,
+        turn = 0
+      for (const i of TRANSLATION) move = Math.max(move, Math.abs(casters[s + i] - previous[s + i]))
+      for (const i of LINEAR) turn = Math.max(turn, Math.abs(casters[s + i] - previous[s + i]))
+      // |ΔM·p| <= √3·max|ΔM_ij|·|p| for a point p within the radius.
+      changed = move + 1.75 * turn * casters[s + 16] > tolerance
+      for (let i = s + 15; i < e && !changed; i++)
+        if (i !== s + 16 && Math.abs(casters[i] - previous[i]) > EPSILON) changed = true
+      for (const i of [s + 3, s + 7, s + 11]) if (Math.abs(casters[i] - previous[i]) > EPSILON) changed = true
+      // Name the caster that forced the update (debugging aid).
+      if (changed) stats.cause = owners[c]?.name || owners[c]?.type || 'caster'
+    }
     // Several renders of one frame (sky capture, scene pass, mirror) check
     // again; only a new frame counts toward the idle refresh.
     if (!changed && frame !== lastFrame) {
@@ -182,7 +249,11 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
       }
     }
     if (changed) {
-      for (const l of lights) l.shadow.needsUpdate = true
+      for (const l of lights) {
+        l.shadow.needsUpdate = true
+        const cascades = cascadesOf(l)
+        if (cascades) for (const c of cascades) c.shadow.needsUpdate = true
+      }
       ;[casters, previous] = [previous, casters]
       if (previous.length < n) previous = grow(previous, n)
       previousLength = n
