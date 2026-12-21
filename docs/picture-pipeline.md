@@ -17,7 +17,7 @@ output                                 sRGB encode (RenderPipeline output transf
 ```
 
 - **HDR targets.** The alpine lens (main game, Fjordrush) and compact-lens (Vannsklie, Triksparken, Krasj, Hytta) both draw into `makeViewZTarget({ type: hdrType(renderer) })`: RGBA16F colour stored linear, plus the packed view-Z attachment. `hdrType` falls back to 8-bit when a WebGL2 device has neither `EXT_color_buffer_float` nor `EXT_color_buffer_half_float` (highlights then clip, everything else works). The alpine lens's separately captured sky is RGBA16F too. Its low-resolution light-shaft target stays 8-bit on purpose: the march can emit non-finite values that unorm storage flushes to zero (a float target showed them as black frames).
-- **compact-lens on view-Z.** Focus for the miniature depth of field now comes from the distance (`miniatureDefocus(viewZ)`), exactly like the alpine lens, instead of being smuggled through the colour alpha. That frees the alpha for alpha-to-coverage and gives the AO its distance buffer. The mode's draw callback still renders into `frame`; `withTargetScope` (view-z-mrt.js) switches the MRT, coverage cut-outs and AO on exactly while `frame` is the render target, so the pond's SSR capture, mirrors and shadow maps drawn inside the callback keep the plain state. Transparent draws (glass, spray) take the focus of what is behind them, as in the alpine lens.
+- **compact-lens on view-Z.** Focus for the miniature depth of field now comes from the distance (`miniatureDefocus(viewZ)`), exactly like the alpine lens, instead of being smuggled through the colour alpha. That frees the alpha for alpha-to-coverage and gives the AO its distance buffer. The mode's draw callback still renders into `frame`; `withTargetScope` (view-z-mrt.js) switches the MRT, coverage cut-outs and AO on exactly while `frame` is the render target, so the pond's SSR capture, mirrors and shadow maps drawn inside the callback keep the plain state. Transparent draws choose their focus per material, see *Transparents and depth of field* below.
 - **One curve: Khronos PBR Neutral** (`T.NeutralToneMapping` / `neutralToneMapping`). Chosen because it is linear through the mid-range (authored albedos and suit colours land where the old identity-below-the-knee film shoulder put them), compresses only the top ~24 % with a hue-preserving shoulder that desaturates to white (sun glints on snow, fire and lamps go to neutral white rather than ACES's yellow/cyan skews) and is an open standard used by Khronos/glTF viewers, Blender, three and filament. ACES-fitted would have regraded every mode (stronger contrast, hue shifts on the saturated suits); AgX desaturates the whole picture.
 - **Direct-to-canvas draws** (ytelse in every mode, split-screen Fjordrush, Skistua, Krasj's legacy view) get the identical curve in-material: `withDirectPicture` / `applyRendererPicture` set `renderer.toneMapping = NeutralToneMapping` with the mode's exposure. No extra pass. Differences to the pipeline tiers: no metering (fixed exposure), no bloom, no display-space grade (Fjordrush fjord grade, Hytta desaturation), and transparent draws are tone mapped before blending.
 
@@ -27,7 +27,7 @@ output                                 sRGB encode (RenderPipeline output transf
 | --- | --- | --- | --- | --- | --- |
 | main (Fjellside, Hoppbakke, Frikjøring) | 1.10 | key 0.495 day / 0.113 night, clamp 0.86–1.22, 35 taps | 3.5 % | 0.21 | — |
 | fjordrush | 1.10 | same | 3.5 % | 0.21 | `fjord` (cool toe, warm top, sky band) |
-| hytta | 1.40 | fixed | 8 % | 0.42 | saturation 0.88 |
+| hytta | 1.38 | fixed | 4 % | 0.42 | contrast 1.3, saturation 0.9 |
 | skistua | 1.40 | fixed (direct) | — | — | — |
 | pond, park, krasj | 1.12 | fixed | 3 % | — | — |
 
@@ -35,7 +35,23 @@ Exposures were set so each mode's mean and geometric-mean luminance stays within
 
 - Neutral's small toe (it subtracts up to 0.04 before compression) makes dark conifers and deep shade a little darker and slightly more saturated than the old identity curve.
 - Highlights no longer clip in the scene target: bright sky near the sun, sun glints and snow in full sun roll off instead of going flat white; the pond/park/Krasj sky keeps more colour.
-- Hytta loses some of ACES's punch in saturated mid-tones; window and fire glow now come from the shared bloom.
+- Hytta keeps its ACES-era toe and mid-tone punch through `contrast` (below), not a second curve. Very bright fire still rolls off towards white-orange where ACES skewed it yellow (the curve is hue-preserving by design).
+
+`contrast` (default 1) is the one grading parameter that runs in scene-linear space, before the curve: luminance Y → 0.18 · (Y / 0.18)^k with colour scaled by the same factor (`sceneContrast`), the power-around-mid-grey contrast of UE's colour grading and ACES/OCIO looks, on luminance so a per-channel power does not also saturate everything. Hytta's dim interior was graded on ACES's deep toe; contrast 1.3 with exposure 1.38 brings the visual-suite scenes back within a few percent of the wave-1 reference in mean, geometric mean and 5th percentile (impact: mean 0.0619 vs 0.0619, geometric mean 0.0295 vs 0.0298, local contrast 0.0781 vs 0.0781; the exterior `crest` shot comes out ~8 % darker in the mean with deeper shade). The bloom mix went from 8 % to 4 %: at 8 % the threshold-free mix lifted every dark pixel by the blurred average of the room.
+
+## Transparents and depth of field (src/gpu/transparent-focus.js)
+
+Opaque draws own view-Z, so they are blurred by their own distance. A transparent draw writes none; left alone it takes the focus of what is behind it, and a flame in front of the far wall dissolves into the wall's blur. Each transparent material can choose, through one flag, `transparentFocus(material, pass)`:
+
+| pass | mechanism | as in | used for |
+| --- | --- | --- | --- |
+| `'after-dof'` (default of the helper) | drawn into a third, premultiplied attachment of the same MRT draw (One / OneMinusSrcAlpha; additive draws add colour and no coverage), composited over the blurred frame after depth of field and before bloom, meter and curve | Unreal's separate translucency / "After DOF" translucency pass, HDRP's after-post-process transparents | flame tongues, embers and lamp halos, fireworks, chimney sparks, Hytta spray and glass shards; Krasj powder, glints and glass shards; Triksparken powder and bank halos; Vannsklie droplets and spray sheet |
+| `'own'` | writes its distance into view-Z weighted by its alpha (dst = z·a + dst·(1−a)) | HDRP's transparent depth postpass (alpha-weighted instead of thresholded) | Hytta casement and table glass, Krasj shop windows, the Vannsklie water surface |
+| unset | focus of what is behind | — | smoke, haze, contact shadows, snowfall |
+
+The scene depth buffer still occludes after-DOF effects. As in those engines the two passes do not sort with each other (an unflagged transparent in front of an after-DOF effect does not dim it); flag both alike where that matters. The layer needs per-attachment blending: WebGPU always, WebGL2 with `OES_draw_buffers_indexed`; without it the target has no layer and `'after-dof'` falls back to `'own'`. Only targets that opt in (`makeViewZTarget({ transparents, translucency })`, i.e. compact-lens) change; the alpine lens, the pond's SSR capture, mirrors, shadow maps and ytelse's direct path draw every material as before. Cost: one more RGBA16F attachment on the 4× MSAA compact target (+29.5 MB multisampled, +7.4 MB resolve at 1280×720) and one texture read in the final pass.
+
+The circle of confusion is unchanged: wave 1 stored `1 − miniatureDefocus(viewZ)` per opaque pixel in the colour alpha, wave 2 computes the same function from view-Z. The visible differences were the transparents only: in wave 1 additive draws added their alpha to that focus value (Additive blending's alpha is One/One), so flames and embers were drawn sharp, by accident rather than design. The two soft orange discs in the wave-1 `hytta-lip` frame came from the same accident: they disappear in a wave-1 build when only the ember batch's alpha is zeroed (its colour unchanged), so they were not lamp bokeh but focus-alpha artefacts of the fireplace embers and are not reproduced.
 
 ## Bloom (src/gpu/bloom.js)
 
