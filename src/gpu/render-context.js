@@ -1,8 +1,9 @@
 /**
- * Renderer context hooks (getAO, getShadow, getGI) from more than one owner.
+ * Renderer lighting context (r188 `ao`, `shadow`, `indirectDiffuse`) from more
+ * than one owner.
  *
  * `renderer.contextNode` holds one value. Screen AO and traced light both
- * add hooks to it and come and go with the graphics tier, in any order, so
+ * add entries to it and come and go with the graphics tier, in any order, so
  * each registers a merge function here and the node is rebuilt from all of
  * them. Whatever was on the renderer before the first registration stays
  * at the bottom of the chain and is put back when the last one leaves.
@@ -13,7 +14,7 @@ const STACK = Symbol('lommehoppRenderContext')
 
 /**
  * @param {import('three/webgpu').Renderer} renderer
- * @param {(value: object) => object} merge returns `value` with this owner's hooks chained in
+ * @param {(value: object) => object} merge returns `value` with this owner's entries merged in
  * @returns {() => void} remove
  */
 export function addRenderContext(renderer, merge) {

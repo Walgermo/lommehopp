@@ -3,16 +3,23 @@
  *
  * The light chart holds the kept ray hits (see `trace.js`). Lit materials
  * read it at their world position: one filtered lookup instead of a trace
- * per pixel per frame. It enters the lit pass through the renderer's
- * context hooks, so no material is touched:
+ * per pixel per frame. It enters the lit pass through the renderer's r188
+ * lighting context, so no material is touched:
  *
- * - getShadow: far sun shadows. Inside the shadow cascades the shadow maps
- *   own the sun (sharper than a chart texel); the traced visibility fades in
- *   where they end, as distance-field shadows do beyond the cascades in
- *   Unreal. Only the key light is affected, never the head lamp.
- * - getAO: sky visibility, the large-scale occlusion screen AO cannot see
- *   (a gully, the lee of a ridge, under a pine).
- * - getGI: sunlight bounced off lit snow, added to irradiance.
+ * - `shadow` + `shadowLight` (three's `builtinShadowContext`): far sun shadows.
+ *   Inside the shadow cascades the shadow maps own the sun (sharper than a
+ *   chart texel); the traced visibility fades in where they end, as
+ *   distance-field shadows do beyond the cascades in Unreal. three multiplies
+ *   it into `shadowLight` only, so the head lamp is never affected.
+ * - `indirectDiffuse` (`builtinIndirectDiffuseContext`, irradiance in RGB,
+ *   coverage in alpha):
+ *   - alpha is the part of the sky the chart sees blocked, the large-scale
+ *     occlusion screen AO cannot see (a gully, the lee of a ridge, under a
+ *     pine). three scales the material's own occluded irradiance by one minus
+ *     it. It does not go into the `ao` context: r188's physical materials
+ *     lift that by multi-bounce for the receiver's albedo, which on snow
+ *     would turn 0.5 into 0.85, and the bounce below already is that light.
+ *   - RGB is sunlight bounced off lit snow.
  */
 import * as T from 'three/webgpu'
 import {
@@ -24,15 +31,18 @@ import {
   int,
   vec2,
   vec3,
+  vec4,
   uniform,
   texture,
   positionWorld,
   positionView,
+  diffuseColor,
   max,
   min,
   mix,
   smoothstep,
 } from 'three/tsl'
+import { multiBounceAO } from '../screen-ao.js'
 import { BOUNCE_GAMMA, SUN_TAN } from './trace.js'
 
 /** Width (world units) over which kept light fades out at the chart's border. */
@@ -129,43 +139,66 @@ export function receivesKeptLight(material) {
   )
 }
 
+/** Context node that resolves per material when its shader is built. */
+class KeptNode extends T.Node {
+  static get type() {
+    return 'KeptNode'
+  }
+
+  constructor(type, resolve) {
+    super(type)
+    this.resolve = resolve
+  }
+
+  setup(builder) {
+    return this.resolve(builder)
+  }
+}
+
+/** Screen AO (and AO maps) as this material's lighting model applies it to diffuse light. */
+function diffuseAO({ context, material }) {
+  const ao = context.ambientOcclusion ?? float(1)
+  // Physical materials lift the raw AO in the lighting model; the others get it lifted already.
+  return material.isMeshStandardNodeMaterial ? multiBounceAO(ao, diffuseColor.rgb) : ao
+}
+
 /**
- * Chain the three hooks into a renderer context value (see `addRenderContext`).
+ * Merge kept light into a renderer context value (see `addRenderContext`).
  *
  * @param {object} value the context value so far
  * @param {ReturnType<typeof lightChartTexture>} chart
  * @param {{ sun: import('three/webgpu').Light, parts?: { sun?: boolean, sky?: boolean, bounce?: boolean } }} options
- *   the key light the sun trace was made for; `parts` leaves single hooks out (A/B)
+ *   the key light the sun trace was made for; `parts` leaves single parts out (A/B)
  */
 export function keptLightContext(value, chart, { sun, parts = {} }) {
   const kept = keptLight(chart)
-  const hooks = { ...value }
-  if (parts.sun !== false)
-    hooks.getShadow = (lightNode, builder) => {
-      const inner = value.getShadow
-        ? value.getShadow(lightNode, builder)
-        : (lightNode.shadowColorNode ?? lightNode.colorNode)
-      if (lightNode.light !== sun || !receivesKeptLight(builder.material)) return inner
+  const next = { ...value }
+  if (parts.sun !== false) {
+    // The context holds one light's shadow.
+    if (value.shadow && value.shadowLight !== sun)
+      throw new Error('The shadow context already belongs to another light')
+    const own = new KeptNode('float', ({ material }) => {
+      if (!receivesKeptLight(material)) return float(1)
       const beyond = smoothstep(chart.shadowFar.x, chart.shadowFar.y, positionView.z.negate())
-      return inner.mul(mix(float(1), kept.x, beyond))
-    }
-  if (parts.sky !== false)
-    hooks.getAO = (aoNode, builder) => {
-      const inner = value.getAO ? value.getAO(aoNode, builder) : aoNode
-      if (!receivesKeptLight(builder.material)) return inner
-      return inner ? inner.mul(kept.y) : kept.y
-    }
-  if (parts.bounce !== false)
-    hooks.getGI = (giNode, builder) => {
-      const inner = value.getGI ? value.getGI(giNode, builder) : giNode
-      if (!receivesKeptLight(builder.material)) return inner
-      // The lighting models multiply all indirect diffuse by the AO; the bounce
-      // already accounts for what it can see, so cancel the kept sky term
-      // (the same correction as three's builtinGIContext).
-      const gi = chart.bounceLight.mul(kept.z).div(kept.y.max(0.05))
-      return inner ? inner.add(gi) : gi
-    }
-  return hooks
+      return mix(float(1), kept.x, beyond)
+    })
+    next.shadow = value.shadow ? value.shadow.mul(own) : own
+    next.shadowLight = sun
+  }
+  const sky = parts.sky !== false,
+    bounce = parts.bounce !== false
+  if (sky || bounce) {
+    const inner = value.indirectDiffuse
+    next.indirectDiffuse = new KeptNode('vec4', (builder) => {
+      const before = inner ?? vec4(0)
+      if (!receivesKeptLight(builder.material)) return before
+      const open = sky ? kept.y : float(1)
+      // three adds this irradiance as is, so contact shade from screen AO goes in here.
+      const light = bounce ? chart.bounceLight.mul(kept.z).mul(diffuseAO(builder)) : vec3(0)
+      return vec4(before.rgb.add(light), float(1).sub(before.a.oneMinus().mul(open)))
+    })
+  }
+  return next
 }
 
 /**

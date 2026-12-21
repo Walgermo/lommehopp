@@ -233,22 +233,28 @@ test('the shader side builds from a baked chart and only touches the key light',
   assert.ok(keptLight(light).isNode)
   const sun = new T.DirectionalLight(),
     lamp = new T.SpotLight()
-  const hooks = keptLightContext({ getAO: (ao) => ao, tag: 1 }, light, { sun })
-  assert.equal(hooks.tag, 1)
-  const lit = { material: new T.MeshLambertNodeMaterial() }
+  const ao = float(1)
+  const merged = keptLightContext({ ao, tag: 1 }, light, { sun })
+  assert.equal(merged.tag, 1)
+  assert.equal(merged.ao, ao, 'screen AO keeps its own entry')
+  assert.equal(merged.shadowLight, sun)
+  const lit = { material: new T.MeshLambertNodeMaterial(), context: {} }
   const glass = {
-    material: Object.assign(new T.MeshLambertNodeMaterial(), {
-      transparent: true,
-    }),
+    material: Object.assign(new T.MeshLambertNodeMaterial(), { transparent: true }),
+    context: {},
   }
-  const plain = float(1)
-  assert.equal(hooks.getShadow({ light: lamp, shadowColorNode: plain }, lit), plain)
-  assert.notEqual(hooks.getShadow({ light: sun, shadowColorNode: plain }, lit), plain)
-  assert.equal(hooks.getShadow({ light: sun, shadowColorNode: plain }, glass), plain)
-  assert.ok(hooks.getAO(null, lit).isNode)
-  assert.equal(hooks.getAO(null, glass), null)
-  assert.ok(hooks.getGI(null, lit).isNode)
-  assert.equal(hooks.getGI(null, glass), null)
+  // Materials that do not receive kept light see an open sun and no coverage.
+  assert.equal(merged.shadow.setup(glass).value, 1)
+  assert.ok(merged.shadow.setup(lit).isNode && merged.shadow.setup(lit).value === undefined)
+  assert.deepEqual(merged.indirectDiffuse.setup(glass).value.toArray(), [0, 0, 0, 0])
+  assert.ok(merged.indirectDiffuse.setup(lit).isNode)
+  // Another light's shadow cannot share the entry.
+  assert.throws(() => keptLightContext({ shadow: ao, shadowLight: lamp }, light, { sun }))
+  // Single parts can be left out.
+  const only = (parts) => Object.keys(keptLightContext({}, light, { sun, parts })).sort()
+  assert.deepEqual(only({ sun: false }), ['indirectDiffuse'])
+  assert.deepEqual(only({ sky: false, bounce: false }), ['shadow', 'shadowLight'])
+  assert.deepEqual(only({ sun: false, sky: false, bounce: false }), [])
   // Charts of another size are refused rather than silently stretched.
   assert.throws(() =>
     light.update({
@@ -290,7 +296,7 @@ test('traced light follows the rider, the sun and the horizon', async () => {
   // The hooks and a blank chart of the final size exist before anything is
   // traced, so nothing recompiles when the first chart lands.
   const hooks = renderer.contextNode.value
-  assert.ok(hooks.getShadow && hooks.getAO && hooks.getGI)
+  assert.ok(hooks.shadow && hooks.shadowLight === sun && hooks.indirectDiffuse)
   const texture = traced.chart.tex
   assert.deepEqual([texture.image.width, texture.image.height], [65, 129])
   assert.equal(traced.chart.weight.value, 0)
