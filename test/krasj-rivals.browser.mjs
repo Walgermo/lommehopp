@@ -32,6 +32,8 @@ test('Krasj batches three rivals, fades overlaps and removes them on replay or e
         const { freshRun, advance } = await import('/src/krasj/run.js')
         const { groundHeight, HZ } = await import('/src/krasj/physics.js')
         const view = await makeView(document.querySelector('canvas'))
+        // The rivals' mould streams in on demand; the batch is built on the first frame after it has.
+        await (await import('/src/jumper.js')).classicMouldReady()
         const run = freshRun()
         while (run.s < 9) advance(run, 1)
         const racers = [-3, 2, 4].map((x, i) => ({

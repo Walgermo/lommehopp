@@ -21,6 +21,8 @@ import { realNow } from './real-clock.js'
  *   lights owned by the cascade node, outside the scene graph: they follow
  *   the same rule, and also update when the camera they split moves;
  * - `invalidate()` was called (camera cuts, teleports, resets);
+ * - a draw run through `drawOutsideLoop()` starts a new frame for Three's
+ *   shadow passes, which otherwise run once per camera and animation frame;
  * - nothing of the above changed for `idleRefresh[tier]` frames, so casters
  *   animated in a vertex shader (wind sway) or by rewriting their vertices
  *   (flags) keep moving at a reduced rate on static screens.
@@ -30,6 +32,34 @@ import { realNow } from './real-clock.js'
  * scene's onBeforeRender, after Three has updated world matrices for the
  * frame and before the lights' shadow passes.
  */
+
+// True while a draw announced with drawOutsideLoop() runs.
+let outside = false
+/**
+ * Run a draw outside the animation loop (the shell's `setScene`). Three's frame id only
+ * advances in the loop, and its shadow pass runs once per camera and frame id, so the shadow
+ * updates of such a draw get a new frame.
+ * @template T
+ * @param {() => T} draw
+ * @returns {T}
+ */
+export function drawOutsideLoop(draw) {
+  const before = outside
+  outside = true
+  try {
+    return draw()
+  } finally {
+    outside = before
+  }
+}
+/**
+ * While a test holds the loop (the shell's `setHeld`), no loop frame runs: every draw is one
+ * outside the loop, also those a mode finishes after its `setScene` has returned.
+ * @param {boolean} held
+ */
+export function holdLoop(held) {
+  outside = held
+}
 
 /** Frames between refreshes when nothing moved, by quality tier (ytelse, kvalitet, ultra). */
 export const IDLE_REFRESH = [12, 6, 3]
@@ -230,10 +260,16 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
   }
 
   let lastFrame
-  function check(camera, frame) {
+  function check(camera, frame, nodeFrame) {
     // Shadow passes render the same scene; depthless sky captures see no light.
     if (shadowCameras.has(camera) || (lights.length && !lights.some((l) => l.layers.test(camera.layers))))
       return
+    // Three renders a light's shadow map at most once per camera and animation frame (ShadowNode),
+    // and leaves needsUpdate set when it drops one. In the loop the next frame picks that up. A draw
+    // outside the loop (a held game jumping to a scene) shares the last frame's id, so its update
+    // would be dropped and the frame would keep the old map: no shadows where the rider now is.
+    // Every such draw is a new frame to the shadow passes.
+    if (outside && nodeFrame) frame = ++nodeFrame.frameId
     const start = realNow()
     stats.checks++
     lights.length = owners.length = starts.length = 0
@@ -302,7 +338,8 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
   const chained = scene.onBeforeRender
   scene.onBeforeRender = function (renderer, s, camera, target) {
     // Three advances frameId once per animation frame; NaN counts every check.
-    check(camera, renderer?._nodes?.nodeFrame?.frameId ?? NaN)
+    const nodeFrame = renderer?._nodes?.nodeFrame
+    check(camera, nodeFrame?.frameId ?? NaN, nodeFrame)
     return chained.call(this, renderer, s, camera, target)
   }
 

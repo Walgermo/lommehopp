@@ -14,6 +14,7 @@
 // has no Three.js import so it runs (and is tested) in Node.
 
 import { fixedStep } from './fixed-step.js'
+import { drawOutsideLoop, holdLoop } from '../gpu/shadow-policy.js'
 import { installGameDebug } from '../debug-api.js'
 
 /** step() result: stop stepping this frame but still update and render. */
@@ -180,6 +181,7 @@ export function createShell(mode, options = {}) {
     },
     setHeld(value) {
       shell.held = value
+      holdLoop(value)
       mode.debug?.paused?.(value)
     },
     retime(now = win.performance?.now() ?? 0) {
@@ -200,7 +202,8 @@ export function createShell(mode, options = {}) {
         get scenes() {
           return typeof scenes === 'function' ? scenes() : scenes
         },
-        setScene: adapter.setScene,
+        // One draw outside the loop: its shadow maps must not be taken for last frame's.
+        setScene: adapter.setScene && ((name) => drawOutsideLoop(() => adapter.setScene(name))),
         setPaused: (held) => shell.setHeld(held),
         motionBlur: adapter.motionBlur,
         setMotionBlur: adapter.setMotionBlur,
