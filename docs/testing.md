@@ -1,18 +1,33 @@
 # Testing
 
-Five layers, all run by `.github/workflows/test.yml` on every push and pull request.
+Five layers. One command runs them all on your machine, on a single build:
 
-| layer               | command                                    | what it covers                                                                           | CI job               |
+```sh
+npm run verify              # everything: run it before merging
+npm run verify -- --quick   # tests, static checks and build only
+```
+
+`tools/verify.mjs` keeps going after a failure, ends with a table of result and seconds per stage,
+and exits 1 if any stage failed. To repeat only what failed, use the command in the table below
+(`--only <name>` narrows the two browser layers).
+
+GitHub (`.github/workflows/test.yml`) runs only the quick `game` job by itself, on pull requests
+and on pushes to `main`; a new commit on a pull request cancels the run before it. The slow
+`browser` and `visual` jobs start only by hand: Actions → Test and build → Run workflow. So a green
+pull request says nothing about them: run `npm run verify` first.
+
+| layer               | command                                    | what it covers                                                                           | GitHub job           |
 | ------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------- | -------------------- |
 | Unit and simulation | `npm test`                                 | `test/*.test.mjs`: physics, replays, server, policies, plus the repository checks below  | `game`               |
 | Static checks       | `npm run check`                            | `tsc --checkJs` on the pure modules (ratchet), correctness-only ESLint                   | `game`               |
 | Build               | `npm run build`                            | Vite build of every page                                                                 | `game`               |
-| Browser checks      | `node tools/browser-suite.mjs --shard 1/2` | `test/*.browser.mjs`, `tools/check-*.mjs`, `tools/playtest-ready.mjs` in headless Chrome | `browser` (2 shards) |
+| Browser checks      | `node tools/browser-suite.mjs`             | `test/*.browser.mjs`, `tools/check-*.mjs`, `tools/playtest-ready.mjs` in headless Chrome | `browser` (2 shards) |
 | Visual regression   | `npm run test:visual`                      | screenshots of named scenes in every mode against `test/visual/baselines/`               | `visual`             |
 
-Headless Chrome on a CI runner (and in a cloud container) has no GPU: it renders with
-SwiftShader, on the **WebGL backend** of `WebGPURenderer`. Everything in the browser and
-visual layers is chosen to be reliable there. WebGPU-specific behaviour still needs a real
+The browser and visual suites run headless Chrome. On a hosted runner it has no GPU, and the visual
+suite asks for software rendering everywhere: it renders with SwiftShader, on the **WebGL
+backend** of `WebGPURenderer`. Everything in the browser and visual layers is chosen to be
+reliable there. WebGPU-specific behaviour still needs a real
 GPU (`npm run test:gpu` on a Mac).
 
 ## Repository checks inside `npm test`
@@ -43,7 +58,7 @@ GPU (`npm run test:gpu` on a Mac).
     and attributes (461 distinct), 1 446 entries (1 388 in the four JSON files, 58 inline).
     Initially 2 page texts were missing (the Krasj multiplayer paragraphs of the game guide;
     translated now) and 23 entries were unused (removed); no `t()` key was missing.
-- `test/browser-suite.test.mjs` makes sure every browser check is either in the CI suite or
+- `test/browser-suite.test.mjs` makes sure every browser check is either in the suite or
   in the quarantine list with a reason (see below), so a new check cannot be left out silently.
 - `test/visual-diff.test.mjs` tests the image metric used by the visual suite.
 
@@ -74,16 +89,16 @@ globals that `page.evaluate()` callbacks in tests and tools use (`__GAME__`, …
 
 ## Browser checks
 
-`test/browser-suite.mjs` is the single list: `suite` (runs in CI, with a shard) and
+`test/browser-suite.mjs` is the single list: `suite` (runs, with a shard for the GitHub job) and
 `quarantine` (does not, with the reason). `tools/browser-suite.mjs` runs the checks one at a
 time (SwiftShader is CPU-bound; running them in parallel only slows each one down), writes
 a pass/fail/duration table to `artifacts/browser-suite/browser-suite.md` and the job summary,
-and keeps each check's log. In CI the artifacts are uploaded for every run.
+and keeps each check's log. The GitHub job uploads them as artifacts.
 
 ```sh
 npm run build
-node tools/browser-suite.mjs                 # the whole CI suite
-node tools/browser-suite.mjs --shard 1/2     # one shard
+node tools/browser-suite.mjs                 # the whole suite
+node tools/browser-suite.mjs --shard 1/2     # one shard, as the GitHub job does
 node tools/browser-suite.mjs --all           # suite + quarantined, for a survey
 node tools/browser-suite.mjs --only pond,park --skip '/^webgpu$/'   # ad hoc
 ```
@@ -91,7 +106,7 @@ node tools/browser-suite.mjs --only pond,park --skip '/^webgpu$/'   # ad hoc
 Most `*.browser.mjs` tests run a `webgpu` and a `webgl` subtest. Without a GPU the WebGPU
 half fails by design (it asserts a native adapter), so suite entries pass
 `skip: '/^webgpu$/'`, which becomes Node's `--test-skip-pattern`: the WebGL half still runs.
-No test file is edited or weakened for CI.
+No test file is edited or weakened for this.
 
 ### Survey (headless Chrome 158, SwiftShader, 4 shared cores)
 
