@@ -181,7 +181,7 @@ Fysikken bruker kvadratisk luftmotstand, friksjon, snøkompresjon og forenklede 
 
 ## Videreutvikling og drift
 
-Kjør `npm ci`, `npm test` og `npm run build` ved endringer. Start utviklingsserveren med `npm run dev`. Denne bruker en midlertidig toppliste. `npm start` bruker SQLite på disk. Se [SERVER.md](../SERVER.md) for publisering og datalagring.
+Kjør `npm ci`, `npm test`, `npm run check` og `npm run build` ved endringer. Nettlesertester, bildesammenligning og typekontroll er beskrevet i [testing.md](testing.md). Start utviklingsserveren med `npm run dev`. Denne bruker en midlertidig toppliste. `npm start` bruker SQLite på disk. Se [SERVER.md](../SERVER.md) for publisering og datalagring.
 
 ## Modellverktøy
 

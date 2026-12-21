@@ -12,7 +12,7 @@
     "test:rendering": "npm run build && node tools/check-rendering.mjs",
     "test:browser": "node tools/playtest-ready.mjs",
     "check": "node tools/typecheck.mjs && eslint .",
-    "test:visual": "node tools/visual.mjs",
+    "test:visual": "vite build && node tools/visual.mjs",
     "test:browser-suite": "node tools/browser-suite.mjs"
   },
   "dependencies": {
