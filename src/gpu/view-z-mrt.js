@@ -28,6 +28,14 @@ export function unpackViewZ(packed) {
   return select(packed.w.greaterThan(0.001), packed.x.div(packed.w.max(0.001)), float(0))
 }
 
+/**
+ * Fraction of the texel covered by distance owners (opaque draws). Alpha-to-
+ * coverage cut-outs count by the samples they cover (src/gpu/cutout.js).
+ */
+export function viewZCoverage(packed) {
+  return packed.w
+}
+
 /** Whether a draw owns the distance of the pixels it covers. */
 export function writesViewZ(material, object, geometry) {
   return Boolean(

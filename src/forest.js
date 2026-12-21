@@ -54,6 +54,7 @@ import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
 import { valueNoise, fb, fb3 } from './gpu/noise.js'
 import { calderaMap } from './gpu/caldera.js'
+import { cutout } from './gpu/cutout.js'
 import {
   finishGateLayout,
   MODEL_TREE_FAR,
@@ -259,6 +260,8 @@ function bough(clearance, time, mobile, wind) {
     side: T.DoubleSide,
     vertexColors: true,
   })
+  // Coverage edges in multisampled lens targets, the classic test elsewhere.
+  cutout(mat)
   const tint = varying(float(), 'pineTint')
   mat.positionNode = Fn(() => {
     const matrix = referenceAttribute('instanceMatrix', 'mat4')

@@ -44,8 +44,10 @@ import { hash12 } from './gpu/noise.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
 import { beginDepthlessSkyCapture, endDepthlessSkyCapture, withSkyDome } from './gpu/atmosphere-pass.js'
-import { makeViewZTarget, unpackViewZ } from './gpu/view-z-mrt.js'
+import { makeViewZTarget, unpackViewZ, viewZCoverage } from './gpu/view-z-mrt.js'
 import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
+import { cutoutMode, withCutoutCoverage } from './gpu/cutout.js'
+import { pageSearch, renderFeatures } from './graphics.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -253,8 +255,11 @@ function lensPowder(u, tex, clip, ratio, col) {
 
 // Normal blending over transparent black stores premultiplied colour. Opaque
 // distance says nothing about how much sky a snowflake or mist has covered.
-function filmSample(u, st, scene = u.frame.sample(st)) {
-  return scene.rgb.add(u.skyFrame.sample(st).rgb.mul(scene.a.oneMinus()))
+// Alpha-to-coverage cut-outs write their sharpened alpha into every covered
+// sample, so the resolved alpha under-counts them; the view-Z coverage of
+// opaque owners is the floor (src/gpu/cutout.js).
+function filmSample(u, st, scene = u.frame.sample(st), owned = viewZCoverage(u.viewZ.sample(st))) {
+  return scene.rgb.add(u.skyFrame.sample(st).rgb.mul(max(scene.a, owned).oneMinus()))
 }
 
 function shutterFragment(u, freeride) {
@@ -566,6 +571,8 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
   const adaptPass = makeShaderQuad({ fragmentNode: meterFragment(u) })
   adaptPass.material.name = 'lensAdapt'
 
+  let features = renderFeatures(0)
+  let cutouts = 'test'
   let last = -1,
     quality = -1,
     light,
@@ -584,7 +591,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       scene.background = null
       if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 0)
       renderer.autoClear = true
-      scenePass.render(renderer, scene, camera)
+      withCutoutCoverage(cutouts, () => scenePass.render(renderer, scene, camera))
       u.frame.value = scenePass.colour
       u.viewZ.value = scenePass.viewZ
     } finally {
@@ -646,6 +653,12 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       // idle one's memory back.
       if (next !== scenePass) scenePass.target.setSize(1, 1)
       scenePass = next
+      features = renderFeatures(tier, { mobile, search: pageSearch() })
+      cutouts = cutoutMode({ enabled: features.cutoutCoverage, samples: next.target.samples })
+      if (renderer.domElement?.dataset) {
+        renderer.domElement.dataset.lensSamples = String(next.target.samples)
+        renderer.domElement.dataset.lensCutouts = cutouts
+      }
       last = -1
     }
     renderer.getDrawingBufferSize(size)
