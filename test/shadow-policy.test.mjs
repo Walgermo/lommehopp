@@ -163,3 +163,32 @@ test('vertex animation (a flag) waits for the idle refresh', () => {
   }
   assert.equal(updates.filter(Boolean).length, 2, 'refreshed on the ultra cadence, not every frame')
 })
+
+test('instances rewritten with the same matrices do not update; moved instances do', () => {
+  const { scene, frame, policy } = setup()
+  const twigs = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshStandardNodeMaterial(), 8)
+  twigs.castShadow = true
+  scene.add(twigs)
+  const node = new T.Object3D()
+  const write = (shift = 0) => {
+    // Rebuilt every frame, as a per-frame scatter does.
+    for (let i = 0; i < 3; i++) {
+      node.position.set(i, 0, shift)
+      node.updateMatrix()
+      twigs.setMatrixAt(i, node.matrix)
+    }
+    twigs.count = 3
+    twigs.instanceMatrix.needsUpdate = true
+  }
+  write()
+  frame()
+  write()
+  assert.equal(frame(), false, 'same content, new version')
+  write(0.5)
+  assert.equal(frame(), true, 'an instance moved')
+  assert.equal(policy.stats.causeObject, twigs)
+  write(0.5)
+  assert.equal(frame(), false)
+  twigs.count = 2
+  assert.equal(frame(), true, 'an instance dropped')
+})

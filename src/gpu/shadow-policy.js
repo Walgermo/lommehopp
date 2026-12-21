@@ -51,6 +51,33 @@ function radiusOf(g) {
 /** The cascade node's own lights (CSMShadowNode), if this light uses cascades. */
 const cascadesOf = (light) => light.shadow?.shadowNode?.lights ?? null
 
+// Instance matrices rewritten every frame with the same values (a scatter
+// rebuilt per frame on a still screen) bump `version` without moving
+// anything. A weighted checksum of the active matrices, recomputed only when
+// the version changes, stands in for the version so unchanged content
+// compares equal. Above HASH_LIMIT floats the version alone decides.
+const HASH_LIMIT = 1 << 16
+const WEIGHTS = Float64Array.from(
+  { length: 256 },
+  (_, i) => 1 + (Math.imul(i + 1, 2654435761) >>> 0) / 2 ** 32,
+)
+const instanceHashes = new WeakMap()
+export function instanceKey(mesh) {
+  const attribute = mesh.instanceMatrix,
+    length = mesh.count * 16
+  if (length > HASH_LIMIT) return -1 - attribute.version
+  let entry = instanceHashes.get(mesh)
+  if (entry && entry.version === attribute.version && entry.length === length) return entry.hash
+  const array = attribute.array
+  let hash = 0
+  for (let i = 0; i < length; i++) hash += array[i] * WEIGHTS[i & 255]
+  if (!entry) instanceHashes.set(mesh, (entry = { version: 0, length: 0, hash: 0 }))
+  entry.version = attribute.version
+  entry.length = length
+  entry.hash = hash
+  return hash
+}
+
 function grow(array, n) {
   if (array.length >= n) return array
   const next = new Float64Array(Math.max(n, array.length * 2, 256))
@@ -66,6 +93,7 @@ function grow(array, n) {
  * @param {(object: import('three').Object3D) => boolean} [options.ignore] Casters whose motion never needs a refresh.
  */
 export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH, ignore } = {}) {
+  /** @type {{ checks: number, updates: number, skipped: number, casters: number, ms: number, cause?: string, causeObject?: import('three').Object3D }} */
   const stats = { checks: 0, updates: 0, skipped: 0, casters: 0, ms: 0 }
   const lights = []
   const shadowCameras = new Set()
@@ -111,7 +139,7 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
       }
       if (o.isInstancedMesh) {
         push(o.count)
-        push(o.instanceMatrix.version)
+        push(instanceKey(o))
       } else if (g?.isInstancedBufferGeometry) push(g.instanceCount)
       const morph = o.morphTargetInfluences
       if (morph) for (let i = 0; i < morph.length; i++) push(morph[i])
@@ -237,7 +265,10 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
         if (i !== s + 16 && Math.abs(casters[i] - previous[i]) > EPSILON) changed = true
       for (const i of [s + 3, s + 7, s + 11]) if (Math.abs(casters[i] - previous[i]) > EPSILON) changed = true
       // Name the caster that forced the update (debugging aid).
-      if (changed) stats.cause = owners[c]?.name || owners[c]?.type || 'caster'
+      if (changed) {
+        stats.cause = owners[c]?.name || owners[c]?.type || 'caster'
+        stats.causeObject = owners[c]
+      }
     }
     // Several renders of one frame (sky capture, scene pass, mirror) check
     // again; only a new frame counts toward the idle refresh.
