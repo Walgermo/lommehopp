@@ -1,11 +1,8 @@
 import * as T from 'three/webgpu'
-import { createGameRenderer } from '../gpu/renderer.js'
+import { createRenderHost } from '../core/render-host.js'
 import { withReveal } from '../gpu/prewarm.js'
-import { shadowPolicy } from '../gpu/shadow-policy.js'
 import { calderaReady } from '../gpu/caldera.js'
-import { attachGpuTimestamps } from '../gpu/pass-timing.js'
-import { alpinePixelRatio, isCompactView, nativeRequested, rushTierIndex } from '../gpu/view-policy.js'
-import { frameBudget } from '../gpu/frame-budget.js'
+import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-policy.js'
 import { readCamera, skiView } from '../ski-camera.js'
 import { makeLens } from '../lens.js'
 import { storage } from '../storage.js'
@@ -22,13 +19,28 @@ import { boardingX, gondolaGlass, cableway, crossingLift, createDrop, dropFrame 
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 export async function makeView(canvas, tags, ownId = () => 'preview') {
-  // Keep canvas MSAA on every tier: split screen draws both halves straight
-  // to the canvas (lens tier 0) even when the solo view uses the lens target.
-  const { renderer } = await createGameRenderer(canvas, {
+  const mobile = isCompactView({
+    coarse: matchMedia('(pointer: coarse)').matches,
+    width: innerWidth,
+  })
+  const tier = rushTierIndex({
+    requested: new URLSearchParams(location.search).get('grafikk'),
+    stored: storage.getItem('graphics'),
+    mobile,
+    cores: navigator.hardwareConcurrency,
+  })
+  // The shared render host (renderer, timestamps, frame budget, shadow
+  // policy). Keep canvas MSAA on every tier: split screen draws both halves
+  // straight to the canvas (lens tier 0) even when the solo view uses the
+  // lens target, so this view sizes its own buffer (alpine policy, split
+  // halves) instead of the compact viewport.
+  const host = await createRenderHost(canvas, {
+    tier,
+    mobile,
     antialias: true,
     powerPreference: 'high-performance',
   })
-  attachGpuTimestamps(renderer)
+  const { renderer } = host
   // Share the scene and renderer, never the spring state between cameras.
   const views = [0, 1].map(() => ({
     // The sky dome is centred a kilometre downhill, beyond the start camera.
@@ -45,17 +57,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
   const scene = new T.Scene(),
     target = new T.Vector3(),
     label = new T.Vector3()
-  const mobile = isCompactView({
-    coarse: matchMedia('(pointer: coarse)').matches,
-    width: innerWidth,
-  })
-  const tier = rushTierIndex({
-    requested: new URLSearchParams(location.search).get('grafikk'),
-    stored: storage.getItem('graphics'),
-    mobile,
-    cores: navigator.hardwareConcurrency,
-  })
-  shadowPolicy(scene, { tier: () => tier })
+  host.shadows(scene)
   let cameraMode = readCamera()
   const shutter = storage.getItem('shutter')
   const blur = shutter === 'yes' || (!mobile && shutter !== 'no')
@@ -77,14 +79,13 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     split = false,
     film = storage.getItem('rush-film') !== 'off'
   // Scale the drawing buffer by frame rate (frame-budget.js, as solo).
-  const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
-  const native = nativeRequested && !mobile && tier === 2
+  const scaler = host.budget
   // Once per frame, before any viewport is set: resize() resets it.
   function adapt(mode, clip) {
-    scaler.phase(mode)
-    // The entry and lobby preview draws at most 25 Hz on purpose.
+    // The entry and lobby preview draws at most 25 Hz on purpose. A native
+    // capture pins full resolution except in split screen.
     const idle = mode === 'entry' || mode === 'lobby'
-    if (scaler.tick(undefined, { locked: (native && !split) || !!clip, idle })) resize()
+    if (host.frame(mode, { locked: !!clip, idle, native: !split })) resize()
   }
   function resize() {
     if (innerWidth <= 0 || innerHeight <= 0) return
@@ -509,6 +510,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     for (let i = used; i < tagNodes.length; i++) tagNodes[i].hidden = true
   }
   return {
+    host,
     // Courses are built synchronously after readiness, including the
     // reduced-motion lobby that can stop rendering after its second frame.
     ready: Promise.all([
