@@ -1,4 +1,5 @@
 import { calderaFinish } from './gpu/caldera.js'
+import { computeVertexNormals } from './gpu/fast-normals.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -109,7 +110,7 @@ export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff, 
       }
     }
     p.needsUpdate = colors.needsUpdate = true
-    cloth.computeVertexNormals()
+    computeVertexNormals(cloth)
   }
   update(0)
   return update

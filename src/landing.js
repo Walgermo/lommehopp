@@ -1,3 +1,4 @@
+import { computeVertexNormals } from './gpu/fast-normals.js'
 import * as T from 'three/webgpu'
 import { clamp } from './physics.js'
 
@@ -91,7 +92,7 @@ export function landingMesh(scene, parts, nx, ny, terrain, mobile) {
         color.setXYZ(idx, terrain.ice(xx, y), terrain.powder(xx, y), mark)
       }
     }
-    geometry.computeVertexNormals()
+    computeVertexNormals(geometry)
     for (const j of [0, count]) {
       const [g, base] = row(j ? end : begin)
       for (let i = 0; i <= nx; i++) normal.copyAt(j * (nx + 1) + i, g.attributes.normal, base + i)

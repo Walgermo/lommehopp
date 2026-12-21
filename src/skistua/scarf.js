@@ -1,3 +1,4 @@
+import { computeVertexNormals } from '../gpu/fast-normals.js'
 import * as T from 'three/webgpu'
 
 // One short knitted tail behind the collar. Bend along its length so that the
@@ -44,7 +45,7 @@ export function createScarf() {
       z += 0.024 * Math.cos(angle)
     }
     vertices.needsUpdate = true
-    geometry.computeVertexNormals()
+    computeVertexNormals(geometry)
   }
   move(0, 0, 0, 0)
   return { mesh, fit, move }
