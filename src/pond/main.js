@@ -599,6 +599,7 @@ async function load() {
   try {
     const { makeView } = await import('./view.js')
     view = await makeView($('view'))
+    await view.prewarm(layout.value)
     change('ready')
     $('loading').hidden = true
     $('drop').disabled = false
