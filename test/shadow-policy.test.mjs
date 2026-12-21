@@ -192,3 +192,27 @@ test('instances rewritten with the same matrices do not update; moved instances 
   twigs.count = 2
   assert.equal(frame(), true, 'an instance dropped')
 })
+
+test('a second change in one animation frame starts a new frame for the shadow pass', () => {
+  // Three's ShadowNode renders a map once per camera and frame id. A paused game redrawn
+  // after a reset shares the last frame's id; without a new id its update is dropped.
+  const { scene, sun, rider, camera } = setup()
+  const nodeFrame = { frameId: 7 }
+  const draw = (cam = camera) => {
+    scene.updateMatrixWorld()
+    scene.onBeforeRender({ _nodes: { nodeFrame } }, scene, cam, null)
+    const updated = sun.shadow.needsUpdate
+    sun.shadow.needsUpdate = false
+    return updated
+  }
+  assert.equal(draw(), true)
+  assert.equal(nodeFrame.frameId, 7)
+  assert.equal(draw(), false)
+  assert.equal(nodeFrame.frameId, 7, 'an unchanged redraw leaves the frame alone')
+  rider.position.x += 5
+  assert.equal(draw(), true)
+  assert.equal(nodeFrame.frameId, 8, 'the same camera drawing a changed scene again gets a new frame')
+  rider.position.x += 5
+  assert.equal(draw(new T.PerspectiveCamera()), true)
+  assert.equal(nodeFrame.frameId, 8, 'another camera was not guarded by Three, so nothing to step')
+})
