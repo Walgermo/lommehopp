@@ -965,7 +965,14 @@ let pauseOrbit = 0
 const photo = photoMode($('view'), () => { resized = true }, drawPaused)
 function drawPaused() {
   const launch = mode === 'countdown' ? dropFrame(countdown, duration, quietMotion.matches, true) : null
-  scene.draw(r, 'paused', elapsed, post, replay, frames, '', pauseOrbit, 0, photo(), launch)
+  const state = scene.frame(r, 'paused', elapsed)
+  state.post = post
+  state.replay = replay
+  state.frames = frames
+  state.orbit = pauseOrbit
+  state.photo = photo()
+  state.launch = launch
+  scene.draw(state)
 }
 $('graphics').addEventListener('graphicschange', () => {
   resized = true
@@ -1667,9 +1674,11 @@ function loop(now) {
     if (!resized) return
     resized = false
     if (innerWidth >= 900 && innerHeight > 540) {
-      scene.draw(r, 'paused', elapsed, 0, false, [], '', 0, 0, null, jump ? null : dropFrame(0, 2.65, quietMotion.matches, true))
+      const state = scene.frame(r, 'paused', elapsed)
+      state.launch = jump ? null : dropFrame(0, 2.65, quietMotion.matches, true)
+      scene.draw(state)
     } else {
-      scene.draw(r, 'ready', elapsed)
+      scene.draw(scene.frame(r, 'ready', elapsed))
     }
     return
   }
@@ -1828,7 +1837,7 @@ function loop(now) {
   if (demo) {
     scene.drawShowcase(demo, elapsed)
   } else {
-    const snowMix = scene.draw(
+    const state = scene.frame(
       broadcast
         ? broadcast.frame
         : lift
@@ -1838,15 +1847,15 @@ function loop(now) {
             : r,
       mode,
       elapsed,
-      broadcast ? broadcast.post : post,
-      replay || !!broadcast,
-      frames,
-      shot,
-      mode === 'result' ? orbitTime : 0,
-      welcome.hidden && !picker.open ? pullback / 0.62 : 1,
-      null,
-      launch,
     )
+    state.post = broadcast ? broadcast.post : post
+    state.replay = replay || !!broadcast
+    state.frames = frames
+    state.shot = shot
+    state.orbit = mode === 'result' ? orbitTime : 0
+    state.intro = welcome.hidden && !picker.open ? pullback / 0.62 : 1
+    state.launch = launch
+    const snowMix = scene.draw(state)
     if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
     sound.avalanche(snowMix, mode === 'coast' || shot === 'macro')
   }
@@ -1862,6 +1871,13 @@ const alpineScenes = jump
 // On /?fri=123456 these distances frame the crest, impact and settling powder.
 const freerideScenes = { crest: 50, airborne: 65, touchdown: 75.4, recovery: 83, clear: 99 }
 if (endless) alpineScenes.push(...Object.keys(freerideScenes))
+function drawRun() {
+  const state = scene.frame(r, mode, elapsed)
+  state.post = post
+  state.replay = replay
+  state.frames = frames
+  return scene.draw(state)
+}
 function setNamedScene(name) {
   reset()
   place(free && name === 'fall' ? -6 : name === 'fall' ? 5 : name === 'crash' ? 9 : 0)
@@ -1887,14 +1903,14 @@ function setNamedScene(name) {
     if (name === 'fall') {
       coast()
       post = 1.85
-      scene.draw(r, mode, elapsed, post, replay, frames)
+      drawRun()
     }
     if (name === 'crash' && r.status === 'crash') {
       post = 0.8
       finish()
     } else updateHud()
   }
-  scene.draw(r, mode, elapsed, post, replay, frames)
+  drawRun()
   return { state: name }
 }
 installGameDebug({

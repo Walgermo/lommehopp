@@ -59,6 +59,26 @@ import {
   soloTerrain,
 } from './solo-course.js'
 const { min, max, sin, cos } = Math
+// Shared default for frame states without recorded frames (never written).
+const NO_FRAMES = Object.freeze([])
+
+/**
+ * Everything scene.draw() needs for one frame (scene.frame() hands out the
+ * pooled instance).
+ * @typedef {object} SceneFrame
+ * @property {object} run The run state (or an interpolated/recorded frame) to draw.
+ * @property {string} mode ready, countdown, run, coast, result, paused or showcase.
+ * @property {number} time Seconds of game time (sky, snow, idle motion).
+ * @property {number} post Seconds since the run ended (crash camera, runout).
+ * @property {boolean} replay A replay or broadcast, not the live run.
+ * @property {readonly object[]} frames Recorded frames of the run (tracks, spray, landing).
+ * @property {string} shot Replay camera shot.
+ * @property {number} orbit Result orbit time.
+ * @property {number} intro Start pull-back, 1 at rest.
+ * @property {object | null} photo Photo-mode camera.
+ * @property {object | null} launch Gondola drop frame (src/drop.js).
+ * @property {object | null} demo Welcome-screen showcase.
+ */
 const ease = (x) => ((x = clamp(x)), x * x * (3 - 2 * x))
 export async function makeScene(canvas, jump = false, mountain) {
   const LENGTH = soloCourseLength(mountain)
@@ -280,7 +300,39 @@ export async function makeScene(canvas, jump = false, mountain) {
   }
   addEventListener('resize', resize)
   resize()
-  const draw = (r, mode, time, post = 0, replay = false, frames = [], shot = '', orbit = 0, intro = 0, photo = null, launch = null, demo = null) => {
+  // One frame state per draw instead of 12 positional parameters. The
+  // object is pooled (no allocation per frame): frame() resets it to the
+  // defaults, the caller sets what differs, then calls draw(state).
+  const state = {
+    run: null,
+    mode: 'ready',
+    time: 0,
+    post: 0,
+    replay: false,
+    frames: NO_FRAMES,
+    shot: '',
+    orbit: 0,
+    intro: 0,
+    photo: null,
+    launch: null,
+    demo: null,
+  }
+  /** @returns {SceneFrame} */
+  function frame(run, mode, time) {
+    state.run = run
+    state.mode = mode
+    state.time = time
+    state.post = state.orbit = state.intro = 0
+    state.replay = false
+    state.frames = NO_FRAMES
+    state.shot = ''
+    state.photo = state.launch = state.demo = null
+    return state
+  }
+  /** @param {SceneFrame} frameState */
+  const draw = (frameState) => {
+    let { run: r, launch } = frameState
+    const { mode, time, post, replay, frames, shot, orbit, intro, photo, demo } = frameState
     if (density !== devicePixelRatio) resize()
     renderer.info.reset()
     setSky(demo?.sky ?? selectedSky)
@@ -926,10 +978,19 @@ export async function makeScene(canvas, jump = false, mountain) {
     ready: Promise.all([gondola?.ready, surfaces, calderaReady()]),
     mountGuide: (obj) => scene.add(obj),
     draw,
-    // Each entry is a draw() argument list (src/effect-warmup.js).
-    prewarm: (states) => prewarm(renderer, { scenes: [scene], draws: states.map((args) => () => draw(...args)) }),
+    frame,
+    // Each entry is a partial frame state (src/effect-warmup.js).
+    prewarm: (states) =>
+      prewarm(renderer, {
+        scenes: [scene],
+        draws: states.map((s) => () => draw(Object.assign(frame(s.run, s.mode, s.time), s))),
+      }),
     drawShowcase(demo, time) {
-      return draw(demo.frame, 'showcase', time, 0, false, demo.frames, '', 0, 0, null, demo.launch, demo)
+      const f = frame(demo.frame, 'showcase', time)
+      f.frames = demo.frames
+      f.launch = demo.launch
+      f.demo = demo
+      return draw(f)
     },
     renderer,
     settings,
