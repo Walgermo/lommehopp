@@ -32,12 +32,11 @@ export const suite = [
   { file: 'test/park-piste.browser.mjs', shard: 1, skip: WEBGPU }, // 7 s
   { file: 'test/renderer-recovery.browser.mjs', shard: 1 }, // 6 s
   { file: 'tools/playtest-ready.mjs', shard: 2 }, // 211 s
-  { file: 'tools/check-park.mjs', shard: 2 }, // 123 s
   { file: 'test/touch-controls.browser.mjs', shard: 2, skip: '/^hytta$/' }, // 93 s
   { file: 'test/pond-events.browser.mjs', shard: 2, skip: WEBGPU }, // 82 s
   // These two timed out on #welcome once under 4x CPU overload and passed at normal load.
   { file: 'tools/check-language.mjs', shard: 2 }, // 37 s
-  { file: 'tools/check-workshop.mjs', shard: 1 }, // 62 s
+  { file: 'tools/check-workshop.mjs', shard: 2 }, // 62 s
   { file: 'test/forest.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s
   { file: 'test/snowfall.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s
   { file: 'test/water-mirror.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s
@@ -64,6 +63,8 @@ export const quarantine = {
   'tools/check-mobile.mjs': slow + ' (3.9 fps under touch emulation; held-control locator after 15 s)',
   'tools/check-modes.mjs': slow + ' (#menuButton / #loading within 15 s)',
   'tools/check-music.mjs': slow + ' (#welcome within 7 s)',
+  'tools/check-park.mjs':
+    'flaky: holds keys for real-time 140 ms windows, so on slow SwiftShader frames the third trick differs (backwards [false, true, false] vs [false, true, true]); passed 1 of 2 runs',
   'tools/check-pond.mjs':
     slow + ' (mode picker within 20 s; on a rerun, the /api/scores?sport=pond response within 20 s)',
   'tools/check-profile.mjs':

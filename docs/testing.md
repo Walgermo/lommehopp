@@ -138,7 +138,7 @@ runs both backends; "WebGL only" skips the `webgpu` subtests.
 | tools/check-modes.mjs              | fail 19.6 s                          | fail 87.5 s                                                        | quarantined                                                                          |
 | tools/check-music.mjs              | fail 10.9 s                          | fail 8.2 s                                                         | quarantined                                                                          |
 | tools/check-park-audio.mjs         | pass 259.0 s                         |                                                                    | yes                                                                                  |
-| tools/check-park.mjs               | pass 123.1 s                         |                                                                    | yes                                                                                  |
+| tools/check-park.mjs               | pass 123.1 s                         | fail 37.9 s (third trick differs)                                  | quarantined (flaky)                                                                  |
 | tools/check-pond.mjs               | fail 23.6 s                          | fail 84.4 s                                                        | quarantined                                                                          |
 | tools/check-profile.mjs            | fail 15.1 s                          | fail 11.3 s (layout assertion)                                     | quarantined                                                                          |
 | tools/check-recovery.mjs           | fail 13.1 s                          | fail 11.1 s                                                        | quarantined                                                                          |
@@ -150,7 +150,13 @@ runs both backends; "WebGL only" skips the `webgpu` subtests.
 | tools/check-workshop.mjs           | fail 15.3 s (#welcome timeout)       | pass 62.1 s                                                        | yes                                                                                  |
 | tools/playtest-ready.mjs           | pass 211.4 s                         |                                                                    | yes                                                                                  |
 
-33 of 48 run in CI; 15 are quarantined. CI_TIMING_PLACEHOLDER
+32 of 48 run in CI; 16 are quarantined.
+
+A full CI-style run of both shards at moderate load (load average ~3 on 4 cores): shard 1
+took 360 s and shard 2 255 s of test time, all passing except `check-park` (since
+quarantined); after moving `check-workshop` to shard 2 they hold about 296 s and 281 s. With `npm ci` and the
+build, each `browser` job should take about 6-8 minutes on a 4-core runner, in parallel
+(estimate from local runs, not yet measured on GitHub Actions).
 
 ### Quarantine
 
@@ -167,6 +173,8 @@ The authoritative list, with one reason per check, is `quarantine` in
   `tools/check-mobile.mjs` (3.9 fps), `check-modes`, `check-music`, `check-pond`,
   `check-rush-profile`. These are candidates for a longer timeout or a lighter scene, which
   is a change to the checks themselves.
+- **Flaky.** `tools/check-park.mjs` holds keys for real-time 140 ms windows; on slow frames the
+  third trick comes out differently (passed once, failed once).
 - **Fail on main regardless of speed.** `check-seo` (the sitemap gained `/krasj.html` in #50
   and `index.html`/`krasj.html` have no `robots` meta), `check-start` (its `AudioNode.connect`
   hook never sees the destination, so `window.level` is undefined: the audio graph changed
