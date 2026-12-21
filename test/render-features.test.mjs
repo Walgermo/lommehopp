@@ -134,3 +134,30 @@ test('lens installs AO only for tiers that ask for it and retires the shutter AO
   assert.match(lens, /d\.lessThan\(36\)\.and\(u\.screenAO\.not\(\)\)/)
   assert.match(lens, /ao\.scope\(\(\) => captureSceneAndViewZ\(scene, camera\)\)/)
 })
+
+test('sun cascades: none on ytelse, a tight first cascade on kvalitet and ultra', async () => {
+  const { sunShadowPlan, sunShadowBytes, attachSunCascades } = await import('../src/gpu/sun-shadow.js')
+  assert.equal(sunShadowPlan(renderFeatures('ytelse')), null)
+  assert.equal(sunShadowBytes(null), 0)
+  const kvalitet = sunShadowPlan(renderFeatures('kvalitet'))
+  const ultra = sunShadowPlan(renderFeatures('ultra'))
+  assert.equal(kvalitet.cascades, 2)
+  assert.equal(ultra.cascades, 3)
+  for (const plan of [kvalitet, ultra]) {
+    assert.equal(plan.splits.at(-1), 1)
+    assert.ok(plan.splits.every((s, i) => i === 0 || s > plan.splits[i - 1]))
+    // The near cascade ends within ~16 units: contact range around the rider.
+    assert.ok(plan.splits[0] * plan.maxFar <= 16)
+    assert.ok(plan.far >= plan.lightMargin + plan.maxFar)
+  }
+  assert.equal(sunShadowBytes(kvalitet), 2 * 2048 * 2048 * 4)
+  assert.equal(attachSunCascades({}, {}, {}, null), null)
+})
+
+test('scene keeps the sun shadow block delimited and cascades tier-gated', async () => {
+  const scene = await readFile(new URL('../src/scene.js', import.meta.url), 'utf8')
+  const block = scene.slice(scene.indexOf('// --- Sun shadow'), scene.indexOf('// --- end sun shadow'))
+  assert.ok(block.length > 0)
+  assert.match(block, /sunShadowPlan\(renderFeatures\(startProfile/)
+  assert.match(block, /mapSize\.setScalar\(mobile \? 1024 : 2048\)/)
+})
