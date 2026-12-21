@@ -1,4 +1,5 @@
 import { storage } from '../storage.js'
+import { assets } from '../core/assets.js'
 
 // Start a few seconds before the drums open up on the first jump. Keep one
 // stream running through the edit so cuts and slow motion never stretch a beat.
@@ -26,7 +27,7 @@ export function parkMusic(ctx, master) {
       fader = ctx.createGain()
       fader.gain.value = 0
       ctx.createMediaElementSource(track).connect(fader).connect(master)
-      track.src = '/music/' + song + '.mp3#t=' + entries.get(song)
+      track.src = assets.media('/music/' + song + '.mp3') + '#t=' + entries.get(song)
     }
     // Call play synchronously in the gesture that unlocked the context.
     if (track.paused) track.play().catch(() => {})

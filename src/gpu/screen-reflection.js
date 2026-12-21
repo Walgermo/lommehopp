@@ -279,12 +279,10 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     bindPackedDepth(bind)
 
     const prev = renderer.getRenderTarget()
-    const shadows = renderer.shadowMap?.autoUpdate
     // A failed pack must never pair the new colour with the old distance.
     hasCapture = false
     hideForCapture()
     try {
-      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
       primeDepthAttachment(renderer, target)
       scenePass.render(renderer, scene, pad)
       depthPacked = true
@@ -294,7 +292,6 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
       return true
     } finally {
       renderer.setRenderTarget(prev)
-      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
       restoreHidden()
     }
   }

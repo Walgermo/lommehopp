@@ -6,7 +6,8 @@
 
 export const CHEST_OFFSET = 0.58
 
-export function crashLensFocus(focus, { tumbled, chestCancelled }) {
-  if (tumbled && !chestCancelled) return focus.clone().setY(focus.y - CHEST_OFFSET)
+// `out` (reused by the caller every frame) avoids a clone per tumbling frame.
+export function crashLensFocus(focus, { tumbled, chestCancelled }, out = focus.clone()) {
+  if (tumbled && !chestCancelled) return out.set(focus.x, focus.y - CHEST_OFFSET, focus.z)
   return focus
 }

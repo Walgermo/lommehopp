@@ -422,7 +422,11 @@ export async function makeView(canvas) {
       locked: !!shot || !!photo || phase === 'replay',
       idle: phase === 'ready' || phase === 'result',
     })
-    if (opponents && !rivals) rivals = rivalBatch(scene, classicMould())
+    if (opponents && !rivals) {
+      // The classic mould streams in on the first rival; draw them once it has.
+      const mould = classicMould()
+      if (mould) rivals = rivalBatch(scene, mould)
+    }
     rivals?.(r, phase === 'run' && !photo ? opponents : null)
     // Make room for both the combo and thumb controls on short screens.
     const controls = phase === 'replay' || touch.matches

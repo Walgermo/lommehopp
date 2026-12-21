@@ -59,7 +59,9 @@ export function programmeVideo() {
   video.playsInline = true
   video.loop = true
   video.muted = true
-  video.preload = 'auto'
+  // The set only plays once the lodge is open: buffer it after the loading
+  // state (main.js) instead of competing with the cabin's models.
+  video.preload = 'none'
   video.src = '/hytta/jul.mp4'
   return video
 }

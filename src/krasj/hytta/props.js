@@ -20,7 +20,7 @@ import {
   vec2,
   vec3,
 } from 'three/tsl'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../../core/assets.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { calderaMap } from '../../gpu/caldera.js'
 import { tableFinish } from './prop-surface.js'
@@ -321,7 +321,7 @@ async function surfaceMaps(low) {
   if (low) return { wood, linen }
   const brass = calderaMap('brass')
   const glaze = calderaMap('celadon')
-  const rind = await new T.TextureLoader().loadAsync('/hytta/textures/svor.png')
+  const rind = await assets.texture('/hytta/textures/svor.png')
   rind.wrapS = rind.wrapT = T.RepeatWrapping
   rind.anisotropy = 4
   return { wood, linen, brass, glaze, rind }
@@ -486,12 +486,11 @@ function submit(batch, first, distance) {
 export async function props(ctx) {
   const { scene, camera, reduced, mobile, tier, silhouette } = ctx
   const models = new Map()
-  const loader = new GLTFLoader()
   const low = mobile || !tier
   const [maps] = await Promise.all([
     surfaceMaps(low),
     ...kits.map(async (kit) => {
-      const asset = await loader.loadAsync('/hytta/' + kit + '.glb')
+      const asset = await assets.model('/hytta/' + kit + '.glb', { priority: 'high' })
       readKit(asset.scene, models)
     }),
   ])

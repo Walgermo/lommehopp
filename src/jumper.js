@@ -36,27 +36,61 @@ import {
   cameraViewMatrix,
 } from 'three/tsl'
 import { hash12, valueNoise, fb3 } from './gpu/noise.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from './core/assets.js'
+import { playableWardrobe } from './wardrobe-play.js'
 
 // Geometry, PBR materials, UV artwork and articulation groups come from
-// the five Blender masters in model/. Load once, then share the immutable mesh buffers.
-const loader = new GLTFLoader()
-const lamp = loader.loadAsync('/lykt.glb')
+// the five Blender masters in model/. Each mould downloads when first worn
+// (the player's own before the start gate), then shares its mesh buffers.
 const types = ['modern', 'vintage', 'alpine', 'classic', 'retro']
-const [{ scene: accessory }, ...models] = await Promise.all([
-  lamp,
-  ...types.map((type) => loader.loadAsync('/' + (type === 'modern' ? 'hopper' : type) + '.glb')),
-])
-const templates = models.map(({ scene }) => scene.clone())
+// The workbench builds outfits from these four moulds.
+const WORKSHOP = [0, 3, 2, 1]
+const models = [],
+  templates = [],
+  loads = []
+const slot = (type) => Math.max(0, types.indexOf(type === 'nineties' || type === 'gold' ? 'retro' : type))
+
+/** Download (once) and prepare a mould; resolves when `setType(type)` can show it. */
+export function loadRider(type, priority = 'high') {
+  const i = slot(type)
+  return (loads[i] ??= assets
+    .model('/' + (i ? types[i] : 'hopper') + '.glb', { priority })
+    .then((model) => {
+      models[i] = model
+      templates[i] = batch(model.scene.clone())
+    })
+    .catch((error) => {
+      loads[i] = null
+      throw error
+    }))
+}
+const workshopReady = (priority) => Promise.all(WORKSHOP.map((i) => loadRider(types[i], priority)))
+
+// The night lantern is only drawn in the main game's moonlight.
+let accessory, lantern
+function loadLantern() {
+  return (lantern ??= assets.model('/lykt.glb', { priority: 'high' }).then((model) => (accessory = model.scene)))
+}
 
 // Remote racers need one fixed silhouette without cloning the full wardrobe.
 // The clone still shares geometry and materials, which remain read-only.
+// Null until the classic mould has loaded (it starts loading on first call).
 export function classicMould() {
-  return models[types.indexOf('classic')].scene.clone()
+  const i = types.indexOf('classic')
+  if (!models[i]) {
+    loadRider('classic')
+    return null
+  }
+  return models[i].scene.clone()
 }
+export const classicMouldReady = () => loadRider('classic').then(classicMould)
 
-export function workshopModels() {
-  return [0, 3, 2, 1].map((i) => {
+export async function workshopModels() {
+  await workshopReady('high')
+  return workshopClones()
+}
+function workshopClones() {
+  return WORKSHOP.map((i) => {
     const model = models[i].scene.clone()
     model.traverse((mesh) => {
       if (mesh.isMesh) mesh.material = mesh.material.clone()
@@ -135,7 +169,6 @@ function batch(template, outfit) {
   }
   return template
 }
-for (const template of templates) batch(template)
 
 function flexDeck(load) {
   const span = max(0, abs(positionLocal.z).sub(BINDING))
@@ -334,14 +367,30 @@ export function createJumper(sky, terrain) {
   }
   const rigs = []
   const band = new T.Group(),
-    nightKit = accessory.clone(),
     emitter = new T.Object3D()
-  band.add(nightKit, emitter)
+  band.add(emitter)
   emitter.position.set(0, 0.071 * 0.08, -0.304 * 0.08)
-  band.visible = false
-  band.traverse((node) => {
-    if (node.isMesh) node.receiveShadow = true
+  // The lantern downloads the first time the band is shown (moonlight).
+  let nightKit = null,
+    lampWanted = true,
+    banded = false
+  Object.defineProperty(band, 'visible', {
+    get: () => banded,
+    set(value) {
+      banded = value
+      if (value && !nightKit)
+        loadLantern().then(() => {
+          if (nightKit) return
+          nightKit = accessory.clone()
+          nightKit.visible = lampWanted
+          nightKit.traverse((node) => {
+            if (node.isMesh) node.receiveShadow = true
+          })
+          band.add(nightKit)
+        }, () => {})
+    },
   })
+  band.visible = false
   let current
   const last = [0, 0, 0, 0]
   function pose(lean = 0, air = 0, time = 0, impact = 0, stroke = 0, flex = stroke, reach = stroke, landing = null) {
@@ -357,15 +406,30 @@ export function createJumper(sky, terrain) {
     if (current === custom && scarf?.mesh.parent) scarf.move(time, Math.min(1, 0.58 + air), lean, impact)
   }
   let gear, custom, signature, scarf
+  // A mould that has not downloaded yet is fetched now and swapped in when it
+  // arrives (if it is still the requested look); until then the current one stays.
+  let requested
+  const loaded = (type, outfit) => (outfit ? WORKSHOP.every((i) => templates[i]) : !!templates[slot(type)])
   function setType(type, outfit) {
+    requested = outfit ? JSON.stringify(outfit) : type
+    if (!loaded(type, outfit)) {
+      const key = requested
+      ;(outfit ? workshopReady('high') : loadRider(type)).then(() => {
+        if (requested === key) setType(type, outfit)
+      }, () => {})
+      if (current) return
+      type = types[templates.findIndex(Boolean)]
+      outfit = undefined
+    }
     optics.pattern.value = outfit?.suit || 0
-    nightKit.visible = !outfit?.lamp
+    lampWanted = !outfit?.lamp
+    if (nightKit) nightKit.visible = lampWanted
     optics.wear.value = type === 'modern' ? 0 : type === 'vintage' ? 1 : 0.47
     deck.set(type === 'nineties' ? '#a71023' : type === 'gold' ? '#1246cb' : '#ffbf0e')
-    const index = Math.max(0, types.indexOf(type === 'nineties' || type === 'gold' ? 'retro' : type))
+    const index = slot(type)
     const key = outfit && JSON.stringify(outfit)
     if (key && key !== signature) {
-      gear ??= createGear(workshopModels(), new T.Group(), palette)
+      gear ??= createGear(workshopClones(), new T.Group(), palette)
       // Each snapshot owns all of its geometry. Materials, textures and
       // the light rig are reused for every subsequent configuration.
       band.removeFromParent()
@@ -420,4 +484,10 @@ export function createJumper(sky, terrain) {
     band,
     emitter,
   }
+}
+
+// The player's own look is ready before any mode builds its scene.
+{
+  const look = playableWardrobe()
+  await (look.outfit ? workshopReady('critical') : loadRider(look.model, 'critical'))
 }

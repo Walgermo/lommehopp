@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Scene, Mesh } from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { parseModel } from '../src/core/assets.js'
 import { boardingX, cableway, dropFrame, dropTail, gondolaGlass } from '../src/drop.js'
 
 for (const [name, seconds, solo] of [
@@ -59,7 +59,7 @@ test('the cable follows the start line and descends only at the outside pylon', 
 
 test('gondola glass stays on the window faces and shares one opaque finish per lift', async () => {
   const glb = await readFile(new URL('../public/gondol.glb', import.meta.url))
-  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(glb).buffer, '')
+  const { scene } = await parseModel(new Uint8Array(glb).buffer)
   const meshes = []
   scene.traverse((m) => { if (m.isMesh) meshes.push(m) })
   assert.equal(meshes.length, 1)

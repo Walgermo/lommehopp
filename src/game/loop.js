@@ -265,7 +265,7 @@ export function render(alpha) {
       broadcast
         ? broadcast.frame
         : lift
-          ? { ...session.r, y: session.r.y - 0.48 * (stepper.acc / 0.21) ** 2 }
+          ? liftFrame(session.r)
           : session.mode === 'run' && session.r.status === 'running'
             ? pose.sample(session.r, alpha)
             : session.r,
@@ -293,6 +293,15 @@ export function render(alpha) {
 // between the last two steps so frames that ran 1 or 2 (3 or 4) steps match.
 export let shell
 export let stepper
+// The skier settles into the gate during the start hold: one reused pose
+// object instead of a full-state spread every frame (fresh for a new run).
+let liftPose = {},
+  liftSource = null
+function liftFrame(r) {
+  if (liftSource !== r) ((liftPose = {}), (liftSource = r))
+  Object.assign(liftPose, r).y = r.y - 0.48 * (stepper.acc / 0.21) ** 2
+  return liftPose
+}
 export let poseKeys
 export let pose
 

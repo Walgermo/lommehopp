@@ -2,6 +2,7 @@ import { createSkiMix, filter } from '../ski-sound.js'
 import { parkMusic } from './music.js'
 import { intensity, makeApplause, stands } from './crowd.js'
 import { lips, popWindow, slope } from './physics.js'
+import { assets } from '../core/assets.js'
 
 const { abs, floor, hypot, min, max, random, sign, sin } = Math
 const clamp = (x) => min(1, max(0, x))
@@ -61,9 +62,8 @@ export function makeAudio() {
       rush = ski.bed(ski.air, 1.4)
       // Use the same on-snow recording as Frikjøring. The granular bed
       // remains available while loading and when the recording is offline.
-      fetch('/voss.mp3')
-        .then((res) => res.ok && res.arrayBuffer())
-        .then((data) => data && ctx.decodeAudioData(data))
+      assets
+        .audio('/voss.mp3', ctx, { priority: 'low' })
         .then((buf) => {
           if (buf) ski.attachRecording(buf)
         })

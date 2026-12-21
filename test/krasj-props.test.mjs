@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import * as T from 'three/webgpu'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { parseModel } from '../src/core/assets.js'
 import { assembleProps } from '../src/krasj/props.js'
 import { impacts } from '../src/krasj/impacts.js'
 import { createRun, groundHeight, HZ, step } from '../src/krasj/physics.js'
@@ -11,7 +11,7 @@ import { OBJECTS } from '../src/krasj/layout.js'
 async function kitScene() {
   const file = await readFile(new URL('../public/krasj.glb', import.meta.url))
   const bytes = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)
-  const kit = await new GLTFLoader().parseAsync(bytes, '')
+  const kit = await parseModel(bytes)
   return kit.scene
 }
 

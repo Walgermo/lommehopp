@@ -1,0 +1,1484 @@
+{
+  "when": "2026-12-21T12:27:26.945Z",
+  "host": "cloud container: SwiftShader software rendering, no GPU",
+  "softwareRendering": true,
+  "dist": "/tmp/ap/after-dist-3",
+  "renderer": "webgl",
+  "viewport": [640, 360],
+  "frames": 100,
+  "warmup": 20,
+  "notes": "Per-frame CPU time is the sum of rAF callbacks (game script + render submission) on the real clock while game time advances 1/60 s per frame. allocKBPerFrame comes from the sampling heap profiler (objects collected by GC included) over warmup + measured frames. On SwiftShader every number includes software rasterisation on the CPU and says nothing about a real GPU; compare builds on the same machine only.",
+  "runs": [
+    {
+      "mode": "race",
+      "url": "/?bench=1&benchWait=1&benchFrames=100&benchWarmup=20&renderer=webgl&grafikk=kvalitet&vaer=sol&benchIdle=1",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [640, 360, 1],
+      "drawingBuffer": [640, 360],
+      "frames": 100,
+      "warmup": 20,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 7.2,
+        "p95": 18,
+        "p99": 26.7,
+        "max": 31.2,
+        "mean": 9.19
+      },
+      "intervalMs": {
+        "p50": 362.5,
+        "p95": 465.2,
+        "p99": 492.7,
+        "max": 540.8,
+        "mean": 373.37
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 93,
+        "p95": 203,
+        "p99": 203,
+        "max": 203,
+        "mean": 111.7
+      },
+      "triangles": {
+        "p50": 275090,
+        "p95": 404952,
+        "p99": 404952,
+        "max": 404952,
+        "mean": 297166.54
+      },
+      "shadowMapRendersPer100Frames": 34,
+      "heaviest": [
+        {
+          "name": "summitAtmosphereMesh2",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22140
+        },
+        {
+          "name": "summitAtmosphereMesh1",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22140
+        },
+        {
+          "name": "summitAtmosphereMesh0",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22140
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "headSurface",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 9927
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 144,
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 8104
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 20,
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 7718
+        }
+      ],
+      "shadowMaps": {
+        "updates": 20,
+        "reused": 100,
+        "policyMsPerFrame": 0.19
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 1.14,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 24886,
+      "allocKBPerFrame": 235,
+      "topAllocators": [
+        {
+          "where": "P shadow-policy-BE1E8_cg.js:1",
+          "kb": 4246
+        },
+        {
+          "where": "_ flock-EZte1u89.js:1",
+          "kb": 2650
+        },
+        {
+          "where": "(anonymous) main-C9Wp451g.js:49",
+          "kb": 1793
+        },
+        {
+          "where": "update ski-motion-ClLoqmcC.js:33",
+          "kb": 1380
+        },
+        {
+          "where": "_bindUniforms ski-motion-ClLoqmcC.js:244",
+          "kb": 1370
+        },
+        {
+          "where": "updateForRender ski-motion-ClLoqmcC.js:39",
+          "kb": 1234
+        },
+        {
+          "where": "(anonymous) forest-aNwEPlED.js:1",
+          "kb": 961
+        },
+        {
+          "where": "K_ ski-motion-ClLoqmcC.js:33",
+          "kb": 881
+        },
+        {
+          "where": "Ye main-C9Wp451g.js:49",
+          "kb": 873
+        },
+        {
+          "where": "S forest-aNwEPlED.js:1",
+          "kb": 817
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "jump",
+      "url": "/?hopp&bench=1&benchWait=1&benchFrames=100&benchWarmup=20&renderer=webgl&grafikk=kvalitet&vaer=sol&benchIdle=1",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [640, 360, 1],
+      "drawingBuffer": [640, 360],
+      "frames": 100,
+      "warmup": 20,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 5.6,
+        "p95": 12.5,
+        "p99": 13.6,
+        "max": 15.5,
+        "mean": 6.44
+      },
+      "intervalMs": {
+        "p50": 566.8,
+        "p95": 699.3,
+        "p99": 750.5,
+        "max": 751.9,
+        "mean": 580.4
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 59,
+        "p95": 106,
+        "p99": 106,
+        "max": 106,
+        "mean": 66.99
+      },
+      "triangles": {
+        "p50": 314503,
+        "p95": 411363,
+        "p99": 411363,
+        "max": 411363,
+        "mean": 330969.2
+      },
+      "shadowMapRendersPer100Frames": 34,
+      "heaviest": [
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 29120
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 29120
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 29120
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 29120
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 29120
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 29120
+        },
+        {
+          "name": "summitAtmosphereMesh2",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22140
+        },
+        {
+          "name": "summitAtmosphereMesh1",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22140
+        },
+        {
+          "name": "summitAtmosphereMesh0",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22140
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 10602
+        },
+        {
+          "name": "headSurface",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 9927
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 18,
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 5789
+        }
+      ],
+      "shadowMaps": {
+        "updates": 20,
+        "reused": 100,
+        "policyMsPerFrame": 0.146
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 0.49,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 17835,
+      "allocKBPerFrame": 201,
+      "topAllocators": [
+        {
+          "where": "_ flock-EZte1u89.js:1",
+          "kb": 2706
+        },
+        {
+          "where": "_bindUniforms ski-motion-ClLoqmcC.js:244",
+          "kb": 1634
+        },
+        {
+          "where": "P shadow-policy-BE1E8_cg.js:1",
+          "kb": 1514
+        },
+        {
+          "where": "S forest-aNwEPlED.js:1",
+          "kb": 1417
+        },
+        {
+          "where": "update ski-motion-ClLoqmcC.js:33",
+          "kb": 914
+        },
+        {
+          "where": "Ye main-C9Wp451g.js:49",
+          "kb": 897
+        },
+        {
+          "where": "_update ski-motion-ClLoqmcC.js:33",
+          "kb": 802
+        },
+        {
+          "where": "getValueFromReference ski-motion-ClLoqmcC.js:32",
+          "kb": 785
+        },
+        {
+          "where": "get needsGeometryUpdate ski-motion-ClLoqmcC.js:33",
+          "kb": 761
+        },
+        {
+          "where": "(anonymous) forest-aNwEPlED.js:1",
+          "kb": 713
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "fri",
+      "url": "/?fri=123456&bench=1&benchWait=1&benchFrames=100&benchWarmup=20&renderer=webgl&grafikk=kvalitet&vaer=sol&benchIdle=1",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [640, 360, 1],
+      "drawingBuffer": [640, 360],
+      "frames": 100,
+      "warmup": 20,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 4.7,
+        "p95": 13.5,
+        "p99": 17.8,
+        "max": 20.3,
+        "mean": 6.1
+      },
+      "intervalMs": {
+        "p50": 252.5,
+        "p95": 311.5,
+        "p99": 337,
+        "max": 354.3,
+        "mean": 256.2
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 64,
+        "p95": 154,
+        "p99": 154,
+        "max": 154,
+        "mean": 79.3
+      },
+      "triangles": {
+        "p50": 205895,
+        "p95": 290159,
+        "p99": 290159,
+        "max": 290159,
+        "mean": 220219.88
+      },
+      "shadowMapRendersPer100Frames": 34,
+      "heaviest": [
+        {
+          "name": "coastAtmosphereMesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 54126
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 17100
+        },
+        {
+          "name": "headSurface",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 9927
+        },
+        {
+          "name": "Gondol",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 7477
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 9,
+          "frustumCulled": false,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 6030
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 5628
+        },
+        {
+          "name": "bootRSurface",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1.3,
+          "trianglesPerFrame": 4084
+        }
+      ],
+      "shadowMaps": {
+        "updates": 20,
+        "reused": 100,
+        "policyMsPerFrame": 0.189
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 1.62,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 12993,
+      "allocKBPerFrame": 210,
+      "topAllocators": [
+        {
+          "where": "_ flock-EZte1u89.js:1",
+          "kb": 2634
+        },
+        {
+          "where": "P shadow-policy-BE1E8_cg.js:1",
+          "kb": 2595
+        },
+        {
+          "where": "_bindUniforms ski-motion-ClLoqmcC.js:244",
+          "kb": 1634
+        },
+        {
+          "where": "(anonymous) main-C9Wp451g.js:49",
+          "kb": 1393
+        },
+        {
+          "where": "update ski-motion-ClLoqmcC.js:33",
+          "kb": 1010
+        },
+        {
+          "where": "Ye main-C9Wp451g.js:49",
+          "kb": 801
+        },
+        {
+          "where": "updateBefore ski-motion-ClLoqmcC.js:39",
+          "kb": 793
+        },
+        {
+          "where": "get needsGeometryUpdate ski-motion-ClLoqmcC.js:33",
+          "kb": 769
+        },
+        {
+          "where": "S forest-aNwEPlED.js:1",
+          "kb": 680
+        },
+        {
+          "where": "getCacheKey ski-motion-ClLoqmcC.js:4",
+          "kb": 633
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "pond",
+      "url": "/vannsklie.html?bench=1&benchWait=1&benchFrames=100&benchWarmup=20&renderer=webgl&grafikk=kvalitet&vaer=sol&benchIdle=1",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [640, 360, 1],
+      "drawingBuffer": [640, 360],
+      "frames": 100,
+      "warmup": 20,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 0.1,
+        "p95": 22.7,
+        "p99": 25.8,
+        "max": 28.4,
+        "mean": 5.9
+      },
+      "intervalMs": {
+        "p50": 17.4,
+        "p95": 709.7,
+        "p99": 747.8,
+        "max": 758.8,
+        "mean": 209.53
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 0,
+        "p95": 183,
+        "p99": 183,
+        "max": 183,
+        "mean": 60.39
+      },
+      "triangles": {
+        "p50": 0,
+        "p95": 1140716,
+        "p99": 1140716,
+        "max": 1140716,
+        "mean": 376436.28
+      },
+      "shadowMapRendersPer100Frames": 33,
+      "heaviest": [
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 2029,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 74992
+        },
+        {
+          "name": "pondSnow",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 54648
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 1294,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 47826
+        },
+        {
+          "name": "coastAtmosphereMesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 35723
+        },
+        {
+          "name": "pondWater",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 26459
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 426,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 15745
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 42,
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 11975
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 9124
+        },
+        {
+          "name": "pondBuoys",
+          "type": "Mesh",
+          "instances": 10,
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 8237
+        },
+        {
+          "name": "headSurface",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 7334
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 650,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 5148
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 27,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 5132
+        }
+      ],
+      "shadowMaps": null,
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 0.46,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 33449,
+      "allocKBPerFrame": 83,
+      "topAllocators": [
+        {
+          "where": "updateForRender ski-motion-ClLoqmcC.js:39",
+          "kb": 1266
+        },
+        {
+          "where": "update ski-motion-ClLoqmcC.js:33",
+          "kb": 939
+        },
+        {
+          "where": "_bindUniforms ski-motion-ClLoqmcC.js:244",
+          "kb": 697
+        },
+        {
+          "where": "updateAfter ski-motion-ClLoqmcC.js:39",
+          "kb": 473
+        },
+        {
+          "where": "getMaterialCacheKey ski-motion-ClLoqmcC.js:33",
+          "kb": 409
+        },
+        {
+          "where": "_getNodeChildren ski-motion-ClLoqmcC.js:32",
+          "kb": 397
+        },
+        {
+          "where": "K_ ski-motion-ClLoqmcC.js:33",
+          "kb": 384
+        },
+        {
+          "where": "updateBefore ski-motion-ClLoqmcC.js:39",
+          "kb": 344
+        },
+        {
+          "where": "_updateCamera ski-motion-ClLoqmcC.js:42",
+          "kb": 336
+        },
+        {
+          "where": "getCacheKey ski-motion-ClLoqmcC.js:4",
+          "kb": 321
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "park",
+      "url": "/triksparken.html?bench=1&benchWait=1&benchFrames=100&benchWarmup=20&renderer=webgl&grafikk=kvalitet&vaer=sol&benchIdle=1",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [640, 360, 1],
+      "drawingBuffer": [640, 360],
+      "frames": 100,
+      "warmup": 20,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 0.1,
+        "p95": 7,
+        "p99": 9.8,
+        "max": 10.1,
+        "mean": 1.87
+      },
+      "intervalMs": {
+        "p50": 17.5,
+        "p95": 157,
+        "p99": 191.6,
+        "max": 208.6,
+        "mean": 56.94
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 0,
+        "p95": 69,
+        "p99": 69,
+        "max": 69,
+        "mean": 16.29
+      },
+      "triangles": {
+        "p50": 0,
+        "p95": 283806,
+        "p99": 283806,
+        "max": 283806,
+        "mean": 83055.78
+      },
+      "shadowMapRendersPer100Frames": 6,
+      "heaviest": [
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 29255
+        },
+        {
+          "name": "summitAtmosphereMesh0",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 7306
+        },
+        {
+          "name": "summitAtmosphereMesh2",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 7306
+        },
+        {
+          "name": "summitAtmosphereMesh1",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 7306
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 47,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 4467
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 46,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 4372
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 46,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 4372
+        },
+        {
+          "name": "headSurface",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 2889
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 20,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 1901
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 12,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 1348
+        },
+        {
+          "name": "bootRSurface",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 1189
+        },
+        {
+          "name": "bootLSurface",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 1189
+        }
+      ],
+      "shadowMaps": {
+        "updates": 7,
+        "reused": 33,
+        "policyMsPerFrame": 0.056
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 1.24,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 7914,
+      "allocKBPerFrame": 74,
+      "topAllocators": [
+        {
+          "where": "(anonymous) view-CYDfnBnD.js:1",
+          "kb": 1562
+        },
+        {
+          "where": "P shadow-policy-BE1E8_cg.js:1",
+          "kb": 1538
+        },
+        {
+          "where": "_bindUniforms ski-motion-ClLoqmcC.js:244",
+          "kb": 737
+        },
+        {
+          "where": "get needsGeometryUpdate ski-motion-ClLoqmcC.js:33",
+          "kb": 425
+        },
+        {
+          "where": "updateAttributes ski-motion-ClLoqmcC.js:33",
+          "kb": 320
+        },
+        {
+          "where": "updateForRender ski-motion-ClLoqmcC.js:39",
+          "kb": 296
+        },
+        {
+          "where": "_updateCamera ski-motion-ClLoqmcC.js:42",
+          "kb": 264
+        },
+        {
+          "where": "update ski-motion-ClLoqmcC.js:33",
+          "kb": 208
+        },
+        {
+          "where": "update ski-motion-ClLoqmcC.js:42",
+          "kb": 208
+        },
+        {
+          "where": "aimSun forest-aNwEPlED.js:1",
+          "kb": 200
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "krasj",
+      "url": "/krasj.html?bench=1&benchWait=1&benchFrames=100&benchWarmup=20&renderer=webgl&grafikk=kvalitet&vaer=sol&benchIdle=1",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [640, 360, 1],
+      "drawingBuffer": [640, 360],
+      "frames": 100,
+      "warmup": 20,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 0.1,
+        "p95": 11.2,
+        "p99": 15.5,
+        "max": 21.6,
+        "mean": 2.93
+      },
+      "intervalMs": {
+        "p50": 17.6,
+        "p95": 242.5,
+        "p99": 260.9,
+        "max": 263,
+        "mean": 91.84
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 0,
+        "p95": 96,
+        "p99": 96,
+        "max": 96,
+        "mean": 28.16
+      },
+      "triangles": {
+        "p50": 0,
+        "p95": 309614,
+        "p99": 309614,
+        "max": 309614,
+        "mean": 103326.54
+      },
+      "shadowMapRendersPer100Frames": 6,
+      "heaviest": [
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 27644
+        },
+        {
+          "name": "summitAtmosphereMesh2",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 9077
+        },
+        {
+          "name": "summitAtmosphereMesh1",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 9077
+        },
+        {
+          "name": "summitAtmosphereMesh0",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 9077
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 114,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.5,
+          "trianglesPerFrame": 4286
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 3990
+        },
+        {
+          "name": "headSurface",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.5,
+          "trianglesPerFrame": 3482
+        },
+        {
+          "name": "krasj-snowman",
+          "type": "Mesh",
+          "instances": 3,
+          "frustumCulled": false,
+          "drawsPerFrame": 0.5,
+          "trianglesPerFrame": 3096
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 66,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.5,
+          "trianglesPerFrame": 2482
+        },
+        {
+          "name": "krasj-rack",
+          "type": "Mesh",
+          "instances": 2,
+          "frustumCulled": false,
+          "drawsPerFrame": 0.5,
+          "trianglesPerFrame": 1827
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 71,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.4,
+          "trianglesPerFrame": 1630
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 11,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.5,
+          "trianglesPerFrame": 1489
+        }
+      ],
+      "shadowMaps": {
+        "updates": 8,
+        "reused": 43,
+        "policyMsPerFrame": 0.088
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 0.61,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 9540,
+      "allocKBPerFrame": 86,
+      "topAllocators": [
+        {
+          "where": "P shadow-policy-BE1E8_cg.js:1",
+          "kb": 1378
+        },
+        {
+          "where": "updateForRender ski-motion-ClLoqmcC.js:39",
+          "kb": 1193
+        },
+        {
+          "where": "S forest-aNwEPlED.js:1",
+          "kb": 1113
+        },
+        {
+          "where": "(anonymous) view-De5nzAXO.js:1",
+          "kb": 753
+        },
+        {
+          "where": "_bindUniforms ski-motion-ClLoqmcC.js:244",
+          "kb": 609
+        },
+        {
+          "where": "update ski-motion-ClLoqmcC.js:33",
+          "kb": 457
+        },
+        {
+          "where": "update ski-motion-ClLoqmcC.js:42",
+          "kb": 313
+        },
+        {
+          "where": "_updateBindings ski-motion-ClLoqmcC.js:33",
+          "kb": 296
+        },
+        {
+          "where": "_updateCamera ski-motion-ClLoqmcC.js:42",
+          "kb": 264
+        },
+        {
+          "where": "updateBefore ski-motion-ClLoqmcC.js:39",
+          "kb": 240
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "hytta",
+      "url": "/hytta.html?bench=1&benchWait=1&benchFrames=100&benchWarmup=20&renderer=webgl&grafikk=kvalitet&vaer=sol&benchIdle=1",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [640, 360, 1],
+      "drawingBuffer": [640, 360],
+      "frames": 100,
+      "warmup": 20,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 9.1,
+        "p95": 21.9,
+        "p99": 29.1,
+        "max": 44.5,
+        "mean": 10.58
+      },
+      "intervalMs": {
+        "p50": 340.8,
+        "p95": 454.6,
+        "p99": 499.6,
+        "max": 513.3,
+        "mean": 348.79
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 119,
+        "p95": 132,
+        "p99": 132,
+        "max": 132,
+        "mean": 121.21
+      },
+      "triangles": {
+        "p50": 634500,
+        "p95": 661076,
+        "p99": 661080,
+        "max": 661080,
+        "mean": 639017.3
+      },
+      "shadowMapRendersPer100Frames": 17,
+      "heaviest": [
+        {
+          "name": "hytta-juletre",
+          "type": "Mesh",
+          "frustumCulled": false,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 41990
+        },
+        {
+          "name": "Hytta · hardware",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 41944
+        },
+        {
+          "name": "Hytta · wool",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 31424
+        },
+        {
+          "name": "hytta-crystal",
+          "type": "Mesh",
+          "frustumCulled": false,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 30336
+        },
+        {
+          "name": "hytta-banquet-far",
+          "type": "Mesh",
+          "frustumCulled": false,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 25236
+        },
+        {
+          "name": "Hytta · fokksnø > Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22984
+        },
+        {
+          "name": "hytta-chair-far",
+          "type": "Mesh",
+          "frustumCulled": false,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22724
+        },
+        {
+          "name": "summitAtmosphereMesh2",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22140
+        },
+        {
+          "name": "summitAtmosphereMesh1",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22140
+        },
+        {
+          "name": "summitAtmosphereMesh0",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 22140
+        },
+        {
+          "name": "Hytta · tilløp og gavl",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 21896
+        },
+        {
+          "name": "hytta-sofa-far",
+          "type": "Mesh",
+          "frustumCulled": false,
+          "drawsPerFrame": 1,
+          "trianglesPerFrame": 20565
+        }
+      ],
+      "shadowMaps": {
+        "updates": 20,
+        "reused": 100,
+        "policyMsPerFrame": 0.125
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 1.3,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 33827,
+      "allocKBPerFrame": 173,
+      "topAllocators": [
+        {
+          "where": "update ski-motion-ClLoqmcC.js:33",
+          "kb": 2568
+        },
+        {
+          "where": "(anonymous) hytta-BOqtIzBc.js:105",
+          "kb": 2418
+        },
+        {
+          "where": "getCacheKey ski-motion-ClLoqmcC.js:4",
+          "kb": 1179
+        },
+        {
+          "where": "_bindUniforms ski-motion-ClLoqmcC.js:244",
+          "kb": 1169
+        },
+        {
+          "where": "ee hytta-BOqtIzBc.js:105",
+          "kb": 1065
+        },
+        {
+          "where": "_getChildren ski-motion-ClLoqmcC.js:4",
+          "kb": 957
+        },
+        {
+          "where": "P shadow-policy-BE1E8_cg.js:1",
+          "kb": 897
+        },
+        {
+          "where": "draw hytta-BOqtIzBc.js:105",
+          "kb": 889
+        },
+        {
+          "where": "Nn ski-motion-ClLoqmcC.js:4",
+          "kb": 609
+        },
+        {
+          "where": "customCacheKey ski-motion-ClLoqmcC.js:4",
+          "kb": 473
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "rush",
+      "url": "/fjordrush.html?bench=1&benchWait=1&benchFrames=100&benchWarmup=20&renderer=webgl&grafikk=kvalitet&vaer=sol&benchIdle=1",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [640, 360, 1],
+      "drawingBuffer": [640, 360],
+      "frames": 100,
+      "warmup": 20,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 0.1,
+        "p95": 13.8,
+        "p99": 14.8,
+        "max": 18.6,
+        "mean": 3.35
+      },
+      "intervalMs": {
+        "p50": 17.6,
+        "p95": 382.8,
+        "p99": 417.5,
+        "max": 433.8,
+        "mean": 123.23
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 0,
+        "p95": 116,
+        "p99": 117,
+        "max": 118,
+        "mean": 35.84
+      },
+      "triangles": {
+        "p50": 0,
+        "p95": 334991,
+        "p99": 341319,
+        "max": 342963,
+        "mean": 105571.31
+      },
+      "shadowMapRendersPer100Frames": 33,
+      "heaviest": [
+        {
+          "name": "coastAtmosphereMesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 17862
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 8828
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 7286
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 7286
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": false,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 5914
+        },
+        {
+          "name": "suit",
+          "type": "Mesh",
+          "instances": 1,
+          "frustumCulled": false,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 4092
+        },
+        {
+          "name": "stripes",
+          "type": "Mesh",
+          "instances": 1,
+          "frustumCulled": false,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 3792
+        },
+        {
+          "name": "Gondol",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 3683
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 3465
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 25,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.3,
+          "trianglesPerFrame": 3375
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 2,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 2767
+        },
+        {
+          "name": "Mesh",
+          "type": "Mesh",
+          "instances": 11,
+          "frustumCulled": true,
+          "drawsPerFrame": 0.7,
+          "trianglesPerFrame": 2091
+        }
+      ],
+      "shadowMaps": {
+        "updates": 40,
+        "reused": 0,
+        "policyMsPerFrame": 0.073
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 0.8,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 14369,
+      "allocKBPerFrame": 142,
+      "topAllocators": [
+        {
+          "where": "_bindUniforms ski-motion-ClLoqmcC.js:244",
+          "kb": 1546
+        },
+        {
+          "where": "update ski-motion-ClLoqmcC.js:42",
+          "kb": 1490
+        },
+        {
+          "where": "S forest-aNwEPlED.js:1",
+          "kb": 1377
+        },
+        {
+          "where": "updateForRender ski-motion-ClLoqmcC.js:39",
+          "kb": 1210
+        },
+        {
+          "where": "P shadow-policy-BE1E8_cg.js:1",
+          "kb": 897
+        },
+        {
+          "where": "updateAttributes ski-motion-ClLoqmcC.js:33",
+          "kb": 737
+        },
+        {
+          "where": "get needsGeometryUpdate ski-motion-ClLoqmcC.js:33",
+          "kb": 713
+        },
+        {
+          "where": "(anonymous) fjordrush-6eCC3tMy.js:3",
+          "kb": 625
+        },
+        {
+          "where": "_update ski-motion-ClLoqmcC.js:33",
+          "kb": 617
+        },
+        {
+          "where": "getValueFromReference ski-motion-ClLoqmcC.js:32",
+          "kb": 585
+        }
+      ],
+      "errors": []
+    }
+  ]
+}

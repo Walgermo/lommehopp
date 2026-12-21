@@ -22,13 +22,21 @@ import {
   vec4,
 } from 'three/tsl'
 import { rng } from '../../alpine.js'
+import { assets } from '../../core/assets.js'
 import { FIRE_ATLAS, fireTongues, tongueCount } from './fire-atlas.js'
 
 const { width: W, height: H, columns: C, frames: F, substeps: S, fps } = FIRE_ATLAS
 const ROWS = F / C
 
 function atlasMap() {
-  const map = new T.TextureLoader().load('/hytta/fire.png')
+  const map = new T.Texture()
+  assets.texture('/hytta/fire.png').then(
+    (loaded) => {
+      map.image = loaded.image
+      map.needsUpdate = true
+    },
+    () => {},
+  )
   // Velocities live in G and B. Keep the bytes linear and stop mipmaps
   // from blending neighbouring frames across the cell borders.
   map.colorSpace = T.NoColorSpace

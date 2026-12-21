@@ -1,6 +1,7 @@
 import { compileStats } from './compile-stats.js'
 import { t } from '../i18n.js'
 import { realNow } from './real-clock.js'
+import { ShadowNode } from 'three/webgpu'
 
 /**
  * In-page benchmark: open any mode with `?bench=1` (phones need no tooling).
@@ -20,7 +21,8 @@ import { realNow } from './real-clock.js'
  *
  * Parameters: bench=1, benchFrames (240), benchWarmup (30), benchDt (ms),
  * benchWait=1 (start only when window.__BENCH_GO__ is set, so a tool can
- * start a heap profiler first), benchStep=1 (see below).
+ * start a heap profiler first), benchStep=1 (see below), benchIdle=1 (no
+ * script: the idle start screen).
  */
 
 const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
@@ -72,7 +74,10 @@ function stats(values) {
 }
 
 let renderer = null
-const counters = { drawCalls: 0, triangles: 0 }
+const counters = { drawCalls: 0, triangles: 0, shadowMaps: 0 }
+// Per-object draws and triangles over the measured frames (LOD / culling audit).
+const audit = new Map()
+let auditing = false
 
 /** Called by createGameRenderer for every mode. */
 export function benchAttach(next) {
@@ -81,9 +86,44 @@ export function benchAttach(next) {
   const update = next.info.update
   next.info.update = function (object, count, instanceCount) {
     counters.drawCalls++
-    if (object.isMesh || object.isSprite) counters.triangles += instanceCount * (count / 3)
+    const triangles = object.isMesh || object.isSprite ? instanceCount * (count / 3) : 0
+    counters.triangles += triangles
+    if (auditing) {
+      let row = audit.get(object)
+      if (!row) audit.set(object, (row = [0, 0]))
+      row[0]++
+      row[1] += triangles
+    }
     return update.call(this, object, count, instanceCount)
   }
+  // Every shadow map actually rendered (cascades included), whatever policy a mode uses.
+  const proto = ShadowNode?.prototype
+  if (proto?.updateShadow && !proto.updateShadow.benchWrapped) {
+    const original = proto.updateShadow
+    proto.updateShadow = function (frame) {
+      counters.shadowMaps++
+      return original.call(this, frame)
+    }
+    proto.updateShadow.benchWrapped = true
+  }
+}
+
+function heaviest(frames, n = 12) {
+  const label = (o) => {
+    for (let p = o; p; p = p.parent) if (p.name) return p === o ? p.name : p.name + ' > ' + (o.name || o.type)
+    return o.type
+  }
+  return [...audit]
+    .sort((a, b) => b[1][1] - a[1][1])
+    .slice(0, n)
+    .map(([o, [draws, triangles]]) => ({
+      name: label(o),
+      type: o.type,
+      ...(o.isInstancedMesh && { instances: o.count }),
+      frustumCulled: o.frustumCulled,
+      drawsPerFrame: Math.round((draws / frames) * 10) / 10,
+      trianglesPerFrame: Math.round(triangles / frames),
+    }))
 }
 
 function dispatch(action) {
@@ -129,7 +169,8 @@ function install() {
     frameCpu = 0,
     frameStart = 0
   const mode = modeName(location.pathname)
-  const script = SCRIPTS[mode] ?? []
+  // benchIdle=1 measures the idle start screen (no script input).
+  const script = params.get('benchIdle') === '1' ? [] : (SCRIPTS[mode] ?? [])
   const state = (window.__LOMMEHOPP_BENCH__ = { mode, phase: 'loading', frame: -1, done: false })
   const rows = []
   let index = -1,
@@ -163,10 +204,18 @@ function install() {
   }
   function endFrame(real) {
     if (index < 0) return start()
+    auditing = index + 1 >= WARMUP
     for (const [at, action] of script) if (at === index) dispatch(action)
     const compiles = compileStats.pipelines + compileStats.compute
     if (index >= WARMUP) {
-      rows.push([frameCpu, real - lastReal, counters.drawCalls, counters.triangles, compiles - lastCompiles])
+      rows.push([
+        frameCpu,
+        real - lastReal,
+        counters.drawCalls,
+        counters.triangles,
+        compiles - lastCompiles,
+        counters.shadowMaps,
+      ])
       if (renderer?.backend?.trackTimestamp && renderer.resolveTimestampsAsync) {
         pending++
         renderer
@@ -209,6 +258,8 @@ function install() {
       gpuMs: gpuFrames ? { mean: Math.round((gpuMs / gpuFrames) * 100) / 100, frames: gpuFrames } : null,
       drawCalls: stats(column(2)),
       triangles: stats(column(3)),
+      shadowMapRendersPer100Frames: Math.round((column(5).reduce((a, b) => a + b, 0) / rows.length) * 100),
+      heaviest: heaviest(rows.length),
       shadowMaps: (() => {
         const end = shadowTotals()
         if (!end.updates && !end.skipped) return null
@@ -241,7 +292,7 @@ function install() {
         if (frameStamp >= 0) endFrame(frameStamp)
         frameStamp = real
         frameCpu = 0
-        counters.drawCalls = counters.triangles = 0
+        counters.drawCalls = counters.triangles = counters.shadowMaps = 0
         virtual += DT
       }
       frameStart = realNow()

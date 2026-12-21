@@ -112,6 +112,15 @@ test('live crash camera keeps the focal plane on the ragdoll belly', () => {
   assert.equal(subject.z, belly.z)
 })
 
+test('the crash focus reuses the caller\'s vector instead of cloning every tumbling frame', () => {
+  const belly = new Vector3(0.3, 1.2, -5)
+  const out = new Vector3()
+  const subject = crashLensFocus(belly, { tumbled: true, chestCancelled: false }, out)
+  assert.equal(subject, out)
+  assert.deepEqual(subject.toArray(), crashLensFocus(belly, { tumbled: true, chestCancelled: false }).toArray())
+  assert.equal(crashLensFocus(belly, { tumbled: false, chestCancelled: false }, out), belly)
+})
+
 test('pause, photo, and the result orbit keep the focal plane on the ragdoll belly', () => {
   const belly = new Vector3(-1.1, 2.7, -40)
   const focus = resultFocus(belly)
@@ -127,7 +136,7 @@ test('pause, photo, and the result orbit keep the focal plane on the ragdoll bel
   )
   assert.match(
     scene,
-    /crashLensFocus\(focus, \{ tumbled: !!tumble, chestCancelled \}\)|lensFocus\.tumbled = !!tumble\s*lensFocus\.chestCancelled = chestCancelled\s*const lensSubject = crashLensFocus\(focus, lensFocus\)/,
+    /crashLensFocus\(focus, \{ tumbled: !!tumble, chestCancelled \}\)|lensFocus\.tumbled = !!tumble\s*lensFocus\.chestCancelled = chestCancelled\s*const lensSubject = crashLensFocus\(focus, lensFocus(?:, \w+)?\)/,
   )
 })
 

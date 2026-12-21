@@ -1,6 +1,6 @@
 import * as T from 'three/webgpu'
 import { length, smoothstep, uv } from 'three/tsl'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../core/assets.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { glazing } from './glazing.js'
 import { joinery, surfaceUV } from './joinery.js'
@@ -45,7 +45,7 @@ function fitGrain(kind, g) {
 // The Blender kit uses one named mesh for each detachable part. Join the
 // intact assemblies once. An untouched row of tables costs a single draw.
 export async function props(scene, options) {
-  const { scene: kit } = await new GLTFLoader().loadAsync('/krasj.glb')
+  const { scene: kit } = await assets.model('/krasj.glb', { priority: 'high' })
   return assembleProps(scene, options, kit)
 }
 

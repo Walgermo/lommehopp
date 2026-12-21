@@ -4,7 +4,7 @@ import { bootSnow, raceFilm } from '../rider-contact.js'
 import { valueNoise } from '../gpu/noise.js'
 import * as T from 'three/webgpu'
 import { Fn, attribute, varying, vec2, vec3, uniform, positionLocal, smoothstep } from 'three/tsl'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../core/assets.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bindFall, fallPose } from '../fall.js'
 import { makeRig } from '../rig.js'
@@ -283,7 +283,7 @@ export function loadWorkshop() {
   return loading ??= import('../jumper.js').then(m => { factory = m.createJumper })
 }
 export const ridersReady = Promise.all([
-  new GLTFLoader().loadAsync('/hopper.glb').then(({ scene }) => {
+  assets.model('/hopper.glb', { priority: 'high', private: true }).then(({ scene }) => {
     model = prepare(scene)
   }),
   custom && loadWorkshop(),

@@ -1,5 +1,6 @@
 import { compileSnapshot } from './compile-stats.js'
 import { realNow } from './real-clock.js'
+import { assets } from '../core/assets.js'
 
 /**
  * Shared shader / pipeline warm-up behind each mode's loading state.
@@ -121,6 +122,8 @@ export async function prewarm(renderer, { scenes, draws, exclude, timeout = 4000
   const visibility = style?.visibility
   if (style) style.visibility = 'hidden'
   let count = 0
+  // Models still streaming in for this scene (a rider mould, the lantern) are part of it.
+  await assets.settled('high')
   try {
     for (const draw of draws) {
       await pause()

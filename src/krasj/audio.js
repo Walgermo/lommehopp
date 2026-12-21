@@ -6,6 +6,7 @@ import { HOUSES } from './layout.js'
 import * as legacy from './legacy/layout.js'
 import { creek } from './terrain.js'
 import { HZ } from './physics.js'
+import { assets } from '../core/assets.js'
 
 const { abs, min, max, sin, tanh, hypot } = Math
 
@@ -231,9 +232,8 @@ export function createAudio() {
       [1045, 0.34, 0.083],
       [2211, 0.22, 0.032],
     ])
-    fetch('/voss.mp3', { signal: loading.signal })
-      .then((res) => res.ok && res.arrayBuffer())
-      .then((data) => data && ctx.decodeAudioData(data))
+    assets
+      .audio('/voss.mp3', ctx, { signal: loading.signal, priority: 'low' })
       .then((buf) => {
         if (buf && !disposed) ski.attachRecording(buf)
       })

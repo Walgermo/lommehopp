@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../../core/assets.js'
 import { kitchenWall } from './kitchenwall.js'
 import { fireplace } from './fireplace.js'
 import { oilFinish, tapestry } from './cabin-surface.js'
@@ -22,10 +22,9 @@ const pi = Math.PI
 // Albedo is sRGB. The matching OpenGL tangent normals and roughness are
 // linear data. All dimensions below are real metres, including UV repeats.
 async function materials(compact) {
-  const loader = new T.TextureLoader()
   async function surface(name, amount, roughness) {
     const load = async (suffix) => {
-      const t = await loader.loadAsync('/hytta/textures/' + name + '_' + suffix + '.webp')
+      const t = await assets.texture('/hytta/textures/' + name + '_' + suffix + '.webp', { priority: 'high' })
       if (suffix === 'diff') t.colorSpace = T.SRGBColorSpace
       t.wrapS = t.wrapT = T.RepeatWrapping
       t.anisotropy = compact ? 2 : 4
@@ -262,8 +261,8 @@ export async function interior({ scene, mobile, tier }) {
     materials(compact),
     fireplace(),
     kitchenWall(),
-    new GLTFLoader().loadAsync('/hytta/fittings.glb'),
-    new GLTFLoader().loadAsync('/hytta/advent.glb'),
+    assets.model('/hytta/fittings.glb', { priority: 'high' }),
+    assets.model('/hytta/advent.glb', { priority: 'high' }),
   ])
   const fittings = Object.fromEntries(kit.scene.children.map((m) => [m.name, m.geometry]))
   const ornaments = Object.fromEntries(advent.scene.children.map((m) => [m.name, m.geometry]))

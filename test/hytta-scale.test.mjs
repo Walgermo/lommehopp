@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { Box3, MeshBasicMaterial } from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { createGLTFLoader } from '../src/core/assets.js'
 import {
   BODY_HEIGHT,
   SKI_HALF_WIDTH,
@@ -14,7 +14,7 @@ import {
 
 test('All five Hytta moulds have a 20 cm mono-ski with the same binding position', async () => {
   // Load the actual vertices and node transforms. Skip browser-only texture decoding.
-  const loader = new GLTFLoader().register(() => ({
+  const loader = createGLTFLoader().register(() => ({
     name: 'geometry-only',
     loadMaterial: () => Promise.resolve(new MeshBasicMaterial()),
   }))

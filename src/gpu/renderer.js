@@ -5,6 +5,7 @@ import { patchMetalDepthStencilFormat, primeDepthAttachment } from './metal-dept
 import { trackCompiles } from './compile-stats.js'
 import { benchAttach } from './bench.js'
 import { prewarmInternals } from './prewarm.js'
+import { useRenderer } from '../core/assets.js'
 
 const { revealFor: revealHidden, restore: restoreHidden } = prewarmInternals
 
@@ -96,6 +97,8 @@ export async function createGameRenderer(canvas, options = {}) {
   // Mid-run compile hitches show up in __LOMMEHOPP_COMPILES__ (benches, check-compiles).
   trackCompiles(renderer)
   benchAttach(renderer)
+  // KTX2 textures transcode to a format this GPU and backend support.
+  useRenderer(renderer)
 
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap

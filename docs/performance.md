@@ -21,6 +21,81 @@ anywhere.
 | In-page benchmark             | `src/gpu/bench.js` (`?bench=1`)                              | every renderer                                                                                                    |
 | Allocation-free normals       | `src/gpu/fast-normals.js`                                    | flags (`cloth.js`), landing mesh, Skistua scarf                                                                   |
 | GPU timestamps                | `?gpuStamp=1`, `src/gpu/pass-timing.js`                      | WebGPU only                                                                                                       |
+| **Asset manager**             | `src/core/assets.js` (`window.__LOMMEHOPP_ASSETS__`)         | every model, texture, sound effect and music track in every mode                                                  |
+| **Asset build**               | `tools/build-assets.mjs` (`npm run assets`)                  | every GLB in `public/`, music, KTX2 textures (when `toktx` is installed)                                          |
+
+### Asset manager (`src/core/assets.js`)
+
+One cache for the page, keyed by URL, the way engine resource managers and
+the usual web loaders work:
+
+- **one request per URL**: concurrent and repeated loads share the in-flight
+  promise and the parsed result (`model()` returns a shared glTF: clone what
+  you edit, or ask for `{ private: true }` to get your own parse of the shared
+  download);
+- **priorities**: `critical` (the player's own rider) > `high` (what the
+  loading state waits for) > `normal` > `low` (sound effects, optional
+  scenery). At most 6 downloads at once, the browser's `fetch` priority hint
+  set to match, and `low` waits while anything `critical`/`high` is in flight;
+- **abortable**: a load takes an `AbortSignal`; the shared download is
+  cancelled once every caller still waiting for it has aborted;
+- **progress**: `assets.progress` (`loaded`, `total`, `active`, `queued`, ...)
+  and `onProgress(fn)` for loading UI;
+- **lifetime**: loads made with `{ scope }` (`assets.scope('mode')`) are
+  released together; an entry whose last owner released it is disposed
+  (geometry, materials, textures, ImageBitmaps) and evicted. Loads without a
+  scope live for the page (every mode is its own page, so a mode exit is a
+  page unload);
+- **models**: one GLTFLoader with the meshopt decoder (WASM embedded in its
+  JS). Quantised attributes are restored to plain float32 by default, so CPU
+  code that merges, measures or edits kit geometry sees exactly what it saw
+  before compression; KTX2 textures inside a glTF load the transcoder first;
+- **textures**: `texture(url)` / `image(url, { bitmap })`; when the asset
+  build made a KTX2 variant (`src/core/asset-variants.json`), the Basis
+  transcoder (`public/basis/`, three's own build) is imported and fetched on
+  first use and transcodes to what the renderer reports (`useRenderer`, called
+  by `createGameRenderer` for WebGPU and WebGL 2 alike);
+- **audio**: `audio(url, context)` decodes per AudioContext from one shared
+  download; `media(url)` picks the Opus variant for streamed `<audio>` music
+  where `canPlayType('audio/webm; codecs="opus"')` is `probably`, else the MP3;
+- **warm-up**: `prewarm` first awaits `assets.settled('high')`, so a model
+  that a scene requested while it was being built (a rider mould, the night
+  lantern, the practice ghost) is drawn and compiled during the warm-up.
+
+Riders (`src/jumper.js`): only the player's own mould (or the four workshop
+moulds when they wear an outfit) blocks start-up. Any other mould downloads
+when `setType` first asks for it and swaps in when it arrives (the current
+one stays meanwhile); the night lantern loads the first time the head band is
+shown; `classicMould()` returns null until the classic mould is in (Krasj
+rivals appear a moment later; the practice ghost builds when it lands).
+
+### Asset build (`npm run assets`)
+
+`tools/build-assets.mjs` post-processes what the Blender scripts, texture
+packers and music exports write to `public/`. Its outputs are committed like
+every other baked asset; `npm run assets -- --check` fails if anything is
+still uncompressed, and `test/assets.test.mjs` checks every GLB.
+
+| Class                                           | Settings                                                                                                                                                                                            |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Riders, lantern, gondola, Krasj, Fjordrush kits | EXT_meshopt_compression; `reorder` (vertex cache + fetch); normals 10 bit, colours 12 bit (KHR_mesh_quantization); **positions lossless float32** (CPU code reads them; tests hold sub-micron fits) |
+| Hytta decorative kits                           | as above, plus position mantissas rounded to 16 bits with a shared exponent per vertex, like meshopt's exponential filter (gltfpack `-vpf`): float32, no node transform                             |
+| Music above 160 kbps                            | Opus 96 kbps VBR in WebM next to the MP3 (fallback). `--verify`: same decoded length, alignment checked every 5 s by cross-correlation                                                              |
+| Textures (`*_diff`, `vista`)                    | KTX2 ETC1S (`toktx --encode etc1s --qlevel 255`), sRGB                                                                                                                                              |
+| Textures (`*_nor_gl`, `*_rough`)                | KTX2 UASTC level 2 + Zstandard 19, linear (`--normal_mode` for normals)                                                                                                                             |
+
+A GLB that already uses EXT_meshopt_compression is skipped, so re-running
+never compounds loss: re-export from Blender, then run it again. The KTX2 step
+needs KTX-Software's `toktx` on `PATH`; it was not available in the cloud
+container (no package, GitHub blocked), so no KTX2 files are committed yet
+and the textures stay WebP/PNG. Running `npm run assets -- textures` on a
+machine with KTX-Software writes the `.ktx2` files and the variants list, and
+the game picks them up with no code change. Check them with
+`tools/model-compare.mjs`-style crops before committing.
+
+Visual check: `tools/model-compare.mjs` renders each model before and after
+(lit and as normals) from the same camera; the differences are below one
+8-bit step on average (`model-compare.json` in the uplift folder).
 
 ### Warm-up (`prewarm`)
 
@@ -62,16 +137,26 @@ draws take milliseconds; on SwiftShader 10 to 60 s.
 ### Shadow policy (`shadowPolicy`)
 
 Three re-renders each shadow map every frame and again for every extra camera
-(mirror, SSR capture, split screen) while `shadow.autoUpdate` is on. Note that
-`renderer.shadowMap.autoUpdate`, which some older code toggles, is not read
-by r187 at all. `shadowPolicy(scene, { tier })` turns `autoUpdate` off for
-every shadow-casting light it finds and sets `needsUpdate` only when:
+(mirror, SSR capture, split screen) while `shadow.autoUpdate` is on.
+`renderer.shadowMap.autoUpdate` is not read by r187 at all (`Renderer.shadowMap`
+is `{ enabled, transmitted, type }`; `ShadowNode.updateBefore` reads only
+`light.shadow.autoUpdate` / `needsUpdate`), so nothing sets it any more.
+`shadowPolicy(scene, { tier })` turns `autoUpdate` off for every
+shadow-casting light it finds, including the cascade lights that three's
+`CSMShadowNode` (`src/gpu/sun-shadow.js`) owns outside the scene graph, and
+sets `needsUpdate` only when:
 
 - the light, its target (the shadow frustum centre) or the shadow camera
   bounds / map size changed (position tolerance: a quarter shadow texel,
-  measured against the last rendered map, so drift accumulates);
-- any visible caster changed: world matrix, visibility, instance matrices
-  and count, vertex data version, draw range, morph weights, skeleton;
+  measured against the last rendered map, so drift accumulates); with
+  cascades, also when the camera they are fitted to moves by more than a
+  quarter of the finest cascade texel or turns;
+- any visible caster changed: its world matrix by more than a quarter of the
+  finest orthographic texel at its bounding radius (`|Δt| + √3·max|ΔM|·r`,
+  again against the last rendered map, so slow motion still accumulates;
+  scenes with a spot or point shadow keep exact checks), visibility,
+  instance matrices and count, vertex data version, draw range, morph
+  weights, skeleton;
 - `invalidate()` was called;
 - nothing detectable changed for 12 / 6 / 3 frames (ytelse / kvalitet /
   ultra), which keeps casters animated only in a vertex shader moving.
@@ -143,17 +228,22 @@ How a run works (`src/gpu/bench.js`):
 
 Reading the result (per mode and tier):
 
-| Field                    | Meaning                                                                                                                                                                                            |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cpuMs` p50/p95/p99/max  | Sum of all rAF callbacks in a frame on the real clock: game script, simulation steps and render submission. Not GPU execution.                                                                     |
-| `intervalMs`             | Real time between frames. Uncapped on desktop with the tool's flags; vsync on phones. On SwiftShader this is dominated by software rasterisation.                                                  |
-| `gpuMs.mean`             | GPU render time from timestamp queries (`GPU_STAMP=1`, WebGPU only), else `null`.                                                                                                                  |
-| `drawCalls`, `triangles` | Per frame, counted in `renderer.info.update` for every pass.                                                                                                                                       |
-| `compileHitches`         | Measured frames in which at least one pipeline was created. Should be 0.                                                                                                                           |
-| `pipelinesCreated`       | Pipelines created during the measured frames.                                                                                                                                                      |
-| `allocKBPerFrame`        | JS allocation rate from Chrome's sampling heap profiler, including objects already collected, over warmup + measured frames (tool only).                                                           |
-| `topAllocators`          | Allocation sites charged to the nearest game function (Three.js internals are charged to their caller). Use `GAME_URL=http://localhost:5314` with `npx vite --port 5314` for unbundled file names. |
-| `heapGrowthMB`           | `performance.memory` growth over the run (Chrome only, coarse).                                                                                                                                    |
+| Field                          | Meaning                                                                                                                                                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cpuMs` p50/p95/p99/max        | Sum of all rAF callbacks in a frame on the real clock: game script, simulation steps and render submission. Not GPU execution.                                                                     |
+| `intervalMs`                   | Real time between frames. Uncapped on desktop with the tool's flags; vsync on phones. On SwiftShader this is dominated by software rasterisation.                                                  |
+| `gpuMs.mean`                   | GPU render time from timestamp queries (`GPU_STAMP=1`, WebGPU only), else `null`.                                                                                                                  |
+| `drawCalls`, `triangles`       | Per frame, counted in `renderer.info.update` for every pass.                                                                                                                                       |
+| `compileHitches`               | Measured frames in which at least one pipeline was created. Should be 0.                                                                                                                           |
+| `pipelinesCreated`             | Pipelines created during the measured frames.                                                                                                                                                      |
+| `allocKBPerFrame`              | JS allocation rate from Chrome's sampling heap profiler, including objects already collected, over warmup + measured frames (tool only).                                                           |
+| `topAllocators`                | Allocation sites charged to the nearest game function (Three.js internals are charged to their caller). Use `GAME_URL=http://localhost:5314` with `npx vite --port 5314` for unbundled file names. |
+| `heapGrowthMB`                 | `performance.memory` growth over the run (Chrome only, coarse).                                                                                                                                    |
+| `shadowMapRendersPer100Frames` | Shadow-map renders (`ShadowNode.updateShadow` calls, one per light or cascade per camera) per 100 measured frames.                                                                                 |
+| `heaviest`                     | The 12 objects with the most triangles per measured frame (name, draws, triangles, frustum culling, LOD), for culling and LOD audits.                                                              |
+
+`IDLE=1` adds `benchIdle=1`: the mode reaches ready and is measured without its script (the start
+screen), which shows what an idle scene costs and whether its shadow maps stay still.
 
 Results from this container: [`bench-run-before.json`](./bench-run-before.json)
 and [`bench-run-after.json`](./bench-run-after.json). "Before" is the base
@@ -166,6 +256,28 @@ Screenshots consecutive bench frames (`?bench=1&benchStep=1` lets the tool
 release one frame at a time) of a moving rider, so two builds render the
 same simulated frames. Used to check that the shadow policy never leaves the
 rider's shadow behind.
+
+### Page load: `tools/asset-load.mjs`
+
+```bash
+npm run build
+NETWORK=fast4g node tools/asset-load.mjs                    # every page, cold cache
+PAGES=race,hytta NETWORK=none LOAD_OUT=/tmp/load.json node tools/asset-load.mjs
+```
+
+Opens each entry page with a cold cache through the Chrome DevTools Protocol and records every
+response (bytes on the wire, type, priority, start and end time). `NETWORK=fast4g` throttles to
+Chrome DevTools' Fast 4G profile (165 ms latency, 9 Mbps down, 1.5 Mbps up). It reports bytes and
+requests per type up to `window.__GAME__.ready` and for `AFTER_MS` (default 5000) after it, the
+time to ready and `networkMs` (last byte before ready). Pages open with `?prewarm=0`, so SwiftShader
+shader compiles do not dominate the time; `START=1` presses the start key after ready. `GAME_DIST` serves another build, so before and after can be compared.
+
+### Model compare: `tools/model-compare.mjs`
+
+Renders every model of `MODEL_CLASSES` from the same camera with two builds of `public/`
+(`BEFORE_DIR`, for example a `git worktree` of the base commit) and writes before, after and a
+side-by-side with 4x zoomed crops, plus per-pixel difference statistics (mean, p99, pixels over 8/255)
+for lit colour and for normals. Use it after changing compression settings.
 
 ## Results from this container (software rendering)
 
@@ -226,21 +338,94 @@ better. The shadow policy costs 0.04-0.07 ms per check, so that is not the reaso
 Most of the remaining allocation sits inside the renderer (the view-Z MRT pass and node updates),
 not in game code. `topAllocators` in the JSON lists the sources.
 
-### Shadow maps
+### Shadow maps (earlier uplift)
 
-The policy re-renders a map only when a visible caster, the light or the shadow camera changed
-(see Mechanisms). On the start screens of race, hytta and krasj the maps are still re-rendered
-every frame because idle-animated casters move (the rider's idle pose, `headSurface` in hytta,
-`krasj-snowman`). The saving shows up on paused, photo and frozen frames, and on extra cameras in
-the same frame. `window.__LOMMEHOPP_SHADOW__.stats.cause` names what triggered the last update.
+The first version of the policy (before the sub-texel tolerance, cascades and instance checksums
+below) still re-rendered every frame on the start screens of race, hytta and krasj. Its race frames
+90-92 were pixel-identical to the base and 330-332 differed in 54-101 scattered pixels. See "Shadow
+maps per 100 frames" for the current numbers.
 
-Correctness: `tools/shadow-frames.mjs` captured race frames 90-92 (gondola countdown) and 330-332
-(rider skiing about 21 km/h) at ultra, 960x540, before and after. Frames 90-92 are pixel-identical.
-In frames 330-332, 54-101 pixels differ (mean difference 0.02/255), scattered at foliage edges and
-snow glints; none are in the rider's shadow.
+### Frame cost, this branch (`tools/bench-run.mjs`)
 
-### Start page bytes
+100 frames after 20 warm-up frames, 640x360, kvalitet. Before = the base commit with this branch's
+`bench.js` only. Files: `docs/bench-run-assets-{before,after}.json`, idle runs `docs/bench-idle-{before,after}.json`.
 
-The built start page loads 6.87 MB. Music streams through `<audio>` only when played, and Hytta's
-assets load only on `hytta.html`. All five rider GLBs plus the lantern load eagerly (about 3.8 MB);
-loading only the chosen rider is the obvious next step.
+| Mode  | CPU p50/p95 before | CPU p50/p95 after | Alloc KB/frame | Draws | Triangles |
+| ----- | ------------------ | ----------------- | -------------- | ----: | --------: |
+| race  | 11.2/25.2          | 8.6/15.6          | 294 -> 282     |   200 |    403848 |
+| jump  | 9.1/19.5           | 8.0/14.8          | 321 -> 326     |   108 |    411745 |
+| fri   | 6.8/17             | 7.2/12.3          | 257 -> 260     |   153 |    290119 |
+| pond  | 9.3/21.6           | 8.1/13.4          | 205 -> 202     |   132 |    698526 |
+| park  | 5.5/13             | 5.6/10.2          | 168 -> 167     |    71 |    296634 |
+| krasj | 5.5/10.9           | 5.8/15.8          | 220 -> 239     |   120 |    338818 |
+| hytta | 14.5/29            | 22.7/62.5         | 418 -> 419     |   133 |    656493 |
+| rush  | 6.3/16.8           | 6.8/15.5          | 230 -> 228     |    85 |    251019 |
+
+Draws and triangles are identical, so the runs render the same scenes. CPU times on this shared
+container are bimodal: an interleaved Hytta A/B (base, after, base, after) gave p50 22.4, 13.9, 15.9,
+22.5 ms, so the Hytta row is noise, not a regression. The per-frame fixes in this branch (crash lens
+focus, start-hold pose) remove a few allocations per frame; most of the remaining allocation is in
+the renderer (`view-z-mrt.js`), the flock, the post quad and the physics step (`sluff.js`). Hytta's
+large number is a one-time burst in the crash (`scatter` in `src/krasj/hytta/physics.js`, about
+13 MB whether 70 or 310 frames are measured) while V8 warms up and deoptimises, not a steady cost.
+
+### Page load (`tools/asset-load.mjs`)
+
+Cold cache, Fast 4G, `?prewarm=0`, local server without HTTP compression (scripts are sent
+uncompressed here; a CDN gzips them). Before = base commit, after = this branch. Files:
+`docs/asset-load-before.json`, `docs/asset-load-after.json`.
+
+| Page  | Ready ms before | Ready ms after | MB to ready before | MB to ready after | Models MB before -> after |
+| ----- | --------------: | -------------: | -----------------: | ----------------: | ------------------------- |
+| race  |           14421 |           9182 |               6.92 |              3.66 | 4.02 -> 0.72              |
+| jump  |           13159 |           9391 |               7.04 |              3.93 | 3.81 -> 0.66              |
+| fri   |           12829 |           8146 |               6.92 |              3.66 | 4.02 -> 0.72              |
+| pond  |            9881 |          12366 |               6.07 |              3.33 | 3.81 -> 1.04              |
+| park  |           10609 |           6589 |               5.78 |              2.67 | 3.81 -> 0.66              |
+| krasj |           13189 |           8345 |               7.33 |              3.70 | 4.62 -> 0.94              |
+| hytta |           40570 |          24266 |              28.97 |             13.39 | 23.02 -> 7.40             |
+| rush  |           17436 |          15673 |               6.35 |              4.58 | 3.60 -> 1.79              |
+
+Download time (`networkMs`) fell on every page (pond 7543 -> 5808 ms); pond's ready time after is
+dominated by SwiftShader shader compiles, not by the network. The wins come from loading only the
+chosen rider (the other four riders and the lantern load on demand) and from meshopt compression.
+Scripts grew by about 40 KB (meshopt decoder and the asset manager). Music is not in these numbers:
+it streams through `<audio>` when played and now picks the Opus variant where supported.
+
+### Shadow maps per 100 frames
+
+Scripted runs (`tools/bench-run.mjs`, kvalitet, 640x360) are unchanged, as they should be: the
+rider moves every frame (race/jump/fri 200 = two maps per frame, the other modes 100). Idle start
+screens (`IDLE=1`):
+
+| Mode  | Before | After | Draws before -> after |
+| ----- | -----: | ----: | --------------------- |
+| race  |    200 |    34 | 203 -> 93             |
+| jump  |    200 |    34 | 106 -> 59             |
+| fri   |    200 |    34 | 154 -> 64             |
+| park  |     34 |     6 | 0 -> 0                |
+| krasj |     37 |     6 | 0 -> 0                |
+| hytta |     98 |    17 | 132 -> 119            |
+| pond  |     33 |    33 | 0 -> 0                |
+| rush  |     33 |    33 | 0 -> 0                |
+
+Causes found with `stats.causeObject`: the low branches in race are rebuilt every frame with the same
+matrices, which bumped `instanceMatrix.version` (now compared by content), and sub-texel idle motion
+(now within the quarter-texel tolerance). The remaining 34 per 100 are the idle refresh of
+shader-animated casters on the kvalitet cadence plus cascades.
+
+Correctness: `tools/shadow-frames.mjs`, race frames 90-92 and 330-332 at ultra, 960x540, base vs
+this branch. In a crop around the moving rider and its shadow, 1-3 pixels per frame differ by more than
+8/255 (mean 0.05/255); whole-frame differences are scattered speckles from the quantized model
+normals. No shadow lag. Images: `shadow-frames-before-after.jpg` in the review folder.
+
+### Draw calls and triangles (LOD and culling audit)
+
+Scripted runs, kvalitet: 71-200 draws and 0.25-0.70 million triangles per frame (pond peaks at 1.16
+million in frames that also render the water capture). `heaviest` in the bench JSON lists the
+largest objects: the horizon meshes (`summitAtmosphereMesh0-2`, 22 k triangles each, and
+`coastAtmosphereMesh`, 54-72 k) drawn once per frame, terrain tiles, and Hytta's batches, which
+already do per-instance frustum culling, sub-pixel culling and a near/far LOD on the CPU (that is why
+their meshes have `frustumCulled = false`). These budgets are far below what current desktop and
+phone GPUs draw at 60 fps, so no LOD or culling change was made; the measurement is kept so a
+regression shows up.

@@ -1,12 +1,12 @@
 import { MeshBasicMaterial, MeshStandardNodeMaterial } from 'three/webgpu'
 import { positionWorld, vec3 } from 'three/tsl'
 import { calderaFinish } from '../../gpu/caldera.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../../core/assets.js'
 
 // Fixed wall fittings only. The stove, sink, worktop and cabinet remain
 // physical targets and can all come away from the tiled splashback.
 export async function kitchenWall() {
-  const { scene: wall } = await new GLTFLoader().loadAsync('/hytta/kitchenwall.glb')
+  const { scene: wall } = await assets.model('/hytta/kitchenwall.glb', { priority: 'high' })
   return (scene, stock) => {
     const finishes = {
       ceramics: new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.29 }),

@@ -6,7 +6,8 @@ import { primeDepthAttachment } from './metal-depth-stencil.js'
  * Shared planar Y≈0 reflection camera pass for pond / Fjordrush water.
  *
  * Avoids a second full-resolution shadowed scene draw by:
- * - disabling shadowMap.autoUpdate for the mirror camera
+ * - reusing the frame's shadow maps (shadow-policy.js / static maps: a map renders
+ *   once per frame, not again for the mirror camera)
  * - hiding water/FX objects that must not recurse into the reflection
  * - optional temporal throttle (reuses the last colour buffer between captures)
  * - skipping RenderTarget.setSize when dimensions are unchanged
@@ -277,7 +278,6 @@ export function makePlanarMirrorPass({
     const prev = renderer.getRenderTarget()
     const previousDraw = renderer.getRenderObjectFunction?.()
     const planes = renderer.clippingPlanes
-    const shadows = renderer.shadowMap?.autoUpdate
     hidden.length = 0
     for (const object of getHide()) {
       if (!object || object.visible === false) continue
@@ -288,7 +288,6 @@ export function makePlanarMirrorPass({
     try {
       usedGroup = beginWebGPUClip(renderer)
       if (!usedGroup) renderer.clippingPlanes = clip
-      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false
       // Allocate depth format before any scene NodeMaterial pipeline builds (LOM-29).
       if (typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
@@ -316,7 +315,6 @@ export function makePlanarMirrorPass({
     } finally {
       if (!previousDraw) renderer.setRenderObjectFunction?.(previousDraw)
       renderer.setRenderTarget(prev)
-      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = shadows
       if (!usedGroup) renderer.clippingPlanes = planes
       endWebGPUClip(usedGroup)
       if (trueMirror) {
