@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync, readdirSync } from 'node:fs'
-import { replay } from './golden/replay.mjs'
+import { replay, scoreDifferences, engineFingerprint } from './golden/replay.mjs'
 import { hashState } from '../src/core/state-hash.js'
 import { replayFall } from '../fall-score.mjs'
 import { createRun, step } from '../src/physics.js'
@@ -14,8 +14,13 @@ import { createMountain, startFree, stepFree } from '../src/freeride.js'
 import { createDescent } from '../src/wild.js'
 
 const dir = new URL('./golden/', import.meta.url)
+// Pins are bit-exact for the engine whose Math produced them. Another engine
+// (a different V8 libm, JavaScriptCore, SpiderMonkey) can differ in the last
+// bit (docs/DETERMINISM.md); there every score, time and outcome must still match.
+const pinned = JSON.parse(readFileSync(new URL('engine.json', dir), 'utf8'))
+const exact = engineFingerprint() === pinned.fingerprint
 const suites = readdirSync(dir)
-  .filter((f) => f.endsWith('.json'))
+  .filter((f) => f.endsWith('.json') && f !== 'engine.json')
   .map((f) => [f.slice(0, -5), JSON.parse(readFileSync(new URL(f, dir), 'utf8'))])
 
 test('Golden-loggene dekker alle fysikkmoduler, krasj med ragdoll og hopp', () => {
@@ -30,9 +35,12 @@ test('Golden-loggene dekker alle fysikkmoduler, krasj med ragdoll og hopp', () =
 
 for (const [mode, list] of suites)
   for (const fixture of list)
-    test(`Golden ${mode}/${fixture.name} gir samme tikk, resultat og tilstand`, () => {
+    test(`Golden ${mode}/${fixture.name} gir samme tikk, resultat og tilstand`, (t) => {
       const { expect, ...log } = fixture
-      assert.deepEqual(replay(log), expect)
+      const got = replay(log)
+      if (exact) return assert.deepEqual(got, expect)
+      t.diagnostic('Math differs from the pinning engine (' + pinned.engine + '): scores only')
+      assert.deepEqual(scoreDifferences(got, expect), [])
     })
 
 // The harness copies fall-score.mjs to reach the settled ragdoll. Keep the copy honest.
@@ -56,7 +64,7 @@ test('Golden-ragdollen gir samme poeng som serverens replayFall', () => {
         if (f.mode !== 'jump' && d >= 11) d -= 16
         if (d === 2) d = 0
       }
-      assert.deepEqual(replayFall(run, f.fall, mountain), f.expect.fall, f.name)
+      assert.deepEqual(scoreDifferences(replayFall(run, f.fall, mountain), f.expect.fall), [], f.name)
     }
 })
 

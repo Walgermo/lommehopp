@@ -139,3 +139,38 @@ function fall(run, model, mountain) {
   )
   return { fall: sim.score(), fallSteps: steps, fallHash: hashState(bodies) }
 }
+
+// Engine-tolerant comparison: every integer, string and boolean must match
+// (ticks, times, scores, outcomes); fractional numbers within 1e-6 relative.
+// State hashes are left out. Used when the engine's Math differs from the one
+// the pins were made on (see engineFingerprint()).
+export function scoreDifferences(got, expect, path = '') {
+  if (typeof expect === 'number' && typeof got === 'number') {
+    if (Number.isInteger(expect) && Number.isInteger(got)) return got === expect ? [] : [path]
+    return Math.abs(got - expect) <= 1e-6 * Math.max(1, Math.abs(expect)) ? [] : [path]
+  }
+  if (expect && got && typeof expect === 'object' && typeof got === 'object')
+    return [...new Set([...Object.keys(expect), ...Object.keys(got)])]
+      .filter((k) => !/hash$/i.test(k))
+      .flatMap((k) => scoreDifferences(got[k], expect[k], path + '/' + k))
+  return got === expect ? [] : [path]
+}
+
+// Last-bit behaviour of the transcendental functions the simulations call.
+// Two engines with the same fingerprint replay the golden logs identically.
+export function engineFingerprint() {
+  const samples = []
+  for (let i = 1; i <= 64; i++) {
+    const x = i * 0.7390851332151607 - 20
+    samples.push(
+      Math.sin(x),
+      Math.cos(x),
+      Math.exp(x / 7),
+      Math.tanh(x / 9),
+      Math.atan(x),
+      Math.atan2(x, 3 - i / 9),
+    )
+    samples.push(Math.hypot(x, i, 0.3), Math.acos(Math.cos(x)), Math.abs(x) ** 3, Math.abs(x) ** 0.8)
+  }
+  return hashState(samples)
+}

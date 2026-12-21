@@ -3,7 +3,7 @@
 //   node test/golden/record.mjs --repin  replay every existing log and re-pin its expectations
 // Re-pin only for a deliberate physics change, and say so in the commit.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
-import { replay } from './replay.mjs'
+import { replay, engineFingerprint } from './replay.mjs'
 import { createJump, stepJump } from '../../src/jump.js'
 import { eventDemo } from '../pond-demo.mjs'
 
@@ -260,6 +260,14 @@ const recipes = {
     ]
   },
 }
+
+// The pins are bit-exact for this engine's Math (see test/golden.test.mjs).
+const engine = new URL('engine.json', dir)
+const fingerprint = engineFingerprint()
+if (existsSync(engine) && JSON.parse(readFileSync(engine, 'utf8')).fingerprint !== fingerprint && !repin)
+  throw Error('This engine computes Math differently from the pins; record with the pinning Node or --repin')
+if (repin || !existsSync(engine))
+  writeFileSync(engine, JSON.stringify({ fingerprint, engine: 'Node ' + process.version }, null, 2) + '\n')
 
 for (const [mode, make] of Object.entries(recipes)) {
   const file = new URL(mode + '.json', dir)
