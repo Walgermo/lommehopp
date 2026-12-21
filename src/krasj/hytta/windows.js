@@ -19,6 +19,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { valueNoise } from '../../gpu/noise.js'
 import { OBJECTS } from './layout.js'
+import { TWILIGHT } from './lighting.js'
 
 // Match the rebates in interior.windowBay. Keep the entire hall on one
 // panorama, so the view continues behind the logs and across the corners.
@@ -52,8 +53,11 @@ export async function windows({ scene, tier }) {
       const bearing = ray.add(cameraPosition.sub(vec3(0, 3.3, -34)).mul(mix(0.003, 0.016, near)))
       const u = atan(bearing.x, bearing.z.negate()).mul(0.343).add(0.522)
       const v = bearing.y.mul(1.32).add(0.557)
-      const view = texture(vista, vec2(u, v)).rgb.mul(vec3(1.2, 1.09, 0.95))
-      const blue = vec3(0.37, 0.54, 0.74)
+      // The panorama was shot at blue hour. Take it on into late twilight.
+      const view = texture(vista, vec2(u, v))
+        .rgb.mul(vec3(1.2, 1.09, 0.95))
+        .mul(vec3(...TWILIGHT))
+      const blue = vec3(0.37, 0.54, 0.74).mul(vec3(...TWILIGHT))
       const outside = mix(blue, view, smoothstep(0.44, 0.53, v.sub(0.5).abs()).oneMinus())
 
       // Condensation is fixed to each pane, thickest along the cold rebate.

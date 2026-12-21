@@ -41,6 +41,12 @@ export function direct(shot, r, reduced = false, highlight = -1) {
     const settle = r.finishAt ? ease((tick - r.finishAt) / HZ / 0.52) : 0
     const rate = 0.08 + (0.125 + 0.085 * settle) * burst
     shot.rate = Math.min(reduced ? 0.5 : rate, 0.22 + 0.78 * focus)
+    // Hold the first salvo in slow motion, then let the barrage run at
+    // close to real speed so the show does not stretch to half a minute.
+    if (r.fireworksAt && !r.chimneyAt) {
+      const show = ease(((tick - r.fireworksAt) / HZ - 0.7) / 0.9)
+      shot.rate = Math.max(shot.rate, (reduced ? 0.5 : 0.85) * show * focus)
+    }
   } else if (highlight >= 0) shot.rate = Math.min(shot.rate, 0.28 + 0.72 * focus)
   if (r.chimneyAt) {
     const t = (tick - r.chimneyAt) / HZ

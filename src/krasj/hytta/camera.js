@@ -1,6 +1,6 @@
 import { impactField, recentImpacts } from '../impact-field.js'
 import { ROOF_CUT, ERUPT, APEX, chimneyPosition } from './chimney.js'
-import { MathUtils } from 'three/webgpu'
+import { MathUtils, Vector3 } from 'three/webgpu'
 import { HZ, LIP, ground } from './physics.js'
 import { BODY_HEIGHT, SKI_LENGTH } from './scale.js'
 
@@ -147,13 +147,42 @@ function chimneyShot(camera, r, focus, portrait, reduced) {
   camera.updateMatrixWorld()
 }
 
-export function follow({ camera, reduced }, r, phase, focus, shot) {
+// Back away from the rider towards the room while the crate fires, keeping
+// the barrage and the ceiling where the shells burst in the frame.
+const barrage = new Vector3()
+function watchFireworks(camera, focus, show, portrait) {
+  const w = show?.weight ?? 0
+  if (w <= 0) return
+  const o = show.focus
+  const aim = show.aim
+  // Watch from the side of the barrage: the burning crate at one edge of
+  // the frame, the shells bursting under the rafters across the room.
+  const reach = 5.2 + 1.6 * portrait
+  let side = 1
+  const cx = o.x + aim.x * 2.4,
+    cz = o.z + aim.z * 2.4
+  // Pick the side with more room between the barrage and the log walls.
+  if (Math.abs(cx + aim.z * reach) > Math.abs(cx - aim.z * reach)) side = -1
+  barrage.set(
+    clamp(cx + side * aim.z * reach - aim.x * 1.6, -9.2, 9.2),
+    1.6 + 0.6 * portrait,
+    clamp(cz - side * aim.x * reach - aim.z * 1.6, -48.6, -18.8),
+  )
+  if (Math.abs(barrage.x) < 2.9) barrage.z = Math.max(barrage.z, -47.9)
+  camera.position.lerp(barrage, w)
+  barrage.set(cx, 2.3, cz)
+  focus.lerp(barrage, w)
+  camera.fov = MathUtils.lerp(camera.fov, 66 + 12 * portrait, w)
+}
+
+export function follow({ camera, reduced, fireworks }, r, phase, focus, shot) {
   const portrait = 1 - ease(camera.aspect, 0.55, 1.4)
   if (r.chimneyAt) return chimneyShot(camera, r, focus, portrait, reduced)
   const end = r.finishAt ? ease((r.tick - r.finishAt) / HZ, 0.08, 0.78) : 0
   if (reduced || !shot || shot.kind === 'chase')
     chase(camera, r, focus, portrait, end, phase === 'replay' && !reduced, reduced)
   else track(camera, r, focus, portrait, end, shot)
+  watchFireworks(camera, focus, fireworks, portrait)
   // When a chair back passes the lens, clip it before it fills the frame.
   // Keep a full ski length of foreground even in the shortest finish shot.
   const margin = min(camera.position.y * 0.6, camera.position.distanceTo(focus) * 0.5)

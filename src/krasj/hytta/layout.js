@@ -68,6 +68,8 @@ const sizes = {
   gaver: [1.36, 0.82, 0.84, 'fabric', 240],
   pakke: [0.67, 0.6, 0.65, 'fabric', 115],
   window: [3.2, LINTEL - SILL, 0.09, 'glass', 120],
+  // A wooden crate of rockets and cakes left over from New Year.
+  fyrverkeri: [0.58, 0.42, 0.44, 'wood', 480],
 }
 
 export const OBJECTS = []
@@ -279,3 +281,7 @@ if (expanded) {
   on(prizes, 'nisse', 0.16, 0.01)
   on(drinks, 'julebrus', -0.21, -0.29)
 }
+
+// Append the fireworks after every other target. The existing ids, and
+// with them the stored films and medals, keep pointing at the same props.
+export const FIREWORKS = finale('fyrverkeri', 1.6, 46.3, -0.42)

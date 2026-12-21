@@ -4,6 +4,7 @@ import { createSkiMix, filter } from '../../ski-sound.js'
 import { storage } from '../../storage.js'
 import { ROOF_CUT, ERUPT, APEX } from './chimney.js'
 import { OBJECTS } from './layout.js'
+import { fireworksShow, ignition } from './fireworks-show.js'
 import { HZ } from './physics.js'
 import { music } from './music.js'
 
@@ -266,6 +267,42 @@ function sounds(ctx, ski) {
     tone(i * 0.058, hz, 0.15, 0.12)
     tone(i * 0.058 + 0.034, hz + 6, 0.052, 0.14)
   }
+
+  // New Year fireworks, indoors. The lift charge thumps in the tube, a
+  // shell bursts with a hard crack and a low boom, then the log walls ring
+  // with a short slap-back and a dark reverberant tail.
+  start('fwLaunch', 0.62)
+  layer(0, bank.thump, 0.82, 1.32)
+  tone(0, 74, 0.5, 0.05, -0.8)
+  noise(0.004, 1.2, 0.018, 0.7)
+  noise(0.02, 0.62, 0.21, 0.42, 0.06)
+  start('fwWhistle', 1.5)
+  layer(0, bank.thump, 0.5, 1.5)
+  tone(0.02, 2350, 0.22, 1.1, -0.42)
+  tone(0.02, 4700, 0.06, 0.6, -0.42)
+  noise(0.02, 0.35, 0.9, 0.55, 0.1)
+  start('fwBang', 2.2)
+  noise(0, 2.4, 0.028, 0.96)
+  noise(0, 1.6, 0.11, 0.22)
+  tone(0, 52, 0.95, 0.24, -0.3)
+  tone(0.004, 96, 0.5, 0.12, -0.6)
+  for (const [at, level] of [
+    [0.038, 0.55],
+    [0.071, 0.4],
+    [0.118, 0.26],
+    [0.19, 0.16],
+  ])
+    noise(at, level, 0.03, 0.62)
+  noise(0.05, 0.42, 0.62, 0.12, 0.04)
+  start('fwCrackle', 1.4)
+  for (let i = 0; i < 70; i++) {
+    const at = 1.25 * ((i / 70) ** 0.8 + 0.006 * sin(i * 91))
+    noise(at, 0.9 + 0.5 * sin(i * 37), 0.0024, 0.97)
+    if (i % 5 === 0) noise(at, 0.3, 0.02, 0.3)
+  }
+  start('fwFountain', 4.4)
+  noise(0, 0.5, 6, 0.75, 0.25)
+  for (let i = 0; i < 90; i++) noise(0.15 + i * 0.045 + 0.02 * sin(i * 7), 0.32, 0.003, 0.95)
 
   bank.reward = ski.modes(0.58, [
     [587.33, 0.65, 0.085],
@@ -542,6 +579,7 @@ export function createAudio(programme) {
       return
     }
     if (r.hearthAt > tick) cue(bank.fire, 0.82, pitch)
+    if (r.fireworksAt) fireworks(r, pitch, t)
     // The nearest jamb whistles past the ear and recedes behind us.
     if (s < 18 && r.s >= 18)
       emit({ x: r.x < 0 ? -4.9 : 4.9, y: 2.5, s: 18 }, bank.window, 1, 0.66, 0.4, t, pitch)
@@ -571,6 +609,41 @@ export function createAudio(programme) {
       chainAt = r.tick
     }
     if (scored) counter.hit(t, r.combo, secondary)
+  }
+
+  // Every launch, burst and crackle crosses a fixed time after ignition,
+  // so slow motion, replays and films stay in step with the visuals.
+  function fireworks(r, pitch, t) {
+    const e = ignition(r)
+    if (!e) return
+    const show = fireworksShow(e)
+    const crossed = (age) => tick < r.fireworksAt + age * HZ && r.tick >= r.fireworksAt + age * HZ
+    const [ox, oy, os] = show.origin
+    const crate = { x: ox, y: oy, s: os, id: -1 }
+    if (r.fireworksAt > tick) {
+      cue(bank.fwFountain, 0.5, pitch)
+      cue(bank.fire, 0.6, pitch * 0.8)
+    }
+    for (const shot of show.shots) {
+      if (crossed(shot.at))
+        emit(
+          crate,
+          shot.skitter ? bank.fwWhistle : bank.fwLaunch,
+          1 + 0.08 * sin(shot.seed),
+          0.7,
+          3,
+          t,
+          pitch,
+        )
+      const b = shot.burst
+      const burst = { x: b.x, y: b.y, s: b.s, id: -1 }
+      if (crossed(shot.at + shot.fuse)) {
+        emit(burst, bank.fwBang, 0.9 + 0.2 * shot.size, 1, 6, t, pitch)
+        duckUntil = max(duckUntil, t + 0.3)
+      }
+      if (shot.type === 'crackle' && crossed(shot.at + shot.fuse + 0.4))
+        emit(burst, bank.fwCrackle, 1, 0.6, 2, t, pitch)
+    }
   }
 
   let signal = null

@@ -3,6 +3,7 @@
 import { CHIMNEY_BONUS, FINALE } from './chimney.js'
 import { SKI_TIP, SKI_TAIL, SKI_HALF_WIDTH, BODY_HEIGHT } from './scale.js'
 import { OBJECTS, TABLE, SILL, LINTEL } from './layout.js'
+import { HOLD } from './fireworks-show.js'
 
 export const HZ = 120
 const DT = 1 / HZ
@@ -61,6 +62,7 @@ export function freshRun() {
     slideAt: 0,
     wallAt: -HZ,
     hearthAt: 0,
+    fireworksAt: 0,
     chimneyAt: 0,
     finishAt: 0,
     done: false,
@@ -138,6 +140,7 @@ function strike(r, o, p, offset, fall = false, contact = p) {
   else vy = fall ? 3.9 : direct ? 3.3 : 2.6
 
   r.broken[o.id] = 1
+  if (o.kind === 'fyrverkeri') r.fireworksAt = r.tick
   if (!direct) r.secondary++
   // Glass pays a flat bonus without advancing the furniture multiplier.
   if (!pane) {
@@ -506,5 +509,7 @@ export function step(r, mask) {
     !!r.finishAt &&
     r.tick - r.finishAt >= HZ * (r.chimneyAt ? FINALE : 0.85) &&
     !r.projectiles.length &&
-    !r.falling.length
+    !r.falling.length &&
+    // A lit crate keeps the run open until its last shell has burst.
+    (!r.fireworksAt || r.chimneyAt > 0 || r.tick - r.fireworksAt >= HOLD * HZ)
 }

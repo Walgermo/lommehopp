@@ -27,6 +27,9 @@ import { ground, HZ, LIP, START } from './physics.js'
 import { BODY_HEIGHT, SKI_HALF_WIDTH, SKI_LENGTH, SKI_TAIL, SKI_TIP } from './scale.js'
 
 const bulbHeight = 5.35
+// Late twilight outside: the colour applied to the sky, the far ridges and
+// the view through the windows. The cabin's practical lights carry the room.
+export const TWILIGHT = [0.4, 0.43, 0.62]
 
 // A single repeating 32 KiB volume. Both the bark and the turbulent
 // updraft sample it in object space, so the noise stays continuous in depth.
@@ -243,12 +246,14 @@ function keyLight({ scene, mobile, tier, rider }) {
   }
   const hemi = new T.HemisphereLight()
   scene.add(sun, sun.target, hemi)
-  const dusk = new T.Color(0xffd9cb),
-    amber = new T.Color(0xffe6cc)
-  const sky = new T.Color(0x96baff),
-    ceiling = new T.Color(0xc0d7ff)
-  const snow = new T.Color(0xb3caff),
-    timber = new T.Color(0xffb279)
+  // The sun has set. A low rose afterglow outside, and inside only a dim
+  // warm fill, so the lamps, candles and the fire set the mood.
+  const dusk = new T.Color(0xff9c86),
+    amber = new T.Color(0xffc48e)
+  const sky = new T.Color(0x6f83d6),
+    ceiling = new T.Color(0xb08a72)
+  const snow = new T.Color(0x8e9fd6),
+    timber = new T.Color(0xff9a52)
   return (r, roof) => {
     if (roof) target.copy(rider.position)
     else target.set(r.x, r.y, -r.s - 1.25)
@@ -256,19 +261,19 @@ function keyLight({ scene, mobile, tier, rider }) {
     snap(up)
     sun.position.copy(target).addScaledVector(direction, 36)
     if (roof) {
-      sun.color.set(0xd4e5ff)
-      sun.intensity = 1.85
-      hemi.color.set(0xadcfff)
+      sun.color.set(0xa9bff0)
+      sun.intensity = 0.95
+      hemi.color.set(0x7f9be6)
       hemi.groundColor.copy(snow)
-      hemi.intensity = 1.95
+      hemi.intensity = 1.05
       return
     }
     const inside = T.MathUtils.smoothstep(r.s, 13, 23)
     sun.color.lerpColors(dusk, amber, inside)
-    sun.intensity = 1.54 + 0.56 * inside
+    sun.intensity = 0.82 - 0.2 * inside
     hemi.color.lerpColors(sky, ceiling, inside)
     hemi.groundColor.lerpColors(snow, timber, inside)
-    hemi.intensity = 1.8 - 0.97 * inside
+    hemi.intensity = 1.02 - 0.64 * inside
   }
 }
 
@@ -366,10 +371,12 @@ export function lighting(ctx) {
   fireTongues3D(ctx, seconds, gust, new T.Vector3(0, 0, -49.32), noise)
   firewood(ctx, noise, flicker)
   embers(scene, seconds, flicker)
-  const pendant = new T.PointLight(0xffc285, 39, 10)
+  // Warm, dimmable bulbs: a lower colour temperature and about two thirds
+  // of the old output, so the room reads as lamplight rather than daylight.
+  const pendant = new T.PointLight(0xffaa62, 26, 10)
   pendant.position.set(0, bulbHeight - 0.17, -24)
   const chandelier = OBJECTS.find((o) => o.kind === 'chandelier')
-  const candles = new T.PointLight(0xffbf70, 26, 10)
+  const candles = new T.PointLight(0xffa850, 21, 10)
   candles.position.set(chandelier.x, chandelier.y + 0.48, -chandelier.s)
   const coal = new T.Color(0xff8429),
     flare = new T.Color(0xffc076)
@@ -380,7 +387,7 @@ export function lighting(ctx) {
     key(r, roof)
     contact(r, roof)
     ctx.updateRoomLight?.(r.broken)
-    candles.intensity = r.broken[chandelier.id] ? 0 : 26
+    candles.intensity = r.broken[chandelier.id] ? 0 : 21
     seconds.value = reduced ? time * 0.3 : time
     gust.value = burst(r)
     const lobes = sampleFirelight(firelight.value, time, gust.value, reduced)

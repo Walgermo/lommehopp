@@ -197,17 +197,17 @@ test('Metal Max is opt-in, leaves normal saves alone and exits a test without a 
   const ready = () => page.waitForFunction(() => window.__GAME__?.ready)
   await page.goto(url + 'webgl&grafikk=metal')
   await ready()
-  assert.equal(await page.evaluate(() => __GAME__.state.targets), 277)
+  assert.equal(await page.evaluate(() => __GAME__.state.targets), 278)
   assert.ok(await page.locator('#metal').isHidden())
   await page.goto(url + 'webgpu')
   await ready()
-  assert.equal(await page.evaluate(() => __GAME__.state.targets), 277)
+  assert.equal(await page.evaluate(() => __GAME__.state.targets), 278)
   assert.equal(kits.length, 0)
   await page.evaluate(() => localStorage.setItem('hytta.launch.best', '12345'))
   await page.click('#metal')
   await page.waitForURL('**/*grafikk=metal*')
   await ready()
-  assert.equal(await page.evaluate(() => __GAME__.state.targets), 597)
+  assert.equal(await page.evaluate(() => __GAME__.state.targets), 598)
   assert.equal(await page.locator('#view').getAttribute('data-graphics-tier'), 'metal')
   assert.equal(kits.length, 1)
   await page.click('#benchmark')
@@ -227,7 +227,7 @@ test('Metal Max is opt-in, leaves normal saves alone and exits a test without a 
   const laps = await page.evaluate(() => __GAME__.state.benchmark)
   assert.deepEqual(
     laps.map((r) => r.broken),
-    [533, 533],
+    [534, 534],
   )
   const points = 35 * (laps[0].fps + laps[1].fps) + 30 * Math.min(...laps.map((r) => r.lowest))
   assert.deepEqual(await records(), [points])
@@ -248,12 +248,12 @@ test('Metal Max is opt-in, leaves normal saves alone and exits a test without a 
   })
   assert.ok(await page.evaluate(() => __GAME__.state.broken > 40 && __GAME__.perf.render.triangles > 1000000))
   await page.evaluate(() => __GAME__.setScene('result'))
-  assert.equal(await page.evaluate(() => __GAME__.state.broken), 429)
+  assert.equal(await page.evaluate(() => __GAME__.state.broken), 430)
   await page.click('#metal')
   await page.waitForURL((u) => !u.searchParams.has('grafikk'))
   await ready()
   assert.equal(await page.evaluate(() => localStorage.getItem('hytta.launch.best')), '12345')
-  assert.equal(await page.evaluate(() => __GAME__.state.targets), 277)
+  assert.equal(await page.evaluate(() => __GAME__.state.targets), 278)
   assert.deepEqual(errors, [])
 })
 
@@ -286,7 +286,7 @@ test('Extreme preserves the rider through the plume and keeps the fragment workl
     return { triangles, score: g.state.score, shot: g.state.shot }
   })
   assert.equal(stats.shot, 'nordlys')
-  assert.equal(stats.score, 23826)
+  assert.equal(stats.score, 25016)
   assert.ok(stats.triangles > 3000000 && stats.triangles < 13000000, String(stats.triangles))
   // At this exact replay tick the red suit must clear the plume's bright core.
   // Restrict the sample to the flight path, excluding HUD, flue and ember trails.

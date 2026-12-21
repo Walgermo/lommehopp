@@ -24,7 +24,8 @@ test('Hytta tracks the toy continuously through side impacts, banks and long cha
           if (run.jumpAt < 0) continue
           const hit = run.events.length > 0 || run.wallAt > 0 || run.landAt > 0 || run.chimneyAt > 0
           if (!hit) assert.equal(shot.rate, 0.32)
-          else assert.ok(shot.rate > 0 && shot.rate <= 0.5)
+          // The fireworks crate's barrage runs at close to real speed.
+          else assert.ok(shot.rate > 0 && shot.rate <= (run.fireworksAt ? 0.85 : 0.5))
           if (run.chimneyAt) continue
           previous.copy(camera.quaternion)
           follow({ camera, reduced: false }, run, 'run', focus, shot)

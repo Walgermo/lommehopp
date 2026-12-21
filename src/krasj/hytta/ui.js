@@ -180,6 +180,7 @@ const callouts = {
   television: say('Sendeslutt!', 'Off the air!'),
   gaver: say('Gavedryss!', 'Present shower!'),
   pakke: say('God jul!', 'Merry Christmas!'),
+  fyrverkeri: say('Godt nytt år!', 'Happy New Year!'),
   juletre: say('Trevelt!', 'Timber!'),
   cupstack: say('Kaffepause!', 'Coffee break!'),
 }
