@@ -16,6 +16,7 @@ import { freshPowder, snowCrust } from './powder.js'
 import { chimneyPosition, ERUPT } from './chimney.js'
 import { rng } from '../../alpine.js'
 import { spruceCrown } from '../../forest.js'
+import { cutout } from '../../gpu/cutout.js'
 import { OBJECTS, SILL } from './layout.js'
 import { ground, START, LIP } from './physics.js'
 
@@ -750,6 +751,7 @@ function firs(part, compact, wells) {
     vertexColors: true,
     alphaTest: 0.34,
   })
+  cutout(needles)
   const rows = compact ? 2 : 3
   const random = rng(602)
   function plant(x, s, height, clearance = 5.1) {

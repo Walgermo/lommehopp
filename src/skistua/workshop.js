@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { applyRendererPicture } from '../gpu/picture.js'
 import {
   Fn,
   float,
@@ -24,6 +25,7 @@ import {
   select,
 } from 'three/tsl'
 import { createGameRenderer } from '../gpu/renderer.js'
+import { prewarm } from '../gpu/prewarm.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 
 // Match the shift-free Blender camera, including its landscape sensor fit.
@@ -331,8 +333,7 @@ async function atmosphere(scene, time, light, canvas) {
 }
 export async function workshop(canvas, control) {
   const { renderer } = await createGameRenderer(canvas, { antialias: true, alpha: false })
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.04
+  applyRendererPicture(renderer, 'skistua')
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(fov, 1, 0.06, 7)
   camera.position.set(0, 0.515, 1.48)
@@ -457,5 +458,9 @@ export async function workshop(canvas, control) {
     oldAngle = angle
     renderer.render(scene, camera)
   }
-  return { rig, render, renderer }
+  // Every outfit, ski and binding in the rig compiles behind the first
+  // frame instead of on its first pick (src/gpu/prewarm.js).
+  const warm = () =>
+    prewarm(renderer, { scenes: [scene], draws: [() => render(0, 0, false, false, true, 0, true, magnification)] })
+  return { rig, render, renderer, prewarm: warm }
 }

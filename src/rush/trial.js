@@ -1,6 +1,7 @@
 import { createRace, stepRace } from './race.js'
 import { checkpointTimes } from './checkpoints.js'
 import { inputCode, readCode, packTape, unpackTape, sectorTime, trialVersion } from './sector.js'
+import { localMotion } from './local-motion.js'
 
 const limit = 120
 export const intervals = 150
@@ -14,7 +15,7 @@ export function trialBest(store, owner, seed) {
   if (
     best?.seed !== seed ||
     (best.version != null && ![2, trialVersion].includes(best.version)) ||
-    !unpackTape(best.tape) ||
+    !unpackTape(best.tape, best.version ?? 2) ||
     !Array.isArray(best.splits) ||
     best.splits.length !== 3 ||
     !Array.isArray(best.line) ||
@@ -55,7 +56,7 @@ export function trialRank(ms, carves, shortcuts) {
 // Decode a friend's line locally and derive the target from the simulation.
 // No time or checkpoint state from the link can be written to a record.
 export function challengeLine(course, player, { tape, sector, version = trialVersion }) {
-  const ticks = unpackTape(tape)
+  const ticks = unpackTape(tape, version)
   if (!ticks) return
   const replay = simulate(course, player, null, null, null, version)
   replay.advance(3)
@@ -75,7 +76,7 @@ export function startTrial(course, player, store, owner, practice) {
 export function fastestSector(best, sector) {
   const saved = best.sectors?.[sector]
   const ms = sectorTime(best.splits, sector)
-  if (saved && [2, trialVersion].includes(saved.version) && Number.isInteger(saved.ms) && saved.ms > 0 && saved.ms < ms && unpackTape(saved.tape))
+  if (saved && [2, trialVersion].includes(saved.version) && Number.isInteger(saved.ms) && saved.ms > 0 && saved.ms < ms && unpackTape(saved.tape, saved.version))
     return saved
   return { ms, tape: best.tape, version: best.version ?? 2 }
 }
@@ -119,6 +120,7 @@ function simulate(course, player, store, owner, practice, version) {
   const pace = [0]
   const line = [Math.round(r.x * 100)]
   const spacing = course.length / intervals
+  const motion = localMotion()
   let elapsed = 0,
     countdown = practice ? 90 : 180,
     result
@@ -128,7 +130,7 @@ function simulate(course, player, store, owner, practice, version) {
   // Replay to the first crossing, including ice, snow pressure, arm phase,
   // airtime and any ongoing tumble. All timing remains on the race clock.
   if (practice && sector > 0) {
-    for (const code of unpackTape(best.tape)) {
+    for (const code of unpackTape(best.tape, best.version ?? 2)) {
       Object.assign(input, readCode(code))
       step()
       if (splits[sector - 1] != null) break
@@ -142,6 +144,7 @@ function simulate(course, player, store, owner, practice, version) {
     if (frame.phase === 'race' && action.jump) input.jump = true
   }
   function step() {
+    motion.before(frame)
     const falling = r.fall
     ticks.push(inputCode(input))
     if (input.steer && !r.fall) lastSteer = r.s
@@ -221,6 +224,8 @@ function simulate(course, player, store, owner, practice, version) {
   }
   return {
     frame,
+    // Interpolated copy for drawing only; elapsed holds the sub-step remainder.
+    picture: () => motion.sample(frame, elapsed),
     trace,
     practice,
     startMs,

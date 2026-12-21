@@ -1,0 +1,785 @@
+{
+  "when": "2026-12-21T10:10:59.372Z",
+  "host": "cloud container: SwiftShader software rendering (WebGL backend), no GPU, 4 shared cores under load from other jobs",
+  "softwareRendering": true,
+  "dist": "uplift/performance at 5592f43 + piste-parts fix (later commits only change timing clocks, canvas hiding during warm-up and bench fields)",
+  "renderer": "webgl",
+  "viewport": [
+    640,
+    360
+  ],
+  "frames": 60,
+  "warmup": 10,
+  "notes": "Per-frame CPU time is the sum of rAF callbacks (game script + render submission) on the real clock while game time advances 1/60 s per frame. allocKBPerFrame comes from the sampling heap profiler (objects collected by GC included) over warmup + measured frames. On SwiftShader every number includes software rasterisation on the CPU and says nothing about a real GPU; compare builds on the same machine only.",
+  "runs": [
+    {
+      "mode": "race",
+      "url": "/?bench=1&benchWait=1&benchFrames=60&benchWarmup=10&renderer=webgl&grafikk=kvalitet&vaer=sol",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [
+        640,
+        360,
+        1
+      ],
+      "drawingBuffer": [
+        640,
+        360
+      ],
+      "frames": 60,
+      "warmup": 10,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 9.5,
+        "p95": 18.7,
+        "p99": 28.1,
+        "max": 28.1,
+        "mean": 10.75
+      },
+      "intervalMs": {
+        "p50": 400.2,
+        "p95": 633.5,
+        "p99": 658.4,
+        "max": 658.4,
+        "mean": 419.3
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 140,
+        "p95": 142,
+        "p99": 142,
+        "max": 142,
+        "mean": 140.22
+      },
+      "triangles": {
+        "p50": 330685,
+        "p95": 331749,
+        "p99": 331749,
+        "max": 331749,
+        "mean": 330775.67
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 1.46,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 16507,
+      "allocKBPerFrame": 288,
+      "topAllocators": [
+        {
+          "where": "render view-z-mrt-B-Q6YHPr.js:1",
+          "kb": 10081
+        },
+        {
+          "where": "m flock-RlK_J0HU.js:1",
+          "kb": 2354
+        },
+        {
+          "where": "(anonymous) drop-H8mnjRkL.js:1",
+          "kb": 1875
+        },
+        {
+          "where": "Ye main-D26TkYUy.js:49",
+          "kb": 1265
+        },
+        {
+          "where": "(anonymous) main-D26TkYUy.js:49",
+          "kb": 1241
+        },
+        {
+          "where": "x forest-D-3wGKov.js:1",
+          "kb": 841
+        },
+        {
+          "where": "(anonymous) forest-D-3wGKov.js:1",
+          "kb": 657
+        },
+        {
+          "where": "S flock-RlK_J0HU.js:1",
+          "kb": 344
+        },
+        {
+          "where": "E jumper-BB2y9nsz.js:1",
+          "kb": 336
+        },
+        {
+          "where": "ae drop-H8mnjRkL.js:1",
+          "kb": 176
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "jump",
+      "url": "/?hopp&bench=1&benchWait=1&benchFrames=60&benchWarmup=10&renderer=webgl&grafikk=kvalitet&vaer=sol",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [
+        640,
+        360,
+        1
+      ],
+      "drawingBuffer": [
+        640,
+        360
+      ],
+      "frames": 60,
+      "warmup": 10,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 6,
+        "p95": 13.2,
+        "p99": 17.1,
+        "max": 17.1,
+        "mean": 7.31
+      },
+      "intervalMs": {
+        "p50": 605.5,
+        "p95": 702.7,
+        "p99": 732.2,
+        "max": 732.2,
+        "mean": 608.6
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 81,
+        "p95": 83,
+        "p99": 83,
+        "max": 83,
+        "mean": 81.97
+      },
+      "triangles": {
+        "p50": 363181,
+        "p95": 363533,
+        "p99": 363563,
+        "max": 363563,
+        "mean": 363301.23
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 2.08,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 14078,
+      "allocKBPerFrame": 300,
+      "topAllocators": [
+        {
+          "where": "render view-z-mrt-B-Q6YHPr.js:1",
+          "kb": 10509
+        },
+        {
+          "where": "(anonymous) drop-H8mnjRkL.js:1",
+          "kb": 2212
+        },
+        {
+          "where": "m flock-RlK_J0HU.js:1",
+          "kb": 1874
+        },
+        {
+          "where": "x forest-D-3wGKov.js:1",
+          "kb": 1409
+        },
+        {
+          "where": "g main-D26TkYUy.js:49",
+          "kb": 953
+        },
+        {
+          "where": "E jumper-BB2y9nsz.js:1",
+          "kb": 544
+        },
+        {
+          "where": "Ye main-D26TkYUy.js:49",
+          "kb": 520
+        },
+        {
+          "where": "(anonymous) forest-D-3wGKov.js:1",
+          "kb": 465
+        },
+        {
+          "where": "k main-D26TkYUy.js:49",
+          "kb": 312
+        },
+        {
+          "where": "En forest-D-3wGKov.js:1",
+          "kb": 296
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "fri",
+      "url": "/?fri=123456&bench=1&benchWait=1&benchFrames=60&benchWarmup=10&renderer=webgl&grafikk=kvalitet&vaer=sol",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [
+        640,
+        360,
+        1
+      ],
+      "drawingBuffer": [
+        640,
+        360
+      ],
+      "frames": 60,
+      "warmup": 10,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 5.1,
+        "p95": 11.1,
+        "p99": 16.2,
+        "max": 16.2,
+        "mean": 6.17
+      },
+      "intervalMs": {
+        "p50": 237,
+        "p95": 291.8,
+        "p99": 394.2,
+        "max": 394.2,
+        "mean": 240.87
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 106,
+        "p95": 107,
+        "p99": 107,
+        "max": 107,
+        "mean": 106.13
+      },
+      "triangles": {
+        "p50": 247985,
+        "p95": 248025,
+        "p99": 248025,
+        "max": 248025,
+        "mean": 247990.33
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 1.67,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 11317,
+      "allocKBPerFrame": 286,
+      "topAllocators": [
+        {
+          "where": "render view-z-mrt-B-Q6YHPr.js:1",
+          "kb": 10374
+        },
+        {
+          "where": "m flock-RlK_J0HU.js:1",
+          "kb": 2554
+        },
+        {
+          "where": "(anonymous) drop-H8mnjRkL.js:1",
+          "kb": 2020
+        },
+        {
+          "where": "(anonymous) main-D26TkYUy.js:49",
+          "kb": 1161
+        },
+        {
+          "where": "Ye main-D26TkYUy.js:49",
+          "kb": 712
+        },
+        {
+          "where": "x forest-D-3wGKov.js:1",
+          "kb": 512
+        },
+        {
+          "where": "E jumper-BB2y9nsz.js:1",
+          "kb": 416
+        },
+        {
+          "where": "S flock-RlK_J0HU.js:1",
+          "kb": 392
+        },
+        {
+          "where": "m forest-D-3wGKov.js:1",
+          "kb": 328
+        },
+        {
+          "where": "Hi forest-D-3wGKov.js:1",
+          "kb": 232
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "pond",
+      "url": "/vannsklie.html?bench=1&benchWait=1&benchFrames=60&benchWarmup=10&renderer=webgl&grafikk=kvalitet&vaer=sol",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [
+        640,
+        360,
+        1
+      ],
+      "drawingBuffer": [
+        640,
+        360
+      ],
+      "frames": 60,
+      "warmup": 10,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 8.2,
+        "p95": 19.2,
+        "p99": 22.6,
+        "max": 22.6,
+        "mean": 9.28
+      },
+      "intervalMs": {
+        "p50": 401.9,
+        "p95": 665.3,
+        "p99": 690.1,
+        "max": 690.1,
+        "mean": 435.39
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 131,
+        "p95": 190,
+        "p99": 190,
+        "max": 190,
+        "mean": 149.3
+      },
+      "triangles": {
+        "p50": 689886,
+        "p95": 1161720,
+        "p99": 1161864,
+        "max": 1161864,
+        "mean": 844383.13
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 1.36,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 30816,
+      "allocKBPerFrame": 228,
+      "topAllocators": [
+        {
+          "where": "(anonymous) view-DrEdgWMZ.js:1",
+          "kb": 9706
+        },
+        {
+          "where": "T planar-mirror-BK4Ty4rr.js:1",
+          "kb": 1990
+        },
+        {
+          "where": "m flock-RlK_J0HU.js:1",
+          "kb": 857
+        },
+        {
+          "where": "capture forest-D-3wGKov.js:1",
+          "kb": 694
+        },
+        {
+          "where": "blit forest-D-3wGKov.js:1",
+          "kb": 377
+        },
+        {
+          "where": "x view-DrEdgWMZ.js:1",
+          "kb": 360
+        },
+        {
+          "where": "R compact-lens-Dc4zZQr-.js:1",
+          "kb": 336
+        },
+        {
+          "where": "z planar-mirror-BK4Ty4rr.js:1",
+          "kb": 322
+        },
+        {
+          "where": "xn view-DrEdgWMZ.js:1",
+          "kb": 256
+        },
+        {
+          "where": "E jumper-BB2y9nsz.js:1",
+          "kb": 160
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "park",
+      "url": "/triksparken.html?bench=1&benchWait=1&benchFrames=60&benchWarmup=10&renderer=webgl&grafikk=kvalitet&vaer=sol",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [
+        640,
+        360,
+        1
+      ],
+      "drawingBuffer": [
+        640,
+        360
+      ],
+      "frames": 60,
+      "warmup": 10,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 5.5,
+        "p95": 11.9,
+        "p99": 16,
+        "max": 16,
+        "mean": 6.49
+      },
+      "intervalMs": {
+        "p50": 179.2,
+        "p95": 220.9,
+        "p99": 256.9,
+        "max": 256.9,
+        "mean": 179.37
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 71,
+        "p95": 74,
+        "p99": 74,
+        "max": 74,
+        "mean": 71.83
+      },
+      "triangles": {
+        "p50": 295674,
+        "p95": 296966,
+        "p99": 297112,
+        "max": 297112,
+        "mean": 291012.9
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 1.36,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 7757,
+      "allocKBPerFrame": 192,
+      "topAllocators": [
+        {
+          "where": "(anonymous) view-feVrKjB-.js:1",
+          "kb": 9970
+        },
+        {
+          "where": "H snow-D-dTzekn.js:1",
+          "kb": 616
+        },
+        {
+          "where": "capture forest-D-3wGKov.js:1",
+          "kb": 586
+        },
+        {
+          "where": "R compact-lens-Dc4zZQr-.js:1",
+          "kb": 425
+        },
+        {
+          "where": "blit forest-D-3wGKov.js:1",
+          "kb": 401
+        },
+        {
+          "where": "U view-feVrKjB-.js:1",
+          "kb": 336
+        },
+        {
+          "where": "m snow-D-dTzekn.js:1",
+          "kb": 208
+        },
+        {
+          "where": "aimSun forest-D-3wGKov.js:1",
+          "kb": 168
+        },
+        {
+          "where": "S shadow-policy-D2lOn9tb.js:1",
+          "kb": 120
+        },
+        {
+          "where": "E jumper-BB2y9nsz.js:1",
+          "kb": 120
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "krasj",
+      "url": "/krasj.html?bench=1&benchWait=1&benchFrames=60&benchWarmup=10&renderer=webgl&grafikk=kvalitet&vaer=sol",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [
+        640,
+        360,
+        1
+      ],
+      "drawingBuffer": [
+        640,
+        360
+      ],
+      "frames": 60,
+      "warmup": 10,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 7.2,
+        "p95": 12.7,
+        "p99": 20,
+        "max": 20,
+        "mean": 7.63
+      },
+      "intervalMs": {
+        "p50": 230.9,
+        "p95": 258.5,
+        "p99": 285.4,
+        "max": 285.4,
+        "mean": 226.88
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 111,
+        "p95": 120,
+        "p99": 120,
+        "max": 120,
+        "mean": 112.57
+      },
+      "triangles": {
+        "p50": 330174,
+        "p95": 338746,
+        "p99": 338818,
+        "max": 338818,
+        "mean": 329781.5
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 0.88,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 10488,
+      "allocKBPerFrame": 288,
+      "topAllocators": [
+        {
+          "where": "(anonymous) view-DCs4ubBP.js:1",
+          "kb": 11575
+        },
+        {
+          "where": "x forest-D-3wGKov.js:1",
+          "kb": 1481
+        },
+        {
+          "where": "(anonymous) cinematic-Ceji-DKQ.js:1",
+          "kb": 1249
+        },
+        {
+          "where": "ee view-DCs4ubBP.js:1",
+          "kb": 849
+        },
+        {
+          "where": "ri view-DCs4ubBP.js:1",
+          "kb": 825
+        },
+        {
+          "where": "C cinematic-Ceji-DKQ.js:1",
+          "kb": 689
+        },
+        {
+          "where": "capture forest-D-3wGKov.js:1",
+          "kb": 497
+        },
+        {
+          "where": "blit forest-D-3wGKov.js:1",
+          "kb": 489
+        },
+        {
+          "where": "R compact-lens-Dc4zZQr-.js:1",
+          "kb": 425
+        },
+        {
+          "where": "Y cinematic-Ceji-DKQ.js:1",
+          "kb": 208
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "hytta",
+      "url": "/hytta.html?bench=1&benchWait=1&benchFrames=60&benchWarmup=10&renderer=webgl&grafikk=kvalitet&vaer=sol",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [
+        640,
+        360,
+        1
+      ],
+      "drawingBuffer": [
+        640,
+        360
+      ],
+      "frames": 60,
+      "warmup": 10,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 12.6,
+        "p95": 28.2,
+        "p99": 38.3,
+        "max": 38.3,
+        "mean": 15
+      },
+      "intervalMs": {
+        "p50": 389.2,
+        "p95": 551.8,
+        "p99": 745.2,
+        "max": 745.2,
+        "mean": 402.69
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 133,
+        "p95": 133,
+        "p99": 133,
+        "max": 133,
+        "mean": 133
+      },
+      "triangles": {
+        "p50": 657065,
+        "p95": 662827,
+        "p99": 662897,
+        "max": 662897,
+        "mean": 658503.67
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 1.94,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 26807,
+      "allocKBPerFrame": 491,
+      "topAllocators": [
+        {
+          "where": "Qr hytta-my4GHdtz.js:1",
+          "kb": 13134
+        },
+        {
+          "where": "(anonymous) hytta-my4GHdtz.js:105",
+          "kb": 12224
+        },
+        {
+          "where": "updateBefore hytta-my4GHdtz.js:105",
+          "kb": 2759
+        },
+        {
+          "where": "ee hytta-my4GHdtz.js:105",
+          "kb": 1145
+        },
+        {
+          "where": "ne hytta-my4GHdtz.js:105",
+          "kb": 1041
+        },
+        {
+          "where": "draw hytta-my4GHdtz.js:105",
+          "kb": 785
+        },
+        {
+          "where": "Xr hytta-my4GHdtz.js:1",
+          "kb": 432
+        },
+        {
+          "where": "Zr hytta-my4GHdtz.js:1",
+          "kb": 353
+        },
+        {
+          "where": "$r hytta-my4GHdtz.js:1",
+          "kb": 288
+        },
+        {
+          "where": "Wr hytta-my4GHdtz.js:1",
+          "kb": 280
+        }
+      ],
+      "errors": []
+    },
+    {
+      "mode": "rush",
+      "url": "/fjordrush.html?bench=1&benchWait=1&benchFrames=60&benchWarmup=10&renderer=webgl&grafikk=kvalitet&vaer=sol",
+      "backend": "webgl",
+      "tier": "kvalitet",
+      "viewport": [
+        640,
+        360,
+        1
+      ],
+      "drawingBuffer": [
+        640,
+        360
+      ],
+      "frames": 60,
+      "warmup": 10,
+      "virtualDtMs": 16.67,
+      "cpuMs": {
+        "p50": 6.7,
+        "p95": 12.2,
+        "p99": 15.6,
+        "max": 15.6,
+        "mean": 7.37
+      },
+      "intervalMs": {
+        "p50": 302,
+        "p95": 389.9,
+        "p99": 393.8,
+        "max": 393.8,
+        "mean": 312.44
+      },
+      "gpuMs": null,
+      "drawCalls": {
+        "p50": 86,
+        "p95": 87,
+        "p99": 87,
+        "max": 87,
+        "mean": 85.25
+      },
+      "triangles": {
+        "p50": 258881,
+        "p95": 259343,
+        "p99": 259343,
+        "max": 259343,
+        "mean": 256770.4
+      },
+      "compileHitches": 0,
+      "pipelinesCreated": 0,
+      "heapGrowthMB": 2.08,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "loadMs": 12886,
+      "allocKBPerFrame": 288,
+      "topAllocators": [
+        {
+          "where": "render view-z-mrt-B-Q6YHPr.js:1",
+          "kb": 11446
+        },
+        {
+          "where": "(anonymous) drop-H8mnjRkL.js:1",
+          "kb": 3244
+        },
+        {
+          "where": "x forest-D-3wGKov.js:1",
+          "kb": 1721
+        },
+        {
+          "where": "(anonymous) fjordrush-BF9rSBH3.js:2",
+          "kb": 1322
+        },
+        {
+          "where": "fe fjordrush-BF9rSBH3.js:2",
+          "kb": 434
+        },
+        {
+          "where": "ae drop-H8mnjRkL.js:1",
+          "kb": 240
+        },
+        {
+          "where": "T fjordrush-BF9rSBH3.js:2",
+          "kb": 208
+        },
+        {
+          "where": "i drop-H8mnjRkL.js:1",
+          "kb": 200
+        },
+        {
+          "where": "d fjordrush-BF9rSBH3.js:2",
+          "kb": 185
+        },
+        {
+          "where": "S shadow-policy-D2lOn9tb.js:1",
+          "kb": 184
+        }
+      ],
+      "errors": []
+    }
+  ],
+  "build": "uplift/performance at 5592f43 + piste-parts fix (later commits only change timing clocks, canvas hiding during warm-up and bench fields)"
+}

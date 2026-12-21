@@ -1,5 +1,13 @@
 name: Test and build
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      update-baselines:
+        description: Render new visual baselines in CI and upload them as an artifact
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -13,4 +21,55 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm run check
       - run: npm run build
+
+  # Real-browser checks on headless Chrome with SwiftShader (no GPU on the runner, so the
+  # WebGL backend; WebGPU halves are skipped). Which checks run, and why the rest are
+  # quarantined, is listed in test/browser-suite.mjs and explained in docs/testing.md.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node tools/browser-suite.mjs --shard ${{ matrix.shard }}/2 --out artifacts/browser-suite
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-suite-${{ matrix.shard }}
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:visual -- ${{ inputs.update-baselines && '--update' || '' }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-report
+          path: artifacts/visual/
+          retention-days: 14
+      - if: inputs.update-baselines
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines
+          path: test/visual/baselines/

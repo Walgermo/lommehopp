@@ -69,7 +69,10 @@ test('every lens read of view-Z unpacks the MSAA-resolved mean distance', async 
   const lens = readFileSync(new URL('../src/lens.js', import.meta.url), 'utf8')
   const reads = lens.match(/u\.viewZ\.sample\(/g).length
   const unpacked = lens.match(/unpackViewZ\(u\.viewZ\.sample\(/g).length
-  assert.equal(unpacked, reads)
+  // Coverage reads (alpha-to-coverage sky floor) take the alpha, not a distance.
+  const coverage = (lens.match(/viewZCoverage\(u\.viewZ\.sample\(/g) ?? []).length
+  assert.equal(unpacked + coverage, reads)
+  assert.ok(coverage <= 1)
   // Hytta draws its dome in the scene pass, not through withSkyDome().
   const hytta = readFileSync(new URL('../src/krasj/hytta/view.js', import.meta.url), 'utf8')
   assert.match(hytta, /skyDome\.layers\.enable\(0\)/)
@@ -112,8 +115,14 @@ test('pause, photo, and the result orbit keep the focal plane on the ragdoll bel
     assert.notEqual(focalPlaneY(focus.clone().setY(focus.y - CHEST_OFFSET)), belly.y, view)
   }
   assert.match(scene, /const result = paused \|\| mode === 'result'/)
-  assert.match(scene, /focus = centre\.clone\(\)\s*focus\.y -= 0\.58\s*chestCancelled = true/)
-  assert.match(scene, /crashLensFocus\(focus, \{ tumbled: !!tumble, chestCancelled \}\)/)
+  assert.match(
+    scene,
+    /focus = (?:centre\.clone\(\)|focusAt\.copy\(centre\))\s*focus\.y -= 0\.58\s*chestCancelled = true/,
+  )
+  assert.match(
+    scene,
+    /crashLensFocus\(focus, \{ tumbled: !!tumble, chestCancelled \}\)|lensFocus\.tumbled = !!tumble\s*lensFocus\.chestCancelled = chestCancelled\s*const lensSubject = crashLensFocus\(focus, lensFocus\)/,
+  )
 })
 
 test('standing chase still focuses the chest', () => {

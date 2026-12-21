@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { createGameRenderer } from '../../gpu/renderer.js'
+import { shadowPolicy } from '../../gpu/shadow-policy.js'
 import { compactTierIndex, compactViewport, isCompactView } from '../../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../../gpu/architectural-light.js'
 import { makeAtmospherePass } from '../../gpu/atmosphere-pass.js'
@@ -181,6 +182,7 @@ export async function makeView(canvas) {
   const camera = new T.PerspectiveCamera(60, 1, 0.08, 5700)
   const target = new T.Vector3()
   const scene = new T.Scene()
+  shadowPolicy(scene, { tier: () => tier })
   const weather = resolveWeatherName(params, storage.getItem('light'))
   const evening = weather === 'natt' || weather === 'blaatime'
   const preset = skyPreset(weather)

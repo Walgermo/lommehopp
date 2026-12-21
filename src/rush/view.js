@@ -1,5 +1,7 @@
 import * as T from 'three/webgpu'
-import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
+import { createGameRenderer } from '../gpu/renderer.js'
+import { withReveal } from '../gpu/prewarm.js'
+import { shadowPolicy } from '../gpu/shadow-policy.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { attachGpuTimestamps } from '../gpu/pass-timing.js'
 import { alpinePixelRatio, isCompactView, nativeRequested, rushTierIndex } from '../gpu/view-policy.js'
@@ -53,6 +55,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     mobile,
     cores: navigator.hardwareConcurrency,
   })
+  shadowPolicy(scene, { tier: () => tier })
   let cameraMode = readCamera()
   const shutter = storage.getItem('shutter')
   const blur = shutter === 'yes' || (!mobile && shutter !== 'no')
@@ -123,7 +126,9 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     water = createWater(scene, course, world.sky.daylight, tier)
     ice = createIce(scene, course)
     models = createRiders(scene, course, world.sky, world.lighting, reduced)
-    void warmCompile(renderer, scene, views[0].cam)
+    // The next frame draws with every hidden effect shown (src/gpu/prewarm.js),
+    // so a new course compiles in the lobby, not at the first crash or spray.
+    warm = true
   }
   function drawSplit(state) {
     if (!split) {
@@ -146,7 +151,14 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       renderer.setViewport(0, 0, innerWidth, innerHeight)
     }
   }
+  let warm = false
   function draw(state, focusId, mode, clip, shift = false, index = 0) {
+    if (warm) {
+      // Draw once with hidden effects shown, then the real frame over it in
+      // the same task, so only the real frame reaches the screen.
+      warm = false
+      withReveal(renderer, [scene], () => draw(state, focusId, mode, clip, shift, index))
+    }
     // A shared finish replay uses the full canvas between split draws.
     if (split && clip) {
       water.releaseMirrors()

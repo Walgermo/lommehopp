@@ -104,3 +104,13 @@ test('The real server allows a shared network and blocks excess concurrent upgra
   await Promise.all(Array.from({ length: 36 }, open))
   await assert.rejects(open(), /429/)
 })
+
+test('An optional input sequence survives the guard; anything else in its place is dropped', () => {
+  const guard = rushGuard(() => 0)
+  const { send, seen, socket } = session(guard)
+  send(join)
+  send({ ...input, seq: 7 })
+  for (const seq of [0, -1, 1.5, '8', 2 ** 60, null]) send({ ...input, seq })
+  assert.deepEqual(seen.slice(1), [{ ...input, seq: 7 }, ...Array(6).fill(input)])
+  assert.equal(socket.code, undefined)
+})

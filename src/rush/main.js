@@ -17,7 +17,9 @@ import { grindBonus } from './workbench.js'
 import { createCourse } from './course.js'
 import { METRE, KPH } from '../physics.js'
 import { createRace, stepRace } from './race.js'
-import { connect, createPlayback, takeSeat } from './client.js'
+import { connect, createPlayback, createPrediction, netDebug, takeSeat } from './client.js'
+import { localMotion } from './local-motion.js'
+import { fixedStep } from '../core/fixed-step.js'
 import { createHighlights, withReel, shotAt } from './highlights.js'
 import { rememberReel, recallReel, downloadFilm } from './reel.js'
 import { createSound } from './sound.js'
@@ -60,6 +62,13 @@ let received = 0,
   toastTimer,
   rosterKey = ''
 const playback = createPlayback()
+// Our own rider runs ahead on the room's simulation; rivals stay on playback.
+const prediction = createPrediction({
+  send: (packet) => link?.send(packet),
+  // Reuse the course built during the countdown instead of a second one at GO.
+  course: (seed, layout) => (course?.seed === seed && course.layout === layout ? course : createCourse(seed, layout)),
+})
+const netReadout = netDebug(prediction)
 const director = createSpectator()
 let coverage
 const map = createMap($('atlas'), (id) => {
@@ -83,12 +92,19 @@ const controls = bindControls(
   input,
   () => !$('settings').open && ((trial && !trial.result) || training || (state?.phase === 'countdown' && me()?.ready) ||
     (state?.phase === 'race' && !watching())),
+  {
+    split: () => !!split?.active,
+    menu: '#gate, #splitSetup, #trialBoard, #splitResults, #podium',
+  },
 )
 const me = () => state?.players.find((p) => p.id === myId)
 const racer = () => state?.riders.find((r) => r.id === myId)
 function watching() {
   return !racer() || racer().dnf || racer().finish != null
 }
+// Keep our predicted rider through the finish splash: switching to the
+// delayed playback there would show the splash twice.
+const predicting = () => !!racer() && !racer().dnf
 function toast(message, delay = 2200) {
   clearTimeout(toastTimer)
   $('toast').hidden = !message
@@ -209,7 +225,7 @@ function showLobby() {
 function input(action) {
   if (trial) trial.control(action)
   else if (training) training.input = { ...action, jump: action.jump || training.input.jump }
-  else if (state?.phase === 'race' && !watching()) link.send({ type: 'input', ...action })
+  else if (state?.phase === 'race' && !watching()) prediction.input(action, performance.now())
 }
 let laneTimer
 function ready(value) {
@@ -218,7 +234,11 @@ function ready(value) {
   link?.send({ type: 'ready', ready: value, start: Number($('start').value) })
 }
 function practice(on) {
-  training = on ? { race: createRace(course, [me()]), input: controls.read(), elapsed: -3 } : null
+  const clock = fixedStep(1 / 60)
+  clock.reset(-3)
+  training = on
+    ? { race: createRace(course, [me()]), input: controls.read(), clock, motion: localMotion() }
+    : null
   controls.reset()
   mode(on ? 'race' : 'lobby')
   if (on) ready(false)
@@ -296,7 +316,7 @@ function drawTrial(dt) {
   }
   // A sector starts in motion. Show the countdown over the actual restored
   // checkpoint without attaching the summit gondola to the skier.
-  const shot = launchFrame(frame, frame.phase, frame.remaining, !!trial.practice)
+  const shot = launchFrame(trial.picture(), frame.phase, frame.remaining, !!trial.practice)
   view.draw(trialAfter ? { ...shot, time: frame.time + trialAfter } : shot, myId, frame.phase)
 }
 
@@ -381,6 +401,7 @@ function update(next) {
   received = performance.now()
   if (changed) playback.reset()
   if (state.phase === 'race') playback.push(state, received)
+  prediction.update(state, received, predicting() ? myId : null)
   makeCourse(state.seed, state.layout ?? 1)
   if (training && training.race.course !== course) practice(false)
   if (changed) {
@@ -632,18 +653,24 @@ function draw(now) {
     active = focus,
     phase = state?.phase ?? 'entry'
   if (training) {
-    training.elapsed += dt
-    const waiting = training.elapsed < 0
+    const { clock, motion } = training
+    clock.add(dt)
+    const waiting = clock.acc < 0
     if (waiting) training.input.jump = false
     const inputs = new Map([[myId, training.input]])
-    while (training.elapsed >= 1 / 60) {
+    while (clock.due()) {
+      motion.before(training.race)
       stepRace(training.race, inputs)
       training.input.jump = false
-      training.elapsed -= 1 / 60
+      clock.consume()
     }
     phase = waiting ? 'countdown' : 'race'
-    const remaining = waiting ? -training.elapsed : 120 - training.race.time
-    frame = launchFrame({ ...state, ...training.race, phase, remaining }, phase, remaining)
+    const remaining = waiting ? -clock.acc : 120 - training.race.time
+    frame = launchFrame(
+      motion.sample({ ...state, ...training.race, phase, remaining }, clock.alpha),
+      phase,
+      remaining,
+    )
     hud(frame, myId)
     sound.update(frame, myId, course)
     map.update(course, frame, myId)
@@ -652,8 +679,14 @@ function draw(now) {
   } else if (phase === 'race') {
     frame = playback.sample(now, presentRace)
     active = focus
+    if (predicting()) {
+      if (!watching()) prediction.keepalive(now)
+      frame = prediction.apply(frame, now)
+    }
+    netReadout?.(now)
     const i = frame.riders.findIndex((p) => p.id === myId)
-    if (i >= 0 && !watching()) {
+    // Against an older room only the lean pose can be previewed.
+    if (i >= 0 && !watching() && !prediction.active) {
       frame.riders[i] = controls.predict(frame.riders[i], dt)
     }
   } else if (phase === 'results') {
@@ -767,7 +800,9 @@ function joinRoom(room, name, seat) {
         }
       },
       retry: (left) => toast(left ? t('Prøver å koble til igjen … {0} s', left) : t('Prøver å koble til igjen …'), 0),
+      ack: (m) => prediction.acknowledge(m, performance.now()),
       welcome(m) {
+        prediction.welcome(m)
         myId = m.id
         $('roomId').textContent = m.room
         history.replaceState(null, '', '?rom=' + m.room)
@@ -776,6 +811,7 @@ function joinRoom(room, name, seat) {
       },
       update,
       error(message) {
+        prediction.reset()
         state = previous = training = focus = previewId = myId = null
         rosterKey = ''
         highlights.dispose()

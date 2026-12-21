@@ -1,5 +1,6 @@
 import { t as tr } from './i18n.js'
 import { recordFinishedRun, markDoneForToday, downloadReminder } from './habit.js'
+import { showTargets } from './progress-ui.js'
 
 // Shared result-panel actions for standalone courses.
 export function bindHabitResults({ mode, getScore, path, version }) {
@@ -17,6 +18,7 @@ export function bindHabitResults({ mode, getScore, path, version }) {
 
   function show(score, record) {
     const habit = recordFinishedRun(mode, { score, best: record, won: score > 0 })
+    showTargets(habit.targets)
     const next = $('habitNext')
     if (next && habit.next) {
       next.hidden = false

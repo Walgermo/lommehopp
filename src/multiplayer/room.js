@@ -10,6 +10,16 @@ const LOBBY_IDLE = 300000
 export const open = (peer) => peer?.readyState === 1
 
 export class Room {
+  // Optional hooks a mode's room may override.
+  /** @returns {object | undefined} extra fields for the welcome message */
+  welcomeFields() {
+    return undefined
+  }
+  /** @returns {object | undefined} a private packet for one player, sent ahead of the shared frame */
+  privateMessage(_player, _now) {
+    return undefined
+  }
+
   constructor(key, isPublic, mode, capacity) {
     this.key = key
     this.isPublic = isPublic
@@ -63,6 +73,7 @@ export class Room {
         room: this.key,
         id: player.id,
         token: player.token,
+        ...this.welcomeFields?.(),
       }),
     )
     this.nextUpdate = 0
@@ -147,8 +158,14 @@ export class Room {
       ...this.snapshot(now, players),
     }
     let frame
-    for (const p of players) {
-      if (!open(p.peer) || p.peer.bufferedAmount >= 65536) continue
+    const listening = players.filter((p) => open(p.peer) && p.peer.bufferedAmount < 65536)
+    // A small separate packet ahead of the frame keeps the frame itself
+    // identical for every peer, so the hosted relay still sends it once.
+    for (const p of listening) {
+      const note = this.privateMessage?.(p, now)
+      if (note) p.peer.send(JSON.stringify(note))
+    }
+    for (const p of listening) {
       const own = this.privateState?.(p)
       // Share identical updates on the hosted relay, never private inputs.
       p.peer.send(own ? JSON.stringify({ ...state, ...own }) : (frame ??= JSON.stringify(state)))

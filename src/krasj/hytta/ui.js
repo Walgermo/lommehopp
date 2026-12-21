@@ -7,6 +7,7 @@ import { storage, sessionOnly } from '../../storage.js'
 import { bestKey } from './records.js'
 import { OBJECTS, TABLE } from './layout.js'
 import { HZ, LIP, START } from './physics.js'
+import { createInput } from '../../input/index.js'
 
 const say = (no, en) => (language === 'en' ? en : no)
 const number = new Intl.NumberFormat(language).format
@@ -21,6 +22,12 @@ const keys = {
   ArrowRight: 8,
   KeyD: 8,
 }
+// Pads press the same keys, so their runs record the same masks.
+createInput({
+  menu: '#paused, #results',
+  legend: ['steer', 'tilt', 'jump', 'pause', 'restart'],
+  labels: { tilt: 'Høyt / lavt', jump: 'Start' },
+})
 const icons = {
   gauge: 'M4 18a10 10 0 1 1 16 0H4zm8-4 5-6M7 11l-1-1m6-4V5',
   arrow: 'M21 12H3m8-8-8 8 8 8',

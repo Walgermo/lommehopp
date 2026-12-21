@@ -19,21 +19,48 @@ export function surface(o, base, x, y, z, radius) {
   if (n < 1e-8) return { nx: 0, ny: 1, nz: 0, depth: c }
   return { nx: nx / n, ny: ny / n, nz: nz / n, depth: (1 - q) / (2 * n) }
 }
+// Broadphase: obstacles bucketed along s, each listed in every bucket its
+// reach (radius + 1.6 plus a margin) overlaps, in original order. The exact
+// per-obstacle test below is unchanged, so candidates are visited in the same
+// order and ties resolve as with a full scan (bit-identical, see test/golden).
+// Obstacle lists are never edited after use; a new length rebuilds the index.
+const BIN = 4
+const grids = new WeakMap()
+function nearby(obstacles, s) {
+  if (obstacles.length < 16 || !Number.isFinite(s)) return obstacles
+  let grid = grids.get(obstacles)
+  if (grid?.size !== obstacles.length) {
+    grid = { size: obstacles.length, bins: new Map() }
+    obstacles.forEach((o, i) => {
+      const reach = o[3] + 1.6 + 0.01
+      for (let b = Math.floor((o[1] - reach) / BIN); b <= Math.floor((o[1] + reach) / BIN); b++) {
+        const list = grid.bins.get(b)
+        if (list) list.push(o)
+        else grid.bins.set(b, [o])
+      }
+    })
+    grids.set(obstacles, grid)
+  }
+  return grid.bins.get(Math.floor(s / BIN)) ?? none
+}
+const none = []
+const sides = [-0.16, 0.16]
+
 export function plateContact(r, terrain) {
   let best
-  for (const o of terrain.obstacles) {
+  const sy = Math.sin(r.yaw),
+    cy = Math.cos(r.yaw),
+    sp = Math.sin(r.pitch),
+    cp = Math.cos(r.pitch)
+  const sr = Math.sin(r.roll),
+    cr = Math.cos(r.roll)
+  for (const o of nearby(terrain.obstacles, r.s)) {
     if (Math.abs(o[1] - r.s) > o[3] + 1.6 || Math.abs(o[0] - r.x) > o[3] + 1.6) continue
     const base = terrain.height(o[0], o[1])
-    const sy = Math.sin(r.yaw),
-      cy = Math.cos(r.yaw),
-      sp = Math.sin(r.pitch),
-      cp = Math.cos(r.pitch)
-    const sr = Math.sin(r.roll),
-      cr = Math.cos(r.roll)
     // Both edges, from upturned shovel to tail. Prefer the deepest
     // simultaneous contact, e.g. the loaded edge in a banked turn.
     for (let k = 0; k <= 12; k++)
-      for (const side of [-0.16, 0.16]) {
+      for (const side of sides) {
         const along = 1.36 - k * 0.196
         const f = along * cp - side * sr * sp
         const x = r.x + sy * f + side * cy * cr,

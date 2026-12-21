@@ -1,0 +1,87 @@
+/* Shared by every mode. Sits above dialogs' backdrop but never takes input. */
+.inputLegend {
+  position: fixed;
+  z-index: 2147483000;
+  left: 50%;
+  bottom: max(4px, env(safe-area-inset-bottom));
+  translate: -50% 0;
+  display: flex;
+  gap: 14px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(10 24 40 / 0.72);
+  color: #f4f8fc;
+  font:
+    600 14px/1 'Barlow Condensed',
+    'Barlow',
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+.inputLegend[hidden] {
+  display: none;
+}
+.inputLegend.quiet {
+  opacity: 0.35;
+}
+.inputLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.inputLegend kbd {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #f4f8fc;
+  color: #102843;
+  font: 700 13px/1 inherit;
+  font-family: inherit;
+}
+.inputLegend[data-device='gamepad'] kbd {
+  border-radius: 11px;
+}
+.inputLegend kbd[data-face] {
+  width: 22px;
+  padding: 0;
+  border-radius: 50%;
+  color: white;
+}
+.inputLegend kbd[data-face='A'] {
+  background: #2f9e44;
+}
+.inputLegend kbd[data-face='B'] {
+  background: #d6332a;
+}
+.inputLegend kbd[data-face='X'] {
+  background: #1c6fd1;
+}
+.inputLegend kbd[data-face='Y'] {
+  background: #d9a300;
+}
+/* Pads have no pointer hover, so make the focused control unmistakable. */
+html[data-input='gamepad'] :is(button, a, input, select, summary):focus {
+  outline: 3px solid #128bdc;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .inputLegend {
+    transition: none;
+  }
+}
+.inputLegend:popover-open {
+  inset: auto auto max(4px, env(safe-area-inset-bottom)) 50%;
+  margin: 0;
+  border: 0;
+  overflow: visible;
+}
+/* Key hints on buttons mean nothing on a pad; the legend shows its glyphs. */
+html[data-input='gamepad'] button > kbd {
+  display: none;
+}

@@ -44,8 +44,12 @@ import { hash12 } from './gpu/noise.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
 import { beginDepthlessSkyCapture, endDepthlessSkyCapture, withSkyDome } from './gpu/atmosphere-pass.js'
-import { makeViewZTarget, unpackViewZ } from './gpu/view-z-mrt.js'
+import { makeViewZTarget, unpackViewZ, viewZCoverage } from './gpu/view-z-mrt.js'
 import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
+import { cutoutMode, withCutoutCoverage } from './gpu/cutout.js'
+import { installScreenAO, makeScreenAO } from './gpu/screen-ao.js'
+import { pageSearch, renderFeatures } from './graphics.js'
+import { filmShoulder, filmVignette, fjordGrade, PICTURES } from './gpu/picture.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -253,11 +257,16 @@ function lensPowder(u, tex, clip, ratio, col) {
 
 // Normal blending over transparent black stores premultiplied colour. Opaque
 // distance says nothing about how much sky a snowflake or mist has covered.
-function filmSample(u, st, scene = u.frame.sample(st)) {
-  return scene.rgb.add(u.skyFrame.sample(st).rgb.mul(scene.a.oneMinus()))
+// Alpha-to-coverage cut-outs write their sharpened alpha into every covered
+// sample, so the resolved alpha under-counts them; the view-Z coverage of
+// opaque owners is the floor (src/gpu/cutout.js).
+function filmSample(u, st, scene = u.frame.sample(st), owned = viewZCoverage(u.viewZ.sample(st))) {
+  return scene.rgb.add(u.skyFrame.sample(st).rgb.mul(max(scene.a, owned).oneMinus()))
 }
 
-function shutterFragment(u, freeride) {
+// Exposure comes from the meter; curve, vignette and grade from the shared
+// picture stage (src/gpu/picture.js). Fjordrush switches its grade on per frame.
+function shutterFragment(u, freeride, picture = PICTURES.main) {
   return Fn(() => {
     const tex = uv()
     const clip = tex.mul(2).sub(1)
@@ -330,7 +339,8 @@ function shutterFragment(u, freeride) {
 
     If(u.quality.greaterThan(0.5), () => {
       // Simplified AO + mist composite (full shutter.glsl AO loop reduced).
-      If(d.lessThan(36), () => {
+      // Screen AO (src/gpu/screen-ao.js) replaces it in the lit pass.
+      If(d.lessThan(36).and(u.screenAO.not()), () => {
         const ao = float(0).toVar()
         const n = select(u.quality.greaterThan(1.5), int(6), int(3))
         Loop({ start: int(0), end: int(6), type: 'int', condition: '<' }, ({ i }) => {
@@ -420,17 +430,12 @@ function shutterFragment(u, freeride) {
         const refracted = filmSample(u, tex.sub(q.mul(0.044)))
         col.assign(mix(col, refracted.add(float(0.27).mul(float(1).sub(q.y.mul(4)))), alpha))
       })
-      col.assign(min(col, 0.84).add(float(0.16).mul(float(1).sub(exp(max(vec3(0), col.sub(0.84)).mul(-6.25))))))
+      col.assign(filmShoulder(col, picture.knee))
     })
 
-    const k = float(5.4).div(float(5.4).add(dot(clip, clip)))
-    col.mulAssign(mix(float(1), k.mul(k), 0.21))
+    col.assign(filmVignette(col, clip, picture.vignette, picture.vignetteFocal))
     If(u.fjordFilm, () => {
-      const light = dot(col, vec3(0.2126, 0.7152, 0.0722))
-      col.mulAssign(float(1).sub(float(0.13).mul(smoothstep(0.58, 1, tex.y)).mul(smoothstep(0.22, 0.86, light))))
-      col.mulAssign(float(1).add(float(0.33).mul(light.sub(0.42)).mul(float(1).sub(light))))
-      col.addAssign(vec3(0.002, 0.004, 0.007).mul(float(1).sub(smoothstep(0, 0.3, light))))
-      col.mulAssign(mix(vec3(0.964, 1, 1.025), vec3(1.009, 0.998, 0.978), smoothstep(0.15, 0.84, light)))
+      col.assign(fjordGrade(col, tex))
     })
     // Readable core LAST — after gain/tonemap/vignette so clear-day wash cannot erase it.
     // Only on sky: an ungated sticker painted the gondola roof and ignored occlusion.
@@ -467,6 +472,15 @@ export const lensSamples = (tier, renderer) => (tier > 0 && !singleAttachmentMsa
 function singleAttachmentMsaa(renderer) {
   const backend = renderer?.backend
   return Boolean(backend?.isWebGLBackend && backend.extensions?.has('WEBGL_multisampled_render_to_texture'))
+}
+
+const cutScratch = new T.Matrix4()
+/** Did the camera jump since `view` (world-to-camera) was recorded? */
+export function cameraCut(view, camera, distance = 2.5, cosine = 0.94) {
+  camera.updateMatrixWorld()
+  const m = cutScratch.multiplyMatrices(view, camera.matrixWorld).elements
+  // m maps the current camera frame into the previous one.
+  return Math.hypot(m[12], m[13], m[14]) > distance || m[10] < cosine
 }
 
 export function makeLens(renderer, mobile, terrain, freeride = false) {
@@ -556,6 +570,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     edgeSpray: uniform(new T.Vector4()),
     powder: uniform(new T.Vector3()),
     clock: uniform(0),
+    screenAO: uniform(false, 'bool'),
   }
 
   // Compose colour conversion with the shutter. Rendering an intermediate
@@ -566,6 +581,16 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
   const adaptPass = makeShaderQuad({ fragmentNode: meterFragment(u) })
   adaptPass.material.name = 'lensAdapt'
 
+  // Ambient occlusion for the next frame's indirect light, estimated from
+  // this target's view-Z. Installed into the renderer context only on tiers
+  // that use it, so ytelse shaders are unchanged.
+  let ao = null,
+    removeAO = null,
+    aoFrame = false
+  const aoView = new T.Matrix4(),
+    aoProjection = new T.Matrix4()
+  let features = renderFeatures(0)
+  let cutouts = 'test'
   let last = -1,
     quality = -1,
     light,
@@ -584,7 +609,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       scene.background = null
       if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 0)
       renderer.autoClear = true
-      scenePass.render(renderer, scene, camera)
+      withCutoutCoverage(cutouts, () => scenePass.render(renderer, scene, camera))
       u.frame.value = scenePass.colour
       u.viewZ.value = scenePass.viewZ
     } finally {
@@ -646,6 +671,21 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       // idle one's memory back.
       if (next !== scenePass) scenePass.target.setSize(1, 1)
       scenePass = next
+      features = renderFeatures(tier, { mobile, search: pageSearch() })
+      if (features.ao && !removeAO) {
+        ao ??= makeScreenAO(renderer, { name: 'lensAO' })
+        removeAO = installScreenAO(renderer, ao)
+      } else if (!features.ao && removeAO) {
+        removeAO()
+        removeAO = null
+      }
+      u.screenAO.value = Boolean(features.ao)
+      aoFrame = false
+      cutouts = cutoutMode({ enabled: features.cutoutCoverage, samples: next.target.samples })
+      if (renderer.domElement?.dataset) {
+        renderer.domElement.dataset.lensSamples = String(next.target.samples)
+        renderer.domElement.dataset.lensCutouts = cutouts
+      }
       last = -1
     }
     renderer.getDrawingBufferSize(size)
@@ -655,7 +695,13 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     if (target.width !== size.x || target.height !== size.y) {
       u.viewZ.value = viewZPlaceholder
       target.setSize(size.x, size.y)
+      aoFrame = false
     }
+    // The target still holds the previous frame: estimate its AO first.
+    // A camera cut leaves nothing to reproject from.
+    if (aoFrame && cameraCut(aoView, camera)) aoFrame = false
+    if (features.ao && aoFrame) ao.update(scenePass.viewZ, aoView, aoProjection, features.ao)
+    else ao?.invalidate()
     if (skyTarget.width !== size.x || skyTarget.height !== size.y) skyTarget.setSize(size.x, size.y)
     if (typeof renderer.initRenderTarget === 'function') renderer.initRenderTarget(skyTarget)
     // Allocate depth before the scene pipelines compile (Metal NodeMaterial_359).
@@ -669,8 +715,12 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     } finally {
       endDepthlessSkyCapture(skyCapture)
     }
-    captureSceneAndViewZ(scene, camera)
     camera.updateMatrixWorld()
+    if (features.ao) ao.scope(() => captureSceneAndViewZ(scene, camera))
+    else captureSceneAndViewZ(scene, camera)
+    aoView.copy(camera.matrixWorldInverse)
+    aoProjection.copy(camera.projectionMatrix)
+    aoFrame = Boolean(features.ao)
     worldToFilm(camera, view)
     focus.copy(subject)
     focus.y += 0.58

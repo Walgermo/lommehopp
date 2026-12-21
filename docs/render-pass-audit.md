@@ -11,7 +11,7 @@ Goal: cut repeated full-scene work from planar reflections, wet-floor / refracti
 | Fjord backdrop | `src/alpine.js` `bakeReflection` | No | Baked `DataTexture` (analytic / precompute) |
 | Water refraction / wet bed | Pond & rush water TSL | No | `refract` + bed / caustic sampling — no second camera |
 | Toy / ski “wet” reflection | `src/toy-reflection.js` | No | Hemisphere probe, not a scene re-draw |
-| Shadow maps | Directional / spot lights | Geometry subset | Disabled during mirror; still update on the main pass |
+| Shadow maps | Directional / spot lights | Geometry subset | `src/gpu/shadow-policy.js`: re-rendered only when the light, its frustum centre or a caster changed (plus an idle cadence per tier); extra cameras in a frame reuse the map. `renderer.shadowMap.autoUpdate` is not read by r187. See [performance.md](./performance.md) |
 | Lens stack | `src/lens.js` | No (after scene) | Shafts + exposure meter + film quads; tier 0 skips. Kvalitet/ultra resolve 4× MSAA in the scene target |
 | Split-screen | `src/rush/view.js` `drawSplit` | **2× main** | Forces lens tier 0; previously also 2× mirror |
 

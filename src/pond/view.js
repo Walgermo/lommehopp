@@ -1,7 +1,8 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaReady } from '../gpu/caldera.js'
-import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
+import { createGameRenderer } from '../gpu/renderer.js'
+import { prewarm as warm } from '../gpu/prewarm.js'
 import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
 import { frameBudget } from '../gpu/frame-budget.js'
 import { attachGpuTimestamps, endPassFrame } from '../gpu/pass-timing.js'
@@ -120,9 +121,9 @@ export async function makeView(canvas) {
   const spray = createSpray(scene, { ...options, hemi, snow: preset.snow })
   const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys })
   await finishes
-  // The sky dome's own layer keeps it off warmCompile; depthStencil format is patched at renderer init.
-  // r187 parallel pipeline compile — non-blocking; first frames may still hitch slightly.
-  void warmCompile(renderer, scene, camera)
+  // No compileAsync here: it built canvas-target pipelines the lens never
+  // draws, which kept linking after the loading label. prewarm() below runs
+  // the real lens path instead.
   let dirty = true
   function changed() {
     dirty = true
@@ -213,29 +214,36 @@ export async function makeView(canvas) {
   }
   // The first frames on the water used to compile the wake sheet, the SSR
   // opaque capture and the two-pass water overlay mid-run (a visible stall
-  // on the splash). Draw a few entry frames behind the loading label so
-  // those pipelines exist before the player drops in.
+  // on the splash). Draw the approach, entry, skim, shore and result behind
+  // the loading label with the shared prewarm (hidden objects revealed).
   async function prewarm(course) {
-    try {
-      const r = courseRun(course)
-      while (!r.done && !r.crash && (!r.entryAt || r.tick < r.entryAt + 24) && r.tick < MAX_TICKS) {
+    const r = courseRun(course)
+    const draws = [() => draw(courseRun(course), 0, 'ready')]
+    let next = 0
+    const advance = (until) => {
+      while (!r.done && !r.crash && !until() && r.tick < MAX_TICKS) {
         stepWithTrail(r, r.phase === 'snow' ? 1 : 0)
-        if (r.entryAt && (r.tick - r.entryAt) % 8 === 2) draw(r, r.tick / HZ, 'play')
+        // Keep the short wave and particle history of the splash.
+        if (r.entryAt && r.tick >= next && r.tick < r.entryAt + 24) {
+          next = r.tick + 8
+          draw(r, r.tick / HZ, 'play')
+        }
       }
+      // A second frame inside the SSR reuse window takes the other picture path.
+      for (const late of [0, 1 / 60]) draw(r, r.tick / HZ + late, r.done || r.crash ? 'result' : 'play')
+    }
+    draws.push(
+      () => advance(() => r.s >= 42),
+      () => advance(() => r.entryAt && r.tick >= r.entryAt + 24),
+      () => advance(() => r.s >= EXIT - 6),
+      () => advance(() => false),
+    )
+    try {
+      await warm(renderer, { scenes: [scene], draws })
+    } finally {
       reset()
-      // Leave the start frame on the canvas while the GPU finishes compiling.
+      // Leave the start frame on the canvas.
       draw(courseRun(course), 0, 'ready')
-      // WebGL has no device. Cap the wait so a stalled or lost device cannot hold the loading label.
-      const done = renderer.backend?.device?.queue.onSubmittedWorkDone()
-      let timer
-      if (done)
-        await Promise.race([
-          done.catch(() => {}),
-          new Promise((resolve) => (timer = setTimeout(resolve, 4000))),
-        ]).finally(() => clearTimeout(timer))
-    } catch (error) {
-      console.warn('[lommehopp] pond prewarm skipped', error)
-      reset()
     }
   }
   function dispose() {

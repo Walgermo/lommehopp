@@ -124,6 +124,7 @@ export function simulateFall(rest, contact, r, terrain = meadow, bed) {
       n: V(),
       ground: 0,
       mu: 0,
+      near: [],
     }
     by[key] = p
     particles.push(p)
@@ -270,7 +271,12 @@ export function simulateFall(rest, contact, r, terrain = meadow, bed) {
         (1 - 0.82 * carried) *
         ((p.metal ? 0.23 : 0.88) + 0.32 * powder(x, -z) - 0.15 * ice(x, -z) - 1.2 * sink)
       p.wall = null
-      p.near = solids.filter(([o]) => Math.abs(o[1] + z) < o[3] + 0.66 && Math.abs(o[0] - x) < o[3] + 0.66)
+      // Reuse one list per particle: same members, same order, no garbage.
+      p.near.length = 0
+      for (const solid of solids) {
+        const o = solid[0]
+        if (Math.abs(o[1] + z) < o[3] + 0.66 && Math.abs(o[0] - x) < o[3] + 0.66) p.near.push(solid)
+      }
     }
     for (let i = 0; i < 7; i++) {
       for (const edge of links) solve(edge)

@@ -1,0 +1,78 @@
+.targetLine {
+  margin: 0 0 0.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: inherit;
+  gap: 0.3em 0.6em;
+  font:
+    700 15px/1.3 Barlow,
+    sans-serif;
+}
+.targetLine small {
+  flex-basis: 100%;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.targetLine a {
+  color: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.targetPips {
+  display: inline-flex;
+  gap: 3px;
+  vertical-align: middle;
+}
+.targetPips i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  opacity: 0.35;
+}
+.targetPips i.on {
+  opacity: 1;
+  border-color: #0003;
+}
+.targetPips i.on[data-tier='0'] {
+  background: #c9814a;
+}
+.targetPips i.on[data-tier='1'] {
+  background: #c9d3dc;
+}
+.targetPips i.on[data-tier='2'] {
+  background: #f2c230;
+}
+.modes [data-preview] > .targetCard {
+  all: unset;
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgb(10 24 40 / 0.66);
+  color: white;
+  font:
+    700 12px/1.2 Barlow,
+    sans-serif;
+  pointer-events: none;
+}
+.targetCard .targetPips i {
+  width: 9px;
+  height: 9px;
+}
+/* Follow each mode's own rules for when the habit line shows (practice, local runs). */
+.targetLine:has(+ #habitNext[hidden]) {
+  display: none;
+}
+.modes .targetCard .targetPips {
+  all: unset;
+  display: inline-flex;
+  gap: 3px;
+}

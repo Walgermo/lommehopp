@@ -7,6 +7,7 @@ import { courseBoard } from '../course-board.js'
 import { createAudio } from './audio.js'
 import { HZ, MAX_TICKS, courseRun, gatesFor, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
 import { stepWithTrail, TRAIL_TICKS } from './wake.js'
+import { fixedStep, renderPose } from '../core/fixed-step.js'
 import { installGameDebug, snapshotRun } from '../debug-api.js'
 import { resolveWeatherName } from '../graphics.js'
 import { photoMode } from '../photo.js'
@@ -14,6 +15,7 @@ import { bindHabitResults } from '../habit-ui.js'
 import { METRE } from '../physics.js'
 import { gatePractice, gateReport } from './challenge.js'
 import { pondTour, tourWords } from './tour.js'
+import { createInput } from '../input/index.js'
 const habitUi = bindHabitResults({
   mode: 'pond',
   path: '/vannsklie.html',
@@ -44,14 +46,20 @@ let phase = 'loading',
   ticket,
   inputs,
   result
+// Tick-unit clock; the rider is drawn between the last two ticks.
+const stepper = fixedStep(1)
+const pose = renderPose(['x', 'y', 's', 'v', 'vx', 'vy', 'trim', 'danger', 'pitch', 'roll', 'yaw'], {
+  angles: ['pitch', 'roll', 'yaw'],
+})
 let time = 0,
   last = 0,
-  elapsed = 0,
   previousMask = 0,
   cursor = 0,
   hold = false
 let name = nickname(storage.getItem('nick'))
 const controls = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, KeyW: 1, KeyS: 2, KeyA: 4, KeyD: 8 }
+// Pads press the same keys, so their runs record the same four-bit masks.
+createInput({ legend: ['steer', 'tilt', 'jump', 'pause', 'restart'], labels: { jump: 'Start' } })
 const held = new Map()
 const buttons = [...document.querySelectorAll('[data-bit]')]
 let mask = 0
@@ -80,7 +88,7 @@ function change(next) {
 function reset(next, drill = false) {
   practicing = drill
   view.reset()
-  elapsed = time = previousMask = cursor = 0
+  stepper.acc = time = previousMask = cursor = 0
   r = drill ? gatePractice(result, inputs, focusGate, stepWithTrail) : courseRun(layout.value, tour.format())
   audio.reset(drill ? r : null)
   time = r.tick / HZ
@@ -565,14 +573,15 @@ function loop(now) {
   const dt = Math.min(TRAIL_TICKS / HZ, Math.max(0, (now - last) / 1000))
   last = now
   if (active) {
-    elapsed += dt * HZ * (reviewEnd ? 0.5 : 1)
-    while (elapsed >= 1 && !r.done) {
+    stepper.add(dt * HZ * (reviewEnd ? 0.5 : 1))
+    while (stepper.due() && !r.done) {
       if (phase === 'replay') {
         replayControl()
       } else if (mask !== previousMask) {
         if (!practicing) inputs.push([r.tick, mask])
         previousMask = mask
       }
+      pose.before(r)
       stepWithTrail(r, previousMask)
       pace?.advance()
       // A held acceleration button changes function at the waterline.
@@ -580,7 +589,7 @@ function loop(now) {
       if (phase === 'play' && r.tick === r.entryAt) {
         for (const [id, bit] of held) if (bit === 1) control(id, 0)
       }
-      elapsed--
+      stepper.consume()
       if (practicing && (r.results.length > focusGate.index || r.crash)) {
         time = r.tick / HZ
         return practiceFeedback()
@@ -593,7 +602,7 @@ function loop(now) {
     if (phase === 'play') hud()
     audio.update(r, phase)
   } else time += dt
-  view.draw(r, time, phase, undefined, pace?.run)
+  view.draw(active ? pose.sample(r, stepper.alpha) : r, time, phase, undefined, pace?.run)
 }
 async function load() {
   try {
