@@ -63,6 +63,7 @@ import {
 } from './habit.js'
 import { currentProfile } from './rewards.js'
 import { createInput, rumble } from './input/index.js'
+import { showTargets, decoratePicker } from './progress-ui.js'
 import * as sound from './audio.js'
 const menuSnow = winterMenus()
 const touch = matchMedia('(pointer: coarse)')
@@ -339,6 +340,7 @@ function refreshHabitPin() {
     pond: 'vannsklie',
     krasj: 'krasj',
   }
+  decoratePicker()
   all('.modes [data-preview]').forEach((btn) => {
     btn.classList.toggle('habitSuggest', !!highlight && btn.dataset.preview === previewFor[highlight])
   })
@@ -884,6 +886,7 @@ function finish() {
       best: personal,
       won,
     })
+    showTargets(habit.targets)
     if (habitNext && habit.next) {
       habitNext.hidden = false
       $('habitNextReason').textContent = habit.next.reason

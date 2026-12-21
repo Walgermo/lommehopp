@@ -820,5 +820,13 @@
   "Start": "Start",
   "Salto": "Flip",
   "Hopp / spark": "Jump / kick",
-  "Høyt / lavt": "High / low"
+  "Høyt / lavt": "High / low",
+  "Bronse": "Bronze",
+  "Ingen medalje ennå": "No medal yet",
+  "Ny medalje: ": "New medal: ",
+  "Neste mål · ": "Next target · ",
+  "Neste mål": "Next target",
+  "Gull i alle mål her": "Gold on every target here",
+  "under ": "under ",
+  "Neste · ": "Next · "
 }

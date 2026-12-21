@@ -2,6 +2,7 @@ import { storage } from './storage.js'
 import { dailyGoal, disciplines } from './goals.js'
 import { currentProfile } from './rewards.js'
 import { t as tr } from './i18n.js'
+import { recordTarget } from './progress.js'
 
 const NEXT_KEY = 'lh-habit-next-v1'
 const RUNS_KEY = 'lh-habit-runs-v1'
@@ -132,7 +133,8 @@ export function recordFinishedRun(mode, detail = {}) {
   }
 
   trackHabit('finished_run', { mode: sport, first, day })
-  return { first, next, log, challenge }
+  const targets = recordTarget(sport, detail.score)
+  return { first, next, log, challenge, targets }
 }
 
 export function trackHabit(event, props = {}) {
