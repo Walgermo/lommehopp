@@ -5,6 +5,7 @@ import * as T from 'three/webgpu'
 import { markSkyDome } from './gpu/atmosphere-pass.js'
 import { uniform } from 'three/tsl'
 import { impactBed } from './impact.js'
+import { trackRows } from './track-rows.js'
 import {
   makeSkyDomeMaterial,
   makeSummitMaterial,
@@ -340,6 +341,8 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
 
 export function piste(scene, mobile, terrain = meadow, skyUniforms) {
   const { height, ice, powder, center, width, jump } = terrain
+  const nx = extraColumns + (mobile ? (jump ? 80 : 90) : 138),
+    ny = jump ? 140 : mobile ? 75 : 105
   const bed = impactBed(terrain)
   const bedMap = new T.DataTexture(bed.pixels, bed.N, bed.N, T.RGFormat)
   bedMap.magFilter = bedMap.minFilter = T.LinearFilter
@@ -350,17 +353,17 @@ export function piste(scene, mobile, terrain = meadow, skyUniforms) {
     if (bed.flush()) bedMap.needsUpdate = true
   }
   const contactPoint = uniform(new T.Vector4())
+  const rows = trackRows(ny)
   const bedOriginU = uniform(bedOrigin)
   const mat = makePisteMaterial({
     skyUniforms,
     contactPoint,
     bedOrigin: bedOriginU,
     bedMap,
+    trackRows: rows,
     ...pisteCourseFlags(terrain, gate),
   })
-  const parts = [],
-    nx = extraColumns + (mobile ? (jump ? 80 : 90) : 138),
-    ny = jump ? 140 : mobile ? 75 : 105
+  const parts = []
   function tile(line) {
     const geo = grid(nx, ny, (i, j) => {
       const s = (line + j) * 42
@@ -385,5 +388,5 @@ export function piste(scene, mobile, terrain = meadow, skyUniforms) {
   else {
     for (let line = -1; line <= (terrain.free ? terrain.LENGTH / 42 + 1 : 11); line++) tile(line)
   }
-  return { parts, nx, ny, contactPoint, bed, syncBed, stream }
+  return { parts, nx, ny, contactPoint, bed, syncBed, stream, trackRows: rows }
 }

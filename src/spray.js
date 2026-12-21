@@ -121,20 +121,25 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     const opacity = float(0).toVar()
     If(moteV.w.greaterThan(0.5), () => {
       const veil = powderVeil(seed.add(moteV.z.mul(1.9)), sunV)
-      c.assign(veil.rgb.mul(vec3(0.81, 0.89, 0.97)))
-      opacity.assign(veil.a.mul(0.25))
+      c.assign(veil.rgb.mul(vec3(0.95, 0.97, 1)))
+      opacity.assign(veil.a.mul(0.22))
     }).Else(() => {
-      // Sun flashes belong to compact, tumbling grains, never an entire
-      // cloud. Rotate the facets and the silhouette on the same clock.
+      // A crumb of frozen grains: a lumpy outline that tumbles, lit as a
+      // rough ball by the same sun as the bed. Blue sky fills its far side.
       const spin = seed.add(moteV.z.mul(12))
       const local = q.mul(tslCos(spin)).add(vec2(q.y.negate(), q.x).mul(tslSin(spin)))
-      const rim = tslMax(tslAbs(local.x).mul(1.22), tslAbs(local.y).add(tslAbs(local.x).mul(0.43)))
-      opacity.assign(float(0.94).mul(float(1).sub(smoothstep(0.62, 1, rim))))
-      const facet = tslSin(spin.mul(1.7).add(sunV.x.mul(3)))
-      const tint = smoothstep(-1, 1, facet.sub(local.y.mul(0.62)))
-      c.assign(mix(vec3(0.52, 0.69, 0.89), vec3(1.03, 1, 0.96), tint))
-      const flash = smoothstep(0.91, 1, facet).mul(weather.x.oneMinus()).mul(night.oneMinus())
-      c.addAssign(vec3(1, 0.96, 0.88).mul(flash).mul(sunV.z.mul(0.51).add(0.52)))
+      const bumps = tslSin(local.x.mul(2.9).add(seed))
+        .mul(tslSin(local.y.mul(3.3).sub(seed)))
+        .add(tslSin(local.x.mul(6.1).sub(local.y.mul(4.7)).add(seed.mul(1.7))).mul(0.4))
+      const r = length(q).add(bumps.mul(0.12)).add(0.14)
+      opacity.assign(float(1).sub(smoothstep(0.6, 1, r)))
+      const lift = tslMax(0, float(1).sub(r.mul(r))).sqrt()
+      const lit = smoothstep(-0.55, 0.85, dot(q, sunV.xy).mul(1.1).add(lift.mul(0.42)).add(bumps.mul(0.2)))
+      c.assign(mix(vec3(0.6, 0.72, 0.88), vec3(1.02, 1, 0.97), lit))
+      // A single crystal face catches the sun now and then as it turns.
+      const facet = smoothstep(0.975, 1, tslSin(spin.mul(1.7).add(sunV.x.mul(3))))
+      const flash = facet.mul(lift).mul(weather.x.oneMinus()).mul(night.oneMinus())
+      c.addAssign(vec3(1, 0.97, 0.9).mul(flash).mul(sunV.z.mul(0.4).add(0.35)))
     })
     return vec4(c.mul(radiance), moteV.y.mul(opacity))
   })()
@@ -215,7 +220,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       const lift = (0.45 + rand() ** 2 * 3.31 + sheet * (dust ? 1.45 : 0.48)) * energy
       const slopeLift = clamp((sx * az - ss * ax) * eject, -1.5, 1.5) * max(sheet, hit)
       const dv = (rand() - 0.5) * hit * 5
-      const size = dust ? 0.2 + rand() * 0.39 : 0.008 + rand() ** 3 * (0.029 + energy * 0.011)
+      const size = dust ? 0.2 + rand() * 0.39 : 0.006 + rand() ** 4 * (0.03 + energy * 0.012)
       emit(
         f.x + dx,
         f.y + 0.04 + sx * dx + ss * ds,

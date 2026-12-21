@@ -255,8 +255,9 @@ function snow(bed, tier, { sections, glades }) {
     const influence = trackWeight(p)
     If(influence.greaterThan(0).and(abs(p.x).lessThan(67)), () => {
       const level = heightAt(snowUV(p))
-      const cut = clamp(level.mul(-19), 0, 0.81).mul(influence)
-      albedo.assign(mix(albedo, vec3(0.19, 0.36, 0.6), cut))
+      // Packed snow is a shade darker and bluer than the bed, never painted.
+      const cut = clamp(level.mul(-19), 0, 0.72).mul(influence)
+      albedo.assign(mix(albedo, albedo.mul(vec3(0.6, 0.72, 0.86)), cut))
       albedo.mulAssign(float(1).add(clamp(level.mul(5.6), 0, 0.2).mul(influence)))
     })
     const micro = snowWindGradient(p, vColor.r, vColor.g, footprint)
@@ -265,7 +266,6 @@ function snow(bed, tier, { sections, glades }) {
   mat.emissiveNode = Fn(() => {
     const p = point.xz
     const footprint = max(length(dFdx(p)), length(dFdy(p)))
-    const fine = float(1).sub(smoothstep(0.006, 0.024, footprint))
     const broad = fb3(p.mul(vec2(0.19, 0.34)))
     const rock = smoothstep(0.25, 0.74, vColor.b)
     // Match colorNode ice mask (broad noise) so glaze lands on the same patches.
@@ -274,7 +274,7 @@ function snow(bed, tier, { sections, glades }) {
     const N = normalWorld
     const sunDir = normalize(vec3(-0.84, 0.48, -0.62))
     const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, sunDir)))
-    const glitter = snowGlitter(p, V, sunlit, float(0), fine, float(tier ? 2 : 0)).mul(float(1).sub(rock))
+    const glitter = snowGlitter(p, N, V, sunDir, footprint, float(0), float(tier ? 2 : 0)).mul(14).mul(float(1).sub(rock))
     const bankLight = snowBankLight(p, vColor.r, vColor.g, footprint)
     const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.4)
     const rim = vec3(0.55, 0.72, 0.92).mul(grazing).mul(0.12).mul(float(1).sub(rock))

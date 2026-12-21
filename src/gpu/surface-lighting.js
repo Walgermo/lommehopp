@@ -17,15 +17,12 @@
  *   back-lit bough glows at its rim where the light reaches it.
  */
 import * as T from 'three/webgpu'
-import { BRDF_Lambert, cameraWorldMatrix, diffuseColor, normalView, vec4 } from 'three/tsl'
+import { BRDF_Lambert, cameraWorldMatrix, diffuseColor, nodeObject, normalView, vec4 } from 'three/tsl'
 
 /** Normalised wrap diffuse factor (replaces the clamped N·L). */
 export function wrapDiffuse(dotNL, wrap) {
-  return dotNL
-    .add(wrap)
-    .div(1 + wrap)
-    .clamp(0, 1)
-    .div(1 + wrap)
+  const w = nodeObject(wrap)
+  return w.add(dotNL).div(w.add(1)).clamp(0, 1).div(w.add(1))
 }
 
 /** View-space light direction to world space (for world-space surface terms). */
@@ -34,19 +31,22 @@ const toWorld = (direction) => cameraWorldMatrix.mul(vec4(direction, 0)).xyz
 export class SnowLightingModel extends T.PhongLightingModel {
   /**
    * @param {object} options
-   * @param {number} [options.wrap] wrap width (0 = Lambert)
+   * @param {number | object} [options.wrap] wrap width (0 = Lambert), or a node with one per colour channel
+   * @param {(L: object) => object} [options.shadow] extra visibility of world light direction L (1 = lit)
    * @param {(L: object) => object} [options.sun] view-dependent terms for world light direction L
    *   (rgb per unit light radiance)
    * @param {() => object} [options.sky] sky-lit terms (rgb radiance), occluded by AO
    */
-  constructor({ wrap = 0.2, sun = null, sky = null } = {}) {
+  constructor({ wrap = 0.2, sun = null, sky = null, shadow = null } = {}) {
     super(false)
     this.wrap = wrap
     this.sun = sun
     this.sky = sky
+    this.shadow = shadow
   }
 
-  direct({ lightDirection, lightColor, reflectedLight }) {
+  direct({ lightDirection, lightColor: radiance, reflectedLight }) {
+    const lightColor = this.shadow ? radiance.mul(this.shadow(toWorld(lightDirection))) : radiance
     const dotNL = normalView.dot(lightDirection)
     const irradiance = wrapDiffuse(dotNL, this.wrap).mul(lightColor)
     reflectedLight.directDiffuse.addAssign(irradiance.mul(BRDF_Lambert({ diffuseColor: diffuseColor.rgb })))
