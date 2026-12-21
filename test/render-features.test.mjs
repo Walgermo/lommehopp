@@ -22,18 +22,21 @@ test('kvalitet and ultra enable coverage cut-outs, AO and cascades', () => {
   assert.equal(ultra.cutoutCoverage, true)
   assert.ok(kvalitet.ao && ultra.ao)
   assert.ok(ultra.ao.directions * ultra.ao.steps > kvalitet.ao.directions * kvalitet.ao.steps)
-  assert.equal(kvalitet.sunCascades, 2)
+  assert.equal(kvalitet.sunCascades, 3)
   assert.equal(ultra.sunCascades, 3)
   assert.equal(renderFeatures('kvalitet', { mobile: true }).sunMapSize, 1536)
-  assert.equal(kvalitet.bloom, false)
+  assert.equal(kvalitet.bloom, true)
   assert.equal(ultra.bloom, true)
+  // AO radius is in world units (metres) and reaches a ski-to-snow contact.
+  assert.ok(kvalitet.ao.radius >= 1 && kvalitet.ao.radius <= 1.5)
   assert.deepEqual(tiers, ['ytelse', 'kvalitet', 'ultra'])
 })
 
 test('?realism= switches single features off, never on', () => {
-  const f = renderFeatures('ultra', { search: '?realism=-ao,-cascades' })
+  const f = renderFeatures('ultra', { search: '?realism=-ao,-cascades,-bloom' })
   assert.equal(f.ao, null)
   assert.equal(f.sunCascades, 0)
+  assert.equal(f.bloom, false)
   assert.equal(f.cutoutCoverage, true)
   assert.equal(renderFeatures('ytelse', { search: '?realism=ao' }).ao, null)
 })
@@ -121,7 +124,8 @@ test('screen AO reaches only lit, opaque, depth-writing materials', async () => 
 
 test('a camera cut drops the reprojected AO', async () => {
   const { PerspectiveCamera } = await import('three/webgpu')
-  const { cameraCut } = await import('../src/lens.js')
+  const { cameraCut } = await import('../src/gpu/screen-ao.js')
+  assert.equal((await import('../src/lens.js')).cameraCut, cameraCut)
   const camera = new PerspectiveCamera()
   camera.position.set(0, 2, 5)
   camera.updateMatrixWorld()
@@ -148,8 +152,9 @@ test('sun cascades: none on ytelse, a tight first cascade on kvalitet and ultra'
   assert.equal(sunShadowBytes(null), 0)
   const kvalitet = sunShadowPlan(renderFeatures('kvalitet'))
   const ultra = sunShadowPlan(renderFeatures('ultra'))
-  assert.equal(kvalitet.cascades, 2)
+  assert.equal(kvalitet.cascades, 3)
   assert.equal(ultra.cascades, 3)
+  assert.ok(ultra.maxFar > kvalitet.maxFar)
   for (const plan of [kvalitet, ultra]) {
     assert.equal(plan.splits.at(-1), 1)
     assert.ok(plan.splits.every((s, i) => i === 0 || s > plan.splits[i - 1]))
@@ -157,7 +162,7 @@ test('sun cascades: none on ytelse, a tight first cascade on kvalitet and ultra'
     assert.ok(plan.splits[0] * plan.maxFar <= 16)
     assert.ok(plan.far >= plan.lightMargin + plan.maxFar)
   }
-  assert.equal(sunShadowBytes(kvalitet), 2 * 2048 * 2048 * 4)
+  assert.equal(sunShadowBytes(kvalitet), 3 * 2048 * 2048 * 4)
   assert.equal(attachSunCascades({}, {}, {}, null), null)
 })
 
@@ -169,31 +174,44 @@ test('scene keeps the sun shadow block delimited and cascades tier-gated', async
   assert.match(block, /mapSize\.setScalar\(mobile \? 1024 : 2048\)/)
 })
 
-test('one picture table drives every mode’s tone stage', async () => {
-  const { ACESFilmicToneMapping, NoToneMapping } = await import('three/webgpu')
-  const { PICTURES, applyRendererPicture, picture } = await import('../src/gpu/picture.js')
-  for (const mode of ['main', 'fjordrush', 'hytta', 'skistua', 'pond', 'park', 'krasj']) assert.ok(picture(mode).curve)
+test('one picture table and one display curve for every mode', async () => {
+  const { NeutralToneMapping, NoToneMapping } = await import('three/webgpu')
+  const { PICTURES, DISPLAY_TONE_MAPPING, applyRendererPicture, picture, withDirectPicture } = await import(
+    '../src/gpu/picture.js'
+  )
+  assert.equal(DISPLAY_TONE_MAPPING, NeutralToneMapping)
+  for (const mode of ['main', 'fjordrush', 'hytta', 'skistua', 'pond', 'park', 'krasj']) {
+    const p = picture(mode)
+    assert.equal(p.curve, 'neutral')
+    assert.ok(p.exposure > 0.5 && p.exposure < 2)
+  }
   assert.throws(() => picture('nope'), RangeError)
   const renderer = {}
-  assert.equal(applyRendererPicture(renderer, 'hytta').exposure, 1)
-  assert.equal(renderer.toneMapping, ACESFilmicToneMapping)
+  // Direct-to-canvas draws get the curve in-material with the mode's exposure.
+  assert.equal(applyRendererPicture(renderer, 'hytta').exposure, PICTURES.hytta.exposure)
+  assert.equal(renderer.toneMapping, NeutralToneMapping)
   applyRendererPicture(renderer, 'skistua')
-  assert.equal(renderer.toneMappingExposure, 1.04)
-  applyRendererPicture(renderer, 'main')
+  assert.equal(renderer.toneMappingExposure, PICTURES.skistua.exposure)
+  // Lens passes apply the curve themselves: the renderer must not tone map again.
+  applyRendererPicture(renderer, 'main', { direct: false })
   assert.equal(renderer.toneMapping, NoToneMapping)
-  // The lens's former inline constants.
-  assert.equal(PICTURES.main.knee, 0.84)
+  assert.equal(withDirectPicture(renderer, 'main', () => renderer.toneMapping), NeutralToneMapping)
+  assert.equal(renderer.toneMapping, NoToneMapping)
   assert.equal(PICTURES.main.vignette, 0.21)
+  assert.equal(PICTURES.fjordrush.grade, 'fjord')
   const sources = await Promise.all(
-    ['../src/lens.js', '../src/krasj/hytta/view.js', '../src/skistua/workshop.js'].map((f) =>
-      readFile(new URL(f, import.meta.url), 'utf8'),
+    ['../src/lens.js', '../src/krasj/hytta/view.js', '../src/skistua/workshop.js', '../src/gpu/compact-lens.js'].map(
+      (f) => readFile(new URL(f, import.meta.url), 'utf8'),
     ),
   )
-  assert.match(sources[0], /filmShoulder\(col, picture\.knee\)/)
+  assert.match(sources[0], /displayTransform\(col, tex, picture/)
   assert.match(sources[0], /fjordGrade\(col, tex\)/)
+  assert.match(sources[0], /withDirectPicture\(renderer, 'main'/)
   assert.match(sources[1], /applyRendererPicture\(renderer, 'hytta'\)/)
   assert.match(sources[2], /applyRendererPicture\(renderer, 'skistua'\)/)
-  for (const s of sources) assert.doesNotMatch(s, /ACESFilmicToneMapping/)
+  assert.match(sources[3], /displayTransform\(rgb, st, look/)
+  assert.match(sources[3], /withDirectPicture\(renderer, mode/)
+  for (const s of sources) assert.doesNotMatch(s, /ACESFilmicToneMapping|filmShoulder/)
 })
 
 test('cutout reads the raw alpha: three must not force it opaque first', () => {
