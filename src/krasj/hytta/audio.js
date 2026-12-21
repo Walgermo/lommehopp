@@ -732,7 +732,9 @@ export function createAudio(programme) {
       const duck = t < duckUntil || (moving && r.chimneyAt)
       const gain = musicOn && !crashing ? level * pitch * (duck ? 0.58 : 1) : 0
       score.gain.setTargetAtTime(gain, t, crashing ? 0.09 : duck ? 0.013 : 0.11)
-      if (musicOn && level && (!crashing || score.gain.value > 0.001)) soundtrack(r, t, phase, dt)
+      // Keep the sequencer running under the silent gain, so a pause in
+      // the crash cannot leave the result music resuming mid-phrase.
+      if (musicOn && level) soundtrack(r, t, phase, dt)
     }
     tick = r.tick
     s = r.s
