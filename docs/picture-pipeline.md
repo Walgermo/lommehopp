@@ -51,7 +51,7 @@ Kvalitet has three cascades (splits 0.16/0.45/1 of 64 units: ≈0.95, 2.7 and 6.
 
 ## Snow and foliage (src/gpu/surface-lighting.js)
 
-- `SnowLightingModel` (alpine piste): normalised wrap diffuse (Green 2004) instead of Lambert; glints, wet glaze, ice GGX and the powder forward-scatter evaluated per light with the light's shadowed radiance (previously unshadowed emissive, the same in sun and overcast); sky-lit rim/bank tints as indirect light under the AO; the emissive "sky fill in shade" that double-counted the hemisphere light is removed. Glints get a soft HDR ceiling of 4 instead of the old in-material shoulder, so they bloom.
+- `SnowLightingModel` (alpine piste): normalised wrap diffuse (Green 2004, w = 0.12 to keep the wind-ridge relief) instead of Lambert; glints, wet glaze, ice GGX and the powder forward-scatter evaluated per light with the light's shadowed radiance (previously unshadowed emissive, the same in sun and overcast); sky-lit rim/bank tints as indirect light under the AO; the emissive "sky fill in shade" that double-counted the hemisphere light is removed. Glints get a soft HDR ceiling of 4 instead of the old in-material shoulder, so they bloom.
 - `FoliageLightingModel` (forest boughs): Lambert plus two-sided diffuse transmission (22 % of the albedo out of the far side).
 
 ## Cost per tier (1280×720 drawing buffer)

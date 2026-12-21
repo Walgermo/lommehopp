@@ -731,7 +731,7 @@ export function makePisteMaterial({
   useLightingModel(mat, function snowLight() {
     const { p, glass, fluff, rut, fine, swept, faces, V, compact, rimAmt, wall, N, cavity, footprint } = surface
     return new SnowLightingModel({
-      wrap: 0.2,
+      wrap: 0.12,
       sun(L) {
         const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, L)))
         const terms = snowSunLight(N, V, L, night, glass, fluff, rut, swept, compact, rimAmt, wall).add(
