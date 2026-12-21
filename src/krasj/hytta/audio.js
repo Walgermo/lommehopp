@@ -668,7 +668,7 @@ export function createAudio(programme) {
       if (stage) {
         if (!signal) {
           hush()
-          score.gain.setTargetAtTime(0.04 * level * Number(musicOn), t, 0.03)
+          score.gain.setTargetAtTime(0.04 * level * Number(musicOn && !r.events.length), t, 0.03)
           cue(ski.latch, 0.36, 1.3)
         }
         if (signal !== stage && stage === 'static') cue(bank.snowTV, 0.48)
@@ -726,8 +726,14 @@ export function createAudio(programme) {
         if (ending && !r.chimneyAt)
           [0.5, 0.75, 1, 1.26, 1.5, 2].forEach((note, i) => cue(bank.reward, 0.34, note, 0.072 * i))
       }
+      // From the first breakage the crash carries the scene alone. The
+      // music fades out over the impact and returns with the result.
+      const crashing = moving && r.events.length > 0
       const duck = t < duckUntil || (moving && r.chimneyAt)
-      score.gain.setTargetAtTime(musicOn ? level * pitch * (duck ? 0.58 : 1) : 0, t, duck ? 0.013 : 0.11)
+      const gain = musicOn && !crashing ? level * pitch * (duck ? 0.58 : 1) : 0
+      score.gain.setTargetAtTime(gain, t, crashing ? 0.09 : duck ? 0.013 : 0.11)
+      // Keep the sequencer running under the silent gain, so a pause in
+      // the crash cannot leave the result music resuming mid-phrase.
       if (musicOn && level) soundtrack(r, t, phase, dt)
     }
     tick = r.tick

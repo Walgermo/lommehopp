@@ -993,6 +993,18 @@ function forestFloor(material) {
   return { mesh, crop }
 }
 
+// The log facade the skier breaks into, seen from either side. Deep in the
+// room the outdoors is skipped, but a lens turned back towards the entry
+// must still see that wall, its windows and the snow beyond them.
+const entry = new T.Box3(new T.Vector3(-10.7, -0.6, -18.6), new T.Vector3(10.7, 10.7, -15.8))
+const frustum = new T.Frustum()
+const viewProjection = new T.Matrix4()
+export function facesEntry(camera) {
+  viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+  frustum.setFromProjectionMatrix(viewProjection)
+  return frustum.intersectsBox(entry)
+}
+
 export function exterior({ scene, camera, mobile, tier }) {
   // Batch roof, sill and chimney deposits with the same snow shader.
   const cabin = joinery(),
@@ -1018,11 +1030,12 @@ export function exterior({ scene, camera, mobile, tier }) {
   scene.add(mesh)
   return () => {
     const rooftop = camera.position.y > 9 && camera.position.z < -13
-    mesh.visible = rooftop || camera.position.z > -23
+    const back = !rooftop && camera.position.z <= -23 && facesEntry(camera)
+    mesh.visible = rooftop || back || camera.position.z > -23
     if (!mesh.visible) return
-    const behind = rooftop ? START - 13 : -camera.position.z - 8
+    const behind = rooftop || back ? START - 13 : -camera.position.z - 8
     powder.crop(behind)
-    floor.crop(-camera.position.z)
+    floor.crop(back ? LIP - 4 : -camera.position.z)
     let count = wells.length
     while (count > 0 && wells[count - 1].s < behind) count--
     trees.count = count
