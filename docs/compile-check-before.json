@@ -1,0 +1,692 @@
+{
+  "when": "2026-12-21T08:54:59.385Z",
+  "host": "cloud container, SwiftShader software rendering (no GPU)",
+  "dist": "base ab114b1 (no shared prewarm)",
+  "renderer": "webgl",
+  "tier": "kvalitet",
+  "weather": "sol",
+  "viewport": "640x360",
+  "notes": "Counts are browser-level shader compiles / program links. \"loading\" covers page load until the mode reports ready; \"afterReady\" covers the scripted walk through every named debug scene with the draw loop held. Each afterReady link is a mid-run compile.",
+  "modes": {
+    "race": {
+      "url": "/?renderer=webgl&debug=1&grafikk=kvalitet&vaer=sol",
+      "loadMs": 11416,
+      "loading": {
+        "shaders": 105,
+        "programs": 55,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "afterReady": {
+        "shaders": 4,
+        "programs": 2,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "steps": [
+        {
+          "scene": "ready",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "trace",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "air",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "active-play",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "finish",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "fall",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "crash",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        }
+      ],
+      "prewarm": null,
+      "errors": []
+    },
+    "jump": {
+      "url": "/?renderer=webgl&debug=1&grafikk=kvalitet&vaer=sol&hopp",
+      "loadMs": 11940,
+      "loading": {
+        "shaders": 72,
+        "programs": 36,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "afterReady": {
+        "shaders": 2,
+        "programs": 1,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "steps": [
+        {
+          "scene": "ready",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "active-play",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "air",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "finish",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "fall",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        }
+      ],
+      "prewarm": null,
+      "errors": []
+    },
+    "fri": {
+      "url": "/?renderer=webgl&debug=1&grafikk=kvalitet&vaer=sol&fri=123456",
+      "loadMs": 10417,
+      "loading": {
+        "shaders": 71,
+        "programs": 38,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "afterReady": {
+        "shaders": 2,
+        "programs": 1,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "steps": [
+        {
+          "scene": "ready",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "trace",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "air",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "active-play",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "finish",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "fall",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "crash",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "crest",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "airborne",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "touchdown",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "recovery",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "clear",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        }
+      ],
+      "prewarm": null,
+      "errors": []
+    },
+    "pond": {
+      "url": "/vannsklie.html?renderer=webgl&debug=1&grafikk=kvalitet&vaer=sol",
+      "loadMs": 20462,
+      "loading": {
+        "shaders": 162,
+        "programs": 83,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "afterReady": {
+        "shaders": 8,
+        "programs": 8,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "steps": [
+        {
+          "scene": "ready",
+          "shaders": 1,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "approach",
+          "shaders": 1,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "water",
+          "shaders": 2,
+          "programs": 2,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "skim",
+          "shaders": 1,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "shore",
+          "shaders": 1,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "entry",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "buoy",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "carveLeft",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "carveRight",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "splash",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "rings",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        }
+      ],
+      "prewarm": null,
+      "errors": []
+    },
+    "park": {
+      "url": "/triksparken.html?renderer=webgl&debug=1&grafikk=kvalitet&vaer=sol",
+      "loadMs": 9401,
+      "loading": {
+        "shaders": 58,
+        "programs": 29,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "afterReady": {
+        "shaders": 4,
+        "programs": 2,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "steps": [
+        {
+          "scene": "ready",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "approach",
+          "shaders": 4,
+          "programs": 2,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "lip",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "air",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "finish",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        }
+      ],
+      "prewarm": null,
+      "errors": []
+    },
+    "krasj": {
+      "url": "/krasj.html?renderer=webgl&debug=1&grafikk=kvalitet&vaer=sol",
+      "loadMs": 10242,
+      "loading": {
+        "shaders": 72,
+        "programs": 36,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "afterReady": {
+        "shaders": 28,
+        "programs": 14,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "steps": [
+        {
+          "scene": "ready",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "early",
+          "shaders": 8,
+          "programs": 4,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "snowman",
+          "shaders": 4,
+          "programs": 2,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "fork",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "creek",
+          "shaders": 6,
+          "programs": 3,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "bridge",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "cafe",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "glass",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "interior",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "lodge",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "market",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "mill",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "hotel",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "pier",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "bell",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "finish",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        }
+      ],
+      "prewarm": null,
+      "errors": []
+    },
+    "hytta": {
+      "url": "/hytta.html?renderer=webgl&debug=1&grafikk=kvalitet&vaer=sol",
+      "loadMs": 30025,
+      "loading": {
+        "shaders": 149,
+        "programs": 80,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "afterReady": {
+        "shaders": 12,
+        "programs": 6,
+        "pipelines": 0,
+        "modules": 0
+      },
+      "steps": [
+        {
+          "scene": "ready",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "crest",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "approach",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "lip",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "side",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "bell",
+          "shaders": 4,
+          "programs": 2,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "window",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "impact",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "feast",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "cascade",
+          "shaders": 2,
+          "programs": 1,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "tree",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "lounge",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "kitchen",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "games",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "finale",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "firebox",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "chimney",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "nordlys",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "fireworks",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "barrage",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        },
+        {
+          "scene": "result",
+          "shaders": 0,
+          "programs": 0,
+          "pipelines": 0,
+          "modules": 0
+        }
+      ],
+      "prewarm": null,
+      "errors": []
+    }
+  },
+  "build": "base ab114b1 (no shared prewarm)"
+}
