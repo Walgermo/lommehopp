@@ -1,3 +1,4 @@
+/* global __press, __pad, __keys */
 // Drives real pages with a mocked navigator.getGamepads (no physical pad here).
 import assert from 'node:assert/strict'
 import test from 'node:test'

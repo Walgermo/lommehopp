@@ -49,12 +49,16 @@ export const suite = [
   { file: 'test/rush-snow-light.browser.mjs', shard: 2 }, // 3 s
   { file: 'test/rock-sound.browser.mjs', shard: 2 }, // 3 s
   { file: 'test/krasj-sightline.browser.mjs', shard: 2, skip: WEBGPU }, // 2 s
+  { file: 'test/gamepad.browser.mjs', shard: 2 },
+  { file: 'test/golden-engines.browser.mjs', shard: 2 },
 ]
 
 const slow =
   'times out on SwiftShader (no GPU): the page or step it waits for takes longer than its hard-coded timeout'
 /** @type {Record<string, string>} */
 export const quarantine = {
+  'tools/check-compiles.mjs':
+    'Measurement tool (5.5 min on SwiftShader): counts shader compiles after loading per mode. Run before a release; too slow for the per-push shards.',
   'test/hytta.browser.mjs':
     'WebGL entry test passes, but "Metal Max" waits 120 s for a benchmark result and "Extreme" finds no red rider pixels at the chimney exit on SwiftShader (240-394 s)',
   'test/hytta-mobile.browser.mjs': 'WebGL phone run ' + slow + ' (30 s for the touch course)',

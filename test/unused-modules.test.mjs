@@ -12,6 +12,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 // Reachable only through tests or tools, or loaded in a way the walk cannot see.
 const allowed = {
+  'src/core/det-math.js':
+    'Opt-in cross-engine deterministic maths; loaded by the determinism tools and tests until the physics version switch in docs/DETERMINISM.md.',
+  'src/core/state-hash.js': 'State fingerprint used by the golden replay tests and tools/determinism.',
   'src/gpu/three-addons.js':
     'Staged three/addons re-exports, about to be adopted by the renderer (tested in three-addons.test.mjs).',
   'src/rush/snow-light.js':

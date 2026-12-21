@@ -1,3 +1,4 @@
+/* global Bun */
 // Replays every golden log in the current JavaScript runtime and compares
 // with the pinned results (pinned under Node/V8). Runtime-neutral:
 //   node tools/determinism/check.mjs [--det-math] [--lower [--det-pow]]

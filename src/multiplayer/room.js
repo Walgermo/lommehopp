@@ -10,6 +10,16 @@ const LOBBY_IDLE = 300000
 export const open = (peer) => peer?.readyState === 1
 
 export class Room {
+  // Optional hooks a mode's room may override.
+  /** @returns {object | undefined} extra fields for the welcome message */
+  welcomeFields() {
+    return undefined
+  }
+  /** @returns {object | undefined} a private packet for one player, sent ahead of the shared frame */
+  privateMessage(_player, _now) {
+    return undefined
+  }
+
   constructor(key, isPublic, mode, capacity) {
     this.key = key
     this.isPublic = isPublic
