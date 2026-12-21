@@ -8,6 +8,7 @@ import { session } from './session.js'
 import { $ } from './dom.js'
 import { params, jump, free, endless, seed, version, createRun, step } from './discipline.js'
 import { game } from './context.js'
+import { drop } from './run.js'
 
 // Moderators view the same 120 Hz reconstruction with the normal replay camera.
 // Never submit, claim a name or overwrite a local best while reviewing a run.
@@ -47,7 +48,7 @@ export async function review() {
   if (session.frames.at(-1).status === 'running') throw Error(tr('Spillversjonen er endret.'))
   $('message').textContent = tr('Kontroll av ') + record.name
   if (kind === 'fall') session.fallDetails = record.details
-  game.drop(true)
+  drop(true)
 }
 
 export function bindReview() {

@@ -11,6 +11,8 @@ import { session } from './session.js'
 import { $ } from './dom.js'
 import { jump, free, endless, LENGTH, metres, clock } from './discipline.js'
 import { game } from './context.js'
+import { hopButton } from './run.js'
+import { pitchInput, steer } from './controls.js'
 
 // Always read the pose just drawn. Server confirmation may arrive while
 // slow motion is still playing and must never give away the final score.
@@ -56,16 +58,16 @@ export function updateHud() {
   }
   const inFlight = !jump && session.r.air > 0.025 && session.r.s > 1
   if (!jump) {
-    game.hopButton.hidden = !game.touch.matches && inFlight
+    hopButton.hidden = !game.touch.matches && inFlight
     const pitch = game.pad.pitch(session.r)
     const state = pitch > 0 ? 'lift' : pitch < 0 ? 'lower' : inFlight ? 'air' : 'ground'
-    if (game.hopButton.dataset.state !== state) game.hopButton.dataset.state = state
+    if (hopButton.dataset.state !== state) hopButton.dataset.state = state
   }
   $('steer').classList.toggle('learnt', !jump && !inFlight && session.r.tick > 490)
   $('tilt').hidden = game.touch.matches || !inFlight
   document.querySelector('#steer .cap').hidden = !jump
-  $('lower').classList.toggle('held', game.pitchInput() < 0)
-  $('raise').classList.toggle('held', game.pitchInput() > 0)
+  $('lower').classList.toggle('held', pitchInput() < 0)
+  $('raise').classList.toggle('held', pitchInput() > 0)
   $('cue').classList.remove('ok')
   if (!jump && !endless) {
     $('hud').style.setProperty('--zoom', finishZoom(session.r.s - LENGTH + raceLength))
@@ -126,9 +128,9 @@ export function updateHud() {
   }
   $('cue').hidden = !cue
   $('cue').textContent = cue
-  const side = jump ? -game.pitchInput() || game.steer() : game.steer()
+  const side = jump ? -pitchInput() || steer() : steer()
   $('turnL').classList.toggle('held', side < 0)
   $('turnR').classList.toggle('held', side > 0)
-  if (!session.replay) game.fjell?.update(session.r, session.frames, controls(side, game.pitchInput(), false))
+  if (!session.replay) game.fjell?.update(session.r, session.frames, controls(side, pitchInput(), false))
   game.coach?.hud(session.r, session.replay)
 }

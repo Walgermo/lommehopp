@@ -9,6 +9,12 @@ import { session } from './session.js'
 import { $ } from './dom.js'
 import { params, jump, free, endless, LENGTH } from './discipline.js'
 import { game } from './context.js'
+import { reset, drop, advance, coast } from './run.js'
+import { pressed } from './controls.js'
+import { finish } from './results.js'
+import { updateHud } from './hud.js'
+import { shell } from './loop.js'
+import { currentShot } from './replay.js'
 
 export let alpineScenes
 // On /?fri=123456 these distances frame the crest, impact and settling powder.
@@ -21,7 +27,7 @@ export function drawRun() {
   return game.scene.draw(state)
 }
 export function setNamedScene(name) {
-  game.reset()
+  reset()
   game.place(free && name === 'fall' ? -6 : name === 'fall' ? 5 : name === 'crash' ? 9 : 0)
   if (name !== 'ready') {
     const goal = jump
@@ -37,20 +43,20 @@ export function setNamedScene(name) {
         }[name]
     if (!goal) throw Error(name)
     session.runName = ''
-    game.drop()
+    drop()
     while (session.r.s < goal && session.r.status === 'running') {
-      if (jump && name === 'fall' && session.r.took) game.pressed.set('test', 1)
-      game.advance()
+      if (jump && name === 'fall' && session.r.took) pressed.set('test', 1)
+      advance()
     }
     if (name === 'fall') {
-      game.coast()
+      coast()
       session.post = 1.85
       drawRun()
     }
     if (name === 'crash' && session.r.status === 'crash') {
       session.post = 0.8
-      game.finish()
-    } else game.updateHud()
+      finish()
+    } else updateHud()
   }
   drawRun()
   return { state: name }
@@ -62,14 +68,14 @@ export function bindDebug() {
     : ['ready', 'trace', 'air', 'active-play', 'finish', 'fall', 'crash']
   freerideScenes = { crest: 50, airborne: 65, touchdown: 75.4, recovery: 83, clear: 99 }
   if (endless) alpineScenes.push(...Object.keys(freerideScenes))
-  game.shell.mode.debug = {
+  shell.mode.debug = {
     ready: () => Boolean(game.scene?.renderer) && $('loading').hidden,
     state: () => ({
       ...snapshotRun(session.r),
       playMode: session.mode,
       paused: session.paused,
       replay: session.replay,
-      shot: game.currentShot(),
+      shot: currentShot(),
       follow: game.scene.settings.camera,
       weather: resolveWeatherName(params, storage.getItem('light')),
       tier: $('view').dataset.graphicsTier,
@@ -78,7 +84,7 @@ export function bindDebug() {
     }),
     camera: () => ({
       follow: game.scene.settings.camera,
-      shot: game.currentShot() || '',
+      shot: currentShot() || '',
       available: false,
     }),
     scenes: alpineScenes,
@@ -103,7 +109,7 @@ export function bindDebug() {
           mode: session.mode,
           paused: session.paused,
           replay: session.replay,
-          shot: game.currentShot(),
+          shot: currentShot(),
           settled: game.scene.fall?.settled,
           fallSpeed: game.scene.fall?.speed,
         }
@@ -111,7 +117,7 @@ export function bindDebug() {
     }
     window.__THREE_GAME_TEST_HOOKS__ = {
       setPausedForScreenshot(b) {
-        game.shell.setHeld(b)
+        shell.setHeld(b)
       },
       setState: setNamedScene,
     }

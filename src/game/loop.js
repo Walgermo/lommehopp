@@ -18,6 +18,12 @@ import { session } from './session.js'
 import { $ } from './dom.js'
 import { jump, free, endless, mountain, LENGTH, sport } from './discipline.js'
 import { game } from './context.js'
+import { photo, drawPaused, pause } from './pause.js'
+import { pressed, steer, clear } from './controls.js'
+import { change, advance, coast } from './run.js'
+import { updateHud, liveCrash } from './hud.js'
+import { currentShot } from './replay.js'
+import { finish } from './results.js'
 
 export function completeScore() {
   sound.reward('score')
@@ -41,18 +47,18 @@ export function background(now) {
     sound.gateWind(jump, free, session.start, true)
     if ($('board').open) game.menuSnow(now)
     if (!session.resized) return false
-  } else if (!document.hidden && !game.photo()) game.menuSnow(now)
+  } else if (!document.hidden && !photo()) game.menuSnow(now)
 }
 // The pause screen orbits at most 30 Hz; the game menu frames the toy once.
 export function holdFrame(dt, now) {
   if (session.cancelFilm) return true
   if (session.paused) {
-    const still = game.quietMotion.matches || game.photo()
+    const still = game.quietMotion.matches || photo()
     if (!still) session.pauseOrbit += dt
     if (!session.resized && (still || now - lastIdle < 32)) return true
     session.resized = false
     lastIdle = now
-    game.drawPaused()
+    drawPaused()
     return true
   }
   // Frame the selected toy alongside the menu. Only re-render the portrait
@@ -79,7 +85,7 @@ export function throttle() {
     return 0
   if (document.querySelector('dialog[open]:not(#results):not(#graphics)') && !session.runningOut)
     return Infinity
-  return session.mode === 'ready' && !game.pressed.size && !session.drag ? 32 : 0
+  return session.mode === 'ready' && !pressed.size && !session.drag ? 32 : 0
 }
 export function update(dt) {
   if (session.mode !== 'result' && (!game.touch.matches || session.mode === 'run')) game.scene.adapt(dt)
@@ -101,9 +107,9 @@ export function update(dt) {
     if (launch.left <= 0) {
       session.played = true
       launch = null
-      game.change('run')
+      change('run')
       sound.raceStart()
-      game.updateHud()
+      updateHud()
     }
   } else if (
     count.textContent &&
@@ -114,7 +120,7 @@ export function update(dt) {
   if (session.mode === 'ready') {
     if (game.welcome.hidden && !game.picker.open) sound.gateWind(jump, free, session.start)
     session.pullback = Math.max(0, session.pullback - dt)
-    const d = game.steer()
+    const d = steer()
     if (jump) {
       repeatWait = d ? repeatWait + dt : 0
       if (repeatWait > 0.29) {
@@ -127,7 +133,7 @@ export function update(dt) {
   }
   live = session.mode === 'run' && !starting
   if (live) {
-    const macroCut = game.currentShot() === 'macro'
+    const macroCut = currentShot() === 'macro'
     slow =
       macroCut ||
       (jump
@@ -141,7 +147,7 @@ export function update(dt) {
 export function tick() {
   const onTable = jump && !session.r.took
   pose.before(session.r)
-  const frame = game.advance()
+  const frame = advance()
   if (session.r.rockTap?.tick === session.r.tick) sound.rockGlide(session.r.rockTap.force, session.r.lean)
   if (onTable && session.r.took) sound.releaseSki(session.r)
   for (const e of session.r.brushes) if (e.tick === session.r.tick) sound.branch(e)
@@ -149,8 +155,7 @@ export function tick() {
   // into one animation frame and the last jump step ends the run.
   if (frame.snowContact === 'landing') {
     game.pad.clear()
-    for (const [id, d] of game.pressed)
-      if (typeof id === 'number' && Math.abs(d) === 4) game.pressed.delete(id)
+    for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
     if (session.r.status !== 'crash') {
       sound.land(session.r, slow)
       if (!session.replay && !game.quietMotion.matches)
@@ -161,7 +166,7 @@ export function tick() {
 export function late(dt, now) {
   if (live) {
     sound.ambience(session.r, slow, mountain)
-    game.updateHud()
+    updateHud()
     if (session.r.status !== 'running') {
       if (session.r.status === 'finished' && !endless) {
         if (!session.replay && !jump) {
@@ -170,10 +175,10 @@ export function late(dt, now) {
         }
       } else if (session.r.status === 'crash') sound.hit(session.r, collision(session.r, mountain))
       if (endless && session.r.status === 'finished') {
-        game.finish()
+        finish()
         return false
       }
-      game.coast()
+      coast()
       sound.stopMotion()
     }
   } else if (session.mode === 'coast') {
@@ -192,7 +197,7 @@ export function late(dt, now) {
         session.lastHit = session.post
       }
       if (game.scene.fall.settled) session.quiet += dt
-      if (session.quiet > 0.55) game.finish()
+      if (session.quiet > 0.55) finish()
     } else if (
       stopped
         ? jump
@@ -200,7 +205,7 @@ export function late(dt, now) {
           : stopped.stoppedFor > 0.49 || session.post > 4.25
         : session.post > 0.88
     )
-      game.finish()
+      finish()
   }
   if (session.mode === 'result') {
     if (jump && updateTally(now, game.quietMotion.matches) && !session.replay) completeScore()
@@ -238,7 +243,7 @@ export function late(dt, now) {
   session.resized = false
 }
 export function render(alpha) {
-  const shot = broadcast?.shot ?? game.currentShot()
+  const shot = broadcast?.shot ?? currentShot()
   // Practice also holds the clock briefly, but the ski is already on the hill.
   const lift = session.mode === 'run' && !session.r.tick && !game.coach?.practising && stepper.acc < 0
   let demo
@@ -276,7 +281,7 @@ export function render(alpha) {
     state.intro = game.welcome.hidden && !game.picker.open ? session.pullback / 0.62 : 1
     state.launch = launch
     const snowMix = game.scene.draw(state)
-    if (session.mode === 'coast' && game.scene.fall) game.liveCrash(game.scene.fall)
+    if (session.mode === 'coast' && game.scene.fall) liveCrash(game.scene.fall)
     sound.avalanche(snowMix, session.mode === 'coast' || shot === 'macro')
   }
   if (!game.loading.hidden) {
@@ -314,8 +319,8 @@ export function createLoop() {
       },
       pause(why) {
         if (why === 'hidden' && (session.runningOut || session.mode === 'ready')) sound.ambience()
-        if (why !== 'lost') game.clear()
-        game.pause()
+        if (why !== 'lost') clear()
+        pause()
       },
       resume: () => game.startAudio(),
     },

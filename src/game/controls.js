@@ -5,6 +5,9 @@ import { session } from './session.js'
 import { $ } from './dom.js'
 import { jump } from './discipline.js'
 import { game } from './context.js'
+import { exitMovie, cameraButton } from './replay.js'
+import { reset, requestStart, takeoff, pop } from './run.js'
+import { pause } from './pause.js'
 
 // Pads send the same key codes as the keyboard. Descents also take the
 // stick as quarter-step lean levels; ski jumping keeps integer inputs.
@@ -84,7 +87,7 @@ export function bindControls() {
     if ($('cinema').open) {
       if (code === 'Space' || code === 'Escape') {
         e.preventDefault()
-        if (!e.repeat) game.exitMovie()
+        if (!e.repeat) exitMovie()
       }
       return
     }
@@ -131,7 +134,7 @@ export function bindControls() {
       if (id) {
         e.preventDefault()
         if (!e.repeat) {
-          if (id === 'reset') game.reset()
+          if (id === 'reset') reset()
           else if (!$(id).hidden && !$(id).disabled) $(id).click()
           else if (code === 'KeyT') $('leaders').click()
         }
@@ -151,14 +154,14 @@ export function bindControls() {
       code === 'Space' &&
       e.target instanceof HTMLButtonElement &&
       e.target.matches(':focus-visible') &&
-      e.target !== game.cameraButton &&
+      e.target !== cameraButton &&
       e.target !== $('drop')
     ) {
       if (e.repeat) e.preventDefault()
       return
     }
     if (code === 'KeyC' && !e.repeat) {
-      if (!game.cameraButton.hidden) game.cameraButton.click()
+      if (!cameraButton.hidden) cameraButton.click()
       else if (!jump && !session.replay) $('chase').click()
     }
     if (!e.repeat && code === 'KeyB') $('music').click()
@@ -174,13 +177,13 @@ export function bindControls() {
       e.preventDefault()
       if (e.repeat) return
       if ((code === 'Escape' || code === 'Space') && !$('exitReplay').hidden) $('exitReplay').click()
-      else if (code === 'KeyR') game.reset()
+      else if (code === 'KeyR') reset()
       else if (session.mode === 'ready' && code === 'Escape') $('menuButton').click()
-      else if (session.mode === 'ready' && code === 'Space') game.requestStart()
+      else if (session.mode === 'ready' && code === 'Space') requestStart()
       else if (code === 'Space') {
-        if (jump) game.takeoff()
-        else game.pop()
-      } else game.pause()
+        if (jump) takeoff()
+        else pop()
+      } else pause()
     }
   })
   addEventListener('keyup', (e) => pressed.delete(e.code))
@@ -214,7 +217,7 @@ export function bindControls() {
         start: session.start,
         span: jump ? 22 : game.scene.openingSpan(),
       }
-    else if (session.mode === 'run' && jump && !session.r.took) game.takeoff()
+    else if (session.mode === 'run' && jump && !session.r.took) takeoff()
     else if (session.mode === 'run') press(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1)
     e.target.setPointerCapture(e.pointerId)
   }

@@ -3,96 +3,48 @@ import { setupFjell } from './fjell.js'
 import { freerideCoach } from './fri-coach.js'
 import { language, decimal, translatePage, t as tr } from './i18n.js'
 import './drop.css'
-import { setupProfile } from './profile.js'
 import { modeHelp } from './mode-help.js'
-import { cmToEdge, timingPhase, timingResult } from './timing.js'
 import { cycleCamera, cameraLabels } from './ski-camera.js'
 import { storage, sessionOnly } from './storage.js'
-import { replayShot, cameras } from './replay-camera.js'
 import { venue } from './jump-hills.js'
-import { jumpUI, landingGuide, technique } from './jump-ui.js'
+import { jumpUI } from './jump-ui.js'
 import './jump-ui.css'
-import { jumpReplay } from './jump-replay.js'
-import { openRun, saveRun, transfer } from './ranking.js'
 import { hopPad } from './hop-pad.js'
-import { jumpScore, formatPoints } from './jump-score.js'
-import { showJump, updateTally, showFall, boardLine } from './results.js'
-import { nickname } from './nickname.js'
-import { highlights } from './cuts.js'
-import { playFilm } from './film.js'
-import { createArchivedDescent } from './archived-descent.js'
-import { createDescent, TOUR_VERSION, LIMIT, remaining } from './wild.js'
-import { dailySeed, mountainName, validSeed, createMountain, startFree, stepFree } from './freeride.js'
+import { dailySeed } from './freeride.js'
 import { winterMenus } from './menu-snow.js'
-import { finishZoom, skateTime, slideAt, runoutTime } from './finish.js'
-import { graphics, resolveWeatherName } from './graphics.js'
-import { snapshotRun } from './debug-api.js'
-import { giCapturePlan } from './gi/index.js'
-import { photoMode } from './photo.js'
+import { graphics } from './graphics.js'
 import { setupRideMusic } from './music.js'
-import { createShowcase } from './showcase.js'
 import { makeScene } from './scene.js'
 import { recordSnowFrame } from './edge-spray.js'
 import { warmupStates } from './effect-warmup.js'
-import { dropFrame } from './drop.js'
-import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField } from './jump.js'
+import { EDGE, jumpWind } from './jump.js'
 import { models } from './models.js'
 import { playableWardrobe } from './wardrobe-play.js'
-import { collision } from './fall.js'
-import { renderPose } from './core/fixed-step.js'
-import { createShell } from './core/shell.js'
-import {
-  createRun as race,
-  step as ski,
-  DT,
-  clamp,
-  controls,
-  LENGTH as raceLength,
-  METRE,
-  SECOND,
-  KPH,
-} from './physics.js'
+import { clamp, METRE } from './physics.js'
 import { modePicker } from './mode-picker.js'
-import {
-  recordFinishedRun,
-  readPinnedNext,
-  markDoneForToday,
-  isDoneForToday,
-  downloadReminder,
-  modeHref,
-  modeLabel,
-  todayChallenge,
-  weekRunCount,
-} from './habit.js'
+import { readPinnedNext, isDoneForToday, modeHref, modeLabel, todayChallenge, weekRunCount } from './habit.js'
 import { currentProfile } from './rewards.js'
-import { createInput, rumble } from './input/index.js'
-import { showTargets, decoratePicker } from './progress-ui.js'
+import { decoratePicker } from './progress-ui.js'
 import * as sound from './audio.js'
 import { session } from './game/session.js'
 import { $, all } from './game/dom.js'
-import { params, home, jump, free, endless, seed, version, mountain, LENGTH, sport, currentBoard, competition, rankingQuery, fallQuery, legacyDuel, createRun, step, bestKey, metres, clock, isBetter } from './game/discipline.js'
+import { params, home, jump, free, endless, seed, mountain, sport, currentBoard, legacyDuel, createRun, step, bestKey, metres, clock } from './game/discipline.js'
 import { bindShare } from './game/share.js'
 import { bindReview } from './game/review.js'
 import { game, provide } from './game/context.js'
 import { bindDebug } from './game/debug.js'
-import { completeScore, shell, stepper, pose, createLoop } from './game/loop.js'
-import { liveCrash, updateHud } from './game/hud.js'
-import { pressed, taps, steer, pitchInput, clear, release, bindControls } from './game/controls.js'
-import { askName, registerFall, sendScore, bindBoard } from './game/board.js'
+import { shell, stepper, createLoop } from './game/loop.js'
+import { updateHud } from './game/hud.js'
+import { clear, bindControls } from './game/controls.js'
+import { bindBoard } from './game/board.js'
+import { bindReplay } from './game/replay.js'
+import { drop, bindRun } from './game/run.js'
+import { bindPauseMenu } from './game/pause.js'
 // Bindings of this module used by src/game/ modules (read lazily).
 provide(game, {
   select: () => select,
   place: () => place,
-  drop: () => drop,
   scene: () => scene,
-  shell: () => shell,
-  currentShot: () => currentShot,
-  reset: () => reset,
-  finish: () => finish,
-  pressed: () => pressed,
-  updateHud: () => updateHud,
-  advance: () => advance,
-  coast: () => coast,
   menuSnow: () => menuSnow,
   touch: () => touch,
   pad: () => pad,
@@ -108,24 +60,16 @@ provide(game, {
   cycleLighting: () => cycleLighting,
   openPickerOnLoad: () => openPickerOnLoad,
   collection: () => collection,
-  change: () => change,
-  photo: () => photo,
-  drawPaused: () => drawPaused,
-  pause: () => pause,
-  steer: () => steer,
-  clear: () => clear,
-  liveCrash: () => liveCrash,
   load: () => load,
   fjell: () => fjell,
   showWind: () => showWind,
-  hopButton: () => hopButton,
-  pitchInput: () => pitchInput,
   enterGame: () => enterGame,
-  cameraButton: () => cameraButton,
-  exitMovie: () => exitMovie,
-  requestStart: () => requestStart,
-  pop: () => pop,
-  takeoff: () => takeoff,
+  bestUI: () => bestUI,
+  jumpPanel: () => jumpPanel,
+  localRun: () => localRun,
+  targetMs: () => targetMs,
+  refreshHabitPin: () => refreshHabitPin,
+  refreshSkier: () => refreshSkier,
 })
 const menuSnow = winterMenus()
 const touch = matchMedia('(pointer: coarse)')
@@ -547,512 +491,14 @@ function showWind(s) {
   if (el.querySelector('span').textContent !== label) el.querySelector('span').textContent = label
   el.querySelector('svg').style.transform = 'rotate(' + Math.atan2(cross, along).toFixed(2) + 'rad)'
 }
-function change(next) {
-  sound.setLobby(next === 'ready' || next === 'result')
-  session.pullback = 0
-  $('wind').hidden = !jump || !['ready', 'run'].includes(next)
-  if (jump && next === 'ready') {
-    showWind(EDGE)
-    jumpPanel?.ready()
-  }
-  $('steer').classList.remove('learnt')
-  session.mode = next
-  fjell?.change(next, session.replay)
-  if (next !== 'coast') {
-    $('hud').style.removeProperty('--zoom')
-    $('hud').classList.remove('timed')
-  }
-  document.body.dataset.mode = session.mode
-  $('hud').hidden = session.mode === 'ready' || session.mode === 'result' || session.mode === 'countdown'
-  $('fallCombo').hidden = true
-  $('liveBonus').hidden = true
-  $('liveSpin').dataset.turn = ''
-  $('steer').hidden = session.replay || session.mode !== 'run' || (jump && !session.r.took)
-  $('takeoff').hidden = !jump || session.mode !== 'run' || session.replay || session.r.took
-  $('replayCamera').hidden = !session.replay || session.mode !== 'run'
-  $('exitReplay').textContent = tr('Avslutt reprise')
-  $('exitReplay').hidden = !session.replay || session.mode === 'result'
-  $('lapLabel').textContent = session.replay ? tr('Reprise') : jump ? tr('Til kanten') : free ? tr('Poeng') : tr('Tid')
-}
-let movieFile
-session.cuts = []
-const cameraButton = $('replayCamera')
-const cameraNames = Object.keys(cameras)
-let cameraChoice = 'auto'
-function setReplayCamera(choice) {
-  cameraChoice = choice
-  const label = cameras[choice]
-  cameraButton.querySelector('span').textContent = label
-  cameraButton.ariaLabel = tr('Bytt reprisekamera, nå ') + label
-  cameraButton.title = tr('Bytt kamera (C)')
-}
-cameraButton.onclick = () =>
-  setReplayCamera(cameraNames[(cameraNames.indexOf(cameraChoice) + 1) % cameraNames.length])
-function currentShot() {
-  if (!session.replay || session.mode !== 'run') return ''
-  return replayShot(cameraChoice, session.r, session.frames, session.cuts, quietMotion.matches)
-}
-function clearMovie() {
-  movieFile = null
-  if ($('saveMovie').href) URL.revokeObjectURL($('saveMovie').href)
-  $('saveMovie').removeAttribute('href')
-  $('movieLinks').hidden = $('movieNote').hidden = true
-  $('movie').disabled = false
-}
-function exitMovie() {
-  session.cancelFilm?.()
-  session.cancelFilm = null
-  $('cinema').close()
-  sound.setLobby(true)
-  session.resized = true
-  shell.retime()
-}
-$('skipMovie').onclick = exitMovie
-$('cinema').oncancel = (e) => {
-  e.preventDefault()
-  exitMovie()
-}
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && session.cancelFilm) exitMovie()
-})
-$('movie').onclick = () => {
-  if (!session.cuts.length || session.cancelFilm) return
-  clearMovie()
-  sound.setLobby(false)
-  $('cinema').showModal()
-  session.cancelFilm = playFilm({
-    scene,
-    frames: session.frames,
-    cuts: session.cuts,
-    mountain,
-    canvas: $('screen'),
-    caption: jump ? venue.hill.name : free ? mountain.name : 'Granskaret',
-    score: $('resultTitle').textContent,
-    done(blob) {
-      session.cancelFilm = null
-      exitMovie()
-      if (!blob) {
-        $('movieNote').hidden = false
-        $('movieNote').textContent = tr('Du kan se filmen her, men nettleseren støtter ikke lagring.')
-        return
-      }
-      const filename =
-        'Lommehopp-' +
-        (free ? seed : jump ? venue.hill.name : 'Granskaret') +
-        (blob.type.includes('mp4') ? '.mp4' : '.webm')
-      movieFile = new File([blob], filename, { type: blob.type })
-      $('saveMovie').href = URL.createObjectURL(blob)
-      $('saveMovie').download = filename
-      $('movieLinks').hidden = false
-      $('sendMovie').hidden = !navigator.canShare?.({ files: [movieFile] })
-      $('saveMovie').focus()
-    },
-  })
-}
-$('sendMovie').onclick = async () => {
-  try {
-    await navigator.share({ files: [movieFile], title: 'Lommehopp' })
-  } catch (e) {
-    if (e.name !== 'AbortError') $('saveMovie').focus()
-  }
-}
-function reset() {
-  coach?.reset()
-  $('startCount').textContent = ''
-  session.endReplay = null
-  delete $('view').dataset.shot
-  session.runningOut = false
-  clearMovie()
-  session.cuts = []
-  sound.hush()
-  session.attempt++
-  all('dialog[open]').forEach((d) => d.close())
-  session.paused = session.replay = false
-  stepper.acc = session.post = 0
-  pose.cut()
-  session.inputs = []
-  session.frames = []
-  clear()
-  document.activeElement?.blur()
-  change('ready')
-  refreshSkier()
-  place(session.start)
-  sound.ambience()
-}
-async function requestStart() {
-  if (session.mode !== 'ready' || $('drop').disabled) return
-  if (fjell?.event || venue.practice) {
-    session.authorization = null
-    session.runName = ''
-    return drop(false, !jump)
-  }
-  if (!session.playerName) return askName(true)
-  const id = session.attempt, name = session.playerName, position = session.start, model = session.selectedModel
-  clear()
-  $('drop').disabled = true
-  const timer = setTimeout(() => { $('dropText').textContent = tr('Kobler til …') }, 250)
-  let label = tr('Slipp hopperen')
-  let offline = false
-  try {
-    const auth = await openRun(competition, name, position, model)
-    if (id !== session.attempt || document.hidden || document.querySelector('dialog[open]') ||
-        session.start !== position || model !== session.selectedModel || name !== session.playerName) return
-    session.authorization = auth
-    session.runName = name
-  } catch (error) {
-    if (error.status === 409) {
-      askName(true)
-      $('nick').setCustomValidity(error.message)
-      $('nick').reportValidity()
-      return
-    }
-    if (error.status === 429) {
-      label = tr('Vent litt og prøv igjen')
-      return
-    }
-    // Preview / no Blob DB returns 503. Match park/pond: still allow a local run.
-    session.authorization = null
-    session.runName = name
-    offline = true
-    label = tr('Spiller uten toppliste')
-  } finally {
-    clearTimeout(timer)
-    $('dropText').textContent = label
-    $('drop').disabled = false
-  }
-  if (offline) $('message').textContent = tr('Kunne ikke synkronisere. Du kan fortsatt spille lokalt.')
-  drop(false, !jump)
-}
-session.countdown = 0
-session.duration = 0
-session.played = false
-function drop(again = false, staged = false) {
-  session.runningOut = false
-  session.endReplay = null
-  delete $('view').dataset.shot
-  session.podium = 0
-  session.completeAt = 0
-  sound.hush()
-  document.activeElement?.blur()
-  sound.setLobby(false, !again)
-  sound.unlock()
-  sound.leaveGate()
-  clear()
-  $('results').close()
-  session.replay = again
-  if (session.replay) setReplayCamera('auto')
-  if (!session.replay) {
-    session.attempt++
-    session.frames = []
-    session.inputs = []
-    session.personal = false
-    $('message').textContent = ''
-    $('retryScore').hidden = true
-    $('crashScore').hidden = true
-    $('retryFall').hidden = true
-    session.fallDetails = null
-  }
-  session.r = createRun(session.start)
-  session.trigger = false
-  session.quiet = session.lastHit = 0
-  session.post = session.dir = 0
-  stepper.acc = -0.21
-  session.paused = false
-  if (jump) {
-    $('push').disabled = false
-    $('pushLabel').textContent = tr('Sats · ett trykk')
-  }
-  if (staged) {
-    session.duration = session.played || quietMotion.matches ? 2 : 2.65
-    session.countdown = 0
-    stepper.acc = 0
-    change('countdown')
-    return
-  }
-  change('run')
-  if (free) sound.tone(425)
-  else if (!session.replay) sound.raceStart(jump)
-}
-$('drop').onclick = requestStart
-$('again').onclick = reset
-$('habitDone').onclick = () => {
-  markDoneForToday()
-  $('habitNext').hidden = true
-  $('habitDone').hidden = true
-  $('habitRemind').hidden = true
-  $('resultLabel').textContent = tr('Ferdig for i dag')
-  refreshHabitPin()
-}
-$('retry').onclick = reset
-$('replay').onclick = () => drop(true)
-$('fallReplay').onclick = () => {
-  drop(true)
-  session.r = session.frames[Math.max(0, session.frames.length - 162)]
-  stepper.acc = 0
-}
-function pop() {
-  if (!jump && session.mode === 'run' && !session.paused && !session.replay) session.trigger = true
-}
-// One thumb owns the pad through takeoff. The other can still steer.
-const hopButton = $('pop')
-if (touch.matches)
-  hopButton.setAttribute('aria-description', tr('Hold for å løfte skituppen. Dra opp for å senke den.'))
-hopButton.onpointerdown = (e) => {
-  if (!touch.matches) return pop()
-  if (jump || session.mode !== 'run' || session.paused || session.replay) return
-  if (pad.down(e.pointerId, e.clientY, session.r)) hopButton.setPointerCapture(e.pointerId)
-}
-hopButton.onpointermove = (e) => pad.move(e.pointerId, e.clientY)
-hopButton.onlostpointercapture = release
-hopButton.onclick = (e) => {
-  if (e.detail) return
-  if (touch.matches && session.r.air && session.mode === 'run' && !session.replay && !session.paused) {
-    pad.down('activate', 0, session.r)
-    pad.release('activate', false)
-  } else pop()
-}
-function takeoff() {
-  if (jump && !session.replay && session.mode === 'run' && !session.r.took && session.r.trigger === null) session.trigger = true
-}
-$('push').onpointerdown = takeoff
-$('push').onclick = takeoff
-$('exitReplay').onclick = () => {
-  sound.hush()
-  if (session.frames.at(-1)?.status === 'finished' && !endless) session.post = jump ? 1.46 : 3.8
-  else if (session.frames.at(-1)?.status === 'crash') session.post = Math.max(session.post, 0.95)
-  finish()
-}
-all('.back').forEach((b) => (b.onclick = reset))
-function finish() {
-  const result = session.frames.at(-1)
-  if (!result) return
-  session.r = result
-  const won = endless ? session.r.points > 0 : session.r.status === 'finished'
-  sound.ambience()
-  clear()
-  const points = jump ? jumpScore(session.r) : null
-  const score = free ? session.r.points : jump ? points?.total : session.r.ms
-  const violent = !!collision(session.r, mountain)?.dynamic
-  $('fallReplay').hidden = !violent
-  $('results').classList.toggle('with-fall', violent)
-  if (!session.replay && (!localRun() || venue.practice) && won && isBetter(score, session.best)) {
-    session.best = score
-    session.personal = true
-    storage.setItem(bestKey, session.best)
-    bestUI()
-  }
-  $('resultLabel').textContent = won
-    ? session.personal
-      ? tr('Ny lokal rekord')
-      : jump
-        ? tr('Stående landing')
-        : tr('I mål')
-    : jump
-      ? tr('Fall · hoppet teller ikke')
-      : free
-        ? tr('Brutt · ') + clock(session.r.points) + tr(' før fallet')
-        : tr('Brutt etter ') + clock(session.r.ms)
-  $('resultTitle').textContent = won ? clock(score) : tr(session.r.reason)
-  if (endless) {
-    const label = session.r.status === 'crash' ? tr(session.r.reason) : session.r.manual ? tr('Tur avsluttet') : tr('Tiden er ute')
-    $('resultLabel').textContent = (session.personal ? tr('Ny lokal rekord · ') : '') + label
-    $('resultTitle').textContent = clock(score)
-  }
-  $('distance').textContent = metres(Math.round(Math.min(LENGTH, session.r.s) * METRE * 100))
-  $('top').textContent = Math.round(session.r.top * KPH) + tr(' km/t')
-  $('jump').textContent = metres(Math.round(session.r.longest * METRE * 100))
-  if (jump) {
-    $('distance').textContent = metres(session.r.cm)
-    showJump(points, quietMotion.matches)
-    $('technique').hidden = false
-    $('technique').classList.add('jumpAdvice')
-    $('technique').textContent = technique(session.r)
-    if (!session.replay) jumpPanel?.finish(session.r, points, session.inputs, session.personal)
-    $('jump').textContent = session.r.trigger === null ? tr('Ingen') : Math.round(session.r.quality * 100) + ' %'
-  }
-  $('share').hidden = !won || localRun()
-  const habitNext = $('habitNext')
-  const habitDone = $('habitDone')
-  const habitRemind = $('habitRemind')
-  // Keep habit CTAs after a reprise — only refresh them on a real finish.
-  if (!session.replay && !localRun() && (won || endless)) {
-    const habit = recordFinishedRun(sport, {
-      score,
-      best: session.personal,
-      won,
-    })
-    showTargets(habit.targets)
-    if (habitNext && habit.next) {
-      habitNext.hidden = false
-      $('habitNextReason').textContent = habit.next.reason
-      const nextLink = $('habitNextLink')
-      nextLink.textContent = habit.next.label
-      nextLink.href = habit.next.href
-    }
-    if (habitDone) habitDone.hidden = false
-    if (habitRemind) {
-      habitRemind.hidden = false
-      habitRemind.onclick = () => downloadReminder(habit.next?.mode || sport)
-    }
-  } else if (!session.replay && habitNext) {
-    habitNext.hidden = true
-    if (habitDone) habitDone.hidden = true
-    if (habitRemind) habitRemind.hidden = true
-  }
-  if (violent) {
-    $('crashScore').hidden = false
-    $('fallRank').hidden = localRun()
-    if (!endless) $('resultLabel').textContent = tr(session.r.reason)
-    if (!session.fallDetails && scene.fall?.settled) session.fallDetails = scene.fall.score()
-    showFall(session.fallDetails, endless)
-  }
-  $('duelResult').hidden = !won || !targetMs || localRun()
-  if (won && targetMs) {
-    if (free || (jump && !legacyDuel))
-      $('duelResult').textContent =
-        score === targetMs
-          ? tr('Uavgjort!')
-          : score > targetMs
-            ? tr('Du vant med ') + clock(score - targetMs) + '!'
-            : tr('Du manglet ') + clock(targetMs - score) + '.'
-    else if (jump) {
-      $('duelResult').textContent =
-        session.r.cm === targetMs
-          ? tr('Dødt løp!')
-          : session.r.cm > targetMs
-            ? tr('Du hoppet ') + metres(session.r.cm - targetMs) + tr(' lenger!')
-            : tr('Du manglet ') + metres(targetMs - session.r.cm) + '.'
-    } else {
-      const seconds = (Math.abs(targetMs - session.r.ms) / 1000).toFixed(3).replace('.', decimal)
-      $('duelResult').textContent =
-        session.r.ms === targetMs
-          ? tr('Dødt løp!')
-          : session.r.ms < targetMs
-            ? tr('Du slo tiden med ') + seconds + ' s!'
-            : tr('Du var ') + seconds + tr(' s bak.')
-    }
-  }
-  if (won && !session.replay && session.runName && session.authorization && session.mode !== 'coast') sendScore()
-  if (!session.replay) session.cuts = highlights(session.frames, mountain).map(cut => ({ ...cut, title: tr(cut.title) }))
-  session.orbitTime = 0
-  session.completeAt = 0
-  if (!session.replay && (!points || quietMotion.matches)) completeScore()
-  session.runningOut = jump && won
-  change('result')
-  session.resized = true
-  $('results').classList.toggle('record-run', session.personal && !session.replay)
-  $('results').classList.toggle('has-points', !!points)
-  if (!session.replay) $('results').setAttribute('data-burst', '')
-  if (!session.replay) fjell?.finish({ start: session.start, frames: session.frames, inputs: session.inputs, personal: session.personal })
-  coach?.result(session.frames, session.personal, session.replay, session.start)
-  $('results').showModal()
-  $('results').scrollTop = 0
-  $('again').focus({ preventScroll: true })
-}
-session.pauseOrbit = 0
-const photo = photoMode($('view'), () => { session.resized = true }, drawPaused)
-function drawPaused() {
-  const launch = session.mode === 'countdown' ? dropFrame(session.countdown, session.duration, quietMotion.matches, true) : null
-  const state = scene.frame(session.r, 'paused', session.elapsed)
-  state.post = session.post
-  state.replay = session.replay
-  state.frames = session.frames
-  state.orbit = session.pauseOrbit
-  state.photo = photo()
-  state.launch = launch
-  scene.draw(state)
-}
-$('graphics').addEventListener('graphicschange', () => {
-  session.resized = true
-})
-function pause() {
-  if (!['countdown', 'run', 'coast'].includes(session.mode) || session.paused) return
-  session.paused = true
-  session.pauseOrbit = 0
-  session.resized = true
-  sound.pauseMusic(true)
-  sound.hush()
-  clear()
-  sound.ambience()
-  $('bank').hidden = !endless || session.replay || session.mode !== 'run' || !session.r.tick
-  $('pauseMenu').showModal()
-}
-$('bank').onclick = () => {
-  if (!endless || session.replay || session.mode !== 'run' || !session.r.tick) return
-  session.r.status = 'finished'
-  session.r.manual = true
-  session.frames[session.r.tick - 1] = { ...session.frames.at(-1), status: 'finished', manual: true }
-  $('graphics').close()
-  gameMenu.close()
-  $('pauseMenu').close()
-  finish()
-}
-$('stop').onclick = pause
-$('pauseMenu').onclose = () => {
-  $('bank').hidden = true
-  sound.pauseMusic(false)
-  session.paused = false
-  shell.retime()
-}
-$('guide').onclick = () => {
-  $('info').showModal()
-  clear()
-}
-all('.dismiss, .x:not(.back)').forEach((b) => (b.onclick = () => b.closest('dialog').close()))
-$('results').oncancel = (e) => {
-  e.preventDefault()
-  reset()
-}
+bindReplay()
+bindRun()
+bindPauseMenu()
 bindBoard()
 
 
 bindControls()
 
-function advance() {
-  if (session.replay) {
-    session.r = session.frames[session.r.tick]
-    return session.r
-  }
-  const input = fjell?.releaseOnly ? 0 : jump
-    ? session.trigger
-      ? 2
-      : session.r.took
-        ? -pitchInput() || steer()
-        : 0
-    : controls(steer(), pitchInput(), pad.takeImpulse() || session.trigger)
-  session.trigger = false
-  if (input !== session.dir) {
-    session.inputs.push([session.r.tick, input])
-    session.dir = input
-  }
-  taps.clear()
-  step(session.r, session.dir)
-  if (session.dir >= 11) {
-    if (!session.r.air) pad.clear()
-    session.dir -= 16
-  }
-  if (session.dir === 2) session.dir = 0
-  const frame = recordSnowFrame(session.r, session.frames.at(-1), session.elapsed)
-  session.frames.push(frame)
-  return frame
-}
-function coast() {
-  // Persist before the crash camera or finish animation can be skipped or closed.
-  if (!session.replay && session.runName && session.authorization && (endless ? session.r.points > 0 : session.r.status === 'finished')) sendScore()
-  change('coast')
-  if (!jump && session.r.status === 'finished') {
-    $('lapLabel').textContent = session.replay ? tr('Reprise · Mål') : free ? tr('I dalen · +100') : tr('Sluttid')
-    $('hud').classList.add('timed')
-    $('cue').hidden = true
-  }
-  if (collision(session.r, mountain)?.dynamic) {
-    $('lapLabel').textContent = session.replay ? tr('Reprise') : session.r.swept ? tr('Løssnøskred') : tr('Krasjkamera')
-    if (session.replay) return
-    if (session.runName && session.authorization) registerFall()
-    $('exitReplay').hidden = false
-    $('exitReplay').textContent = tr('Hopp over')
-  }
-}
 session.runningOut = false
 session.endReplay = null
 session.podium = 0

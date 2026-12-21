@@ -21,6 +21,7 @@ import {
 } from './discipline.js'
 import { clear } from './controls.js'
 import { game } from './context.js'
+import { requestStart } from './run.js'
 
 export let boardMode = 'normal'
 export function setBoard(type, period = 'day') {
@@ -293,7 +294,7 @@ export function bindBoard() {
     showPlayer()
     $('nick').blur()
     $('player').close()
-    if (startAfterName) game.requestStart()
+    if (startAfterName) requestStart()
     else if ($('board').open) loadBoard(document.querySelector('[data-tab][aria-pressed=true]').dataset.tab)
   }
   $('player').addEventListener('toggle', fitKeyboard)
