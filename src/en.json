@@ -816,5 +816,8 @@
   "Neste mål": "Next target",
   "Gull i alle mål her": "Gold on every target here",
   "under ": "under ",
-  "Neste · ": "Next · "
+  "Neste · ": "Next · ",
+  "Kopier JSON": "Copy JSON",
+  "Kopiert": "Copied",
+  "Ytelsestest ferdig": "Benchmark finished"
 }

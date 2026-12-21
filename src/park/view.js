@@ -36,6 +36,8 @@ import {
   If,
 } from 'three/tsl'
 import { createGameRenderer } from '../gpu/renderer.js'
+import { shadowPolicy } from '../gpu/shadow-policy.js'
+import { prewarm } from '../gpu/prewarm.js'
 import { snowfall } from '../gi/snowfall.js'
 import { courseLighting } from '../gi/course-light.js'
 import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
@@ -580,6 +582,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   const { renderer } = await createGameRenderer(canvas, { antialias: tier === 0, powerPreference: 'high-performance' })
   const cam = new T.PerspectiveCamera(43, 1, 0.07, 5700)
   const scene = new T.Scene()
+  shadowPolicy(scene, { tier: () => tier })
   const skyName = resolveWeatherName(params, storage.getItem('light'))
   const evening = skyName === 'natt' || skyName === 'blaatime'
   const preset = skyPreset(skyName)
@@ -654,7 +657,10 @@ export async function makeView(canvas, history = pisteHistory()) {
   const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
   const native = nativeRequested && !mobile && tier === 2
   const viewport = compactViewport(renderer, cam, { tier, mobile, frame: scaler })
-  return function draw(r, time, phase, photo, camera) {
+  // Build effect pipelines behind the loading state (src/gpu/prewarm.js).
+  draw.prewarm = (draws) => prewarm(renderer, { scenes: [scene], draws })
+  return draw
+  function draw(r, time, phase, photo, camera) {
     if (outfitChanged && (phase === 'ready' || (phase === 'run' && !r.tick))) {
       const { model, color, outfit } = playableWardrobe()
       rider.setType(model, outfit)

@@ -258,6 +258,23 @@ function loop(now) {
   }
 }
 
+// Fly the benchmark line and the straight line (fireworks crate) through
+// the cabin behind the loading label, so the fragments, fire, chimney,
+// nordlys and fireworks pipelines exist before the first real run.
+function warmDraws() {
+  const draws = [() => view.draw(freshRun(), 0, 'ready', 0, direction(), 1, false)]
+  for (const tape of [benchmarkTape(), []]) {
+    const r = freshRun(),
+      edit = direction()
+    for (const goal of [-22, 3, 13, 19, 21, 25, 28, 33.5, 47.5, 51, Infinity])
+      draws.push(() => {
+        while (!r.done && r.s < goal && r.tick < 60 * HZ) advance(r, edit, tape[r.tick] ?? 0)
+        view.draw(r, r.tick / HZ, r.done ? 'result' : 'run', 1 / 60, edit, edit.rate, false)
+      })
+  }
+  draws.push(() => view.draw(freshRun(), 0, 'ready', 0, direction(), 1, false))
+  return draws
+}
 function debug() {
   const scenes = {
     ready: START,
@@ -363,6 +380,7 @@ async function boot() {
   try {
     view = await makeView(canvas, programme)
     if (!view) return
+    if (new URLSearchParams(location.search).get('prewarm') !== '0') await view.prewarm(warmDraws())
     if (mac && !portable && canvas.dataset.rendererBackend === 'webgpu') {
       const link = document.getElementById('metal')
       link.href = profileUrl(!metal)

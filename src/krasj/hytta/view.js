@@ -9,6 +9,8 @@ import { metal, extreme, portable, profileUrl } from './profile.js'
 import * as T from 'three/webgpu'
 import { compactLens } from '../../gpu/compact-lens.js'
 import { createGameRenderer } from '../../gpu/renderer.js'
+import { shadowPolicy } from '../../gpu/shadow-policy.js'
+import { prewarm } from '../../gpu/prewarm.js'
 import { compactTierIndex, compactViewport, isCompactView } from '../../gpu/view-policy.js'
 import { skyPreset, tiers } from '../../graphics.js'
 import { storage } from '../../storage.js'
@@ -227,6 +229,7 @@ export async function makeView(canvas, programme) {
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1
   const scene = new T.Scene()
+  shadowPolicy(scene, { tier: () => tier })
   const camera = new T.PerspectiveCamera(55, 1, 0.015, 5700)
   const focus = new T.Vector3()
   const { uniforms: sky } = makeSky(renderer, { night: false, preset: skyPreset('blaatime') })
@@ -331,5 +334,7 @@ export async function makeView(canvas, programme) {
       renderer.render(scene, camera)
     })
   }
-  return { draw, camera, renderer }
+  // Build effect pipelines behind the loading label (src/gpu/prewarm.js).
+  const warm = (draws) => prewarm(renderer, { scenes: [scene], draws })
+  return { draw, camera, renderer, prewarm: warm }
 }

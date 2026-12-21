@@ -19,6 +19,8 @@ import * as T from 'three/webgpu'
 import { createGameRenderer } from './gpu/renderer.js'
 import { attachGpuTimestamps } from './gpu/pass-timing.js'
 import { frameBudget } from './gpu/frame-budget.js'
+import { prewarm } from './gpu/prewarm.js'
+import { shadowPolicy } from './gpu/shadow-policy.js'
 import {
   alpinePixelRatio,
   nativeRequested,
@@ -125,6 +127,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     skyName,
     selectedSky
   const budget = frameBudget({ mobile })
+  // Re-render the sun and lamp maps only when a caster or the light moved.
+  shadowPolicy(scene, { tier: () => Math.max(0, tier) })
   function adapt(seconds) {
     // Native ultra captures stay at full resolution. The player's selected
     // effects are kept; only the drawing buffer scales (frame-budget.js).
@@ -226,6 +230,16 @@ export async function makeScene(canvas, jump = false, mountain) {
       skyUniforms.daylight,
     ),
     target = new T.Vector3()
+  // Per-frame scratch for draw(): no Vector3 is allocated on the steady path.
+  const focusAt = new T.Vector3(),
+    centreAt = new T.Vector3(),
+    headAt = new T.Vector3(),
+    scratchA = new T.Vector3(),
+    scratchB = new T.Vector3(),
+    lensOptions = {},
+    lensFocus = { tumbled: false, chestCancelled: false },
+    softJoints = {}
+  const SUN_AIM = new T.Vector3(0, -1.6, -16)
   let density
   function resize() {
     if (innerWidth <= 0 || innerHeight <= 0) return
@@ -415,7 +429,7 @@ export async function makeScene(canvas, jump = false, mountain) {
         last: 0,
       }
     }
-    let focus = jumper.root.position.clone()
+    let focus = focusAt.copy(jumper.root.position)
     let chestCancelled = false
     if (tumble) {
       const p = tumble.physics
@@ -445,23 +459,27 @@ export async function makeScene(canvas, jump = false, mountain) {
       if (!bed.active) bed.reset(x, -s)
       // An attached tip-over has no independent ragdoll. Sample the
       // articulated model instead, rejecting joints still clear of the bed.
+      // Pooled joint records: the bed only reads them during this call.
       const by = {}
-      for (const [name, node] of Object.entries(jumper.joints)) {
-        const pos = node.getWorldPosition(new T.Vector3())
-        const radius = name === 'head' ? 0.19 : 0.105
-        const [dx, ds] = slope(pos.x, -pos.z)
-        const n = new T.Vector3(-dx, 1, ds).normalize()
-        if ((pos.y - height(pos.x, -pos.z)) * n.y > radius) continue
-        by[name] = {
-          pos,
-          n,
-          radius,
+      for (const name in jumper.joints) {
+        const joint = (softJoints[name] ??= {
+          pos: new T.Vector3(),
+          n: new T.Vector3(),
+          radius: name === 'head' ? 0.19 : 0.105,
           metal: false,
           contact: true,
           v: new T.Vector3(),
           inv: 1,
           impact: 1.2,
-        }
+        })
+        const { pos, n, radius } = joint
+        // spray.bounce keeps a grain remainder on the record; a fresh one had none.
+        joint.grains = 0
+        jumper.joints[name].getWorldPosition(pos)
+        const [dx, ds] = slope(pos.x, -pos.z)
+        n.set(-dx, 1, ds).normalize()
+        if ((pos.y - height(pos.x, -pos.z)) * n.y > radius) continue
+        by[name] = joint
       }
       bed.step(by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + post))
     }
@@ -469,8 +487,12 @@ export async function makeScene(canvas, jump = false, mountain) {
     spray.drawCrumbs()
     // Wait until touchdown to refine the mesh under a long airborne fall.
     if (tumble) {
-      if (Object.values(tumble.physics.by).some((joint) => !joint.metal && joint.contact))
-        landing({ x: focus.x, s: -focus.z }, true)
+      let touching = false
+      for (const name in tumble.physics.by) {
+        const joint = tumble.physics.by[name]
+        if (!joint.metal && joint.contact) touching = true
+      }
+      if (touching) landing({ x: focus.x, s: -focus.z }, true)
     } else if (crash) landing(r, true)
     syncBed()
     // Fit the full 1.44 m release line at any aspect ratio. The eye
@@ -541,16 +563,12 @@ export async function makeScene(canvas, jump = false, mountain) {
       finishZoom -= min(9, 12 * (desired - azimuth)) * (1 - follow)
       const angle = (Math.PI / 2 - azimuth) * (1 - orbit) - 1.08 * orbit
       camera.position.lerp(
-        new T.Vector3(
-          x + finishSide * distance * cos(angle),
-          ground + 1.49 + 0.81 * follow,
-          -s + distance * sin(angle),
-        ),
+        scratchA.set(x + finishSide * distance * cos(angle), ground + 1.49 + 0.81 * follow, -s + distance * sin(angle)),
         cut,
       )
       const pan = race ? clamp((terrain.gate - x) * 0.18, -1.2, 1.2) * ease((camera.aspect - 1) / 0.6) : 0
       const aimX = x + finishSide * 0.36 * follow + pan * (1 - follow)
-      target.lerp(new T.Vector3(aimX, y + 0.58, -s - 1 + follow), cut)
+      target.lerp(scratchA.set(aimX, y + 0.58, -s - 1 + follow), cut)
     }
     if (jump) {
       // Ease from the inrun to a side-on flight camera so the pitch is legible.
@@ -567,19 +585,16 @@ export async function makeScene(canvas, jump = false, mountain) {
       // the camera's pass across the fall line during the runout.
       const side = max((replay ? 0.73 : 1) * offset, portrait ? 3.55 / camera.aspect : 0)
       const lead = portrait ? 0.45 + 0.8 * ease((camera.aspect - 0.48) / 0.37) : 2.4
-      camera.position.lerp(
-        new T.Vector3(side, y + (replay ? 3.22 : 2.6), -s + 4.7 - post * 2.15),
-        flight,
-      )
-      target.lerp(new T.Vector3(0, y + 0.34, -s - lead), flight)
+      camera.position.lerp(scratchA.set(side, y + (replay ? 3.22 : 2.6), -s + 4.7 - post * 2.15), flight)
+      target.lerp(scratchA.set(0, y + 0.34, -s - lead), flight)
       target.y -= 0.47 * approach
       target.z -= (portrait ? 0.18 : 0.61) * approach
     }
     if (tumble) {
       const turn = ease(post / 0.82)
       const sign = (contact.normal.x >= 0 ? 1 : -1) * (jump && replay ? -1 : 1)
-      const offset = new T.Vector3(sign * (3.1 + sin(post * 0.38) * 0.6), 2.37, 3.5 - min(post, 10) * 0.31)
-      camera.position.lerp(focus.clone().add(offset), turn)
+      const offset = scratchA.set(sign * (3.1 + sin(post * 0.38) * 0.6), 2.37, 3.5 - min(post, 10) * 0.31)
+      camera.position.lerp(scratchB.copy(focus).add(offset), turn)
       target.lerp(focus, turn)
     }
     // Check both the camera and the segment to the ski against ridges.
@@ -657,10 +672,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     if (mounted && !tumble) {
       positionReplay(camera, r, height, shot, heading, bank, reduced.matches)
     } else if (macro) {
-      const mark = jumper.root.localToWorld(new T.Vector3(0.19, 0.051, -0.02))
-      camera.position.copy(
-        jumper.root.localToWorld(new T.Vector3(jump ? 0.84 : 1.21, jump ? 0.48 : 0.33, 0.86)),
-      )
+      const mark = jumper.root.localToWorld(scratchA.set(0.19, 0.051, -0.02))
+      camera.position.copy(jumper.root.localToWorld(scratchB.set(jump ? 0.84 : 1.21, jump ? 0.48 : 0.33, 0.86)))
       camera.position.y = max(camera.position.y, height(camera.position.x, -camera.position.z) + 0.23)
       camera.lookAt(mark)
       camera.fov = portrait ? 52 : 39
@@ -681,7 +694,7 @@ export async function makeScene(canvas, jump = false, mountain) {
           ss = r.slide.s - 0.64 + r.slide.v * t * 0.4
         const sy = height(sx, ss)
         const pan = ease(t / 0.47)
-        const centre = new T.Vector3(x, y + 0.6, -s).lerp(new T.Vector3(sx, sy + 0.28, -ss), pan)
+        const centre = scratchA.set(x, y + 0.6, -s).lerp(scratchB.set(sx, sy + 0.28, -ss), pan)
         camera.position.set(centre.x + sign * 3.54, centre.y + 2.25, centre.z - 2.92)
         camera.lookAt(centre)
         focus.copy(centre)
@@ -711,9 +724,9 @@ export async function makeScene(canvas, jump = false, mountain) {
         : stacked
           ? paused ? max(6.2, 3.1 / camera.aspect) : max(9.1, 4.1 / camera.aspect)
           : portraitWidth ? max(5.1, 4.5 * innerHeight / portraitWidth) : max(5.1, 8.1 / camera.aspect)
-      const centre = focus.clone()
+      const centre = centreAt.copy(focus)
       if (!tumble) {
-        const helmet = jumper.joints.head.getWorldPosition(new T.Vector3())
+        const helmet = jumper.joints.head.getWorldPosition(scratchA)
         centre.lerp(helmet, 0.44)
         centre.y += 0.13
       }
@@ -737,7 +750,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       const eye = camera.position
       for (let i = 1; i <= 8; i++) {
         const u = i / 8
-        const sample = centre.clone().lerp(eye, u)
+        const sample = scratchA.copy(centre).lerp(eye, u)
         eye.y += max(0, (height(sample.x, -sample.z) + 0.24 - sample.y) / u)
       }
       camera.fov = broadcast ? (snowcam ? 56 : 41) : stacked ? 50 : 42
@@ -752,7 +765,7 @@ export async function makeScene(canvas, jump = false, mountain) {
         innerWidth,
         innerHeight,
       )
-      focus = centre.clone()
+      focus = focusAt.copy(centre)
       focus.y -= 0.58
       chestCancelled = true
     }
@@ -762,10 +775,10 @@ export async function makeScene(canvas, jump = false, mountain) {
       const drift = reduced.matches ? 0 : 0.18 * sin(0.31 * time)
       const distance = portrait ? 5.45 : 4.65
       const angle = (jump ? 0.21 : alpine ? 0.14 : -0.55) + drift
-      const hero = new T.Vector3(x + distance * sin(angle), ground + 2.19, -s + distance * cos(angle))
+      const hero = scratchA.set(x + distance * sin(angle), ground + 2.19, -s + distance * cos(angle))
       hero.y = max(hero.y, height(hero.x, -hero.z) + 1.03)
       camera.position.lerp(hero, weight)
-      target.lerp(new T.Vector3(x, ground + 0.94, -s - 0.3), weight)
+      target.lerp(scratchB.set(x, ground + 0.94, -s - 0.3), weight)
       camera.lookAt(target)
       camera.fov += ((portrait ? 50 : 44) - camera.fov) * weight
       camera.updateProjectionMatrix()
@@ -778,10 +791,10 @@ export async function makeScene(canvas, jump = false, mountain) {
       const distance = portrait ? 8.8 : 8.2
       const carX = boardingX(x, launch)
       const station = line.base + line.rise(carX)
-      const eye = new T.Vector3(carX + distance * sin(angle), station + 3.4, -s + distance * cos(angle))
+      const eye = scratchA.set(carX + distance * sin(angle), station + 3.4, -s + distance * cos(angle))
       eye.y = max(eye.y, height(eye.x, -eye.z) + 1.2)
       camera.position.lerp(eye, blend)
-      target.lerp(new T.Vector3(carX, station + (reduced.matches ? 3.95 : 4.55), -s), blend)
+      target.lerp(scratchB.set(carX, station + (reduced.matches ? 3.95 : 4.55), -s), blend)
       camera.lookAt(target)
       camera.fov += ((portrait ? 58 : 52) - camera.fov) * blend
       camera.updateProjectionMatrix()
@@ -810,7 +823,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     const contactStrength = mountain ? Math.exp(-0.18 * air) : clamp(1 - air * 3)
     contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : contactStrength)
     // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.
-    sun.target.position.copy(focus).add(new T.Vector3(0, -1.6, -16))
+    sun.target.position.copy(focus).add(SUN_AIM)
     sun.position.copy(sun.target.position).addScaledVector(skyUniforms.daylight.value, 72)
     if (lamp.intensity) {
       // Beam originates in the Blender lens. Both axes follow the actual
@@ -820,9 +833,10 @@ export async function makeScene(canvas, jump = false, mountain) {
       jumper.emitter.localToWorld(lamp.target.position)
       spray.aim(r, ready || tumble || post || paused || photo, settings.blur && !reduced.matches)
     }
-    parts.forEach(
-      (p, i) => (p.visible = (i - 1) * 42 - s < (mobile && crash ? 116 : 184) && (i - 1) * 42 - s > -55),
-    )
+    const reach = mobile && crash ? 116 : 184
+    // Streamed courses leave holes in parts (forEach skipped them).
+    for (let i = 0; i < parts.length; i++)
+      if (i in parts) parts[i].visible = (i - 1) * 42 - s < reach && (i - 1) * 42 - s > -55
     forest(
       s,
       demo || paused || tumble || mounted || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
@@ -834,14 +848,48 @@ export async function makeScene(canvas, jump = false, mountain) {
     )
     const head =
       r.slide && (mode === 'run' || mode === 'coast')
-        ? (tumble?.physics.by.head.pos ?? jumper.joints.head.getWorldPosition(new T.Vector3()))
+        ? (tumble?.physics.by.head.pos ?? jumper.joints.head.getWorldPosition(headAt))
         : null
     const snowMix = drift(r, weatherTime, extra + fxOrbit, tier, canvas.height, tumble?.physics.flow, head)
     shoots?.(r, hard ? post / 3 : post)
     flags(weatherTime)
     if (scaleProps) scaleProps.visible = s < 6
     if (first) camera.getWorldDirection(focus).multiplyScalar(9).add(camera.position)
-    const lensSubject = crashLensFocus(focus, { tumbled: !!tumble, chestCancelled })
+    lensFocus.tumbled = !!tumble
+    lensFocus.chestCancelled = chestCancelled
+    const lensSubject = crashLensFocus(focus, lensFocus)
+    // One reused options object: lens() only reads it during the call.
+    const o = lensOptions
+    o.tier = tier
+    o.tunnelSpeed = !jump && mode === 'run' && !replay && !tumble ? velocity : 0
+    o.firstPerson = first
+    o.snowHit = snowHit
+    o.sprayFrames = frames
+    o.sprayRider =
+      followShot && !jump && mode === 'run' && !demo && !launch && !tumble && !crash && !won && !photo && !reduced.matches
+        ? r
+        : null
+    o.sun = sun
+    o.lamp = lamp
+    o.sky = skyUniforms
+    o.windTime = weatherTime
+    o.clock = tick / 120 + post
+    o.paused = paused
+    // Keep the whole landing line legible in first-person and action
+    // shots. In chase, widen the aperture gently into a replay cut.
+    o.macro = first ? 0
+      : paused || macro || result ? 0.022
+      : mounted ? (shot === 'action' ? 0.011 : 0.016)
+      : reduced.matches ? 0.012
+      : tumble || replay || won ? 0.022
+      : ready || demo ? 0.019
+      : (alpine ? 0.015 : 0.017) + 0.005 * cut
+    o.splash =
+      snowcam && won
+        ? Math.min(1, post * 12) * Math.exp(-1.85 * post)
+        : ready || result || macro
+          ? 0
+          : clamp(0.58 * shock + (crash ? 0.82 * Math.exp(-0.58 * post) : 0) + skyUniforms.weather.value.z * 0.33)
     lens(
       scene,
       camera,
@@ -850,42 +898,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       settings.blur && !ready && !result && !shot && !reduced.matches
         ? (tumble?.physics ? 0.12 : jump ? 0.47 : first ? 0.46 : 1) * fast * (1 - cut)
         : 0,
-      {
-        tier,
-        tunnelSpeed: !jump && mode === 'run' && !replay && !tumble ? velocity : 0,
-        firstPerson: first,
-        snowHit,
-        sprayFrames: frames,
-        sprayRider:
-          followShot && !jump && mode === 'run' && !demo && !launch && !tumble && !crash && !won && !photo && !reduced.matches
-            ? r
-            : null,
-        sun,
-        lamp,
-        sky: skyUniforms,
-        windTime: weatherTime,
-        clock: tick / 120 + post,
-        paused,
-        // Keep the whole landing line legible in first-person and action
-        // shots. In chase, widen the aperture gently into a replay cut.
-        macro: first ? 0
-          : paused || macro || result ? 0.022
-          : mounted ? (shot === 'action' ? 0.011 : 0.016)
-          : reduced.matches ? 0.012
-          : tumble || replay || won ? 0.022
-          : ready || demo ? 0.019
-          : (alpine ? 0.015 : 0.017) + 0.005 * cut,
-        splash:
-          snowcam && won
-            ? Math.min(1, post * 12) * Math.exp(-1.85 * post)
-            : ready || result || macro
-              ? 0
-              : clamp(
-                  0.58 * shock +
-                    (crash ? 0.82 * Math.exp(-0.58 * post) : 0) +
-                    skyUniforms.weather.value.z * 0.33,
-                ),
-      },
+      o,
     )
     return snowMix
   }
@@ -893,6 +906,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     ready: Promise.all([gondola?.ready, surfaces, calderaReady()]),
     mountGuide: (obj) => scene.add(obj),
     draw,
+    // Each entry is a draw() argument list (src/effect-warmup.js).
+    prewarm: (states) => prewarm(renderer, { scenes: [scene], draws: states.map((args) => () => draw(...args)) }),
     drawShowcase(demo, time) {
       return draw(demo.frame, 'showcase', time, 0, false, demo.frames, '', 0, 0, null, demo.launch, demo)
     },

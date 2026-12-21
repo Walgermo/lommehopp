@@ -33,6 +33,7 @@ import { setupRideMusic } from './music.js'
 import { createShowcase } from './showcase.js'
 import { makeScene } from './scene.js'
 import { recordSnowFrame } from './edge-spray.js'
+import { warmupStates } from './effect-warmup.js'
 import { dropFrame } from './drop.js'
 import { createJump, stepJump, EDGE, HILL, jumpWind, jumpField } from './jump.js'
 import { models } from './models.js'
@@ -1957,7 +1958,11 @@ if (import.meta.env.DEV) {
     setState: setNamedScene,
   }
 }
-Promise.resolve(scene.ready).then(() => requestAnimationFrame(loop))
+// Build effect pipelines behind the loading label (?prewarm=0 skips, for A/B).
+Promise.resolve(scene.ready)
+  .then(() => params.get('prewarm') !== '0' && scene.prewarm(warmupStates({ createRun, step, record: recordSnowFrame, start, jump })))
+  .catch((error) => console.warn('[lommehopp] prewarm skipped', error))
+  .then(() => requestAnimationFrame(loop))
 
 // Moderators view the same 120 Hz reconstruction with the normal replay camera.
 // Never submit, claim a name or overwrite a local best while reviewing a run.
