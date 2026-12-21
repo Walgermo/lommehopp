@@ -10,7 +10,10 @@
     "test": "node --test test/*.test.mjs",
     "test:gpu": "node --test --test-concurrency=1 test/*.browser.mjs",
     "test:rendering": "npm run build && node tools/check-rendering.mjs",
-    "test:browser": "node tools/playtest-ready.mjs"
+    "test:browser": "node tools/playtest-ready.mjs",
+    "check": "node tools/typecheck.mjs && eslint .",
+    "test:visual": "vite build && node tools/visual.mjs",
+    "test:browser-suite": "node tools/browser-suite.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",
@@ -22,10 +25,14 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
+    "@types/node": "^24.19.5",
     "astronomy-engine": "^2.1.19",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
     "playwright": "^1.66.0",
     "pngjs": "^7.0.0",
     "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
     "vite": "^8.4.4"
   },
   "license": "MIT",
