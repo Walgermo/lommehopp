@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaReady } from '../gpu/caldera.js'
-import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
+import { createGameRenderer } from '../gpu/renderer.js'
 import { prewarm as warm } from '../gpu/prewarm.js'
 import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
 import { frameBudget } from '../gpu/frame-budget.js'
@@ -121,9 +121,9 @@ export async function makeView(canvas) {
   const spray = createSpray(scene, { ...options, hemi, snow: preset.snow })
   const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys })
   await finishes
-  // The sky dome's own layer keeps it off warmCompile; depthStencil format is patched at renderer init.
-  // r187 parallel pipeline compile — non-blocking; first frames may still hitch slightly.
-  void warmCompile(renderer, scene, camera)
+  // No compileAsync here: it built canvas-target pipelines the lens never
+  // draws, which kept linking after the loading label. prewarm() below runs
+  // the real lens path instead.
   let dirty = true
   function changed() {
     dirty = true
@@ -229,7 +229,8 @@ export async function makeView(canvas) {
           draw(r, r.tick / HZ, 'play')
         }
       }
-      draw(r, r.tick / HZ, r.done || r.crash ? 'result' : 'play')
+      // A second frame inside the SSR reuse window takes the other picture path.
+      for (const late of [0, 1 / 60]) draw(r, r.tick / HZ + late, r.done || r.crash ? 'result' : 'play')
     }
     draws.push(
       () => advance(() => r.s >= 42),

@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
-import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
+import { createGameRenderer } from '../gpu/renderer.js'
+import { withReveal } from '../gpu/prewarm.js'
 import { shadowPolicy } from '../gpu/shadow-policy.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { attachGpuTimestamps } from '../gpu/pass-timing.js'
@@ -125,7 +126,9 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     water = createWater(scene, course, world.sky.daylight, tier)
     ice = createIce(scene, course)
     models = createRiders(scene, course, world.sky, world.lighting, reduced)
-    void warmCompile(renderer, scene, views[0].cam)
+    // The next frame draws with every hidden effect shown (src/gpu/prewarm.js),
+    // so a new course compiles in the lobby, not at the first crash or spray.
+    warm = true
   }
   function drawSplit(state) {
     if (!split) {
@@ -148,7 +151,12 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       renderer.setViewport(0, 0, innerWidth, innerHeight)
     }
   }
+  let warm = false
   function draw(state, focusId, mode, clip, shift = false, index = 0) {
+    if (warm) {
+      warm = false
+      return withReveal(renderer, [scene], () => draw(state, focusId, mode, clip, shift, index))
+    }
     // A shared finish replay uses the full canvas between split draws.
     if (split && clip) {
       water.releaseMirrors()

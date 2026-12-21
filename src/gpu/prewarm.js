@@ -72,19 +72,12 @@ export async function settleGpu(renderer, timeout = 4000) {
 }
 
 /**
- * @param {import('three/webgpu').WebGPURenderer} renderer
- * @param {object} options
- * @param {import('three').Object3D[]} options.scenes Scenes whose hidden objects are revealed while drawing.
- * @param {Array<() => void>} options.draws The mode's real draw in each state to warm.
- * @param {(object: import('three').Object3D) => boolean} [options.exclude]
- * @param {number} [options.timeout] Cap on the final GPU wait (ms).
- * @returns {Promise<{ pipelines: number, programs: number, compute: number, ms: number, draws: number } | null>}
+ * Run `draw` synchronously while every render of `scenes` shows hidden
+ * objects without frustum culling. For modes without a loading state (a new
+ * Fjordrush course), call it around the first real frame.
  */
-export async function prewarm(renderer, { scenes, draws, exclude, timeout = 4000 }) {
-  if (!renderer || !draws?.length) return null
+export function withReveal(renderer, scenes, draw, exclude) {
   const targets = new Set(scenes)
-  const before = compileSnapshot()
-  const started = performance.now()
   const render = renderer.render
   const changed = []
   // Instance property: render passes, shadow maps and mirrors all call
@@ -99,21 +92,37 @@ export async function prewarm(renderer, { scenes, draws, exclude, timeout = 4000
       restore(changed, mark)
     }
   }
-  let count = 0
   try {
-    for (const draw of draws) {
-      await pause()
-      try {
-        draw()
-        count++
-      } catch (error) {
-        console.warn('[lommehopp] prewarm draw skipped', error)
-      }
-    }
+    return draw()
   } finally {
     restore(changed)
     if (renderer.render !== render) delete renderer.render
     if (renderer.render !== render) renderer.render = render
+  }
+}
+
+/**
+ * @param {import('three/webgpu').WebGPURenderer} renderer
+ * @param {object} options
+ * @param {import('three').Object3D[]} options.scenes Scenes whose hidden objects are revealed while drawing.
+ * @param {Array<() => void>} options.draws The mode's real draw in each state to warm.
+ * @param {(object: import('three').Object3D) => boolean} [options.exclude]
+ * @param {number} [options.timeout] Cap on the final GPU wait (ms).
+ * @returns {Promise<{ pipelines: number, programs: number, compute: number, ms: number, draws: number } | null>}
+ */
+export async function prewarm(renderer, { scenes, draws, exclude, timeout = 4000 }) {
+  if (!renderer || !draws?.length) return null
+  const before = compileSnapshot()
+  const started = performance.now()
+  let count = 0
+  for (const draw of draws) {
+    await pause()
+    try {
+      withReveal(renderer, scenes, draw, exclude)
+      count++
+    } catch (error) {
+      console.warn('[lommehopp] prewarm draw skipped', error)
+    }
   }
   await settleGpu(renderer, timeout)
   const after = compileSnapshot()

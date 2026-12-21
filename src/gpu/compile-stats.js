@@ -23,10 +23,19 @@ export const compileStats = {
 
 const RECENT = 40
 
+// Material, object and the pass it was built for: target texture, MSAA
+// samples, MRT and clipping, so a recompile names the pipeline key that changed.
 function label(renderObject) {
-  const { material, object } = renderObject ?? {}
+  const { material, object, context, clippingContext } = renderObject ?? {}
   const kind = material?.name || material?.type || 'material'
-  return object?.name ? kind + '@' + object.name : kind
+  const target = context?.renderTarget
+  const pass =
+    (target ? target.texture?.name || 'target' : 'canvas') +
+    ':' +
+    (context?.sampleCount ?? target?.samples ?? 0) +
+    (context?.mrt ? ':mrt' : '') +
+    (clippingContext?.cacheKey ? ':clip' : '')
+  return (object?.name ? kind + '@' + object.name : kind) + ' [' + pass + ']'
 }
 
 function wrap(backend, key, count, describe) {
