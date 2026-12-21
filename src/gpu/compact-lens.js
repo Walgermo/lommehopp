@@ -6,6 +6,7 @@ import { primeDepthAttachment } from './metal-depth-stencil.js'
 import { makeViewZTarget, unpackViewZ, viewZSamples, withTargetScope } from './view-z-mrt.js'
 import { cutoutMode, setCutoutCoverage } from './cutout.js'
 import { cameraCut, installScreenAO, makeScreenAO } from './screen-ao.js'
+import { separateBlending } from './transparent-focus.js'
 import { makeBloom } from './bloom.js'
 import { displayTransform, hdrType, makeExposureMeter, picture as pictureOf, withDirectPicture } from './picture.js'
 import { pageSearch, renderFeatures } from '../graphics.js'
@@ -21,6 +22,11 @@ import { pageSearch, renderFeatures } from '../graphics.js'
  * (src/gpu/picture.js). With view-Z available the shared realism features
  * work here too: coverage cut-outs (src/gpu/cutout.js) and screen AO on
  * indirect light (src/gpu/screen-ao.js), per `renderFeatures(tier)`.
+ *
+ * Transparent effects choose their focus (src/gpu/transparent-focus.js):
+ * flames, sparks and spray flagged 'after-dof' draw into a third, premultiplied
+ * attachment that is composited over the blurred frame (separate
+ * translucency), glass flagged 'own' pulls view-Z towards its own distance.
  *
  * The mode's draw callback renders into `frame` as before. MRT, coverage
  * and AO follow the render target (`withTargetScope`), so mirrors, captures
@@ -48,6 +54,10 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
     viewZ: 'miniatureViewZ',
     samples: viewZSamples(renderer, 4),
     type: hdrType(renderer),
+    transparents: true,
+    // Without per-attachment blending the layer cannot blend; 'after-dof'
+    // effects then fall back to alpha-weighted view-Z.
+    translucency: separateBlending(renderer) ? 'miniatureLayer' : undefined,
   })
   if (pass.target.samples) {
     pass.target.resolveDepthBuffer = false
@@ -55,6 +65,14 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
   }
   const frame = pass.target
   const colour = texture(pass.colour)
+  const layer = pass.translucency ? texture(pass.translucency) : null
+  // The after-DOF layer over a (blurred) scene colour: premultiplied "over".
+  const overLayer = (rgb, st) => {
+    if (!layer) return rgb
+    const t = layer.sample(st)
+    return rgb.mul(float(1).sub(t.a.clamp(0, 1))).add(t.rgb)
+  }
+  const composite = (st) => overLayer(colour.sample(st).rgb, st)
   const distance = texture(pass.viewZ)
   const resolution = uniform(new T.Vector2())
   const subject = uniform(new T.Vector2())
@@ -75,8 +93,9 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
     const z = unpackViewZ(distance.sample(st))
     return float(1).sub(miniatureDefocus(select(z.greaterThan(0.001), z, far), depth, focusMargin))
   }
-  const meter = look.meter ? makeExposureMeter(renderer, (st) => colour.sample(st).rgb, { name: 'miniatureMeter' }) : null
-  const bloom = features.bloom ? makeBloom(renderer, (st) => colour.sample(st).rgb, { name: 'miniatureBloom' }) : null
+  // Meter and bloom see the whole picture, flames included.
+  const meter = look.meter ? makeExposureMeter(renderer, composite, { name: 'miniatureMeter' }) : null
+  const bloom = features.bloom ? makeBloom(renderer, composite, { name: 'miniatureBloom' }) : null
   const sharpen = tier === 2 || mode === 'hytta'
   const taps = tier === 2 ? 14 : 8
   // RenderPipeline folds the renderer’s own output colour conversion into
@@ -108,6 +127,7 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
           rgb.assign(rgb.add(focusDetail(colour, st, centre, resolution, detail, sharp)).max(0))
         })
       }
+      rgb.assign(overLayer(rgb, st))
       if (bloom) rgb.assign(mix(rgb, bloom.sample(st), bloomMix))
       return vec4(displayTransform(rgb, st, look, { gain: meter?.gain ?? null }), 1)
     })(),

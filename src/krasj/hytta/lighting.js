@@ -25,6 +25,7 @@ import { OBJECTS, TABLE } from './layout.js'
 import { chimneyPosition, ERUPT } from './chimney.js'
 import { ground, HZ, LIP, START } from './physics.js'
 import { BODY_HEIGHT, SKI_HALF_WIDTH, SKI_LENGTH, SKI_TAIL, SKI_TIP } from './scale.js'
+import { transparentFocus } from '../../gpu/transparent-focus.js'
 
 const bulbHeight = 5.35
 // Late twilight outside: the colour applied to the sky, the far ridges and
@@ -143,6 +144,7 @@ function embers(scene, seconds, flicker) {
   material.transparent = true
   material.blending = T.AdditiveBlending
   material.depthWrite = false
+  transparentFocus(material)
   material.vertexNode = Fn(() => {
     const age = seconds.mul(shape.z).add(particleCenter.x.mul(11)).fract().mul(shape.z.sign())
     const drift = sin(seconds.mul(6).add(particleCenter.x.mul(17)))
