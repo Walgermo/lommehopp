@@ -8,11 +8,12 @@
 //   settle: fake-clock milliseconds to run after setScene (modes that draw in their loop)
 //   hash:   appended after the query, e.g. #fortsett skips the welcome screen
 //   enter:  selectors to click through a start screen first
-//   wait:   page expression to wait for (real time) before the clock is paused
+//   wait:   page function (or expression, where the page's CSP allows) to wait for
+//           (real time) before the clock is paused
 //   tolerance: per-page override of tools/visual-diff.mjs defaults, with the reason
 
 /** @typedef {{ pixel?: number, share?: number, window?: number, block?: number }} Tolerance */
-/** @typedef {{ mode: string, path: string, hash?: string, scenes: (string | null)[], hold?: boolean, settle?: number, enter?: string[], wait?: string, tolerance?: Tolerance }} VisualPage */
+/** @typedef {{ mode: string, path: string, hash?: string, scenes: (string | null)[], hold?: boolean, settle?: number, enter?: string[], wait?: string | (() => unknown), tolerance?: Tolerance }} VisualPage */
 
 /** @type {VisualPage[]} */
 export const pages = [
@@ -46,12 +47,17 @@ export const pages = [
   {
     mode: 'skistua',
     path: '/?',
-    scenes: [null],
+    // As opened, then the turntable held at named angles (the bench's own
+    // __GAME__ adapter, installed while the dialog is open: src/skistua/app.js).
+    scenes: [null, 'front', 'close'],
+    hold: true,
     enter: ['#welcome', '#pickerBuilder'],
-    wait: "document.querySelector('#collection')?.firstElementChild?.shadowRoot?.getElementById('toy')",
+    // A function, not a string: the page's CSP forbids evaluating strings.
+    wait: () => window.__GAME__?.mode === 'skistua' && window.__GAME__.ready,
     settle: 500,
   },
-  { mode: 'fjordrush', path: '/fjordrush.html?', scenes: [null] },
+  // The lobby as loaded, then the solo time trial at the countdown and in the race.
+  { mode: 'fjordrush', path: '/fjordrush.html?', scenes: [null, 'countdown', 'race'], hold: true },
 ]
 
 /** Modes without a deterministic debug entry point (documented in docs/testing.md). */

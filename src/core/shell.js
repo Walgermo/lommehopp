@@ -87,6 +87,8 @@ export const ABORT = 'abort'
  * @property {boolean} [pauseOnHidden=true] Call `pause('hidden')` when the tab is hidden.
  * @property {boolean} [carry=true] Throttled frames add their time to the next drawn
  *   frame. Off: their time is dropped (the main game's touch idle throttle).
+ * @property {boolean} [autoStart=true] Start the loop when `load` resolves (Skistua
+ *   starts and stops it with its dialog instead).
  * @property {object} [host] Render host (src/core/render-host.js) for `__GAME__.renderer`.
  * @property {Window & typeof globalThis} [window] For tests.
  * @property {Document} [document] For tests.
@@ -128,6 +130,7 @@ export function createShell(mode, options = {}) {
     pauseOnBlur = false,
     pauseOnHidden = true,
     carry: carryThrottled = true,
+    autoStart = true,
     window: win = globalThis.window,
     document: doc = globalThis.document,
   } = options
@@ -159,7 +162,7 @@ export function createShell(mode, options = {}) {
       shell.loaded = true
       listen()
       if (mode.debug) shell.installDebug()
-      shell.start()
+      if (autoStart) shell.start()
     },
     start() {
       listen()
