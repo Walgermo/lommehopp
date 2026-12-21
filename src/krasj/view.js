@@ -1,11 +1,8 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaReady } from '../gpu/caldera.js'
-import { createGameRenderer } from '../gpu/renderer.js'
-import { shadowPolicy } from '../gpu/shadow-policy.js'
-import { prewarm } from '../gpu/prewarm.js'
-import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
-import { frameBudget } from '../gpu/frame-budget.js'
+import { createRenderHost } from '../core/render-host.js'
+import { compactTierIndex, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
@@ -357,17 +354,21 @@ export async function makeView(canvas) {
   })
   canvas.dataset.graphicsTier = tiers[tier]
   const weather = resolveWeatherName(params, storage.getItem('light'))
-  const [light, { renderer }] = await Promise.all([
+  // Renderer, timestamps, frame budget, viewport and shadow policy: the shared render host.
+  const [light, host] = await Promise.all([
     illumination(weather),
-    createGameRenderer(canvas, {
+    createRenderHost(canvas, {
+      tier,
+      mobile,
       antialias: tier === 0,
       powerPreference: 'high-performance',
     }),
   ])
+  const { renderer } = host
   const camera = new T.PerspectiveCamera(60, 1, 0.08, 5700)
   const target = new T.Vector3()
   const scene = new T.Scene()
-  shadowPolicy(scene, { tier: () => tier })
+  host.shadows(scene)
   const evening = weather === 'natt' || weather === 'blaatime'
   const preset = skyPreset(weather)
   scene.fog = new T.FogExp2(preset.haze, max(0.012, preset.density))
@@ -410,21 +411,17 @@ export async function makeView(canvas) {
   await calderaReady()
   // Scale the drawing buffer by frame rate. Film links, replays and photos
   // render every frame at full resolution so the same shot gives the same image.
-  const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
-  const native = nativeRequested && !mobile && tier === 2
-  const viewport = compactViewport(renderer, camera, { tier, mobile, frame: scaler })
+  host.viewport(camera)
   const touch = matchMedia('(any-pointer:coarse), (max-width:850px)')
   let rivals
   function draw(r, time, phase, shot, photo, opponents, cinematic = false) {
     const { angle = 'follow' } = shot ?? {}
     renderer.info.reset()
     // Ready and result screens draw at most 30 Hz on purpose: not a GPU measure.
-    scaler.phase(phase)
-    scaler.tick(undefined, {
-      locked: native || !!shot || !!photo || phase === 'replay',
+    host.frame(phase, {
+      locked: !!shot || !!photo || phase === 'replay',
       idle: phase === 'ready' || phase === 'result',
     })
-    viewport.update()
     if (opponents && !rivals) rivals = rivalBatch(scene, classicMould())
     rivals?.(r, phase === 'run' && !photo ? opponents : null)
     // Make room for both the combo and thumb controls on short screens.
@@ -458,11 +455,12 @@ export async function makeView(canvas) {
     return point
   }
   return {
+    host,
     draw,
     renderer,
     camera,
     weather,
     projectTarget,
-    prewarm: (draws) => prewarm(renderer, { scenes: [scene], draws }),
+    prewarm: (draws) => host.prewarm([scene], draws),
   }
 }

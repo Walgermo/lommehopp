@@ -1,6 +1,8 @@
 import { t as tr } from '../i18n.js'
 import { createGear, parts } from './equipment.js'
 import { workshop } from './workshop.js'
+import { createShell } from '../core/shell.js'
+import { debugEnabled } from '../debug-api.js'
 
 import { starter, normalizeOutfit, palette as allColors, tabs } from '../wardrobe.js'
 
@@ -309,54 +311,85 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     else return
     e.preventDefault()
   }
-  let loop, renderer
+  let renderer, render, view
+  let t = 0,
+    visible = true
+  // The shared mode shell (src/core/shell.js) runs the bench's loop at most
+  // every 30 ms (15 ms standalone) while the panel is on screen and open.
+  const shell = createShell(
+    {
+      name: 'skistua',
+      load: studio,
+      fail(e) {
+        console.error(e)
+        $('fallback').hidden = false
+        canvas.hidden = true
+        for (const el of scope.querySelectorAll('.spin,#tools,#motor,#zoom')) el.style.display = 'none'
+        note(tr('3D krever WebGL 2. Viser grunnmodell.'))
+      },
+      pre: () => !visible || $('shelf').open || (game && $('presets').open),
+      throttle: () => (game ? 30 : 15),
+      render: (alpha, dt) => frame(dt),
+    },
+    { canvas, maxDelta: 0.05, autoStart: false },
+  )
+  // Named scenes (?debug=1) while the bench is open: the turntable held at
+  // fixed angles and zoom, drawn once. __GAME__ returns to the game on close.
+  const benchScenes = { front: [0, 1], turned: [-2.09, 1], side: [Math.PI / 2, 1], close: [-0.4, maxZoom] }
+  let gameDebug
+  function installBenchDebug() {
+    if (!game || !shell.loaded || !debugEnabled()) return
+    gameDebug ??= window.__GAME__
+    shell.installDebug({
+      state: () => ({ angle, zoom, spin, lit, outfit: current, playMode: 'workshop' }),
+      scenes: Object.keys(benchScenes),
+      setScene(name) {
+        if (!Object.hasOwn(benchScenes, name)) throw Error(name)
+        motor(false)
+        angle = benchScenes[name][0]
+        zoom = targetZoom = benchScenes[name][1]
+        hold = press = 0
+        render(0, angle, false, false, lit, t, true, zoom)
+        return { state: name, angle, zoom }
+      },
+    })
+  }
   async function studio() {
-    const [models, { rig, render, renderer: webgl, prewarm }] = await Promise.all([
-      loadModels(),
-      workshop(canvas, $('motor')),
-    ])
-    renderer = webgl
-    studioRig = rig
-    gear = createGear(models, rig, palette, sounds?.land)
+    const [models, built] = await Promise.all([loadModels(), workshop(canvas, $('motor'))])
+    view = built
+    renderer = view.renderer
+    render = view.render
+    shell.host = view.host
+    studioRig = view.rig
+    gear = createGear(models, view.rig, palette, sounds?.land)
     refresh()
-    await prewarm()
-    let last = 0,
-      t = 0,
-      visible = true
+    await view.prewarm()
     new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting
     }).observe(canvas)
-    loop = (now) => {
-      if (!visible || document.hidden || $('shelf').open || (game && $('presets').open)) {
-        last = now
-        return
-      }
-      if (now - last < (game ? 30 : 15)) return
-      const dt = Math.min(0.05, (now - last) * 0.001)
-      last = now
-      hold = Math.max(0, hold - dt)
-      press = Math.max(0, press - dt)
-      if (!reduced.matches) t += dt
-      if (spin && !hold && !pointers.size) angle -= (dt * Math.PI) / 18
-      zoom += (targetZoom - zoom) * (1 - Math.exp(-18 * dt))
-      if (reduced.matches || Math.abs(targetZoom - zoom) < 0.001) zoom = targetZoom
-      const moving = gear.update(dt, t)
-      render(dt, angle, spin, press > 0 || $('motor').matches(':active'), lit, t, dirty || moving, zoom)
-      dirty = moving
-      if (location.hash === '#inspect') {
-        const info = renderer.info
-        window.__THREE_GAME_DIAGNOSTICS__ = {
-          renderer: { calls: info.render.calls, triangles: info.render.triangles, ...info.memory },
-          angle,
-          zoom,
-          spin,
-          moving,
-          lit,
-          t,
-        }
+  }
+  function frame(dt) {
+    hold = Math.max(0, hold - dt)
+    press = Math.max(0, press - dt)
+    if (!reduced.matches) t += dt
+    if (spin && !hold && !pointers.size) angle -= (dt * Math.PI) / 18
+    zoom += (targetZoom - zoom) * (1 - Math.exp(-18 * dt))
+    if (reduced.matches || Math.abs(targetZoom - zoom) < 0.001) zoom = targetZoom
+    const moving = gear.update(dt, t)
+    render(dt, angle, spin, press > 0 || $('motor').matches(':active'), lit, t, dirty || moving, zoom)
+    dirty = moving
+    if (location.hash === '#inspect') {
+      const info = renderer.info
+      window.__THREE_GAME_DIAGNOSTICS__ = {
+        renderer: { calls: info.render.calls, triangles: info.render.triangles, ...info.memory },
+        angle,
+        zoom,
+        spin,
+        moving,
+        lit,
+        t,
       }
     }
-    if (!game || game.dialog.open) renderer.setAnimationLoop(loop)
   }
   function open() {
     if (game) {
@@ -372,17 +405,16 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
       history = []
       $('message').textContent = ''
       for (const [i, b] of Array.from($('colors').children).entries()) b.hidden = !game.available(i)
-      renderer?.setAnimationLoop(loop)
+      if (shell.loaded) shell.start()
+      installBenchDebug()
     }
     refresh()
   }
   open()
-  studio().catch((e) => {
-    console.error(e)
-    $('fallback').hidden = false
-    canvas.hidden = true
-    for (const el of scope.querySelectorAll('.spin,#tools,#motor,#zoom')) el.style.display = 'none'
-    note(tr('3D krever WebGL 2. Viser grunnmodell.'))
+  shell.boot().then(() => {
+    if (!shell.loaded || (game && !game.dialog.open)) return
+    shell.start()
+    installBenchDebug()
   })
 
   return {
@@ -391,7 +423,9 @@ export function mountStudio(scope, { sounds, loadModels, game }) {
     close() {
       pointers.clear()
       if ($('shelf').open) $('shelf').close()
-      renderer?.setAnimationLoop(null)
+      shell.stop()
+      if (gameDebug) window.__GAME__ = gameDebug
+      gameDebug = null
       // Release the drawing buffer, retain one context for future visits.
       renderer?.setSize(1, 1, false)
     },

@@ -81,10 +81,10 @@ test('main game warm-up states cover the start, a run and its end', () => {
   }
   const record = (r) => ({ ...r })
   const states = warmupStates({ createRun, step, record, start: 0 })
-  const modes = states.map((args) => args[1])
+  const modes = states.map((state) => state.mode)
   assert.equal(modes[0], 'ready')
   assert.equal(modes.at(-1), 'ready', 'ends on the start gate, which resets tracks and spray')
   assert.ok(modes.includes('run') && modes.includes('coast') && modes.includes('result'))
-  assert.ok(states.some((args) => args[0].air > 0), 'draws a flight frame')
-  assert.ok(states.some((args) => args[0].status === 'crash' && args[3] > 1), 'draws the crash camera')
+  assert.ok(states.some((state) => state.run.air > 0), 'draws a flight frame')
+  assert.ok(states.some((state) => state.run.status === 'crash' && state.post > 1), 'draws the crash camera')
 })

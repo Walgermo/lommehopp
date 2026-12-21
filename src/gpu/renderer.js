@@ -43,7 +43,7 @@ export function rendererFeatureFlags(search = typeof location !== 'undefined' ? 
  * Custom ShaderMaterial and onBeforeCompile are not supported.
  *
  * @param {HTMLCanvasElement} canvas
- * @param {object} [options]
+ * @param {Record<string, any>} [options]
  */
 export async function createGameRenderer(canvas, options = {}) {
   const preference = rendererPreference()

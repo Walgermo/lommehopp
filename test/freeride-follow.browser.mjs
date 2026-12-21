@@ -51,7 +51,7 @@ async function checkFollow(page, free) {
     window.binding = (tick, replay, cameraMode) => {
       world.settings.camera = cameraMode
       const rider = frames[tick - 1]
-      world.draw(rider, 'run', tick / 120, 0, replay, frames, '')
+      world.draw(Object.assign(world.frame(rider, 'run', tick / 120), { post: 0, replay, frames, shot: '' }))
       camera.updateMatrixWorld()
       const p = new Vector3(rider.x, rider.y, -rider.s).project(camera)
       const ground = new Vector3(rider.x, (mountain?.height ?? height)(rider.x, rider.s), -rider.s).project(camera)

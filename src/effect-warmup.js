@@ -21,7 +21,7 @@ function simulate(createRun, step, record, x) {
 }
 
 /**
- * The scene.draw argument lists to warm, in order.
+ * The frame states (partial scene.draw() frames, src/scene.js) to warm, in order.
  * @param {object} sim
  * @param {(x: number) => object} sim.createRun
  * @param {(run: object, input: number) => void} sim.step
@@ -31,7 +31,7 @@ function simulate(createRun, step, record, x) {
  */
 export function warmupStates({ createRun, step, record, start, jump = false }) {
   const ready = createRun(start)
-  const states = [[ready, 'ready', 0]]
+  const states = [{ run: ready, mode: 'ready', time: 0 }]
   const runs = [simulate(createRun, step, record, start)]
   // A crash is the most expensive first-time effect. Ski into the trees on
   // the race course if the straight run from the gate stays clean.
@@ -43,13 +43,16 @@ export function warmupStates({ createRun, step, record, start, jump = false }) {
     const time = end.tick / HZ
     const mid = frames[Math.min(frames.length - 1, 3 * HZ)]
     const air = frames.find((f) => f.air > 0.15)
-    states.push([mid, 'run', mid.tick / HZ, 0, false, frames])
-    if (air) states.push([air, 'run', air.tick / HZ, 0, false, frames])
+    states.push({ run: mid, mode: 'run', time: mid.tick / HZ, frames })
+    if (air) states.push({ run: air, mode: 'run', time: air.tick / HZ, frames })
     if (end.status === 'crash') {
-      states.push([end, 'coast', time, 0.4, false, frames], [end, 'coast', time + 1.5, 1.85, false, frames])
-    } else states.push([end, 'coast', time, 0.6, false, frames])
-    states.push([end, 'result', time + 3, 3, true, frames, 'macro', 1])
+      states.push(
+        { run: end, mode: 'coast', time, post: 0.4, frames },
+        { run: end, mode: 'coast', time: time + 1.5, post: 1.85, frames },
+      )
+    } else states.push({ run: end, mode: 'coast', time, post: 0.6, frames })
+    states.push({ run: end, mode: 'result', time: time + 3, post: 3, replay: true, frames, shot: 'macro', orbit: 1 })
   }
-  states.push([ready, 'ready', 0])
+  states.push({ run: ready, mode: 'ready', time: 0 })
   return states
 }

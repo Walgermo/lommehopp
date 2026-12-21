@@ -196,7 +196,9 @@ function install() {
       mode,
       url: location.pathname + location.search,
       backend: renderer?.backend?.isWebGPUBackend ? 'webgpu' : renderer ? 'webgl' : null,
-      tier: document.querySelector('canvas[data-graphics-tier]')?.dataset.graphicsTier ?? null,
+      tier:
+        /** @type {HTMLCanvasElement | null} */ (document.querySelector('canvas[data-graphics-tier]'))?.dataset
+          .graphicsTier ?? null,
       viewport: [innerWidth, innerHeight, devicePixelRatio],
       drawingBuffer: renderer ? [renderer.domElement.width, renderer.domElement.height] : null,
       frames: rows.length,

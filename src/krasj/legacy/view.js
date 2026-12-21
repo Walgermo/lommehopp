@@ -1,7 +1,6 @@
 import * as T from 'three/webgpu'
-import { createGameRenderer } from '../../gpu/renderer.js'
-import { shadowPolicy } from '../../gpu/shadow-policy.js'
-import { compactTierIndex, compactViewport, isCompactView } from '../../gpu/view-policy.js'
+import { createRenderHost } from '../../core/render-host.js'
+import { compactTierIndex, isCompactView } from '../../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../../gpu/architectural-light.js'
 import { makeAtmospherePass } from '../../gpu/atmosphere-pass.js'
 import { resolveWeatherName, skyPreset, tiers } from '../../graphics.js'
@@ -175,14 +174,19 @@ export async function makeView(canvas) {
     mobile,
   })
   canvas.dataset.graphicsTier = tiers[tier]
-  const { renderer } = await createGameRenderer(canvas, {
+  // The archived course keeps its fixed resolution: no frame budget.
+  const host = await createRenderHost(canvas, {
+    tier,
+    mobile,
+    budget: false,
     antialias: true,
     powerPreference: 'high-performance',
   })
+  const { renderer } = host
   const camera = new T.PerspectiveCamera(60, 1, 0.08, 5700)
   const target = new T.Vector3()
   const scene = new T.Scene()
-  shadowPolicy(scene, { tier: () => tier })
+  host.shadows(scene)
   const weather = resolveWeatherName(params, storage.getItem('light'))
   const evening = weather === 'natt' || weather === 'blaatime'
   const preset = skyPreset(weather)
@@ -215,9 +219,9 @@ export async function makeView(canvas) {
     impacts(scene, options),
   ])
   const animate = skier(scene, sky)
-  const viewport = compactViewport(renderer, camera, { tier, mobile })
+  host.viewport(camera)
   function draw(r, time, phase, { angle = 'follow' } = {}, photo) {
-    viewport.update()
+    host.frame(phase)
     animate(r, time)
     position(camera, target, r, time, phase, angle, reduced.matches, photo)
     for (const update of updates) update(r, time, camera)
@@ -236,5 +240,5 @@ export async function makeView(canvas) {
       renderer.autoClear = true
     }
   }
-  return { draw, renderer, camera, weather }
+  return { host, draw, renderer, camera, weather }
 }

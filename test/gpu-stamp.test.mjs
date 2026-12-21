@@ -6,9 +6,11 @@ import { attachGpuTimestamps, resolveGpuPassFrame } from '../src/gpu/pass-timing
 const source = (path) => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')
 
 test('Hovedspillet, Fjordrush og Vannsklie kobler GPU-tidsstempler til rendereren sin.', () => {
-  for (const path of ['scene.js', 'rush/view.js', 'pond/view.js']) {
+  // The main scene attaches its own; mode views get them from the shared render host.
+  for (const path of ['scene.js', 'core/render-host.js']) {
     assert.match(source(path), /attachGpuTimestamps\(renderer\)/, path)
   }
+  for (const path of ['rush/view.js', 'pond/view.js']) assert.match(source(path), /createRenderHost\(/, path)
 })
 
 test('GPU-tidsstempler er av når rendereren ikke sporer dem.', async () => {
