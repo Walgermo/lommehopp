@@ -47,6 +47,40 @@ const tileAt = (p, scale, turn) => {
   return vec4(g.x.mul(cos).sub(g.y.mul(sin)), g.x.mul(sin).add(g.y.mul(cos)), t.b, t.a)
 }
 
+/**
+ * Grain for faces too steep for the tile laid flat, which would smear down
+ * them: the same tile seen from the two sides (biplanar mapping).
+ * @param {Node<vec3>} at world position
+ * @param {Node<vec3>} normal world normal of the face
+ * @param {Node<float>} amount 0 skips the reads
+ * @returns {Node<vec4>} xyz = world-space height gradient, w = openness (about 1)
+ */
+export const snowSideGrain = Fn(([at, normal, amount]) => {
+  // Derivatives need uniform control flow, so take them ahead of the branch.
+  const dx = dFdx(at).toVar()
+  const dy = dFdy(at).toVar()
+  const map = calderaMap('snow')
+  const read = (uv, du, dv, scale) => {
+    const k = scale / SNOW_TILE
+    return texture(map, uv.mul(k)).grad(du.mul(k), dv.mul(k))
+  }
+  const plane = (uv, du, dv) => {
+    const grain = read(uv, du, dv, 1)
+    const lumps = read(uv.add(1.7), du, dv, 0.31)
+    const g = grain.rg.sub(0.5).mul(0.7).add(lumps.rg.sub(0.5).mul(0.34)).mul(SNOW_SLOPE_RANGE)
+    return vec3(g, grain.b.sub(0.82).mul(0.6).add(lumps.b.sub(0.82).mul(0.7)).add(1))
+  }
+  const out = vec4(0, 0, 0, 1).toVar()
+  If(amount.greaterThan(0.001), () => {
+    const w = normal.xz.mul(normal.xz)
+    const alongX = w.y.div(max(w.x.add(w.y), 1e-4)).toVar()
+    const a = plane(at.zy, dx.zy, dy.zy).toVar()
+    const b = plane(at.xy, dx.xy, dy.xy).toVar()
+    out.assign(mix(vec4(0, a.y, a.x, a.z), vec4(b.x, b.y, 0, b.z), alongX))
+  })
+  return out
+})
+
 /** The snow tile as loose lumps, for the crumbs along a ski track. */
 export const snowClumps = (p) => tileAt(p, 1, 0.9)
 
@@ -107,7 +141,7 @@ export const snowBankLight = Fn(([p, glass, fluff, footprint]) => {
 // Integer-valued cells only, so the hash stays exact down the whole course
 // (sin() hashes fall apart in float32 a few hundred cells out).
 const cellHash = Fn(([cell]) => {
-  const q = fract(cell.mod(1024).xyx.mul(vec3(0.1031, 0.103, 0.0973))).toVar()
+  const q = fract(cell.mod(4096).xyx.mul(vec3(0.1031, 0.103, 0.0973))).toVar()
   q.addAssign(dot(q, q.yzx.add(33.33)))
   return fract(q.xxy.add(q.yzz).mul(q.zyx))
 })
@@ -135,8 +169,9 @@ export const snowGlitter = Fn(([p, N, V, L, footprint, night, quality]) => {
   const pixel = max(narrow.mul(footprint).sqrt(), 1e-5)
   const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, L)))
   const R = reflect(V.negate(), N)
-  // Between 200 and 6 cells per unit; blend the two nearest octaves.
-  const level = clamp(log2(float(0.29).div(pixel)), 2.6, 7.6).toVar()
+  // Between 500 and 6 cells per unit; blend the two nearest octaves. Fewer
+  // cells up close would swell the glints into pale discs in the macro views.
+  const level = clamp(log2(float(0.29).div(pixel)), 2.6, 8.99).toVar()
   const octave = floor(level)
   const blend = fract(level)
   const q = rotXZ(p)

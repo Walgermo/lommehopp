@@ -10,8 +10,10 @@ photograph of real snow, with visible 1–2 mm grains and clumps of about a cent
   of the cavities, A the height. `src/gpu/snow-tile.js` holds the encoding for the baker and shader.
 - `snowWindGradient` (`src/gpu/snow-surface.js`) reads the tile at three unrelated scales and angles,
   so no repeat shows, and leaves distance filtering to the mip chain. Sastrugi stay procedural.
+- Past about 30 degrees the flat tile would smear down the slope. `snowSideGrain` reads it from the two
+  sides instead. Snow on rocks uses the same grain.
 - `snowGlitter` puts one mirror facet in each cell. The cells grow in octaves with distance so a
-  glint stays about two pixels wide.
+  glint stays about two pixels wide. The packed track floor and painted squares have few crystals.
 - The diffuse wrap is wider for blue than for red: light that has travelled through snow is blue.
 - `makePisteMaterial` evaluates the relief once per pixel and shares it between normal, colour and light.
 
@@ -29,4 +31,4 @@ The records wrap after 2048 rows (about 800 units), more than any camera sees.
 
 ## Loose snow
 
-`src/snow-clump.js` is the shared crumb. The spray's small grains are lumpy, sun-lit billboards.
+`src/snow-clump.js` is the shared crumb. Light passes through it, so its far side stays pale. The spray's small grains are lumpy, sun-lit billboards.

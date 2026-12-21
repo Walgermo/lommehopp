@@ -8,6 +8,7 @@ import * as meadow from './physics.js'
 import * as T from 'three/webgpu'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
+  cameraViewMatrix,
   Fn,
   If,
   Loop,
@@ -54,6 +55,7 @@ import { rng } from './alpine.js'
 import { height, LENGTH, gate } from './physics.js'
 import { valueNoise, fb, fb3 } from './gpu/noise.js'
 import { calderaMap } from './gpu/caldera.js'
+import { snowClumps, snowSideGrain } from './gpu/snow-surface.js'
 import { cutout } from './gpu/cutout.js'
 import { FoliageLightingModel, useLightingModel } from './gpu/surface-lighting.js'
 import {
@@ -553,6 +555,16 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
   // The hit mask is interpolated from the same vertices as the displaced
   // crown. A broken fringe follows the veins, while intact snow stays matte.
   const wet = property('float', 'wetGranite')
+  // Built inside Fn: modes without rocks never load the snow tile.
+  const crownGrain = Fn(() => {
+    const steep = smoothstep(0.88, 0.7, normalWorldGeometry.y)
+    const top = snowClumps(positionWorld.xz)
+    return mix(
+      vec4(top.x, 0, top.y, top.z.sub(0.82).mul(0.9).add(1)),
+      snowSideGrain(positionWorld, normalWorldGeometry, steep),
+      steep,
+    )
+  })().toVar()
   granite.colorNode = Fn(() => {
     const local = localPos
     const mineralOffset = positionWorld.xz.mul(0.79)
@@ -568,7 +580,8 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
     let cliff = mix(vec3(0.023, 0.029, 0.038), vec3(0.23, 0.216, 0.2), veins.mul(veins).add(grain.mul(0.22)))
     cliff = cliff.mul(grain.sub(0.5).mul(1.08).add(1)).add(vec3(0.16, 0.172, 0.185).mul(quartz))
     // Generous upward coat — default quality, no opt-in.
-    const up = smoothstep(float(-0.02), float(0.42), normalWorld.y)
+    // Mostly the shape of the rock: the grain only frays the edge of the coat.
+    const up = smoothstep(float(-0.02), float(0.42), mix(normalWorldGeometry.y, normalWorld.y, 0.22))
     const fleck = float(0.35).mul(fold.sub(0.5)).add(float(0.18).mul(veins.sub(0.5))).add(float(0.1).mul(grain.sub(0.5)))
     let coat = smoothstep(float(0.08), float(0.72), up.add(fleck.mul(0.22)))
     const scrape = smoothstep(0.52, 0.82, capCut.x.add(veins.sub(0.48).mul(0.82)))
@@ -577,7 +590,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
     cliff = cliff.mul(float(0.72).add(float(0.28).mul(float(1).sub(coat))))
     cliff = cliff.mul(float(1).sub(scrape.mul(0.28)))
     let snow = mix(vec3(0.62, 0.76, 0.9), vec3(0.94, 0.97, 1), smoothstep(0.15, 0.85, coat))
-    snow = snow.mul(float(1).add(float(0.1).mul(grain.sub(0.5))).add(float(0.07).mul(fold.sub(0.5))).add(capCut.y.mul(0.12)))
+    snow = snow.mul(float(1).add(float(0.1).mul(grain.sub(0.5))).add(float(0.07).mul(fold.sub(0.5))).add(capCut.y.mul(0.12))).mul(crownGrain.w)
     snow = mix(snow, vec3(0.39, 0.59, 0.79), capCut.x)
     return mix(cliff, snow, coat)
   })()
@@ -587,7 +600,10 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
   granite.normalNode = Fn(() => {
     const coat = smoothstep(float(-0.02), float(0.42), normalWorldGeometry.y)
     const face = normalMap(vec3(basalt.rg, 1), vec2(0.66))
-    const crown = negateOnBackSide(normalize(capView))
+    // The same grain as the ground, or the crown looks like polished plaster.
+    const crown = negateOnBackSide(
+      normalize(normalize(capView).sub(crownGrain.xyz.mul(0.8).transformNormalByViewMatrix(cameraViewMatrix))),
+    )
     return normalize(mix(face, crown, max(coat.mul(0.95), float(0.4))))
   })()
   granite.shininessNode = mix(mix(float(32), float(10), basalt.b), float(68), wet)

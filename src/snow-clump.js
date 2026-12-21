@@ -29,8 +29,12 @@ export function snowClump(detail = 2) {
 // Light scatters right through a crumb this small: a wide wrap keeps its far
 // side bright instead of grey like a stone, by day and under the headlamp.
 export function clumpMaterial() {
-  const mat = new T.MeshLambertNodeMaterial({ color: 0xf1f6fb })
+  const mat = new T.MeshLambertNodeMaterial({ color: 0xfafcff })
   return useLightingModel(mat, function snowClumpLight() {
-    return new SnowLightingModel({ wrap: vec3(0.55, 0.62, 0.72) })
+    return new SnowLightingModel({
+      wrap: vec3(0.82, 0.86, 0.92),
+      // Light that has bounced around inside comes out on every side.
+      sun: () => vec3(0.09, 0.1, 0.11),
+    })
   })
 }

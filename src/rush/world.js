@@ -43,7 +43,7 @@ import { populate } from './world-props.js'
 import { snowBed, closeSnow, fruitTracks } from './snow-bed.js'
 import { fb, fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
-import { snowWindGradient, snowGlitter, snowBankLight } from '../gpu/snow-surface.js'
+import { snowWindGradient, snowClumps, snowGlitter, snowBankLight } from '../gpu/snow-surface.js'
 import { terrainNormalView } from '../gpu/terrain-normal.js'
 import { calderaMap } from '../gpu/caldera.js'
 import { specularGGX } from '../gpu/optics.js'
@@ -230,9 +230,9 @@ function snow(bed, tier, { sections, glades }) {
     const crust = crustField.x
     const footprint = max(length(dFdx(p)), length(dFdy(p)))
     const dust = float(1).sub(smoothstep(0.014, 0.08, footprint))
-    const grit = valueNoiseD(
-      vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8))).mul(26).add(crustField.x),
-    ).x
+    // Grain from the baked snow tile. Value noise this fine is a visible lattice
+    // that reads as knitted cloth in the shade.
+    const grit = clamp(snowClumps(p.mul(0.7)).w, 0, 1)
     const ice = smoothstep(0.14, 0.81, vColor.r.add(float(0.25).mul(broad.sub(0.5))))
     const bank = vColor.g.mul(float(0.75).add(float(0.5).mul(crust)))
     const shade = float(0.62)
@@ -274,7 +274,7 @@ function snow(bed, tier, { sections, glades }) {
     const N = normalWorld
     const sunDir = normalize(vec3(-0.84, 0.48, -0.62))
     const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, sunDir)))
-    const glitter = snowGlitter(p, N, V, sunDir, footprint, float(0), float(tier ? 2 : 0)).mul(14).mul(float(1).sub(rock))
+    const glitter = snowGlitter(p, N, V, sunDir, footprint, float(0), float(tier ? 2 : 0)).mul(11).mul(float(1).sub(rock))
     const bankLight = snowBankLight(p, vColor.r, vColor.g, footprint)
     const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.4)
     const rim = vec3(0.55, 0.72, 0.92).mul(grazing).mul(0.12).mul(float(1).sub(rock))

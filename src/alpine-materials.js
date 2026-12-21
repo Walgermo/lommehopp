@@ -66,6 +66,7 @@ import {
   valleyMist,
 } from './gpu/noise.js'
 import {
+  snowSideGrain,
   snowWindGradient,
   snowBankLight,
   snowClumps,
@@ -555,6 +556,9 @@ export function makePisteMaterial({
   // Evaluated once per pixel and shared by the normal, the albedo and the light.
   const footprint = max(length(dFdx(wp.xz)), length(dFdy(wp.xz))).toVar()
   const micro = snowWindGradient(wp.xz, vColor.x, vColor.y, footprint).toVar()
+  // Past about 30 degrees the flat tile stretches; hand over to the side views.
+  const steep = smoothstep(0.88, 0.7, normalWorldGeometry.y).toVar()
+  const sides = snowSideGrain(wp, normalWorldGeometry, steep).toVar()
   const track = skiTrack(trackRows)(wp.xz, footprint, snowClumps)
 
   mat.normalNode = Fn(() => {
@@ -562,7 +566,11 @@ export function makePisteMaterial({
     const glass = vColor.x
     const relief = track.get('relief')
     // The base packs the grain flat; the crumbs beside it are rougher.
-    const g = micro.xy.mul(float(1).sub(relief.z.mul(0.62))).add(relief.xy).toVar()
+    const g = micro.xy
+      .mul(steep.oneMinus())
+      .mul(float(1).sub(relief.z.mul(0.62)))
+      .add(relief.xy)
+      .toVar()
     // Track walls from ski-bed imprint (compacted trench normals).
     const e = float(0.046875)
     const h0 = bedSample(p)
@@ -599,7 +607,7 @@ export function makePisteMaterial({
       const lip = smoothstep(0.32, 0.82, ridge.x).mul(0.12).add(0.045)
       g.addAssign(vec2(ridge.y.mul(0.135).add(ridge.z.mul(0.21)), ridge.z.mul(0.64)).mul(lip).mul(exposed))
     }
-    return terrainNormalView(g.x, g.y)
+    return terrainNormalView(g.x, g.y, sides.xyz.mul(steep).mul(relief.z.oneMinus()))
   })()
 
   mat.colorNode = Fn(() => {
@@ -690,7 +698,7 @@ export function makePisteMaterial({
     )
     albedo.mulAssign(float(1).sub(wet.mul(vec3(0.12, 0.076, 0.047))))
     // Sky light lost between the grains.
-    albedo.mulAssign(mix(micro.z, float(1), relief.z.mul(0.7)))
+    albedo.mulAssign(mix(mix(micro.z, sides.w, steep), float(1), relief.z.mul(0.7)))
     // Cool shade only — never lift sunlit albedo (clips to white under Lambert + sun).
     const sunAmt = smoothstep(-0.05, 0.4, dot(normalWorldGeometry, skyUniforms.daylight))
     albedo.mulAssign(mix(vec3(0.9, 0.94, 1.03), vec3(1), sunAmt))
@@ -742,7 +750,15 @@ export function makePisteMaterial({
   // Light radiance of the clear-day sun: the emissive versions of these terms
   // were tuned for it, so a sunny day keeps its sparkle; overcast loses it.
   const SUN_RADIANCE = 3.3
-  const GLITTER = 14
+  const GLITTER = 11
+  // Loose crystals glitter. The packed base of the track has few left, and
+  // the painted squares at the finish line have none.
+  const loose = () => {
+    const bed = track.get('relief').z.mul(0.75).oneMinus()
+    if (!includeGateMarks) return bed
+    const painted = and(abs(wp.z.add(LENGTH)).lessThan(0.52), abs(wp.x.sub(gate)).lessThan(10.15))
+    return select(painted, float(0.04), bed)
+  }
   useLightingModel(mat, function snowLight() {
     const { p, glass, fluff, rut, fine, swept, faces, V, compact, rimAmt, wall, N, cavity, footprint } = surface
     return new SnowLightingModel({
@@ -752,7 +768,7 @@ export function makePisteMaterial({
       shadow: (L) => grooveShadow(track, L, normalWorldGeometry),
       sun(L) {
         const terms = snowSunLight(N, V, L, night, glass, fluff, rut, swept, compact, rimAmt, wall).add(
-          snowGlitter(p, N, V, L, footprint, night, skyUniforms.quality).mul(GLITTER),
+          snowGlitter(p, N, V, L, footprint, night, skyUniforms.quality).mul(GLITTER).mul(loose()),
         )
         return terms.mul(cavity).mul(0.22 / SUN_RADIANCE)
       },
