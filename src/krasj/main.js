@@ -16,6 +16,7 @@ import { bindLines } from './mastery-ui.js'
 import { bindBoard } from './board.js'
 import { createAudio } from './audio.js'
 import { bindMultiplayer } from './multiplayer.js'
+import { createInput } from '../input/index.js'
 
 const $ = (id) => document.getElementById(id)
 const hud = createHud()
@@ -67,6 +68,12 @@ const keys = {
   KeyD: 8,
   Space: 16,
 }
+// Pads press the same keys, so solo, online and replayed runs keep one mask format.
+createInput({
+  keys: { extra: 'KeyX' },
+  legend: ['steer', 'tilt', 'jump', 'pause'],
+  labels: { tilt: 'Fart', jump: 'Hopp / spark' },
+})
 const held = new Map()
 let mask = 0,
   edge = false

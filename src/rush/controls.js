@@ -1,14 +1,31 @@
+import { createInput } from '../input/index.js'
+
+// Split screen keys per pad slot, matching split.js: pad 1 is WASD, pad 2 the arrows.
+const splitKeys = [
+  { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS', jump: 'Space', restart: null },
+  { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', jump: 'Enter', restart: null },
+]
+
 // Each pointer owns one control. Releasing a jump never clears a held turn.
-export function bindControls(onChange, enabled) {
+// A pad's stick steers in quarter levels, which the room accepts as they are.
+export function bindControls(onChange, enabled, { split = () => false, menu = () => null } = {}) {
   const pointers = new Map(),
     keys = new Set()
   const buttons = [...document.querySelectorAll('[data-key]')]
   const names = buttons.map((b) => b.dataset.key)
   let lean, pitch = 0
+  const stick = createInput({
+    keys: (slot) => (split() ? splitKeys[slot] : slot === 0 && { restart: null }),
+    analogue: () => enabled() && !split(),
+    menu: () => (enabled() ? null : menu()),
+    legend: ['steer', 'tilt', 'jump', 'pause'],
+    labels: { tilt: 'Løft / senk' },
+  })
+  stick.onSteer(() => enabled() && notify())
   const has = (k) => keys.has(k) || [...pointers.values()].includes(k)
   function read(jump = false) {
     return {
-      steer: Number(has('ArrowRight')) - Number(has('ArrowLeft')),
+      steer: Number(has('ArrowRight')) - Number(has('ArrowLeft')) || stick.steer(),
       tilt: Number(has('ArrowDown')) - Number(has('ArrowUp')),
       jump,
     }
