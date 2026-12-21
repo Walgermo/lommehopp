@@ -202,13 +202,18 @@ export function ignition(r) {
   return null
 }
 
+function fold(v, lo, hi) {
+  if (v > hi) return hi - (v - hi) * 0.4
+  if (v < lo) return lo + (lo - v) * 0.4
+  return v
+}
+
 // Clamp a free star to the room after a bounce, for the burst sparks.
-export function roomFold(x, y, s) {
-  const fold = (v, lo, hi) => {
-    if (v > hi) return hi - (v - hi) * 0.4
-    if (v < lo) return lo + (lo - v) * 0.4
-    return v
-  }
+// Writes into out = [x, y, s], so the per-frame star loops allocate nothing.
+export function roomFold(x, y, s, out = [0, 0, 0]) {
   const back = Math.abs(x) < 2.7 && y < 2.4 ? HEARTH : BACK
-  return [fold(x, -WALL, WALL), fold(y, 0.03, CEILING), fold(s, FRONT, back)]
+  out[0] = fold(x, -WALL, WALL)
+  out[1] = fold(y, 0.03, CEILING)
+  out[2] = fold(s, FRONT, back)
+  return out
 }

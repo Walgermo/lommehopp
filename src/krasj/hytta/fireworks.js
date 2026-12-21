@@ -277,14 +277,32 @@ export async function fireworks(ctx) {
   const focus = new T.Vector3(FIREWORKS.x, 1.2, -FIREWORKS.s)
   const tmp = [0, 0, 0]
   const rgb = [0, 0, 0]
+  const folded = [0, 0, 0]
+  const axis = new T.Vector3()
+  const env = { fountain: 0, fire: 0 }
+  // Smoke puffs, nine numbers each, reused from frame to frame.
+  const puffs = []
+  let puffCount = 0
+  const puff = (x, y, s, t, r0, r1, opacity, seed, rise) => {
+    const at = puffCount++ * 9
+    puffs[at] = x
+    puffs[at + 1] = y
+    puffs[at + 2] = s
+    puffs[at + 3] = t
+    puffs[at + 4] = r0
+    puffs[at + 5] = r1
+    puffs[at + 6] = opacity
+    puffs[at + 7] = seed
+    puffs[at + 8] = rise
+  }
   const flick = (t, k) => 0.72 + 0.18 * sin(t * 31 + k) + 0.1 * sin(t * 53 + 2 * k)
   let prepared = false
 
   // The same envelopes feed the lamps, the smoke shading and the camera.
   function envelopes(age) {
-    const fountain = ease(age, 0.02, 0.25) * (1 - ease(age, 3.7, 4.3))
-    const fire = ease(age, 0.35, 2.2) * (1 - 0.75 * ease(age, 8, 11.5)) * (1 - ease(age, 11.5, BURN))
-    return { fountain, fire }
+    env.fountain = ease(age, 0.02, 0.25) * (1 - ease(age, 3.7, 4.3))
+    env.fire = ease(age, 0.35, 2.2) * (1 - 0.75 * ease(age, 8, 11.5)) * (1 - ease(age, 11.5, BURN))
+    return env
   }
 
   function update(r, time) {
@@ -326,7 +344,7 @@ export async function fireworks(ctx) {
       -FIREWORKS.s - cos(heading) * slide * kick,
     )
     crate.mesh.rotation.set(0, 0, 0)
-    crate.mesh.rotateOnWorldAxis(new T.Vector3(cos(heading), 0, sin(heading)), -lean * kick)
+    crate.mesh.rotateOnWorldAxis(axis.set(cos(heading), 0, sin(heading)), -lean * kick)
     crate.mesh.rotateY(FIREWORKS.angle)
     crate.burn.value = ease(age, 0.6, 9)
     crate.heat.value = ease(age, 1, 3) * (1 - ease(age, 11, BURN + 4)) * flick(time, 3)
@@ -478,6 +496,7 @@ export async function fireworks(ctx) {
           b.x + (dx * speed + b.vx) * decay,
           b.y + (dy * speed + b.vy) * decay - sink,
           b.s + (dz * speed + b.vs) * decay,
+          folded,
         )
         const dim = 1 - ease(bt, ownLife * 0.55, ownLife)
         const shift = ease(bt, ownLife * 0.35, ownLife * 0.6)
@@ -540,6 +559,7 @@ export async function fireworks(ctx) {
           ox + ux * decay,
           oy + 0.1 + uy * decay - 9.81 * (t / 1.3 - decay / 1.3),
           os + uz * decay,
+          folded,
         )
         blackbody(1.55 - 0.75 * (t / life), rgb)
         // Iron filings branch into little stars near the end of their life.
@@ -620,18 +640,18 @@ export async function fireworks(ctx) {
     }
 
     // Smoke. Each launch and shell leaves a puff; the burning crate a column.
-    const puffs = []
+    puffCount = 0
     for (let i = 0; i < show.shots.length; i++) {
       const shot = show.shots[i]
       const t = age - shot.at
       if (t < 0) continue
-      puffs.push([ox, oy + 0.2, os, t, 0.22, 1.1, 0.34, i * 3.1, 0.4])
+      puff(ox, oy + 0.2, os, t, 0.22, 1.1, 0.34, i * 3.1, 0.4)
       const bt = t - shot.fuse
       if (bt < 0) continue
       const b = shot.burst
       for (let k = 0; k < (mobile ? 1 : 3); k++) {
         const h = hash(shot.seed + k * 11)
-        puffs.push([
+        puff(
           b.x + (h - 0.5) * 0.9,
           b.y - 0.2,
           b.s + (hash(h * 7) - 0.5) * 0.9,
@@ -641,18 +661,18 @@ export async function fireworks(ctx) {
           0.28,
           shot.seed + k,
           0.1,
-        ])
+        )
       }
     }
     const column = Math.min(age, 12.5)
     const every = mobile ? 0.36 : 0.18
     for (let born = 0.1; born < column; born += every) {
       const t = age - born
-      const env = envelopes(born)
-      const strength = max(env.fountain, env.fire * 0.85)
+      const { fountain: rising, fire: burning } = envelopes(born)
+      const strength = max(rising, burning * 0.85)
       if (strength < 0.05) continue
       const h = hash(born * 13.7)
-      puffs.push([
+      puff(
         ox + (h - 0.5) * 0.3,
         oy + 0.3,
         os + (hash(h * 5) - 0.5) * 0.3,
@@ -662,9 +682,18 @@ export async function fireworks(ctx) {
         0.42 * strength,
         born * 7.7,
         0.6,
-      ])
+      )
     }
-    for (const [x0, y0, s0, t, r0, r1, opacity, seedValue, rise] of puffs) {
+    for (let p = 0; p < puffCount * 9; p += 9) {
+      const x0 = puffs[p],
+        y0 = puffs[p + 1],
+        s0 = puffs[p + 2],
+        t = puffs[p + 3],
+        r0 = puffs[p + 4],
+        r1 = puffs[p + 5],
+        opacity = puffs[p + 6],
+        seedValue = puffs[p + 7],
+        rise = puffs[p + 8]
       const life = 10 + 5 * hash(seedValue)
       if (t > life) continue
       const radius = r0 + (r1 - r0) * (1 - exp(-t * 0.55))
