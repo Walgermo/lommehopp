@@ -85,6 +85,10 @@ const controls = bindControls(
   input,
   () => !$('settings').open && ((trial && !trial.result) || training || (state?.phase === 'countdown' && me()?.ready) ||
     (state?.phase === 'race' && !watching())),
+  {
+    split: () => !!split?.active,
+    menu: '#gate, #splitSetup, #trialBoard, #splitResults, #podium',
+  },
 )
 const me = () => state?.players.find((p) => p.id === myId)
 const racer = () => state?.riders.find((r) => r.id === myId)

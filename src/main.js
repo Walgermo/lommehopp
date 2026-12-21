@@ -63,6 +63,8 @@ import {
   weekRunCount,
 } from './habit.js'
 import { currentProfile } from './rewards.js'
+import { createInput, rumble } from './input/index.js'
+import { showTargets, decoratePicker } from './progress-ui.js'
 import * as sound from './audio.js'
 const menuSnow = winterMenus()
 const touch = matchMedia('(pointer: coarse)')
@@ -343,6 +345,7 @@ function refreshHabitPin() {
     pond: 'vannsklie',
     krasj: 'krasj',
   }
+  decoratePicker()
   all('.modes [data-preview]').forEach((btn) => {
     btn.classList.toggle('habitSuggest', !!highlight && btn.dataset.preview === previewFor[highlight])
   })
@@ -889,6 +892,7 @@ function finish() {
       best: personal,
       won,
     })
+    showTargets(habit.targets)
     if (habitNext && habit.next) {
       habitNext.hidden = false
       $('habitNextReason').textContent = habit.next.reason
@@ -1262,13 +1266,21 @@ async function sendScore() {
   }
 }
 
+// Pads send the same key codes as the keyboard. Descents also take the
+// stick as quarter-step lean levels; ski jumping keeps integer inputs.
+const stick = createInput({
+  keys: { extra: 'KeyC' },
+  analogue: () => !jump && welcome.hidden,
+  legend: jump ? ['steer', 'jump', 'pause', 'restart'] : ['steer', 'tilt', 'jump', 'pause', 'restart'],
+  labels: jump ? { jump: 'Sats' } : { tilt: 'Løft / senk' },
+})
 const pressed = new Map()
 // Preserve a short tap even if it starts and ends between animation frames.
 const taps = new Map()
 let drag = null
 function steer() {
   const vals = [...pressed.values(), ...taps.values()]
-  return Number(vals.includes(1)) - Number(vals.includes(-1))
+  return Number(vals.includes(1)) - Number(vals.includes(-1)) || stick.steer()
 }
 function pitchInput() {
   const thumb = pad.pitch(r)
@@ -1726,7 +1738,7 @@ function loop(now) {
         for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
         if (r.status !== 'crash') {
           sound.land(r, slow)
-          if (!replay && !quietMotion.matches) navigator.vibrate?.(r.shock > 0.55 ? 16 : 8)
+          if (!replay && !quietMotion.matches) rumble(r.shock > 0.55 ? 16 : 8, r.shock > 0.55 ? 0.8 : 0.4)
         }
       }
       stepper.consume()

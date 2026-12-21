@@ -19,6 +19,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { blobBoards } from './blob-boards.mjs'
 import { createRun, step, METRE } from './src/physics.js'
 import { createJump, stepJump } from './src/jump.js'
+import { isRaceCode } from './src/input/levels.js'
 import { rushOrigin } from './rush-url.mjs'
 import { courses } from './courses.mjs'
 
@@ -176,7 +177,7 @@ function validate(data, jump, seed, endless, scoring) {
       change[0] >= maxTicks ||
       !(
         [-1, 0, 1].includes(change[1]) ||
-        (!jump && [-5, -4, -3, 3, 4, 5, 11, 12, 13, 15, 16, 17, 19, 20, 21].includes(change[1])) ||
+        (!jump && isRaceCode(change[1])) ||
         (jump && !triggered && change[1] === 2)
       )
     ) {

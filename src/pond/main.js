@@ -15,6 +15,7 @@ import { bindHabitResults } from '../habit-ui.js'
 import { METRE } from '../physics.js'
 import { gatePractice, gateReport } from './challenge.js'
 import { pondTour, tourWords } from './tour.js'
+import { createInput } from '../input/index.js'
 const habitUi = bindHabitResults({
   mode: 'pond',
   path: '/vannsklie.html',
@@ -57,6 +58,8 @@ let time = 0,
   hold = false
 let name = nickname(storage.getItem('nick'))
 const controls = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, KeyW: 1, KeyS: 2, KeyA: 4, KeyD: 8 }
+// Pads press the same keys, so their runs record the same four-bit masks.
+createInput({ legend: ['steer', 'tilt', 'jump', 'pause', 'restart'], labels: { jump: 'Start' } })
 const held = new Map()
 const buttons = [...document.querySelectorAll('[data-bit]')]
 let mask = 0

@@ -32,6 +32,8 @@ function bucket(capacity, perSecond) {
 }
 
 const axis = n => n === 0 || n === 1 || n === -1
+// Gamepad steering arrives in quarter steps (src/input/levels.js). Tilt stays digital.
+const level = n => Number.isFinite(n) && Math.abs(n) <= 1 && Number.isInteger(n * 4)
 const lane = n => Number.isFinite(n) && Math.abs(n) <= 1
 
 // Keep the relay protocol small. A client never supplies positions, elapsed
@@ -47,7 +49,7 @@ function command(msg, mode) {
         break
       }
       const { steer, tilt, jump } = msg
-      if (axis(steer) && axis(tilt) && typeof jump === 'boolean') return { type, steer, tilt, jump }
+      if (level(steer) && axis(tilt) && typeof jump === 'boolean') return { type, steer, tilt, jump }
       break
     }
     case 'ready':

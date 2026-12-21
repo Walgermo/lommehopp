@@ -19,6 +19,7 @@ import { HZ, createRun, step, height, lips, length, popWindow } from './physics.
 import { fixedStep, renderPose } from '../core/fixed-step.js'
 import { installGameDebug, snapshotRun } from '../debug-api.js'
 import { resolveWeatherName } from '../graphics.js'
+import { createInput } from '../input/index.js'
 const habitUi = bindHabitResults({
   mode: 'park',
   path: '/triksparken.html',
@@ -59,6 +60,8 @@ let r = createRun(),
   hold = false
 let name = nickname(storage.getItem('nick'))
 const keys = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, Space: 16 }
+// Pads press the same keys, so their runs record the same five-bit masks.
+createInput({ legend: ['steer', 'tilt', 'jump', 'pause'], labels: { tilt: 'Salto', jump: 'Sats' } })
 const held = new Map()
 const buttons = [...document.querySelectorAll('[data-bit]')]
 let mask = 0,
