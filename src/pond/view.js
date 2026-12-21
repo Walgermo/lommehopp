@@ -17,13 +17,13 @@ import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
 import { storage } from '../storage.js'
-import { EXIT, FINISH, HZ, height, slope } from './physics.js'
+import { EXIT, FINISH, HZ, MAX_TICKS, courseRun, height, slope } from './physics.js'
 import { pondFilm } from '../rider-contact.js'
 import { landingStroke } from '../ski-motion.js'
 import { framePondCamera } from './camera.js'
 import { createArena } from './arena.js'
 import { createWater } from './water.js'
-import { pondPoseAt } from './wake.js'
+import { pondPoseAt, stepWithTrail } from './wake.js'
 import { createSpray } from './spray.js'
 
 const { smoothstep: ease } = T.MathUtils
@@ -211,6 +211,27 @@ export async function makeView(canvas) {
     water.reset()
     changed()
   }
+  // The first frames on the water used to compile the wake sheet, the SSR
+  // opaque capture and the two-pass water overlay mid-run (a visible stall
+  // on the splash). Draw a few entry frames behind the loading label so
+  // those pipelines exist before the player drops in.
+  async function prewarm(course) {
+    try {
+      const r = courseRun(course)
+      while (!r.done && !r.crash && (!r.entryAt || r.tick < r.entryAt + 24) && r.tick < MAX_TICKS) {
+        stepWithTrail(r, r.phase === 'snow' ? 1 : 0)
+        if (r.entryAt && (r.tick - r.entryAt) % 8 === 2) draw(r, r.tick / HZ, 'play')
+      }
+      reset()
+      // Leave the start frame on the canvas while the GPU finishes compiling.
+      draw(courseRun(course), 0, 'ready')
+      const done = renderer.backend?.device?.queue.onSubmittedWorkDone()
+      if (done) await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 4000))])
+    } catch (error) {
+      console.warn('[lommehopp] pond prewarm skipped', error)
+      reset()
+    }
+  }
   function dispose() {
     window.removeEventListener('wardrobechange', changed)
     window.removeEventListener('storage', changed)
@@ -232,5 +253,5 @@ export async function makeView(canvas) {
     for (const item of resources) item.dispose()
     renderer.dispose()
   }
-  return { draw, reset, dispose }
+  return { draw, reset, prewarm, dispose }
 }
