@@ -68,6 +68,7 @@ import { currentProfile } from './rewards.js'
 import { createInput, rumble } from './input/index.js'
 import { showTargets, decoratePicker } from './progress-ui.js'
 import * as sound from './audio.js'
+import { session } from './game/session.js'
 const menuSnow = winterMenus()
 const touch = matchMedia('(pointer: coarse)')
 const pad = hopPad()
@@ -120,9 +121,9 @@ const bestKey = endless
         ? 'jump-local-v1-' + venue.hill.id + '-best'
         : 'mini-best-points-v1'
       : 'granskaret-v2-best'
-let trigger = false,
-  quiet = 0,
-  lastHit = 0
+session.trigger = false
+session.quiet = 0
+session.lastHit = 0
 let scene
 const modes = all('#sports > a[data-sport]')
 const courseLinks = [$('parkLink'), $('pondLink'), $('krasjLink')]
@@ -195,9 +196,9 @@ const clock = (ms, discipline = sport) =>
         String(Math.floor(ms / 1000) % 60).padStart(2, '0') +
         decimal +
         String(ms % 1000).padStart(3, '0')
-let resized = true,
-  orbitTime = 0,
-  lastOrbit = -Infinity
+session.resized = true
+session.orbitTime = 0
+session.lastOrbit = -Infinity
 // Physics runs in whole 120 Hz steps; each frame draws an interpolated pose
 // between the last two steps so frames that ran 1 or 2 (3 or 4) steps match.
 const shell = createShell(
@@ -210,15 +211,15 @@ const shell = createShell(
     update,
     simulating: () => live,
     rate: () => rate,
-    canStep: () => r.status === 'running',
+    canStep: () => session.r.status === 'running',
     step: tick,
     late,
     render,
     resize() {
-      resized = true
+      session.resized = true
     },
     pause(why) {
-      if (why === 'hidden' && (runningOut || mode === 'ready')) sound.ambience()
+      if (why === 'hidden' && (session.runningOut || session.mode === 'ready')) sound.ambience()
       if (why !== 'lost') clear()
       pause()
     },
@@ -230,23 +231,21 @@ const shell = createShell(
 const stepper = shell.clock
 const poseKeys = ['x', 'y', 's', 'yaw', 'pitch', 'roll', 'lean', 'trim', 'bank', 'sink', 'vx', 'v', 'vy', 'snowRoll']
 const pose = renderPose(poseKeys)
-let mode = 'ready',
-  start = 0,
-  r = createRun(),
-  elapsed = 0,
-  post = 0,
-  paused = false,
-  dir = 0,
-  frames = [],
-  inputs = [],
-  replay = false,
-  personal = false,
-  authorization,
-  runName,
-  attempt = 0
-let best = Number(storage.getItem(bestKey)) || 0
+session.mode = 'ready'
+session.start = 0
+session.r = createRun()
+session.elapsed = 0
+session.post = 0
+session.paused = false
+session.dir = 0
+session.frames = []
+session.inputs = []
+session.replay = false
+session.personal = false
+session.attempt = 0
+session.best = Number(storage.getItem(bestKey)) || 0
 const bestUI = () => {
-  if (best) $('best').textContent = clock(best)
+  if (session.best) $('best').textContent = clock(session.best)
 }
 bestUI()
 const silentHandoff = location.hash === '#fortsett-stille' || location.hash === '#modus-stille'
@@ -286,11 +285,11 @@ bindPause(free ? 'tur' : sport, () => !sound.enabled)
 const gameMenu = $('gameMenu')
 $('menuButton').onclick = $('pauseOptions').onclick = () => {
   clear()
-  resized = true
+  session.resized = true
   gameMenu.showModal()
   gameMenu.scrollTop = 0
 }
-gameMenu.onclose = () => { resized = true }
+gameMenu.onclose = () => { session.resized = true }
 for (const link of [...modes, $('reroll')]) {
   link.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
@@ -318,30 +317,30 @@ const coach = endless && !reviewing ? freerideCoach(mountain, resumePractice, sc
 // No competitive side effects for a local event or a rewind.
 const localRun = () => Boolean(fjell?.event || coach?.practising || venue.practice)
 function resumePractice({ run, prefix }) {
-  if (mode !== 'result') return
-  authorization = null
-  runName = ''
+  if (session.mode !== 'result') return
+  session.authorization = null
+  session.runName = ''
   drop(false)
-  r = run
-  frames = prefix
+  session.r = run
+  session.frames = prefix
   stepper.acc = -1
   updateHud()
 }
-let pullback = 0
+session.pullback = 0
 welcome.hidden = reviewing || continued
 function startAudio(event) {
-  if (welcome.hidden && mode === 'ready' && !document.hidden && !reviewing) sound.unlock(!!event?.isTrusted)
+  if (welcome.hidden && session.mode === 'ready' && !document.hidden && !reviewing) sound.unlock(!!event?.isTrusted)
 }
 function showStart() {
-  pullback = quietMotion.matches ? 0 : 0.62
-  resized = true
+  session.pullback = quietMotion.matches ? 0 : 0.62
+  session.resized = true
 }
 function showWelcome() {
   sound.pauseMusic(true)
   sound.ambience()
   welcome.hidden = false
   welcome.focus({ preventScroll: true })
-  resized = true
+  session.resized = true
 }
 // Keep the same music phrase playing when moving between the picker and the hill.
 function updateMenuMix() {
@@ -428,7 +427,7 @@ function enterGame(event) {
   sound.pauseMusic(false)
   sound.unlock()
   welcome.hidden = true
-  resized = true
+  session.resized = true
   if (atPickerHome) chooseMode(event)
   else showStart()
 }
@@ -441,19 +440,19 @@ $('modeSound').onclick = $('audio').onclick = () => {
   sound.toggle()
   setSound()
 }
-let selectedModel, workshop
+let workshop
 const collection = $('collection')
 function select({ model, color, outfit }) {
-  selectedModel = model
+  session.selectedModel = model
   scene.setType(model, outfit)
   scene.setColor(color)
   $('modelIcon').src = '/models/' + model + '.png'
   $('choose').style.setProperty('--suit', color)
   $('choose').title = tr('Skistua · ') + (outfit ? tr('Min hopper') : tr(models[model][0]))
-  resized = true
+  session.resized = true
 }
 function refreshSkier() {
-  if (mode === 'ready' && !replay) select(playableWardrobe())
+  if (session.mode === 'ready' && !session.replay) select(playableWardrobe())
 }
 addEventListener('wardrobechange', refreshSkier)
 addEventListener('profilechange', refreshSkier)
@@ -477,26 +476,26 @@ $('pickerBuilder').onclick = $('menuBuilder').onclick = $('choose').onclick = as
 }
 refreshSkier()
 function place(v) {
-  if (mode !== 'ready') return
-  start = Math.round(clamp(v, -9, 9) * 100) / 100
-  if (jump) start = Math.round(start)
-  $('slider').value = start
+  if (session.mode !== 'ready') return
+  session.start = Math.round(clamp(v, -9, 9) * 100) / 100
+  if (jump) session.start = Math.round(session.start)
+  $('slider').value = session.start
   $('slider').ariaValueText =
-    start === 0
+    session.start === 0
       ? tr('Midten')
       : (sport === 'race'
-          ? (Math.abs(start) * METRE * 100).toFixed(2).replace('.', decimal)
-          : Math.round(Math.abs(start) * METRE * 100)) +
-        tr(' cm til ') + (start < 0 ? tr('venstre') : tr('høyre'))
+          ? (Math.abs(session.start) * METRE * 100).toFixed(2).replace('.', decimal)
+          : Math.round(Math.abs(session.start) * METRE * 100)) +
+        tr(' cm til ') + (session.start < 0 ? tr('venstre') : tr('høyre'))
   if (!jump)
     document.querySelector('.aim label').textContent =
-      start === 0 ? tr('Velg startposisjon') : $('slider').ariaValueText
+      session.start === 0 ? tr('Velg startposisjon') : $('slider').ariaValueText
   if (jump) {
     document.querySelector('.aim label').textContent = $('slider').ariaValueText =
-      tr('Startbom ') + (10 + start) + tr(' av 19')
-    jumpPanel?.preview(10 + start)
+      tr('Startbom ') + (10 + session.start) + tr(' av 19')
+    jumpPanel?.preview(10 + session.start)
   }
-  r = createRun(start)
+  session.r = createRun(session.start)
 }
 place(fjell?.start ?? 0)
 $('slider').oninput = (e) => place(+e.target.value)
@@ -584,34 +583,33 @@ function showWind(s) {
 }
 function change(next) {
   sound.setLobby(next === 'ready' || next === 'result')
-  pullback = 0
+  session.pullback = 0
   $('wind').hidden = !jump || !['ready', 'run'].includes(next)
   if (jump && next === 'ready') {
     showWind(EDGE)
     jumpPanel?.ready()
   }
   $('steer').classList.remove('learnt')
-  mode = next
-  fjell?.change(next, replay)
+  session.mode = next
+  fjell?.change(next, session.replay)
   if (next !== 'coast') {
     $('hud').style.removeProperty('--zoom')
     $('hud').classList.remove('timed')
   }
-  document.body.dataset.mode = mode
-  $('hud').hidden = mode === 'ready' || mode === 'result' || mode === 'countdown'
+  document.body.dataset.mode = session.mode
+  $('hud').hidden = session.mode === 'ready' || session.mode === 'result' || session.mode === 'countdown'
   $('fallCombo').hidden = true
   $('liveBonus').hidden = true
   $('liveSpin').dataset.turn = ''
-  $('steer').hidden = replay || mode !== 'run' || (jump && !r.took)
-  $('takeoff').hidden = !jump || mode !== 'run' || replay || r.took
-  $('replayCamera').hidden = !replay || mode !== 'run'
+  $('steer').hidden = session.replay || session.mode !== 'run' || (jump && !session.r.took)
+  $('takeoff').hidden = !jump || session.mode !== 'run' || session.replay || session.r.took
+  $('replayCamera').hidden = !session.replay || session.mode !== 'run'
   $('exitReplay').textContent = tr('Avslutt reprise')
-  $('exitReplay').hidden = !replay || mode === 'result'
-  $('lapLabel').textContent = replay ? tr('Reprise') : jump ? tr('Til kanten') : free ? tr('Poeng') : tr('Tid')
+  $('exitReplay').hidden = !session.replay || session.mode === 'result'
+  $('lapLabel').textContent = session.replay ? tr('Reprise') : jump ? tr('Til kanten') : free ? tr('Poeng') : tr('Tid')
 }
-let cuts = [],
-  cancelFilm,
-  movieFile
+let movieFile
+session.cuts = []
 const cameraButton = $('replayCamera')
 const cameraNames = Object.keys(cameras)
 let cameraChoice = 'auto'
@@ -625,8 +623,8 @@ function setReplayCamera(choice) {
 cameraButton.onclick = () =>
   setReplayCamera(cameraNames[(cameraNames.indexOf(cameraChoice) + 1) % cameraNames.length])
 function currentShot() {
-  if (!replay || mode !== 'run') return ''
-  return replayShot(cameraChoice, r, frames, cuts, quietMotion.matches)
+  if (!session.replay || session.mode !== 'run') return ''
+  return replayShot(cameraChoice, session.r, session.frames, session.cuts, quietMotion.matches)
 }
 function clearMovie() {
   movieFile = null
@@ -636,11 +634,11 @@ function clearMovie() {
   $('movie').disabled = false
 }
 function exitMovie() {
-  cancelFilm?.()
-  cancelFilm = null
+  session.cancelFilm?.()
+  session.cancelFilm = null
   $('cinema').close()
   sound.setLobby(true)
-  resized = true
+  session.resized = true
   shell.retime()
 }
 $('skipMovie').onclick = exitMovie
@@ -649,23 +647,23 @@ $('cinema').oncancel = (e) => {
   exitMovie()
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && cancelFilm) exitMovie()
+  if (document.hidden && session.cancelFilm) exitMovie()
 })
 $('movie').onclick = () => {
-  if (!cuts.length || cancelFilm) return
+  if (!session.cuts.length || session.cancelFilm) return
   clearMovie()
   sound.setLobby(false)
   $('cinema').showModal()
-  cancelFilm = playFilm({
+  session.cancelFilm = playFilm({
     scene,
-    frames,
-    cuts,
+    frames: session.frames,
+    cuts: session.cuts,
     mountain,
     canvas: $('screen'),
     caption: jump ? venue.hill.name : free ? mountain.name : 'Granskaret',
     score: $('resultTitle').textContent,
     done(blob) {
-      cancelFilm = null
+      session.cancelFilm = null
       exitMovie()
       if (!blob) {
         $('movieNote').hidden = false
@@ -695,35 +693,35 @@ $('sendMovie').onclick = async () => {
 function reset() {
   coach?.reset()
   $('startCount').textContent = ''
-  endReplay = null
+  session.endReplay = null
   delete $('view').dataset.shot
-  runningOut = false
+  session.runningOut = false
   clearMovie()
-  cuts = []
+  session.cuts = []
   sound.hush()
-  attempt++
+  session.attempt++
   all('dialog[open]').forEach((d) => d.close())
-  paused = replay = false
-  stepper.acc = post = 0
+  session.paused = session.replay = false
+  stepper.acc = session.post = 0
   pose.cut()
-  inputs = []
-  frames = []
+  session.inputs = []
+  session.frames = []
   clear()
   document.activeElement?.blur()
   change('ready')
   refreshSkier()
-  place(start)
+  place(session.start)
   sound.ambience()
 }
 async function requestStart() {
-  if (mode !== 'ready' || $('drop').disabled) return
+  if (session.mode !== 'ready' || $('drop').disabled) return
   if (fjell?.event || venue.practice) {
-    authorization = null
-    runName = ''
+    session.authorization = null
+    session.runName = ''
     return drop(false, !jump)
   }
-  if (!playerName) return askName(true)
-  const id = attempt, name = playerName, position = start, model = selectedModel
+  if (!session.playerName) return askName(true)
+  const id = session.attempt, name = session.playerName, position = session.start, model = session.selectedModel
   clear()
   $('drop').disabled = true
   const timer = setTimeout(() => { $('dropText').textContent = tr('Kobler til …') }, 250)
@@ -731,10 +729,10 @@ async function requestStart() {
   let offline = false
   try {
     const auth = await openRun(competition, name, position, model)
-    if (id !== attempt || document.hidden || document.querySelector('dialog[open]') ||
-        start !== position || model !== selectedModel || name !== playerName) return
-    authorization = auth
-    runName = name
+    if (id !== session.attempt || document.hidden || document.querySelector('dialog[open]') ||
+        session.start !== position || model !== session.selectedModel || name !== session.playerName) return
+    session.authorization = auth
+    session.runName = name
   } catch (error) {
     if (error.status === 409) {
       askName(true)
@@ -747,8 +745,8 @@ async function requestStart() {
       return
     }
     // Preview / no Blob DB returns 503. Match park/pond: still allow a local run.
-    authorization = null
-    runName = name
+    session.authorization = null
+    session.runName = name
     offline = true
     label = tr('Spiller uten toppliste')
   } finally {
@@ -759,13 +757,15 @@ async function requestStart() {
   if (offline) $('message').textContent = tr('Kunne ikke synkronisere. Du kan fortsatt spille lokalt.')
   drop(false, !jump)
 }
-let countdown = 0, duration = 0, played = false
+session.countdown = 0
+session.duration = 0
+session.played = false
 function drop(again = false, staged = false) {
-  runningOut = false
-  endReplay = null
+  session.runningOut = false
+  session.endReplay = null
   delete $('view').dataset.shot
-  podium = 0
-  completeAt = 0
+  session.podium = 0
+  session.completeAt = 0
   sound.hush()
   document.activeElement?.blur()
   sound.setLobby(false, !again)
@@ -773,39 +773,39 @@ function drop(again = false, staged = false) {
   sound.leaveGate()
   clear()
   $('results').close()
-  replay = again
-  if (replay) setReplayCamera('auto')
-  if (!replay) {
-    attempt++
-    frames = []
-    inputs = []
-    personal = false
+  session.replay = again
+  if (session.replay) setReplayCamera('auto')
+  if (!session.replay) {
+    session.attempt++
+    session.frames = []
+    session.inputs = []
+    session.personal = false
     $('message').textContent = ''
     $('retryScore').hidden = true
     $('crashScore').hidden = true
     $('retryFall').hidden = true
-    fallDetails = null
+    session.fallDetails = null
   }
-  r = createRun(start)
-  trigger = false
-  quiet = lastHit = 0
-  post = dir = 0
+  session.r = createRun(session.start)
+  session.trigger = false
+  session.quiet = session.lastHit = 0
+  session.post = session.dir = 0
   stepper.acc = -0.21
-  paused = false
+  session.paused = false
   if (jump) {
     $('push').disabled = false
     $('pushLabel').textContent = tr('Sats · ett trykk')
   }
   if (staged) {
-    duration = played || quietMotion.matches ? 2 : 2.65
-    countdown = 0
+    session.duration = session.played || quietMotion.matches ? 2 : 2.65
+    session.countdown = 0
     stepper.acc = 0
     change('countdown')
     return
   }
   change('run')
   if (free) sound.tone(425)
-  else if (!replay) sound.raceStart(jump)
+  else if (!session.replay) sound.raceStart(jump)
 }
 $('drop').onclick = requestStart
 $('again').onclick = reset
@@ -821,11 +821,11 @@ $('retry').onclick = reset
 $('replay').onclick = () => drop(true)
 $('fallReplay').onclick = () => {
   drop(true)
-  r = frames[Math.max(0, frames.length - 162)]
+  session.r = session.frames[Math.max(0, session.frames.length - 162)]
   stepper.acc = 0
 }
 function pop() {
-  if (!jump && mode === 'run' && !paused && !replay) trigger = true
+  if (!jump && session.mode === 'run' && !session.paused && !session.replay) session.trigger = true
 }
 // One thumb owns the pad through takeoff. The other can still steer.
 const hopButton = $('pop')
@@ -833,51 +833,51 @@ if (touch.matches)
   hopButton.setAttribute('aria-description', tr('Hold for å løfte skituppen. Dra opp for å senke den.'))
 hopButton.onpointerdown = (e) => {
   if (!touch.matches) return pop()
-  if (jump || mode !== 'run' || paused || replay) return
-  if (pad.down(e.pointerId, e.clientY, r)) hopButton.setPointerCapture(e.pointerId)
+  if (jump || session.mode !== 'run' || session.paused || session.replay) return
+  if (pad.down(e.pointerId, e.clientY, session.r)) hopButton.setPointerCapture(e.pointerId)
 }
 hopButton.onpointermove = (e) => pad.move(e.pointerId, e.clientY)
 hopButton.onlostpointercapture = release
 hopButton.onclick = (e) => {
   if (e.detail) return
-  if (touch.matches && r.air && mode === 'run' && !replay && !paused) {
-    pad.down('activate', 0, r)
+  if (touch.matches && session.r.air && session.mode === 'run' && !session.replay && !session.paused) {
+    pad.down('activate', 0, session.r)
     pad.release('activate', false)
   } else pop()
 }
 function takeoff() {
-  if (jump && !replay && mode === 'run' && !r.took && r.trigger === null) trigger = true
+  if (jump && !session.replay && session.mode === 'run' && !session.r.took && session.r.trigger === null) session.trigger = true
 }
 $('push').onpointerdown = takeoff
 $('push').onclick = takeoff
 $('exitReplay').onclick = () => {
   sound.hush()
-  if (frames.at(-1)?.status === 'finished' && !endless) post = jump ? 1.46 : 3.8
-  else if (frames.at(-1)?.status === 'crash') post = Math.max(post, 0.95)
+  if (session.frames.at(-1)?.status === 'finished' && !endless) session.post = jump ? 1.46 : 3.8
+  else if (session.frames.at(-1)?.status === 'crash') session.post = Math.max(session.post, 0.95)
   finish()
 }
 all('.back').forEach((b) => (b.onclick = reset))
 const isBetter = (score, previous) => !previous || (free || jump ? score > previous : score < previous)
 function finish() {
-  const result = frames.at(-1)
+  const result = session.frames.at(-1)
   if (!result) return
-  r = result
-  const won = endless ? r.points > 0 : r.status === 'finished'
+  session.r = result
+  const won = endless ? session.r.points > 0 : session.r.status === 'finished'
   sound.ambience()
   clear()
-  const points = jump ? jumpScore(r) : null
-  const score = free ? r.points : jump ? points?.total : r.ms
-  const violent = !!collision(r, mountain)?.dynamic
+  const points = jump ? jumpScore(session.r) : null
+  const score = free ? session.r.points : jump ? points?.total : session.r.ms
+  const violent = !!collision(session.r, mountain)?.dynamic
   $('fallReplay').hidden = !violent
   $('results').classList.toggle('with-fall', violent)
-  if (!replay && (!localRun() || venue.practice) && won && isBetter(score, best)) {
-    best = score
-    personal = true
-    storage.setItem(bestKey, best)
+  if (!session.replay && (!localRun() || venue.practice) && won && isBetter(score, session.best)) {
+    session.best = score
+    session.personal = true
+    storage.setItem(bestKey, session.best)
     bestUI()
   }
   $('resultLabel').textContent = won
-    ? personal
+    ? session.personal
       ? tr('Ny lokal rekord')
       : jump
         ? tr('Stående landing')
@@ -885,35 +885,35 @@ function finish() {
     : jump
       ? tr('Fall · hoppet teller ikke')
       : free
-        ? tr('Brutt · ') + clock(r.points) + tr(' før fallet')
-        : tr('Brutt etter ') + clock(r.ms)
-  $('resultTitle').textContent = won ? clock(score) : tr(r.reason)
+        ? tr('Brutt · ') + clock(session.r.points) + tr(' før fallet')
+        : tr('Brutt etter ') + clock(session.r.ms)
+  $('resultTitle').textContent = won ? clock(score) : tr(session.r.reason)
   if (endless) {
-    const label = r.status === 'crash' ? tr(r.reason) : r.manual ? tr('Tur avsluttet') : tr('Tiden er ute')
-    $('resultLabel').textContent = (personal ? tr('Ny lokal rekord · ') : '') + label
+    const label = session.r.status === 'crash' ? tr(session.r.reason) : session.r.manual ? tr('Tur avsluttet') : tr('Tiden er ute')
+    $('resultLabel').textContent = (session.personal ? tr('Ny lokal rekord · ') : '') + label
     $('resultTitle').textContent = clock(score)
   }
-  $('distance').textContent = metres(Math.round(Math.min(LENGTH, r.s) * METRE * 100))
-  $('top').textContent = Math.round(r.top * KPH) + tr(' km/t')
-  $('jump').textContent = metres(Math.round(r.longest * METRE * 100))
+  $('distance').textContent = metres(Math.round(Math.min(LENGTH, session.r.s) * METRE * 100))
+  $('top').textContent = Math.round(session.r.top * KPH) + tr(' km/t')
+  $('jump').textContent = metres(Math.round(session.r.longest * METRE * 100))
   if (jump) {
-    $('distance').textContent = metres(r.cm)
+    $('distance').textContent = metres(session.r.cm)
     showJump(points, quietMotion.matches)
     $('technique').hidden = false
     $('technique').classList.add('jumpAdvice')
-    $('technique').textContent = technique(r)
-    if (!replay) jumpPanel?.finish(r, points, inputs, personal)
-    $('jump').textContent = r.trigger === null ? tr('Ingen') : Math.round(r.quality * 100) + ' %'
+    $('technique').textContent = technique(session.r)
+    if (!session.replay) jumpPanel?.finish(session.r, points, session.inputs, session.personal)
+    $('jump').textContent = session.r.trigger === null ? tr('Ingen') : Math.round(session.r.quality * 100) + ' %'
   }
   $('share').hidden = !won || localRun()
   const habitNext = $('habitNext')
   const habitDone = $('habitDone')
   const habitRemind = $('habitRemind')
   // Keep habit CTAs after a reprise — only refresh them on a real finish.
-  if (!replay && !localRun() && (won || endless)) {
+  if (!session.replay && !localRun() && (won || endless)) {
     const habit = recordFinishedRun(sport, {
       score,
-      best: personal,
+      best: session.personal,
       won,
     })
     showTargets(habit.targets)
@@ -929,7 +929,7 @@ function finish() {
       habitRemind.hidden = false
       habitRemind.onclick = () => downloadReminder(habit.next?.mode || sport)
     }
-  } else if (!replay && habitNext) {
+  } else if (!session.replay && habitNext) {
     habitNext.hidden = true
     if (habitDone) habitDone.hidden = true
     if (habitRemind) habitRemind.hidden = true
@@ -937,9 +937,9 @@ function finish() {
   if (violent) {
     $('crashScore').hidden = false
     $('fallRank').hidden = localRun()
-    if (!endless) $('resultLabel').textContent = tr(r.reason)
-    if (!fallDetails && scene.fall?.settled) fallDetails = scene.fall.score()
-    showFall(fallDetails, endless)
+    if (!endless) $('resultLabel').textContent = tr(session.r.reason)
+    if (!session.fallDetails && scene.fall?.settled) session.fallDetails = scene.fall.score()
+    showFall(session.fallDetails, endless)
   }
   $('duelResult').hidden = !won || !targetMs || localRun()
   if (won && targetMs) {
@@ -952,71 +952,71 @@ function finish() {
             : tr('Du manglet ') + clock(targetMs - score) + '.'
     else if (jump) {
       $('duelResult').textContent =
-        r.cm === targetMs
+        session.r.cm === targetMs
           ? tr('Dødt løp!')
-          : r.cm > targetMs
-            ? tr('Du hoppet ') + metres(r.cm - targetMs) + tr(' lenger!')
-            : tr('Du manglet ') + metres(targetMs - r.cm) + '.'
+          : session.r.cm > targetMs
+            ? tr('Du hoppet ') + metres(session.r.cm - targetMs) + tr(' lenger!')
+            : tr('Du manglet ') + metres(targetMs - session.r.cm) + '.'
     } else {
-      const seconds = (Math.abs(targetMs - r.ms) / 1000).toFixed(3).replace('.', decimal)
+      const seconds = (Math.abs(targetMs - session.r.ms) / 1000).toFixed(3).replace('.', decimal)
       $('duelResult').textContent =
-        r.ms === targetMs
+        session.r.ms === targetMs
           ? tr('Dødt løp!')
-          : r.ms < targetMs
+          : session.r.ms < targetMs
             ? tr('Du slo tiden med ') + seconds + ' s!'
             : tr('Du var ') + seconds + tr(' s bak.')
     }
   }
-  if (won && !replay && runName && authorization && mode !== 'coast') sendScore()
-  if (!replay) cuts = highlights(frames, mountain).map(cut => ({ ...cut, title: tr(cut.title) }))
-  orbitTime = 0
-  completeAt = 0
-  if (!replay && (!points || quietMotion.matches)) completeScore()
-  runningOut = jump && won
+  if (won && !session.replay && session.runName && session.authorization && session.mode !== 'coast') sendScore()
+  if (!session.replay) session.cuts = highlights(session.frames, mountain).map(cut => ({ ...cut, title: tr(cut.title) }))
+  session.orbitTime = 0
+  session.completeAt = 0
+  if (!session.replay && (!points || quietMotion.matches)) completeScore()
+  session.runningOut = jump && won
   change('result')
-  resized = true
-  $('results').classList.toggle('record-run', personal && !replay)
+  session.resized = true
+  $('results').classList.toggle('record-run', session.personal && !session.replay)
   $('results').classList.toggle('has-points', !!points)
-  if (!replay) $('results').setAttribute('data-burst', '')
-  if (!replay) fjell?.finish({ start, frames, inputs, personal })
-  coach?.result(frames, personal, replay, start)
+  if (!session.replay) $('results').setAttribute('data-burst', '')
+  if (!session.replay) fjell?.finish({ start: session.start, frames: session.frames, inputs: session.inputs, personal: session.personal })
+  coach?.result(session.frames, session.personal, session.replay, session.start)
   $('results').showModal()
   $('results').scrollTop = 0
   $('again').focus({ preventScroll: true })
 }
-let pauseOrbit = 0
-const photo = photoMode($('view'), () => { resized = true }, drawPaused)
+session.pauseOrbit = 0
+const photo = photoMode($('view'), () => { session.resized = true }, drawPaused)
 function drawPaused() {
-  const launch = mode === 'countdown' ? dropFrame(countdown, duration, quietMotion.matches, true) : null
-  const state = scene.frame(r, 'paused', elapsed)
-  state.post = post
-  state.replay = replay
-  state.frames = frames
-  state.orbit = pauseOrbit
+  const launch = session.mode === 'countdown' ? dropFrame(session.countdown, session.duration, quietMotion.matches, true) : null
+  const state = scene.frame(session.r, 'paused', session.elapsed)
+  state.post = session.post
+  state.replay = session.replay
+  state.frames = session.frames
+  state.orbit = session.pauseOrbit
   state.photo = photo()
   state.launch = launch
   scene.draw(state)
 }
 $('graphics').addEventListener('graphicschange', () => {
-  resized = true
+  session.resized = true
 })
 function pause() {
-  if (!['countdown', 'run', 'coast'].includes(mode) || paused) return
-  paused = true
-  pauseOrbit = 0
-  resized = true
+  if (!['countdown', 'run', 'coast'].includes(session.mode) || session.paused) return
+  session.paused = true
+  session.pauseOrbit = 0
+  session.resized = true
   sound.pauseMusic(true)
   sound.hush()
   clear()
   sound.ambience()
-  $('bank').hidden = !endless || replay || mode !== 'run' || !r.tick
+  $('bank').hidden = !endless || session.replay || session.mode !== 'run' || !session.r.tick
   $('pauseMenu').showModal()
 }
 $('bank').onclick = () => {
-  if (!endless || replay || mode !== 'run' || !r.tick) return
-  r.status = 'finished'
-  r.manual = true
-  frames[r.tick - 1] = { ...frames.at(-1), status: 'finished', manual: true }
+  if (!endless || session.replay || session.mode !== 'run' || !session.r.tick) return
+  session.r.status = 'finished'
+  session.r.manual = true
+  session.frames[session.r.tick - 1] = { ...session.frames.at(-1), status: 'finished', manual: true }
   $('graphics').close()
   gameMenu.close()
   $('pauseMenu').close()
@@ -1026,7 +1026,7 @@ $('stop').onclick = pause
 $('pauseMenu').onclose = () => {
   $('bank').hidden = true
   sound.pauseMusic(false)
-  paused = false
+  session.paused = false
   shell.retime()
 }
 $('guide').onclick = () => {
@@ -1038,8 +1038,8 @@ $('results').oncancel = (e) => {
   e.preventDefault()
   reset()
 }
-let boardMode = 'normal',
-  fallDetails = null
+let boardMode = 'normal'
+session.fallDetails = null
 function setBoard(type, period = 'day') {
   boardMode = type
   for (const el of all('[data-board]')) el.setAttribute('aria-pressed', String(el.dataset.board === type))
@@ -1062,18 +1062,18 @@ for (const el of all('[data-board]'))
         : document.querySelector('[data-tab][aria-pressed=true]').dataset.tab,
     )
 transfer(() => $('save').requestSubmit())
-let playerName = nickname(storage.getItem('nick'))
+session.playerName = nickname(storage.getItem('nick'))
 let startAfterName = false
 function showPlayer() {
-  $('editPlayer').textContent = playerName ? playerName + tr(' · Endre navn') : tr('Velg navn')
+  $('editPlayer').textContent = session.playerName ? session.playerName + tr(' · Endre navn') : tr('Velg navn')
 }
 showPlayer()
-setupProfile(value => { playerName = value; showPlayer() })
+setupProfile(value => { session.playerName = value; showPlayer() })
 function askName(startNow) {
   clear()
   startAfterName = startNow
   const field = $('nick')
-  field.value = playerName
+  field.value = session.playerName
   field.setCustomValidity('')
   $('submit').textContent = startNow ? tr('Start runden') : tr('Bruk navnet')
   $('player').showModal()
@@ -1094,7 +1094,7 @@ $('save').onsubmit = (e) => {
     $('nick').reportValidity()
     return
   }
-  playerName = name
+  session.playerName = name
   storage.setItem('nick', name)
   dispatchEvent(new Event('playernamechange'))
   showPlayer()
@@ -1157,7 +1157,7 @@ async function loadBoard(period) {
             : sport !== 'race'
               ? tr('Sett den første poengrekorden!')
               : tr('Ingen tider ennå. Bli den første i mål!')
-    const nick = playerName.toLowerCase()
+    const nick = session.playerName.toLowerCase()
     let rank = 0
     scores.forEach(({ name, ms, details, seed }, i) => {
       if (ms !== scores[i - 1]?.ms) rank = i + 1
@@ -1201,7 +1201,7 @@ function openBoard() {
   $('board').showModal()
   showToday()
   $('board').scrollTop = 0
-  setBoard(mode === 'result' && !$('crashScore').hidden ? 'fall' : 'normal')
+  setBoard(session.mode === 'result' && !$('crashScore').hidden ? 'fall' : 'normal')
 }
 $('leaders').onclick = $('ranking').onclick = openBoard
 $('fallRank').onclick = () => $('ranking').click()
@@ -1225,17 +1225,17 @@ async function showToday() {
 }
 
 function saveResult(query, message, retry) {
-  const id = attempt
+  const id = session.attempt
   $(retry).hidden = true
   const body = JSON.stringify({
-    name: runName,
-    start,
-    inputs,
-    model: selectedModel,
-    ticks: endless ? frames.length : undefined,
+    name: session.runName,
+    start: session.start,
+    inputs: session.inputs,
+    model: session.selectedModel,
+    ticks: endless ? session.frames.length : undefined,
   })
-  return saveRun(authorization, query, body, (resume) => {
-    if (id !== attempt) return
+  return saveRun(session.authorization, query, body, (resume) => {
+    if (id !== session.attempt) return
     $(message).textContent = tr('Venter på nett · prøver igjen automatisk')
     $(retry).hidden = false
     $(retry).onclick = () => {
@@ -1244,42 +1244,42 @@ function saveResult(query, message, retry) {
       resume()
     }
   }).finally(() => {
-    if (id === attempt) $(retry).hidden = true
+    if (id === session.attempt) $(retry).hidden = true
   })
 }
 async function registerFall() {
-  const id = attempt
+  const id = session.attempt
   $('fallRank').textContent = tr('Beregner fallpoeng …')
   try {
     const data = await saveResult(fallQuery, 'fallRank', 'retryFall')
-    if (id !== attempt) return
+    if (id !== session.attempt) return
     if (!data.details) throw Error(tr('Kunne ikke lagre fallet.'))
-    if (data.podium && !replay) podium = data.podium
-    fallDetails = data.details
-    if ($('results').open) showFall(fallDetails, endless)
+    if (data.podium && !session.replay) session.podium = data.podium
+    session.fallDetails = data.details
+    if ($('results').open) showFall(session.fallDetails, endless)
     $('fallRank').textContent = data.pending
       ? tr('Fallet venter på kontroll')
       : tr('Lagret · Beste fall · Nr. ') + data.rank + tr(' gjennom tidene →')
     if ($('board').open) refreshBoard()
   } catch (error) {
-    if (id !== attempt) return
+    if (id !== session.attempt) return
     $('fallRank').textContent = error.constructor === Error ? error.message : tr('Ikke lagret · Beste fall →')
   }
 }
 async function sendScore() {
-  const id = attempt
-  const unchanged = tr('Lagret · Dagens beste for ') + runName + tr(' står fortsatt.')
+  const id = session.attempt
+  const unchanged = tr('Lagret · Dagens beste for ') + session.runName + tr(' står fortsatt.')
   $('message').textContent = tr('Kontrollerer resultatet …')
   try {
     const data = await saveResult(rankingQuery, 'message', 'retryScore')
-    if (id === attempt && data.podium && !replay)
-      podium = podium ? Math.min(podium, data.podium) : data.podium
+    if (id === session.attempt && data.podium && !session.replay)
+      session.podium = session.podium ? Math.min(session.podium, data.podium) : data.podium
     if (data.pending) {
-      if (id === attempt) $('message').textContent = tr('Resultatet venter på kontroll.')
+      if (id === session.attempt) $('message').textContent = tr('Resultatet venter på kontroll.')
       return
     }
     if ($('board').open) refreshBoard()
-    if (id === attempt)
+    if (id === session.attempt)
       $('message').textContent =
         data.improved === false
           ? data.jumpImproved
@@ -1287,7 +1287,7 @@ async function sendScore() {
             : unchanged
           : tr('Lagret · ') + data.name + tr(' · Nr. ') + data.rank + tr(' gjennom tidene')
   } catch (error) {
-    if (id !== attempt) return
+    if (id !== session.attempt) return
     $('message').textContent =
       error.constructor === Error ? error.message : tr('Resultatet ble ikke lagret. Sjekk nettet og prøv igjen.')
   }
@@ -1304,13 +1304,13 @@ const stick = createInput({
 const pressed = new Map()
 // Preserve a short tap even if it starts and ends between animation frames.
 const taps = new Map()
-let drag = null
+session.drag = null
 function steer() {
   const vals = [...pressed.values(), ...taps.values()]
   return Number(vals.includes(1)) - Number(vals.includes(-1)) || stick.steer()
 }
 function pitchInput() {
-  const thumb = pad.pitch(r)
+  const thumb = pad.pitch(session.r)
   if (thumb) return thumb
   const vals = [...pressed.values(), ...taps.values()]
   return Number(vals.includes(4)) - Number(vals.includes(-4))
@@ -1318,12 +1318,12 @@ function pitchInput() {
 function clear() {
   pad.clear()
   pressed.clear()
-  drag = null
+  session.drag = null
   taps.clear()
 }
 function press(key, d) {
-  if (mode === 'ready') place(start + d * (jump ? 1 : 0.4))
-  if (mode === 'run' && typeof key === 'number' && !replay) taps.set(key, d)
+  if (session.mode === 'ready') place(session.start + d * (jump ? 1 : 0.4))
+  if (session.mode === 'run' && typeof key === 'number' && !session.replay) taps.set(key, d)
   pressed.set(key, d)
 }
 const menuKeys = { KeyG: 'visual', KeyT: 'leaders', KeyH: 'guide' }
@@ -1341,10 +1341,10 @@ addEventListener('keydown', (e) => {
   const editing =
     e.target instanceof HTMLElement &&
     (e.target.matches('input:not([type=range]), textarea, select') || e.target.isContentEditable)
-  if (fjell && mode === 'ready' && e.shiftKey && !editing && !dialog &&
+  if (fjell && session.mode === 'ready' && e.shiftKey && !editing && !dialog &&
     (code === 'ArrowLeft' || code === 'ArrowRight')) {
     e.preventDefault()
-    place(start + (code === 'ArrowLeft' ? -0.01 : 0.01))
+    place(session.start + (code === 'ArrowLeft' ? -0.01 : 0.01))
     return
   }
   if (editing || e.shiftKey) return
@@ -1402,7 +1402,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
-  if (mode === 'ready' && !e.repeat && Object.hasOwn(menuKeys, code)) {
+  if (session.mode === 'ready' && !e.repeat && Object.hasOwn(menuKeys, code)) {
     e.preventDefault()
     $(menuKeys[code]).click()
     return
@@ -1419,13 +1419,13 @@ addEventListener('keydown', (e) => {
   }
   if (code === 'KeyC' && !e.repeat) {
     if (!cameraButton.hidden) cameraButton.click()
-    else if (!jump && !replay) $('chase').click()
+    else if (!jump && !session.replay) $('chase').click()
   }
   if (!e.repeat && code === 'KeyB') $('music').click()
   if (!e.repeat && code === 'KeyM') $('motion').click()
   if (['ArrowUp', 'ArrowDown', 'KeyW', 'KeyS'].includes(code)) {
     e.preventDefault()
-    if (!e.repeat && mode === 'run') pressed.set(code, code === 'ArrowUp' || code === 'KeyW' ? -4 : 4)
+    if (!e.repeat && session.mode === 'run') pressed.set(code, code === 'ArrowUp' || code === 'KeyW' ? -4 : 4)
   } else if (['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(code)) {
     e.preventDefault()
     if (!e.repeat) press(code, code === 'ArrowLeft' || code === 'KeyA' ? -1 : 1)
@@ -1434,8 +1434,8 @@ addEventListener('keydown', (e) => {
     if (e.repeat) return
     if ((code === 'Escape' || code === 'Space') && !$('exitReplay').hidden) $('exitReplay').click()
     else if (code === 'KeyR') reset()
-    else if (mode === 'ready' && code === 'Escape') $('menuButton').click()
-    else if (mode === 'ready' && code === 'Space') requestStart()
+    else if (session.mode === 'ready' && code === 'Escape') $('menuButton').click()
+    else if (session.mode === 'ready' && code === 'Space') requestStart()
     else if (code === 'Space') {
       if (jump) takeoff()
       else pop()
@@ -1459,21 +1459,21 @@ for (const [key, d] of [
   }
   b.onclick = (e) => {
     if (e.detail) return
-    if (mode === 'ready') place(start + d * (jump ? 1 : 0.5))
-    else if (mode === 'run' && !paused && !replay) taps.set(key, d)
+    if (session.mode === 'ready') place(session.start + d * (jump ? 1 : 0.5))
+    else if (session.mode === 'run' && !session.paused && !session.replay) taps.set(key, d)
   }
   b.onlostpointercapture = release
 }
 $('view').onpointerdown = (e) => {
-  if (paused || replay || (mode === 'ready' && drag)) return
-  if (mode === 'ready') drag = { id: e.pointerId, x: e.clientX, start, span: jump ? 22 : scene.openingSpan() }
-  else if (mode === 'run' && jump && !r.took) takeoff()
-  else if (mode === 'run') press(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1)
+  if (session.paused || session.replay || (session.mode === 'ready' && session.drag)) return
+  if (session.mode === 'ready') session.drag = { id: e.pointerId, x: e.clientX, start: session.start, span: jump ? 22 : scene.openingSpan() }
+  else if (session.mode === 'run' && jump && !session.r.took) takeoff()
+  else if (session.mode === 'run') press(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1)
   e.target.setPointerCapture(e.pointerId)
 }
 $('view').onpointermove = (e) => {
-  if (drag?.id === e.pointerId) place(drag.start + ((e.clientX - drag.x) * drag.span) / innerWidth)
-  else if (mode === 'run' && pressed.has(e.pointerId) && Math.abs(e.clientX - innerWidth / 2) > 10)
+  if (session.drag?.id === e.pointerId) place(session.drag.start + ((e.clientX - session.drag.x) * session.drag.span) / innerWidth)
+  else if (session.mode === 'run' && pressed.has(e.pointerId) && Math.abs(e.clientX - innerWidth / 2) > 10)
     press(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1)
 }
 $('view').onlostpointercapture = release
@@ -1481,7 +1481,7 @@ function release(e) {
   pad.release(e.pointerId, e.type !== 'pointerup')
   if (e.type === 'pointercancel' || (e.type === 'lostpointercapture' && pressed.has(e.pointerId)))
     taps.delete(e.pointerId)
-  if (drag?.id === e.pointerId) drag = null
+  if (session.drag?.id === e.pointerId) session.drag = null
   pressed.delete(e.pointerId)
 }
 addEventListener('pointerup', release)
@@ -1512,146 +1512,146 @@ function liveCrash(fall) {
   $('pace').textContent = Math.round(fall.speed * KPH)
 }
 function updateHud() {
-  $('clock').textContent = clock(free ? r.points : r.ms)
-  $('pace').textContent = Math.round(Math.hypot(r.vx, r.v, r.vy) * KPH)
+  $('clock').textContent = clock(free ? session.r.points : session.r.ms)
+  $('pace').textContent = Math.round(Math.hypot(session.r.vx, session.r.v, session.r.vy) * KPH)
   const progress = jump
-    ? clamp(r.took ? r.flight / (110 * HILL) : r.s / EDGE)
+    ? clamp(session.r.took ? session.r.flight / (110 * HILL) : session.r.s / EDGE)
     : endless
-      ? 1 - r.tick / LIMIT
-      : clamp(r.s / LENGTH)
+      ? 1 - session.r.tick / LIMIT
+      : clamp(session.r.s / LENGTH)
   $('fraction').style.transform = 'scaleX(' + progress + ')'
   if (endless) {
-    const left = remaining(r.tick)
+    const left = remaining(session.r.tick)
     $('lapLabel').textContent =
-      (replay ? tr('Reprise') : tr('Poeng')) +
+      (session.replay ? tr('Reprise') : tr('Poeng')) +
       ' · ' +
       Math.floor(left / 60) +
       ':' +
       String(left % 60).padStart(2, '0')
   }
-  const inFlight = !jump && r.air > 0.025 && r.s > 1
+  const inFlight = !jump && session.r.air > 0.025 && session.r.s > 1
   if (!jump) {
     hopButton.hidden = !touch.matches && inFlight
-    const pitch = pad.pitch(r)
+    const pitch = pad.pitch(session.r)
     const state = pitch > 0 ? 'lift' : pitch < 0 ? 'lower' : inFlight ? 'air' : 'ground'
     if (hopButton.dataset.state !== state) hopButton.dataset.state = state
   }
-  $('steer').classList.toggle('learnt', !jump && !inFlight && r.tick > 490)
+  $('steer').classList.toggle('learnt', !jump && !inFlight && session.r.tick > 490)
   $('tilt').hidden = touch.matches || !inFlight
   document.querySelector('#steer .cap').hidden = !jump
   $('lower').classList.toggle('held', pitchInput() < 0)
   $('raise').classList.toggle('held', pitchInput() > 0)
   $('cue').classList.remove('ok')
   if (!jump && !endless) {
-    $('hud').style.setProperty('--zoom', finishZoom(r.s - LENGTH + raceLength))
-    if (r.s >= LENGTH - 11) $('lapLabel').textContent = replay ? tr('Reprise · ⅛×') : tr('Saktefilm · ⅛×')
+    $('hud').style.setProperty('--zoom', finishZoom(session.r.s - LENGTH + raceLength))
+    if (session.r.s >= LENGTH - 11) $('lapLabel').textContent = session.replay ? tr('Reprise · ⅛×') : tr('Saktefilm · ⅛×')
   }
-  let cue = r.air > 0.38 && r.s > 3 ? tr('Hopp · ') + metres(Math.round(r.flight * METRE * 100)) : ''
+  let cue = session.r.air > 0.38 && session.r.s > 3 ? tr('Hopp · ') + metres(Math.round(session.r.flight * METRE * 100)) : ''
   if (jump) {
-    showWind(r.s)
-    $('lapLabel').textContent = (replay ? tr('Reprise · ') : '') + (r.took ? tr('Lengde') : tr('Til kanten'))
-    $('clock').textContent = r.took
-      ? metres(r.cm || Math.round(r.flight * METRE * 100))
-      : Math.round(cmToEdge(r.s)) + ' cm'
-    $('takeoff').hidden = r.took || replay
-    $('steer').hidden = !r.took || replay || mode !== 'run'
-    const cm = cmToEdge(r.trigger ?? r.s)
-    const locked = r.trigger !== null
-    if (!r.took && !replay) {
+    showWind(session.r.s)
+    $('lapLabel').textContent = (session.replay ? tr('Reprise · ') : '') + (session.r.took ? tr('Lengde') : tr('Til kanten'))
+    $('clock').textContent = session.r.took
+      ? metres(session.r.cm || Math.round(session.r.flight * METRE * 100))
+      : Math.round(cmToEdge(session.r.s)) + ' cm'
+    $('takeoff').hidden = session.r.took || session.replay
+    $('steer').hidden = !session.r.took || session.replay || session.mode !== 'run'
+    const cm = cmToEdge(session.r.trigger ?? session.r.s)
+    const locked = session.r.trigger !== null
+    if (!session.r.took && !session.replay) {
       if ($('push').disabled !== locked) {
         $('push').disabled = locked
         $('pushLabel').textContent = locked ? tr('Sats registrert') : tr('Sats · ett trykk')
       }
     }
-    const trim = Math.round(((0.14 - 0.32 * r.angle) * 180) / Math.PI)
-    const guide = landingGuide(r)
+    const trim = Math.round(((0.14 - 0.32 * session.r.angle) * 180) / Math.PI)
+    const guide = landingGuide(session.r)
     document.querySelector('#steer .cap').textContent = guide?.label ?? tr('Vinkel ') + trim + '° / 15°'
-    const feedback = r.took && r.airSteps < 30
-    if (feedback || (!r.took && locked)) cue = timingResult(r.trigger)
-    else if (!r.took) cue = ''
+    const feedback = session.r.took && session.r.airSteps < 30
+    if (feedback || (!session.r.took && locked)) cue = timingResult(session.r.trigger)
+    else if (!session.r.took) cue = ''
     else if (guide) cue = guide.cue
-    else if (r.air < 3 * HILL && r.flight > 10 * HILL) cue = tr('Landing · ⅒×')
+    else if (session.r.air < 3 * HILL && session.r.flight > 10 * HILL) cue = tr('Landing · ⅒×')
     else if (trim > 21) cue = tr('For høyt')
     else if (trim < 5) cue = tr('Løft tuppen')
     else cue = trim >= 14 && trim <= 16 ? tr('Godt løft') : tr('← Løft · Senk →')
     $('cue').classList.toggle(
       'ok',
-      r.took && !feedback ? guide?.good ?? (trim >= 14 && trim <= 16) : locked && timingPhase(cm) === 'hit',
+      session.r.took && !feedback ? guide?.good ?? (trim >= 14 && trim <= 16) : locked && timingPhase(cm) === 'hit',
     )
   }
-  if (free && !cue && !r.chain && r.s < 25) cue = tr('Sving og land mykt for poeng')
-  if (free && r.chain && r.tick - r.lastMove <= 325 && !cue) {
+  if (free && !cue && !session.r.chain && session.r.s < 25) cue = tr('Sving og land mykt for poeng')
+  if (free && session.r.chain && session.r.tick - session.r.lastMove <= 325 && !cue) {
     cue =
-      tr(r.trick) +
+      tr(session.r.trick) +
       ' +' +
-      r.award +
-      (r.chain > 1 ? ' · ×' + (1 + (r.chain - 1) * 0.25).toLocaleString(language) : '')
+      session.r.award +
+      (session.r.chain > 1 ? ' · ×' + (1 + (session.r.chain - 1) * 0.25).toLocaleString(language) : '')
     $('cue').classList.add('ok')
   }
-  if (mode === 'run' && r.snowLoad > 0.38 && !r.air) {
+  if (session.mode === 'run' && session.r.snowLoad > 0.38 && !session.r.air) {
     $('cue').classList.remove('ok')
-    cue = Math.abs(r.lean) > 0.45 ? tr('Løssnø · Rett opp') : tr('Løssnøskred')
+    cue = Math.abs(session.r.lean) > 0.45 ? tr('Løssnø · Rett opp') : tr('Løssnøskred')
   }
   $('cue').hidden = !cue
   $('cue').textContent = cue
   const side = jump ? -pitchInput() || steer() : steer()
   $('turnL').classList.toggle('held', side < 0)
   $('turnR').classList.toggle('held', side > 0)
-  if (!replay) fjell?.update(r, frames, controls(side, pitchInput(), false))
-  coach?.hud(r, replay)
+  if (!session.replay) fjell?.update(session.r, session.frames, controls(side, pitchInput(), false))
+  coach?.hud(session.r, session.replay)
 }
 function advance() {
-  if (replay) {
-    r = frames[r.tick]
-    return r
+  if (session.replay) {
+    session.r = session.frames[session.r.tick]
+    return session.r
   }
   const input = fjell?.releaseOnly ? 0 : jump
-    ? trigger
+    ? session.trigger
       ? 2
-      : r.took
+      : session.r.took
         ? -pitchInput() || steer()
         : 0
-    : controls(steer(), pitchInput(), pad.takeImpulse() || trigger)
-  trigger = false
-  if (input !== dir) {
-    inputs.push([r.tick, input])
-    dir = input
+    : controls(steer(), pitchInput(), pad.takeImpulse() || session.trigger)
+  session.trigger = false
+  if (input !== session.dir) {
+    session.inputs.push([session.r.tick, input])
+    session.dir = input
   }
   taps.clear()
-  step(r, dir)
-  if (dir >= 11) {
-    if (!r.air) pad.clear()
-    dir -= 16
+  step(session.r, session.dir)
+  if (session.dir >= 11) {
+    if (!session.r.air) pad.clear()
+    session.dir -= 16
   }
-  if (dir === 2) dir = 0
-  const frame = recordSnowFrame(r, frames.at(-1), elapsed)
-  frames.push(frame)
+  if (session.dir === 2) session.dir = 0
+  const frame = recordSnowFrame(session.r, session.frames.at(-1), session.elapsed)
+  session.frames.push(frame)
   return frame
 }
 function coast() {
   // Persist before the crash camera or finish animation can be skipped or closed.
-  if (!replay && runName && authorization && (endless ? r.points > 0 : r.status === 'finished')) sendScore()
+  if (!session.replay && session.runName && session.authorization && (endless ? session.r.points > 0 : session.r.status === 'finished')) sendScore()
   change('coast')
-  if (!jump && r.status === 'finished') {
-    $('lapLabel').textContent = replay ? tr('Reprise · Mål') : free ? tr('I dalen · +100') : tr('Sluttid')
+  if (!jump && session.r.status === 'finished') {
+    $('lapLabel').textContent = session.replay ? tr('Reprise · Mål') : free ? tr('I dalen · +100') : tr('Sluttid')
     $('hud').classList.add('timed')
     $('cue').hidden = true
   }
-  if (collision(r, mountain)?.dynamic) {
-    $('lapLabel').textContent = replay ? tr('Reprise') : r.swept ? tr('Løssnøskred') : tr('Krasjkamera')
-    if (replay) return
-    if (runName && authorization) registerFall()
+  if (collision(session.r, mountain)?.dynamic) {
+    $('lapLabel').textContent = session.replay ? tr('Reprise') : session.r.swept ? tr('Løssnøskred') : tr('Krasjkamera')
+    if (session.replay) return
+    if (session.runName && session.authorization) registerFall()
     $('exitReplay').hidden = false
     $('exitReplay').textContent = tr('Hopp over')
   }
 }
-let runningOut = false,
-  endReplay = null,
-  podium = 0,
-  completeAt = 0
+session.runningOut = false
+session.endReplay = null
+session.podium = 0
+session.completeAt = 0
 function completeScore() {
   sound.reward('score')
-  completeAt = elapsed + 0.66
+  session.completeAt = session.elapsed + 0.66
 }
 let repeatWait = 0,
   lastIdle = -Infinity
@@ -1669,56 +1669,56 @@ function background(now) {
   if (collection.open) return false
   // The preview clips replace the live scene while the picker is open.
   if (picker.open && !document.hidden) {
-    sound.gateWind(jump, free, start, true)
+    sound.gateWind(jump, free, session.start, true)
     if ($('board').open) menuSnow(now)
-    if (!resized) return false
+    if (!session.resized) return false
   } else if (!document.hidden && !photo()) menuSnow(now)
 }
 // The pause screen orbits at most 30 Hz; the game menu frames the toy once.
 function holdFrame(dt, now) {
-  if (cancelFilm) return true
-  if (paused) {
+  if (session.cancelFilm) return true
+  if (session.paused) {
     const still = quietMotion.matches || photo()
-    if (!still) pauseOrbit += dt
-    if (!resized && (still || now - lastIdle < 32)) return true
-    resized = false
+    if (!still) session.pauseOrbit += dt
+    if (!session.resized && (still || now - lastIdle < 32)) return true
+    session.resized = false
     lastIdle = now
     drawPaused()
     return true
   }
   // Frame the selected toy alongside the menu. Only re-render the portrait
   // on open, resize or a lighting change, leaving the start gate untouched.
-  if (mode === 'ready' && gameMenu.open) {
-    sound.gateWind(jump, free, start, true)
-    if (!resized) return true
-    resized = false
+  if (session.mode === 'ready' && gameMenu.open) {
+    sound.gateWind(jump, free, session.start, true)
+    if (!session.resized) return true
+    session.resized = false
     if (innerWidth >= 900 && innerHeight > 540) {
-      const state = scene.frame(r, 'paused', elapsed)
+      const state = scene.frame(session.r, 'paused', session.elapsed)
       state.launch = jump ? null : dropFrame(0, 2.65, quietMotion.matches, true)
       scene.draw(state)
     } else {
-      scene.draw(scene.frame(r, 'ready', elapsed))
+      scene.draw(scene.frame(session.r, 'ready', session.elapsed))
     }
     return true
   }
-  elapsed += dt
+  session.elapsed += dt
 }
 // Leave the physics loop at full cadence. Limit GPU work only while idle on
 // touch devices (time of skipped frames is dropped: shell option carry).
 function throttle() {
-  if (!touch.matches || resized || (mode !== 'ready' && mode !== 'result')) return 0
-  if (document.querySelector('dialog[open]:not(#results):not(#graphics)') && !runningOut) return Infinity
-  return mode === 'ready' && !pressed.size && !drag ? 32 : 0
+  if (!touch.matches || session.resized || (session.mode !== 'ready' && session.mode !== 'result')) return 0
+  if (document.querySelector('dialog[open]:not(#results):not(#graphics)') && !session.runningOut) return Infinity
+  return session.mode === 'ready' && !pressed.size && !session.drag ? 32 : 0
 }
 function update(dt) {
-  if (mode !== 'result' && (!touch.matches || mode === 'run')) scene.adapt(dt)
+  if (session.mode !== 'result' && (!touch.matches || session.mode === 'run')) scene.adapt(dt)
   launch = undefined
   broadcast = undefined
-  starting = mode === 'countdown'
+  starting = session.mode === 'countdown'
   const count = $('startCount')
   if (starting) {
-    countdown += dt
-    launch = dropFrame(countdown, duration, quietMotion.matches, true)
+    session.countdown += dt
+    launch = dropFrame(session.countdown, session.duration, quietMotion.matches, true)
     if (tr(launch.label) !== count.textContent) {
       const number = document.createElement('span')
       number.textContent = tr(launch.label)
@@ -1728,134 +1728,134 @@ function update(dt) {
     }
     if (!launch.reduced && launch.t >= -0.60 && launch.t - dt < -0.60) sound.tone(640)
     if (launch.left <= 0) {
-      played = true
+      session.played = true
       launch = null
       change('run')
       sound.raceStart()
       updateHud()
     }
-  } else if (count.textContent && (mode !== 'run' || (countdown += dt) >= duration + 0.56)) {
+  } else if (count.textContent && (session.mode !== 'run' || (session.countdown += dt) >= session.duration + 0.56)) {
     count.textContent = ''
   }
-  if (mode === 'ready') {
-    if (welcome.hidden && !picker.open) sound.gateWind(jump, free, start)
-    pullback = Math.max(0, pullback - dt)
+  if (session.mode === 'ready') {
+    if (welcome.hidden && !picker.open) sound.gateWind(jump, free, session.start)
+    session.pullback = Math.max(0, session.pullback - dt)
     const d = steer()
     if (jump) {
       repeatWait = d ? repeatWait + dt : 0
       if (repeatWait > 0.29) {
-        place(start + d)
+        place(session.start + d)
         repeatWait = 0.19
       }
-    } else if (d) place(start + d * dt * 6.5)
+    } else if (d) place(session.start + d * dt * 6.5)
     $('minus').classList.toggle('held', d < 0)
     $('plus').classList.toggle('held', d > 0)
   }
-  live = mode === 'run' && !starting
+  live = session.mode === 'run' && !starting
   if (live) {
     const macroCut = currentShot() === 'macro'
-    slow = macroCut || (jump ? r.took && r.flight > 10 * HILL && r.air < 3 * HILL : r.s >= LENGTH - 11)
+    slow = macroCut || (jump ? session.r.took && session.r.flight > 10 * HILL && session.r.air < 3 * HILL : session.r.s >= LENGTH - 11)
     // Score in actual SI time. Keep the inrun rate through takeoff. Only slow the landing.
     rate = macroCut ? 0.075 : jump ? (slow ? 0.1 : 0.24) : slow ? 0.125 : 0.5
-    if (!jump && !replay) $('lapLabel').textContent = free ? tr('Poeng') : tr('Tid')
+    if (!jump && !session.replay) $('lapLabel').textContent = free ? tr('Poeng') : tr('Tid')
   }
 }
 function tick() {
-  const onTable = jump && !r.took
-  pose.before(r)
+  const onTable = jump && !session.r.took
+  pose.before(session.r)
   const frame = advance()
-  if (r.rockTap?.tick === r.tick) sound.rockGlide(r.rockTap.force, r.lean)
-  if (onTable && r.took) sound.releaseSki(r)
-  for (const e of r.brushes) if (e.tick === r.tick) sound.branch(e)
+  if (session.r.rockTap?.tick === session.r.tick) sound.rockGlide(session.r.rockTap.force, session.r.lean)
+  if (onTable && session.r.took) sound.releaseSki(session.r)
+  for (const e of session.r.brushes) if (e.tick === session.r.tick) sound.branch(e)
   // Detect touchdown in the 120 Hz loop. Several steps can be batched
   // into one animation frame and the last jump step ends the run.
   if (frame.snowContact === 'landing') {
     pad.clear()
     for (const [id, d] of pressed) if (typeof id === 'number' && Math.abs(d) === 4) pressed.delete(id)
-    if (r.status !== 'crash') {
-      sound.land(r, slow)
-      if (!replay && !quietMotion.matches) rumble(r.shock > 0.55 ? 16 : 8, r.shock > 0.55 ? 0.8 : 0.4)
+    if (session.r.status !== 'crash') {
+      sound.land(session.r, slow)
+      if (!session.replay && !quietMotion.matches) rumble(session.r.shock > 0.55 ? 16 : 8, session.r.shock > 0.55 ? 0.8 : 0.4)
     }
   }
 }
 function late(dt, now) {
   if (live) {
-    sound.ambience(r, slow, mountain)
+    sound.ambience(session.r, slow, mountain)
     updateHud()
-    if (r.status !== 'running') {
-      if (r.status === 'finished' && !endless) {
-        if (!replay && !jump) {
+    if (session.r.status !== 'running') {
+      if (session.r.status === 'finished' && !endless) {
+        if (!session.replay && !jump) {
           sound.tone(523, 0.45)
           sound.reward('line')
         }
-      } else if (r.status === 'crash') sound.hit(r, collision(r, mountain))
-      if (endless && r.status === 'finished') {
+      } else if (session.r.status === 'crash') sound.hit(session.r, collision(session.r, mountain))
+      if (endless && session.r.status === 'finished') {
         finish()
         return false
       }
       coast()
       sound.stopMotion()
     }
-  } else if (mode === 'coast') {
-    post += dt
+  } else if (session.mode === 'coast') {
+    session.post += dt
     const stopped =
-      r.status === 'finished'
+      session.r.status === 'finished'
         ? jump
-          ? slideAt(frames.at(-1), runoutTime(post), jumpField)
-          : slideAt(frames.at(-1), skateTime(post), mountain)
+          ? slideAt(session.frames.at(-1), runoutTime(session.post), jumpField)
+          : slideAt(session.frames.at(-1), skateTime(session.post), mountain)
         : null
-    sound.coast(stopped || r, scene.fall, post)
+    sound.coast(stopped || session.r, scene.fall, session.post)
     if (stopped) $('pace').textContent = Math.round(Math.hypot(stopped.v, stopped.vx, stopped.vy) * KPH)
     if (scene.fall) {
-      if (scene.impact > 1.25 && post > lastHit + 0.19) {
+      if (scene.impact > 1.25 && session.post > session.lastHit + 0.19) {
         sound.thump(scene.impact, scene.fall, scene.impactPoint)
-        lastHit = post
+        session.lastHit = session.post
       }
-      if (scene.fall.settled) quiet += dt
-      if (quiet > 0.55) finish()
-    } else if (stopped ? (jump ? post > 0.72 : stopped.stoppedFor > 0.49 || post > 4.25) : post > 0.88)
+      if (scene.fall.settled) session.quiet += dt
+      if (session.quiet > 0.55) finish()
+    } else if (stopped ? (jump ? session.post > 0.72 : stopped.stoppedFor > 0.49 || session.post > 4.25) : session.post > 0.88)
       finish()
   }
-  if (mode === 'result') {
-    if (jump && updateTally(now, quietMotion.matches) && !replay) completeScore()
-    if (!replay && podium && completeAt && elapsed >= completeAt) {
-      sound.reward(podium)
-      podium = 0
-      completeAt = 0
+  if (session.mode === 'result') {
+    if (jump && updateTally(now, quietMotion.matches) && !session.replay) completeScore()
+    if (!session.replay && session.podium && session.completeAt && session.elapsed >= session.completeAt) {
+      sound.reward(session.podium)
+      session.podium = 0
+      session.completeAt = 0
     }
-    const gliding = runningOut
+    const gliding = session.runningOut
     if (gliding) {
-      post += dt
-      const glide = slideAt(frames.at(-1), runoutTime(post), jumpField)
+      session.post += dt
+      const glide = slideAt(session.frames.at(-1), runoutTime(session.post), jumpField)
       if (glide.stoppedFor > 0.36) {
-        runningOut = false
+        session.runningOut = false
         sound.ambience()
-        if (!replay && !quietMotion.matches) endReplay = jumpReplay(frames)
-      } else sound.coast(glide, null, post)
-    } else if (endReplay && !quietMotion.matches) {
-      broadcast = endReplay(dt)
+        if (!session.replay && !quietMotion.matches) session.endReplay = jumpReplay(session.frames)
+      } else sound.coast(glide, null, session.post)
+    } else if (session.endReplay && !quietMotion.matches) {
+      broadcast = session.endReplay(dt)
       if (broadcast?.release) sound.releaseSki(broadcast.frame)
       if (!broadcast) {
-        endReplay = null
+        session.endReplay = null
         delete $('view').dataset.shot
       } else if ($('view').dataset.shot !== broadcast.shot) $('view').dataset.shot = broadcast.shot
-    } else if (!quietMotion.matches) orbitTime += dt
-    if (!resized && !gliding && !broadcast && (quietMotion.matches || now - lastOrbit < 32)) return false
-    lastOrbit = now
+    } else if (!quietMotion.matches) session.orbitTime += dt
+    if (!session.resized && !gliding && !broadcast && (quietMotion.matches || now - session.lastOrbit < 32)) return false
+    session.lastOrbit = now
   }
-  resized = false
+  session.resized = false
 }
 function render(alpha) {
   const shot = broadcast?.shot ?? currentShot()
   // Practice also holds the clock briefly, but the ski is already on the hill.
-  const lift = mode === 'run' && !r.tick && !coach?.practising && stepper.acc < 0
+  const lift = session.mode === 'run' && !session.r.tick && !coach?.practising && stepper.acc < 0
   let demo
-  if (atPickerHome && !welcome.hidden && mode === 'ready' && !quietMotion.matches) {
+  if (atPickerHome && !welcome.hidden && session.mode === 'ready' && !quietMotion.matches) {
     if (!showcase) {
       showcase = createShowcase()
-      showcaseStart = elapsed
+      showcaseStart = session.elapsed
     }
-    demo = showcase(elapsed - showcaseStart)
+    demo = showcase(session.elapsed - showcaseStart)
     if (!cycleLighting) demo.sky = null
     welcome.style.setProperty('--fade', demo.fade)
   } else if (showcase) {
@@ -1863,29 +1863,29 @@ function render(alpha) {
     welcome.style.removeProperty('--fade')
   }
   if (demo) {
-    scene.drawShowcase(demo, elapsed)
+    scene.drawShowcase(demo, session.elapsed)
   } else {
     const state = scene.frame(
       broadcast
         ? broadcast.frame
         : lift
-          ? { ...r, y: r.y - 0.48 * (stepper.acc / 0.21) ** 2 }
-          : mode === 'run' && r.status === 'running'
-            ? pose.sample(r, alpha)
-            : r,
-      mode,
-      elapsed,
+          ? { ...session.r, y: session.r.y - 0.48 * (stepper.acc / 0.21) ** 2 }
+          : session.mode === 'run' && session.r.status === 'running'
+            ? pose.sample(session.r, alpha)
+            : session.r,
+      session.mode,
+      session.elapsed,
     )
-    state.post = broadcast ? broadcast.post : post
-    state.replay = replay || !!broadcast
-    state.frames = frames
+    state.post = broadcast ? broadcast.post : session.post
+    state.replay = session.replay || !!broadcast
+    state.frames = session.frames
     state.shot = shot
-    state.orbit = mode === 'result' ? orbitTime : 0
-    state.intro = welcome.hidden && !picker.open ? pullback / 0.62 : 1
+    state.orbit = session.mode === 'result' ? session.orbitTime : 0
+    state.intro = welcome.hidden && !picker.open ? session.pullback / 0.62 : 1
     state.launch = launch
     const snowMix = scene.draw(state)
-    if (mode === 'coast' && scene.fall) liveCrash(scene.fall)
-    sound.avalanche(snowMix, mode === 'coast' || shot === 'macro')
+    if (session.mode === 'coast' && scene.fall) liveCrash(scene.fall)
+    sound.avalanche(snowMix, session.mode === 'coast' || shot === 'macro')
   }
   if (!loading.hidden) {
     loading.hidden = true
@@ -1900,10 +1900,10 @@ const alpineScenes = jump
 const freerideScenes = { crest: 50, airborne: 65, touchdown: 75.4, recovery: 83, clear: 99 }
 if (endless) alpineScenes.push(...Object.keys(freerideScenes))
 function drawRun() {
-  const state = scene.frame(r, mode, elapsed)
-  state.post = post
-  state.replay = replay
-  state.frames = frames
+  const state = scene.frame(session.r, session.mode, session.elapsed)
+  state.post = session.post
+  state.replay = session.replay
+  state.frames = session.frames
   return scene.draw(state)
 }
 function setNamedScene(name) {
@@ -1922,19 +1922,19 @@ function setNamedScene(name) {
           crash: 420,
         }[name]
     if (!goal) throw Error(name)
-    runName = ''
+    session.runName = ''
     drop()
-    while (r.s < goal && r.status === 'running') {
-      if (jump && name === 'fall' && r.took) pressed.set('test', 1)
+    while (session.r.s < goal && session.r.status === 'running') {
+      if (jump && name === 'fall' && session.r.took) pressed.set('test', 1)
       advance()
     }
     if (name === 'fall') {
       coast()
-      post = 1.85
+      session.post = 1.85
       drawRun()
     }
-    if (name === 'crash' && r.status === 'crash') {
-      post = 0.8
+    if (name === 'crash' && session.r.status === 'crash') {
+      session.post = 0.8
       finish()
     } else updateHud()
   }
@@ -1944,10 +1944,10 @@ function setNamedScene(name) {
 shell.mode.debug = {
   ready: () => Boolean(scene?.renderer) && $('loading').hidden,
   state: () => ({
-    ...snapshotRun(r),
-    playMode: mode,
-    paused,
-    replay,
+    ...snapshotRun(session.r),
+    playMode: session.mode,
+    paused: session.paused,
+    replay: session.replay,
     shot: currentShot(),
     follow: scene.settings.camera,
     weather: resolveWeatherName(params, storage.getItem('light')),
@@ -1978,10 +1978,10 @@ if (import.meta.env.DEV) {
     },
     get state() {
       return {
-        ...r,
-        mode,
-        paused,
-        replay,
+        ...session.r,
+        mode: session.mode,
+        paused: session.paused,
+        replay: session.replay,
         shot: currentShot(),
         settled: scene.fall?.settled,
         fallSpeed: scene.fall?.speed,
@@ -2001,7 +2001,7 @@ async function load() {
   try {
     await scene.ready
     if (params.get('prewarm') !== '0')
-      await scene.prewarm(warmupStates({ createRun, step, record: recordSnowFrame, start, jump }))
+      await scene.prewarm(warmupStates({ createRun, step, record: recordSnowFrame, start: session.start, jump }))
   } catch (error) {
     console.warn('[lommehopp] prewarm skipped', error)
   }
@@ -2020,7 +2020,7 @@ async function review() {
   const record = await response.json()
   if (!response.ok) throw Error(record.error)
   if (
-    mode !== 'ready' ||
+    session.mode !== 'ready' ||
     record.version !== version ||
     record.sport !== (endless ? 'tur' : free ? 'fri' : jump ? 'jump' : 'race') ||
     (free && record.seed !== seed)
@@ -2028,23 +2028,23 @@ async function review() {
     throw Error(tr('Reprisen passer ikke til denne bakken.'))
   place(record.start)
   select({ model: record.model, color: models[record.model][2] })
-  inputs = record.inputs
-  const run = createRun(start)
+  session.inputs = record.inputs
+  const run = createRun(session.start)
   let cursor = 0,
     control = 0
-  frames = []
+  session.frames = []
   for (let tick = 0; tick < record.ticks; tick++) {
     if (run.status !== 'running') throw Error(tr('Spillversjonen er endret.'))
-    if (inputs[cursor]?.[0] === tick) control = inputs[cursor++][1]
+    if (session.inputs[cursor]?.[0] === tick) control = session.inputs[cursor++][1]
     step(run, control)
     if (control >= 11) control -= 16
     if (control === 2) control = 0
-    frames.push(recordSnowFrame(run, frames.at(-1), tick * DT * SECOND * 2))
+    session.frames.push(recordSnowFrame(run, session.frames.at(-1), tick * DT * SECOND * 2))
   }
-  if (endless && run.status === 'running') Object.assign(frames.at(-1), { status: 'finished', manual: true })
-  if (frames.at(-1).status === 'running') throw Error(tr('Spillversjonen er endret.'))
+  if (endless && run.status === 'running') Object.assign(session.frames.at(-1), { status: 'finished', manual: true })
+  if (session.frames.at(-1).status === 'running') throw Error(tr('Spillversjonen er endret.'))
   $('message').textContent = tr('Kontroll av ') + record.name
-  if (kind === 'fall') fallDetails = record.details
+  if (kind === 'fall') session.fallDetails = record.details
   drop(true)
 }
 if (params.has('review')) review().catch((error) => alert(error.message))
@@ -2065,7 +2065,7 @@ $('share').onclick = async () => {
   const menu = $('shareMenu'),
     note = $('shareNote'),
     card = $('card')
-  const token = attempt
+  const token = session.attempt
   card.hidden = $('shareActions').hidden = $('linkBox').hidden = true
   $('copyLink').textContent = tr('Kopier lenke')
   note.textContent = tr('Kontrollerer resultatet og lager kortet …')
@@ -2074,10 +2074,10 @@ $('share').onclick = async () => {
     const response = await fetch('/api/challenge' + rankingQuery, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ start, inputs, ticks: endless ? frames.length : undefined }),
+      body: JSON.stringify({ start: session.start, inputs: session.inputs, ticks: endless ? session.frames.length : undefined }),
     })
     const data = await response.json()
-    if (token !== attempt) return
+    if (token !== session.attempt) return
     if (!response.ok) {
       note.textContent = tr(data.error)
       return
@@ -2094,7 +2094,7 @@ $('share').onclick = async () => {
     }
     card.src = data.path + '.png' + locale
     await card.decode()
-    if (token !== attempt) return
+    if (token !== session.attempt) return
     card.hidden = $('shareActions').hidden = false
     $('nativeShare').hidden = !navigator.share
     $('linkBox').value = challenge.url
