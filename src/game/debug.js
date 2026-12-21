@@ -59,6 +59,11 @@ export function setNamedScene(name) {
     } else updateHud()
   }
   drawRun()
+  // A placed scene shows its traced light at once, whatever came before it.
+  if (game.scene.settleLight) {
+    game.scene.settleLight()
+    drawRun()
+  }
   return { state: name }
 }
 

@@ -9,6 +9,7 @@ import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
 import { pageSearch, renderFeatures, skyPreset, tiers } from './graphics.js'
 import { attachSunCascades, sunShadowPlan } from './gpu/sun-shadow.js'
+import { makeTracedLight } from './gpu/traced-light/index.js'
 import { makeSky } from './sky.js'
 import { makeLens } from './lens.js'
 import { crashLensFocus } from './crash-focus.js'
@@ -147,6 +148,19 @@ export async function makeScene(canvas, jump = false, mountain) {
       ? renderFeatures(tier, { mobile }).sunMapSize
       : [1024, mobile ? 1536 : 2048, 3072][tier]
   // --- end sun shadow ------------------------------------------------------
+  // Traced light takes the sun over where its shadow maps end
+  // (src/gpu/traced-light). Created and dropped with the tier, like screen AO.
+  let traced = null,
+    tracedSettings = null
+  const shadowMapsEnd = () => sunCascades?.plan.maxFar ?? sun.shadow.camera.right * 0.8
+  function syncTracedLight(settings) {
+    const key = JSON.stringify(settings)
+    if (key === tracedSettings) return
+    tracedSettings = key
+    traced?.dispose()
+    traced = settings ? makeTracedLight(renderer, terrain, { sun, settings, shadowFar: shadowMapsEnd() }) : null
+    if (typeof window !== 'undefined') window.__LOMMEHOPP_TRACED__ = traced?.stats ?? null
+  }
   // Keep the sun low over the fall line, clear of the gondola and ridge.
   const winterSun = new T.Vector3(-0.22, 0.145, -0.965)
   const sky = makeSky(renderer, { direction: winterSun }),
@@ -189,6 +203,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       }
       applySolarPenumbra(sun, { tier, occluderDistance: 22 })
       sunCascades?.sync(sunMapSize(tier))
+      syncTracedLight(renderFeatures(tier, { mobile, search: pageSearch() }).tracedLight ?? null)
       budget.reset(tier)
       resize()
     }
@@ -898,6 +913,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     sun.target.position.copy(focus).add(SUN_AIM)
     sun.position.copy(sun.target.position).addScaledVector(skyUniforms.daylight.value, 72)
     sunCascades?.update()
+    traced?.update(focus, skyUniforms.daylight.value)
     if (lamp.intensity) {
       // Beam originates in the Blender lens. Both axes follow the actual
       // head transform even when the ragdoll separates from the binding.
@@ -980,6 +996,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     mountGuide: (obj) => scene.add(obj),
     draw,
     frame,
+    // Finish the light trace for the scene just placed (src/gpu/traced-light).
+    settleLight: () => traced?.settle(),
     // Each entry is a partial frame state (src/effect-warmup.js).
     prewarm: (states) =>
       prewarm(renderer, {

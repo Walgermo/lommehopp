@@ -22,6 +22,7 @@ const FEATURES_OFF = Object.freeze({
   sunCascades: 0,
   sunMapSize: 0,
   sunReach: 'near',
+  tracedLight: null,
   bloom: false,
 })
 
@@ -37,7 +38,7 @@ export function renderFeatures(tier, { mobile = false, search = '' } = {}) {
   const t = typeof tier === 'string' ? tiers.indexOf(tier) : tier
   if (!(t > 0)) return FEATURES_OFF
   const ultra = t >= 2
-  // ?realism=-ao,-cutout,-cascades,-bloom switches single features off for A/B captures.
+  // ?realism=-ao,-cutout,-cascades,-traced,-bloom switches single features off for A/B captures.
   const off = new Set(
     (new URLSearchParams(search).get('realism') ?? '')
       .split(',')
@@ -62,12 +63,38 @@ export function renderFeatures(tier, { mobile = false, search = '' } = {}) {
     sunCascades: 3,
     sunMapSize: ultra ? 2048 : mobile ? 1536 : 2048,
     sunReach: ultra ? 'far' : 'near',
+    // Traced light (src/gpu/traced-light): far sun shadows beyond the
+    // cascades, sky visibility and snow bounce, traced against the course's
+    // height chart and kept between frames. The chart window follows the
+    // rider; `budgetMs` of a frame goes to tracing the next window.
+    tracedLight: Object.freeze({
+      texel: 0.25,
+      rays: ultra ? 16 : 12,
+      stride: 4,
+      width: 96,
+      length: ultra ? 352 : 288,
+      // Measured on an M5 Pro: a window is 340–500 ms of CPU. The window
+      // reaches about 220 units ahead, so nothing is urgent: 1 ms a frame.
+      budgetMs: mobile ? 0.5 : 1,
+      firstBudgetMs: 10,
+    }),
     // Threshold-free HDR bloom (src/gpu/bloom.js) on every pipeline tier.
     bloom: true,
   }
   if (off.has('cutout')) f.cutoutCoverage = false
   if (off.has('ao')) f.ao = null
   if (off.has('cascades')) f.sunCascades = 0
+  if (off.has('traced')) f.tracedLight = null
+  // -traced-sun, -traced-sky, -traced-bounce leave single parts of it out.
+  else if (['traced-sun', 'traced-sky', 'traced-bounce'].some((k) => off.has(k)))
+    f.tracedLight = Object.freeze({
+      ...f.tracedLight,
+      parts: Object.freeze({
+        sun: !off.has('traced-sun'),
+        sky: !off.has('traced-sky'),
+        bounce: !off.has('traced-bounce'),
+      }),
+    })
   if (off.has('bloom')) f.bloom = false
   return Object.freeze(f)
 }
