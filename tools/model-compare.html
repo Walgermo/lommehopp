@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="UTF-8" />
+<title>Model before/after</title>
+<body style="margin: 0; background: #20242a">
+  <script type="module">
+    // Served by `npx vite` (tools/model-compare.mjs drives it). Renders one GLB
+    // twice with the same camera, lights and materials: the uncompressed file
+    // through a plain GLTFLoader, and the compressed file through the game's
+    // asset manager (meshopt decode + float restore).
+    import * as T from 'three/webgpu'
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+    import { parseModel } from '/src/core/assets.js'
+
+    const size = Number(new URLSearchParams(location.search).get('size') || 640)
+    const renderer = new T.WebGPURenderer({ antialias: true, forceWebGL: true, preserveDrawingBuffer: true })
+    renderer.setSize(size, size)
+    renderer.setPixelRatio(1)
+    document.body.append(renderer.domElement)
+    await renderer.init()
+    const bytes = async (url) => (await fetch(url)).arrayBuffer()
+
+    function stage(model, view, shading) {
+      const scene = new T.Scene()
+      scene.background = new T.Color(0x20242a)
+      const sun = new T.DirectionalLight(0xfff1e0, 2.6)
+      sun.position.set(3, 5, 4)
+      scene.add(new T.HemisphereLight(0xdde9ff, 0x6a5a4a, 1.4), sun)
+      model.traverse((node) => {
+        if (!node.isMesh) return
+        if (shading === 'normals') node.material = new T.MeshNormalMaterial()
+        else if (!node.material || node.material.type === 'MeshBasicMaterial' || node.material.isMeshBasicMaterial)
+          node.material = new T.MeshStandardMaterial({ vertexColors: !!node.geometry.attributes.color, roughness: 0.6 })
+        else node.material.vertexColors = !!node.geometry.attributes.color
+      })
+      scene.add(model)
+      const box = new T.Box3().setFromObject(model)
+      const centre = box.getCenter(new T.Vector3())
+      const radius = box.getSize(new T.Vector3()).length() / 2
+      const camera = new T.PerspectiveCamera(30, 1, radius / 50, radius * 20)
+      const dir = new T.Vector3(...view).normalize()
+      camera.position.copy(centre).addScaledVector(dir, radius / Math.sin((15 * Math.PI) / 180))
+      camera.lookAt(centre)
+      return { scene, camera }
+    }
+
+    window.compare = async (before, after, view = [1, 0.6, 1.2], shading = 'lit') => {
+      const out = {}
+      for (const [key, url, parse] of [
+        ['before', before, (b) => new GLTFLoader().parseAsync(b, '')],
+        ['after', after, (b) => parseModel(b)],
+      ]) {
+        const { scene: model } = await parse(await bytes(url))
+        const { scene, camera } = stage(model, view, shading)
+        await renderer.renderAsync(scene, camera)
+        out[key] = renderer.domElement.toDataURL('image/png')
+      }
+      return out
+    }
+    window.ready = true
+  </script>
+</body>
