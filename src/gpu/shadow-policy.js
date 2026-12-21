@@ -13,12 +13,12 @@ import { realNow } from './real-clock.js'
  *   bounds / map size changed since the last update (position tolerance a
  *   quarter shadow texel, so a slow drift still accumulates into an update);
  * - any visible shadow caster changed: its world matrix, visibility,
- *   instance matrices / count, vertex data version, draw range, morph
- *   weights or skeleton (the rider, ragdoll, props, streamed terrain);
+ *   instance matrices / count, geometry, draw range, morph weights or
+ *   skeleton (the rider, ragdoll, props, streamed terrain);
  * - `invalidate()` was called (camera cuts, teleports, resets);
- * - nothing detectable changed for `idleRefresh[tier]` frames, so casters
- *   animated purely in a vertex shader (wind sway) keep moving at a reduced
- *   rate on static screens.
+ * - nothing of the above changed for `idleRefresh[tier]` frames, so casters
+ *   animated in a vertex shader (wind sway) or by rewriting their vertices
+ *   (flags) keep moving at a reduced rate on static screens.
  *
  * The map and its matrix are always rendered together, so a skipped update
  * never misaligns shadows; it only reuses identical work. Checks run in the
@@ -50,6 +50,8 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
   const stats = { checks: 0, updates: 0, skipped: 0, casters: 0, ms: 0 }
   const lights = []
   const shadowCameras = new Set()
+  const owners = [],
+    starts = []
   let casters = new Float64Array(1024),
     previous = new Float64Array(1024),
     previousLength = -1,
@@ -72,12 +74,16 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
     }
     if (o.castShadow && drawable(o) && !ignore?.(o)) {
       stats.casters++
+      owners.push(o)
+      starts.push(n)
       const m = o.matrixWorld.elements
       for (let i = 0; i < 16; i++) push(m[i])
       const g = o.geometry
       if (g) {
+        // Vertex animation (flags, cloth) is left to the idle refresh, like
+        // shader-animated casters: a fluttering flag would otherwise
+        // re-render the whole map every frame on static screens.
         push(g.id)
-        push(g.attributes.position?.version ?? 0)
         push(g.drawRange.start)
         push(g.drawRange.count)
       }
@@ -145,7 +151,7 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
       return
     const start = realNow()
     stats.checks++
-    lights.length = 0
+    lights.length = owners.length = starts.length = 0
     n = 0
     stats.casters = 0
     const children = scene.children
@@ -156,13 +162,24 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
     }
     const light = lightsMoved()
     let changed = forced || light.moved || n !== previousLength
-    for (let i = 0; i < n && !changed; i++) if (Math.abs(casters[i] - previous[i]) > EPSILON) changed = true
+    if (changed) stats.cause = forced ? 'forced' : light.moved ? 'light' : 'casters'
+    for (let i = 0; i < n && !changed; i++)
+      if (Math.abs(casters[i] - previous[i]) > EPSILON) {
+        changed = true
+        // Name the caster that forced the update (debugging aid).
+        let k = starts.length - 1
+        while (k > 0 && starts[k] > i) k--
+        stats.cause = owners[k]?.name || owners[k]?.type || 'caster'
+      }
     // Several renders of one frame (sky capture, scene pass, mirror) check
     // again; only a new frame counts toward the idle refresh.
     if (!changed && frame !== lastFrame) {
       lastFrame = frame
       idle++
-      if (idle >= (idleRefresh[tier()] ?? idleRefresh[1])) changed = true
+      if (idle >= (idleRefresh[tier()] ?? idleRefresh[1])) {
+        changed = true
+        stats.cause = 'idle'
+      }
     }
     if (changed) {
       for (const l of lights) l.shadow.needsUpdate = true

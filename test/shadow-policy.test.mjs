@@ -100,3 +100,16 @@ test('the shadow camera itself is not checked', () => {
   frame(sun.shadow.camera, true)
   assert.equal(policy.stats.checks, before)
 })
+
+test('vertex animation (a flag) waits for the idle refresh', () => {
+  const { frame, rider } = setup(2)
+  frame()
+  const flag = rider.geometry.attributes.position
+  const updates = []
+  for (let i = 0; i < IDLE_REFRESH[2] * 2; i++) {
+    flag.setY(0, Math.sin(i))
+    flag.needsUpdate = true
+    updates.push(frame())
+  }
+  assert.equal(updates.filter(Boolean).length, 2, 'refreshed on the ultra cadence, not every frame')
+})
