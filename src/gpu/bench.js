@@ -1,5 +1,6 @@
 import { compileStats } from './compile-stats.js'
 import { t } from '../i18n.js'
+import { realNow } from './real-clock.js'
 
 /**
  * In-page benchmark: open any mode with `?bench=1` (phones need no tooling).
@@ -41,8 +42,8 @@ const SCRIPTS = {
   park: [[0, { click: '#drop' }]],
   krasj: [[0, { click: '#drop' }]],
   hytta: [[0, { click: '#benchmark' }]],
-  // Lobby fly-over of the daily course: no input.
-  rush: [],
+  // A solo time trial on the daily course.
+  rush: [[0, { click: '#trial' }]],
 }
 
 function modeName(path) {
@@ -122,7 +123,6 @@ function show(result) {
 }
 
 function install() {
-  const realNow = performance.now.bind(performance)
   const realRaf = window.requestAnimationFrame.bind(window)
   let virtual = realNow(),
     frameStamp = -1,
@@ -138,7 +138,18 @@ function install() {
     gpuFrames = 0,
     lastCompiles = 0,
     lastReal = 0,
-    heapStart = 0
+    heapStart = 0,
+    shadowStart = null
+  // Shadow maps rendered / reused and the policy's own cost (shadow-policy.js).
+  const shadowTotals = () => {
+    const totals = { updates: 0, skipped: 0, ms: 0 }
+    for (const p of window.__LOMMEHOPP_SHADOW__?.policies ?? []) {
+      totals.updates += p.updates
+      totals.skipped += p.skipped
+      totals.ms += p.ms
+    }
+    return totals
+  }
 
   performance.now = () => virtual
   const start = () => {
@@ -148,6 +159,7 @@ function install() {
     index = 0
     lastCompiles = compileStats.pipelines + compileStats.compute
     heapStart = performance.memory?.usedJSHeapSize ?? 0
+    shadowStart = shadowTotals()
   }
   function endFrame(real) {
     if (index < 0) return start()
@@ -195,6 +207,16 @@ function install() {
       gpuMs: gpuFrames ? { mean: Math.round((gpuMs / gpuFrames) * 100) / 100, frames: gpuFrames } : null,
       drawCalls: stats(column(2)),
       triangles: stats(column(3)),
+      shadowMaps: (() => {
+        const end = shadowTotals()
+        if (!end.updates && !end.skipped) return null
+        const frames = WARMUP + rows.length
+        return {
+          updates: end.updates - shadowStart.updates,
+          reused: end.skipped - shadowStart.skipped,
+          policyMsPerFrame: Math.round(((end.ms - shadowStart.ms) / frames) * 1000) / 1000,
+        }
+      })(),
       compileHitches: hitches,
       pipelinesCreated: column(4).reduce((a, b) => a + b, 0),
       heapGrowthMB: performance.memory

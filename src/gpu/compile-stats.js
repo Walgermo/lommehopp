@@ -1,3 +1,5 @@
+import { realNow } from './real-clock.js'
+
 /**
  * Count shader and pipeline creation on a renderer's backend.
  *
@@ -42,11 +44,11 @@ function wrap(backend, key, count, describe) {
   const original = backend[key]
   if (typeof original !== 'function' || original.__counted) return
   const counted = function (...args) {
-    const start = performance.now()
+    const start = realNow()
     try {
       return original.apply(this, args)
     } finally {
-      compileStats.ms += performance.now() - start
+      compileStats.ms += realNow() - start
       compileStats[count]++
       if (describe) {
         compileStats.recent.push(describe(args[0]))

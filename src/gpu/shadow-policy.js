@@ -1,3 +1,5 @@
+import { realNow } from './real-clock.js'
+
 /**
  * Shared shadow-map update policy.
  *
@@ -141,7 +143,7 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
     // Shadow passes render the same scene; depthless sky captures see no light.
     if (shadowCameras.has(camera) || (lights.length && !lights.some((l) => l.layers.test(camera.layers))))
       return
-    const start = performance.now()
+    const start = realNow()
     stats.checks++
     lights.length = 0
     n = 0
@@ -149,7 +151,7 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
     const children = scene.children
     for (let i = 0; i < children.length; i++) sample(children[i])
     if (!lights.length) {
-      stats.ms += performance.now() - start
+      stats.ms += realNow() - start
       return
     }
     const light = lightsMoved()
@@ -175,7 +177,7 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
       forced = false
       stats.updates++
     } else stats.skipped++
-    stats.ms += performance.now() - start
+    stats.ms += realNow() - start
   }
   const chained = scene.onBeforeRender
   scene.onBeforeRender = function (renderer, s, camera, target) {
