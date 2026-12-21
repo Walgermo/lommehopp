@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
-import { shadowPolicy, IDLE_REFRESH } from '../src/gpu/shadow-policy.js'
+import { shadowPolicy, drawOutsideLoop, holdLoop, IDLE_REFRESH } from '../src/gpu/shadow-policy.js'
 
 function setup(tier = 1) {
   const scene = new T.Scene()
@@ -193,26 +193,30 @@ test('instances rewritten with the same matrices do not update; moved instances 
   assert.equal(frame(), true, 'an instance dropped')
 })
 
-test('a second change in one animation frame starts a new frame for the shadow pass', () => {
-  // Three's ShadowNode renders a map once per camera and frame id. A paused game redrawn
-  // after a reset shares the last frame's id; without a new id its update is dropped.
+test('a draw run outside the loop starts a new frame for the shadow pass', () => {
+  // Three's ShadowNode renders a map once per camera and frame id. A held game jumping to a
+  // scene shares the last frame's id; without a new id its shadow update is dropped.
   const { scene, sun, rider, camera } = setup()
   const nodeFrame = { frameId: 7 }
-  const draw = (cam = camera) => {
+  const draw = () => {
     scene.updateMatrixWorld()
-    scene.onBeforeRender({ _nodes: { nodeFrame } }, scene, cam, null)
+    scene.onBeforeRender({ _nodes: { nodeFrame } }, scene, camera, null)
     const updated = sun.shadow.needsUpdate
     sun.shadow.needsUpdate = false
     return updated
   }
   assert.equal(draw(), true)
-  assert.equal(nodeFrame.frameId, 7)
-  assert.equal(draw(), false)
-  assert.equal(nodeFrame.frameId, 7, 'an unchanged redraw leaves the frame alone')
   rider.position.x += 5
   assert.equal(draw(), true)
-  assert.equal(nodeFrame.frameId, 8, 'the same camera drawing a changed scene again gets a new frame')
+  assert.equal(nodeFrame.frameId, 7, 'passes of one loop frame keep sharing its id')
   rider.position.x += 5
-  assert.equal(draw(new T.PerspectiveCamera()), true)
-  assert.equal(nodeFrame.frameId, 8, 'another camera was not guarded by Three, so nothing to step')
+  assert.equal(drawOutsideLoop(draw), true)
+  assert.equal(nodeFrame.frameId, 8, 'the draw outside the loop gets a new frame')
+  assert.equal(draw(), false)
+  assert.equal(nodeFrame.frameId, 8, 'and the loop goes on as before')
+  holdLoop(true)
+  draw()
+  draw()
+  holdLoop(false)
+  assert.equal(nodeFrame.frameId, 10, 'every draw while the loop is held is its own frame')
 })
