@@ -173,7 +173,15 @@ for (const [name, actual] of shots) {
   }
   const expected = PNG.sync.read(await readFile(stored))
   // Quantize like the stored baseline, so an unchanged frame compares as exactly equal.
-  const result = compare(expected, quantize(actual), tolerance(name))
+  const frame = quantize(actual)
+  // Masked rectangles ([x, y, width, height] in frame pixels) take the baseline's pixels:
+  // content the fake clock cannot hold still (a playing video), named in scenes.mjs.
+  for (const [x, y, w, h] of selected.find((p) => name.startsWith(p.mode + '-'))?.mask?.[name] ?? [])
+    for (let row = y; row < Math.min(y + h, frame.height); row++) {
+      const from = (row * frame.width + x) * 4
+      expected.data.copy(frame.data, from, from, from + Math.min(w, frame.width - x) * 4)
+    }
+  const result = compare(expected, frame, tolerance(name))
   Object.assign(row, {
     status: result.ok ? 'pass' : 'fail',
     reason: result.reason,
