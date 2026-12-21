@@ -101,7 +101,8 @@ export async function createRenderHost(canvas, options = {}) {
      * @param {object} [extra]
      */
     prewarm(scenes, draws, extra) {
-      if (new URLSearchParams(globalThis.location?.search).get('prewarm') === '0') return Promise.resolve(null)
+      if (new URLSearchParams(globalThis.location?.search).get('prewarm') === '0')
+        return Promise.resolve(null)
       return prewarm(renderer, { scenes, draws, ...extra })
     },
     dispose() {
