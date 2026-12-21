@@ -258,6 +258,18 @@ windows (source not found; candidates are the fireplace/television video texture
 the fake clock does not drive), so `hytta` has a per-page tolerance that only catches large
 changes. Fixing that is a task for the Hytta owner.
 
+Since wave 2, `triksparken-approach` also flips between two shadow states from one
+invocation to the next (1.9% of pixels, block mean 74, the same on three r187 and r188),
+while `lip` and `air` on the same page stay identical. It is the first scene on its page,
+so the suspect is load timing before the first jump. Until that is fixed, a lone failure
+there is not a regression; look at the diff image before updating.
+
+`__GAME__.setScene` advances the renderer's frame (`renderer.updateFrame()`) before it jumps.
+three r188 updates shadow maps and skeletons once per camera and frame, and with the draw loop
+held the frame never moves, so without it a jump drew with the previous scene's shadows.
+Baselines made before this (wave 2 and earlier) had such stale shadows in `fjellside-finish`,
+`fjellside-crash`, `krasj-cafe` and `hoppbakke-air`; they were refreshed with the r188 bump.
+
 ### Updating baselines
 
 After an intended visual change (and after merging other rendering work):

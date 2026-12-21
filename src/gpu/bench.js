@@ -2,6 +2,7 @@ import { compileStats } from './compile-stats.js'
 import { t } from '../i18n.js'
 import { realNow } from './real-clock.js'
 import { ShadowNode } from 'three/webgpu'
+import { gpuStampAvailable, lapGpuTimer } from './pass-timing.js'
 
 /**
  * In-page benchmark: open any mode with `?bench=1` (phones need no tooling).
@@ -15,7 +16,7 @@ import { ShadowNode } from 'three/webgpu'
  * - Per frame it records CPU time (the sum of all rAF callbacks: script and
  *   render submission, real clock), the real frame interval, draw calls and
  *   triangles (renderer.info.update), pipelines created (compile-stats.js)
- *   and, with `&gpuStamp=1` on WebGPU, GPU render time.
+ *   and, with `&gpuStamp=1`, GPU frame time (three's GPUTimer, see pass-timing.js).
  * - The result is shown with a copy button and set on
  *   `window.__LOMMEHOPP_BENCH__` for tools/bench-run.mjs.
  *
@@ -207,6 +208,8 @@ function install() {
     auditing = index + 1 >= WARMUP
     for (const [at, action] of script) if (at === index) dispatch(action)
     const compiles = compileStats.pipelines + compileStats.compute
+    // Lap every frame (warm-up too) so each recorded lap spans one frame.
+    const gpuLap = gpuStampAvailable(renderer) ? lapGpuTimer(renderer) : null
     if (index >= WARMUP) {
       rows.push([
         frameCpu,
@@ -216,17 +219,15 @@ function install() {
         compiles - lastCompiles,
         counters.shadowMaps,
       ])
-      if (renderer?.backend?.trackTimestamp && renderer.resolveTimestampsAsync) {
+      if (gpuLap) {
         pending++
-        renderer
-          .resolveTimestampsAsync('render')
+        gpuLap
           .then((ms) => {
-            if (Number.isFinite(ms)) {
+            if (ms !== null) {
               gpuMs += ms
               gpuFrames++
             }
           })
-          .catch(() => {})
           .finally(() => pending--)
       }
     }

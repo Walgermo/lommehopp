@@ -1,5 +1,5 @@
 /**
- * Curated Three.js r187 addon entry points adopted (or staged) for Lommehopp.
+ * Curated Three.js addon entry points adopted (or staged) for Lommehopp (r188).
  * Import from here so lighting workers share one versioned surface.
  *
  * Official SSRNode / GTAO / TRAA / Bloom are available but not yet the default

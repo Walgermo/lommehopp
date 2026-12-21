@@ -8,8 +8,9 @@
  *      view-Z: a scalable-AO style hemisphere estimate (falloff-weighted
  *      cosine of the angle to nearby surface points), then a 4x4 depth-aware
  *      blur that removes the 4x4 rotation pattern.
- *   2. The lit pass samples it through the renderer's `getAO` context hook,
- *      so three multiplies only *indirect* light by it (hemisphere fill,
+ *   2. The lit pass samples it through the renderer's `ao` context
+ *      (three r188 `builtinAOContext`), so three multiplies only *indirect*
+ *      light by it (hemisphere fill,
  *      irradiance probes), never the sun or emissive terms. The fragment is
  *      reprojected into the previous camera and the four nearest half-res
  *      texels are weighted by how well their distance matches the expected
@@ -96,6 +97,32 @@ export function receivesScreenAO(material) {
       !material.transparent &&
       material.depthWrite !== false,
   )
+}
+
+/**
+ * The context AO node. three applies `context.ao` to every non-transparent lit
+ * material; this resolves per material at build time so the ones that
+ * `receivesScreenAO` rejects keep AO = 1, as the old `getAO` hook did.
+ */
+export class ScreenAOContextNode extends T.Node {
+  static get type() {
+    return 'ScreenAOContextNode'
+  }
+
+  constructor(sample) {
+    super('float')
+    this.sample = sample
+  }
+
+  setup(builder) {
+    const { material } = builder
+    if (!receivesScreenAO(material)) return float(1)
+    // r188's physical lighting model (standard and physical materials) applies
+    // multi-bounce occlusion to the AO itself; doing it here as well would
+    // lift creases twice. Lambert and Phong get ours.
+    if (material.isMeshStandardNodeMaterial) return this.sample
+    return multiBounceAO(this.sample, diffuseColor.rgb)
+  }
 }
 
 export function makeScreenAO(renderer, { name = 'screenAO' } = {}) {
@@ -283,17 +310,13 @@ export function makeScreenAO(renderer, { name = 'screenAO' } = {}) {
     uniforms: u,
     /** AO factor node for materials (used by `contextValue`). */
     node: sampleNode,
-    /** Merge a `getAO` hook into a renderer context value. */
+    /**
+     * Merge the AO into a renderer context value as r188's `ao` context
+     * (what `builtinAOContext` sets). three r188 removed the `getAO` hook.
+     */
     contextValue(value = {}) {
-      return {
-        ...value,
-        getAO(aoNode, builder) {
-          const inner = value.getAO ? value.getAO(aoNode, builder) : aoNode
-          if (!receivesScreenAO(builder.material)) return inner
-          const ao = multiBounceAO(sampleNode, diffuseColor.rgb)
-          return inner ? inner.mul(ao) : ao
-        },
-      }
+      const own = new ScreenAOContextNode(sampleNode)
+      return { ...value, ao: value.ao ? value.ao.mul(own) : own }
     },
     /**
      * Estimate AO for the frame whose view-Z, view matrix (world to camera)
@@ -365,7 +388,7 @@ export function cameraCut(view, camera, distance = 2.5, cosine = 0.94) {
   return Math.hypot(m[12], m[13], m[14]) > distance || m[10] < cosine
 }
 
-/** Install `ao`'s getAO hook on the renderer; returns an uninstall function. */
+/** Install `ao`'s AO context on the renderer; returns an uninstall function. */
 export function installScreenAO(renderer, ao) {
   const previous = renderer.contextNode
   renderer.contextNode = context(ao.contextValue(previous?.value ?? {}))

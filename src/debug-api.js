@@ -152,6 +152,11 @@ export function installGameDebug(adapter) {
     setScene(name) {
       if (!writable) throw new Error('named scenes require ?debug=1')
       if (typeof adapter.setScene !== 'function') throw new Error('named scenes unavailable')
+      // A named scene is a new frame. three r188 updates skeletons and shadow
+      // maps once per camera and frame; with the draw loop held the frame never
+      // advances, so a jump would draw with the previous scene's shadows.
+      const renderer = /** @type {any} */ (adapter.renderer?.())
+      renderer?.updateFrame?.()
       return adapter.setScene(name)
     },
     setPaused(held) {
