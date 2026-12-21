@@ -16,7 +16,7 @@ import { rumble } from '../input/index.js'
 import * as sound from '../audio.js'
 import { session } from './session.js'
 import { $ } from './dom.js'
-import { jump, free, endless, mountain, LENGTH, sport } from './discipline.js'
+import { jump, free, endless, mountain, LENGTH, sport, discipline } from './discipline.js'
 import { game } from './context.js'
 import { photo, drawPaused, pause } from './pause.js'
 import { pressed, steer, clear } from './controls.js'
@@ -139,9 +139,8 @@ export function update(dt) {
       (jump
         ? session.r.took && session.r.flight > 10 * HILL && session.r.air < 3 * HILL
         : session.r.s >= LENGTH - 11)
-    // Score in actual SI time. Keep the inrun rate through takeoff. Only slow the landing.
-    rate = macroCut ? 0.075 : jump ? (slow ? 0.1 : 0.24) : slow ? 0.125 : 0.5
-    if (!jump && !session.replay) $('lapLabel').textContent = free ? tr('Poeng') : tr('Tid')
+    rate = macroCut ? 0.075 : discipline.rate(slow)
+    if (!jump && !session.replay) $('lapLabel').textContent = discipline.lapLabel()
   }
 }
 export function tick() {

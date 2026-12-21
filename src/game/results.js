@@ -26,6 +26,7 @@ import {
   metres,
   clock,
   isBetter,
+  discipline,
 } from './discipline.js'
 import { completeScore } from './loop.js'
 import { clear } from './controls.js'
@@ -37,11 +38,11 @@ export function finish() {
   const result = session.frames.at(-1)
   if (!result) return
   session.r = result
-  const won = endless ? session.r.points > 0 : session.r.status === 'finished'
+  const won = discipline.won(session.r)
   sound.ambience()
   clear()
   const points = jump ? jumpScore(session.r) : null
-  const score = free ? session.r.points : jump ? points?.total : session.r.ms
+  const score = jump ? points?.total : discipline.liveScore(session.r)
   const violent = !!collision(session.r, mountain)?.dynamic
   $('fallReplay').hidden = !violent
   $('results').classList.toggle('with-fall', violent)

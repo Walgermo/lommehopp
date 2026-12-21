@@ -28,7 +28,7 @@ import { decoratePicker } from './progress-ui.js'
 import * as sound from './audio.js'
 import { session } from './game/session.js'
 import { $, all } from './game/dom.js'
-import { params, home, jump, free, endless, seed, mountain, sport, currentBoard, legacyDuel, createRun, step, bestKey, metres, clock } from './game/discipline.js'
+import { params, home, jump, free, endless, seed, mountain, sport, currentBoard, legacyDuel, createRun, step, bestKey, metres, clock, discipline } from './game/discipline.js'
 import { bindShare } from './game/share.js'
 import { bindReview } from './game/review.js'
 import { game, provide } from './game/context.js'
@@ -87,7 +87,7 @@ if (__RUSH_ENABLED__) {
   link.removeAttribute('aria-disabled')
   link.querySelector('.coming').remove()
 }
-modes.find((link) => link.dataset.sport === (free ? 'tur' : sport)).setAttribute('aria-current', 'page')
+modes.find((link) => link.dataset.sport === discipline.menu).setAttribute('aria-current', 'page')
 if (free || jump) $('modeHelp').innerHTML = modeHelp(jump, free && !endless)
 if (free) {
   document.body.classList.add('freeride')
@@ -191,7 +191,7 @@ try {
   continued ||= sessionStorage.getItem('next-mode') === location.href
   sessionStorage.removeItem('next-mode')
 } catch {}
-bindPause(free ? 'tur' : sport, () => !sound.enabled)
+bindPause(discipline.menu, () => !sound.enabled)
 const gameMenu = $('gameMenu')
 $('menuButton').onclick = $('pauseOptions').onclick = () => {
   clear()

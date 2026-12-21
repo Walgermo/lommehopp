@@ -3,13 +3,13 @@
 import { language, decimal, t as tr } from '../i18n.js'
 import { cmToEdge, timingPhase, timingResult } from '../timing.js'
 import { landingGuide } from '../jump-ui.js'
-import { LIMIT, remaining } from '../wild.js'
+import { remaining } from '../wild.js'
 import { finishZoom } from '../finish.js'
-import { EDGE, HILL } from '../jump.js'
-import { clamp, controls, LENGTH as raceLength, METRE, KPH } from '../physics.js'
+import { HILL } from '../jump.js'
+import { controls, LENGTH as raceLength, METRE, KPH } from '../physics.js'
 import { session } from './session.js'
 import { $ } from './dom.js'
-import { jump, free, endless, LENGTH, metres, clock } from './discipline.js'
+import { jump, free, endless, LENGTH, metres, clock, discipline } from './discipline.js'
 import { game } from './context.js'
 import { hopButton } from './run.js'
 import { pitchInput, steer } from './controls.js'
@@ -39,13 +39,9 @@ export function liveCrash(fall) {
   $('pace').textContent = Math.round(fall.speed * KPH)
 }
 export function updateHud() {
-  $('clock').textContent = clock(free ? session.r.points : session.r.ms)
+  $('clock').textContent = clock(discipline.liveScore(session.r))
   $('pace').textContent = Math.round(Math.hypot(session.r.vx, session.r.v, session.r.vy) * KPH)
-  const progress = jump
-    ? clamp(session.r.took ? session.r.flight / (110 * HILL) : session.r.s / EDGE)
-    : endless
-      ? 1 - session.r.tick / LIMIT
-      : clamp(session.r.s / LENGTH)
+  const progress = discipline.progress(session.r)
   $('fraction').style.transform = 'scaleX(' + progress + ')'
   if (endless) {
     const left = remaining(session.r.tick)

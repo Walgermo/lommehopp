@@ -11,7 +11,7 @@ import { markDoneForToday } from '../habit.js'
 import * as sound from '../audio.js'
 import { session } from './session.js'
 import { $, all } from './dom.js'
-import { jump, free, endless, mountain, competition, createRun, step } from './discipline.js'
+import { jump, free, endless, mountain, competition, createRun, step, discipline } from './discipline.js'
 import { stepper, pose } from './loop.js'
 import { taps, steer, pitchInput, clear, release } from './controls.js'
 import { askName, registerFall, sendScore } from './board.js'
@@ -44,13 +44,7 @@ export function change(next) {
   $('replayCamera').hidden = !session.replay || session.mode !== 'run'
   $('exitReplay').textContent = tr('Avslutt reprise')
   $('exitReplay').hidden = !session.replay || session.mode === 'result'
-  $('lapLabel').textContent = session.replay
-    ? tr('Reprise')
-    : jump
-      ? tr('Til kanten')
-      : free
-        ? tr('Poeng')
-        : tr('Tid')
+  $('lapLabel').textContent = session.replay ? tr('Reprise') : discipline.lapLabel()
 }
 export function reset() {
   game.coach?.reset()
@@ -219,20 +213,10 @@ export function advance() {
 }
 export function coast() {
   // Persist before the crash camera or finish animation can be skipped or closed.
-  if (
-    !session.replay &&
-    session.runName &&
-    session.authorization &&
-    (endless ? session.r.points > 0 : session.r.status === 'finished')
-  )
-    sendScore()
+  if (!session.replay && session.runName && session.authorization && discipline.won(session.r)) sendScore()
   change('coast')
   if (!jump && session.r.status === 'finished') {
-    $('lapLabel').textContent = session.replay
-      ? tr('Reprise · Mål')
-      : free
-        ? tr('I dalen · +100')
-        : tr('Sluttid')
+    $('lapLabel').textContent = session.replay ? tr('Reprise · Mål') : discipline.finishLabel()
     $('hud').classList.add('timed')
     $('cue').hidden = true
   }
@@ -291,7 +275,7 @@ export function bindRun() {
   $('push').onclick = takeoff
   $('exitReplay').onclick = () => {
     sound.hush()
-    if (session.frames.at(-1)?.status === 'finished' && !endless) session.post = jump ? 1.46 : 3.8
+    if (session.frames.at(-1)?.status === 'finished' && !endless) session.post = discipline.finishHold
     else if (session.frames.at(-1)?.status === 'crash') session.post = Math.max(session.post, 0.95)
     finish()
   }

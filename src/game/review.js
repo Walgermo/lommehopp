@@ -6,7 +6,7 @@ import { models } from '../models.js'
 import { DT, SECOND } from '../physics.js'
 import { session } from './session.js'
 import { $ } from './dom.js'
-import { params, jump, free, endless, seed, version, createRun, step } from './discipline.js'
+import { params, free, endless, seed, version, createRun, step, discipline } from './discipline.js'
 import { game } from './context.js'
 import { drop } from './run.js'
 
@@ -24,7 +24,7 @@ export async function review() {
   if (
     session.mode !== 'ready' ||
     record.version !== version ||
-    record.sport !== (endless ? 'tur' : free ? 'fri' : jump ? 'jump' : 'race') ||
+    record.sport !== discipline.id ||
     (free && record.seed !== seed)
   )
     throw Error(tr('Reprisen passer ikke til denne bakken.'))
