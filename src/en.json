@@ -808,5 +808,8 @@
   "Hold ↑ i tilløpet for ekstra fart. Sving med ← og →. Den rette veien over vannet er tryggest.": "Hold ↑ on the slope for extra speed. Turn with ← and →. The straight line across the pond is safest.",
   "På vannet løfter du skituppen med ↓ og senker den med ↑. Gi korte trykk for å holde markøren i det grønne feltet.": "On the water, tap ↓ to raise your ski tip and ↑ to lower it. Use short taps to keep the marker in the green zone.",
   "Du får 10 poeng per 8 cm på vannet og 5 ekstra i grønt. Hver port gir 150 poeng, eller 250 midt i. Hvert treff øker neste bonus med 0,5 opp til 3×. Bom bryter serien.": "Earn 10 points per 8 cm on water and 5 more in the green. Each gate earns 150 points, or 250 in the middle. Hits raise the next multiplier by 0.5 up to 3×. A miss breaks the combo.",
-  "Kom deg over for 600 poeng pluss fartsbonus. Du beholder opptjente poeng selv om du plumper.": "Cross for 600 points plus a speed bonus. Keep earned points even if you sink."
+  "Kom deg over for 600 poeng pluss fartsbonus. Du beholder opptjente poeng selv om du plumper.": "Cross for 600 points plus a speed bonus. Keep earned points even if you sink.",
+  "Kopier JSON": "Copy JSON",
+  "Kopiert": "Copied",
+  "Ytelsestest ferdig": "Benchmark finished"
 }

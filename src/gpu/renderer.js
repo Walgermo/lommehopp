@@ -2,6 +2,11 @@ import { WebGPURenderer, PCFShadowMap, REVISION } from 'three/webgpu'
 import { preferWebGPU, rendererPreference, webgpuAvailable, rememberWebGPUFailure } from './detect.js'
 import { verifyWebGPUDraw, watchRendererLoss } from './renderer-recovery.js'
 import { patchMetalDepthStencilFormat, primeDepthAttachment } from './metal-depth-stencil.js'
+import { trackCompiles } from './compile-stats.js'
+import { benchAttach } from './bench.js'
+import { prewarmInternals } from './prewarm.js'
+
+const { revealFor: revealHidden, restore: restoreHidden } = prewarmInternals
 
 /**
  * Optional r187 renderer flags from URL / localStorage.
@@ -88,6 +93,9 @@ export async function createGameRenderer(canvas, options = {}) {
   // Also cover Three's own initialization fallback.
   else if (!forceWebGL && preference === 'auto') rememberWebGPUFailure()
   watchRendererLoss(renderer, canvas)
+  // Mid-run compile hitches show up in __LOMMEHOPP_COMPILES__ (benches, check-compiles).
+  trackCompiles(renderer)
+  benchAttach(renderer)
 
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
@@ -119,7 +127,9 @@ export async function createGameRenderer(canvas, options = {}) {
 
 /**
  * Warm shader pipelines with r187 parallel compileAsync (StandardDrawingPipeline).
- * Safe no-op if the scene/camera is not ready.
+ * Safe no-op if the scene/camera is not ready. compileAsync skips shadow maps
+ * and post passes; modes with a loading state use prewarm() (prewarm.js),
+ * which runs their real draw instead.
  *
  * @param {import('three/webgpu').WebGPURenderer} renderer
  * @param {import('three').Object3D} scene
@@ -133,7 +143,19 @@ export async function warmCompile(renderer, scene, camera) {
       patchMetalDepthStencilFormat(renderer)
       primeDepthAttachment(renderer)
     }
-    await renderer.compileAsync(scene, camera)
+    // Also build hidden effects (spray, crash debris, lamps' targets) and
+    // objects outside the start frustum. compileAsync projects the scene
+    // synchronously before its first await, so the reveal is undone before
+    // any frame can draw it.
+    const changed = []
+    revealHidden(scene, camera, null, changed)
+    let pending
+    try {
+      pending = renderer.compileAsync(scene, camera)
+    } finally {
+      restoreHidden(changed)
+    }
+    await pending
     return true
   } catch (error) {
     console.warn('[lommehopp] compileAsync warm-up skipped', error)
