@@ -1,5 +1,5 @@
-import { toyFinish } from '../toy-finish.js'
-import { applyRiderReflection } from '../toy-reflection.js'
+import { toyCoat, toyFinish } from '../toy-finish.js'
+import { applyCoat, applyRiderReflection, physicalCopy, plasticCoat } from '../toy-reflection.js'
 import { bootSnow, raceFilm } from '../rider-contact.js'
 import { valueNoise } from '../gpu/noise.js'
 import * as T from 'three/webgpu'
@@ -35,7 +35,7 @@ const capacity = 12
 const raceSky = { value: null, snowNormal: uniform(new T.Vector3(0, 1, 0)) }
 const contact = attribute('riderContact', 'vec4')
 function enamel() {
-  const material = new T.MeshStandardNodeMaterial({ vertexColors: true })
+  const material = new T.MeshPhysicalNodeMaterial({ vertexColors: true })
   const finishAttr = attribute('finish', 'vec2')
   const vFinish = varying(vec2(), 'vFinish')
   material.positionNode = Fn(() => {
@@ -48,6 +48,7 @@ function enamel() {
   const p = attribute('position', 'vec3')
   const flecks = smoothstep(0.65, 0.9, valueNoise(p.xy.add(p.z.mul(0.68)).mul(43)))
   material.emissiveNode = vec3(0.53, 0.66, 0.8).mul(flecks).mul(contact.w)
+  applyCoat(material, plasticCoat(vFinish.x, vFinish.y).mul(contact.w.mul(0.8).oneMinus()))
   applyRiderReflection(material, raceSky, null, contact)
   return material
 }
@@ -68,9 +69,9 @@ function prepare(scene) {
     if (mat.map) {
       if (mat.name === 'Lacquer') {
         Object.assign(mat, { roughness, metalness })
-        const nodeMat = new T.MeshStandardNodeMaterial()
-        nodeMat.copy(mat)
+        const nodeMat = physicalCopy(mat)
         Object.assign(nodeMat, { roughness, metalness, map: mat.map })
+        applyCoat(nodeMat, ...toyCoat(mat))
         applyRiderReflection(nodeMat, raceSky, null, contact)
         mesh.material = nodeMat
         // continue with nodeMat below
@@ -129,7 +130,7 @@ function springBatch(batch, transforms) {
   g.setAttribute('travel', travel)
   g.setAttribute('travelUp', new T.InterleavedBufferAttribute(axes, 3, 0))
   g.setAttribute('travelBack', new T.InterleavedBufferAttribute(axes, 3, 3))
-  const material = new T.MeshStandardNodeMaterial().copy(batch.material)
+  const material = new batch.material.constructor().copy(batch.material)
   const base = material.positionNode ?? positionLocal
   const delta = attribute('travel', 'vec2')
   material.positionNode = base.add(attribute('travelUp', 'vec3').mul(delta.x)).add(attribute('travelBack', 'vec3').mul(delta.y))
