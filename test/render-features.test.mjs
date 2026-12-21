@@ -96,3 +96,41 @@ test('lens scopes coverage to its multisampled capture and floors sky coverage',
   assert.match(lens, /cutoutMode\(\{ enabled: features\.cutoutCoverage, samples: next\.target\.samples \}\)/)
   assert.match(lens, /max\(scene\.a, owned\)/)
 })
+
+test('screen AO reaches only lit, opaque, depth-writing materials', async () => {
+  const { MeshStandardNodeMaterial, NodeMaterial } = await import('three/webgpu')
+  const { receivesScreenAO, screenAOBudget } = await import('../src/gpu/screen-ao.js')
+  assert.equal(receivesScreenAO(new MeshLambertNodeMaterial()), true)
+  assert.equal(receivesScreenAO(new MeshStandardNodeMaterial()), true)
+  assert.equal(receivesScreenAO(new MeshBasicNodeMaterial()), false)
+  assert.equal(receivesScreenAO(new MeshLambertNodeMaterial({ transparent: true })), false)
+  assert.equal(receivesScreenAO(new MeshLambertNodeMaterial({ depthWrite: false })), false)
+  assert.equal(receivesScreenAO(new NodeMaterial()), false)
+  assert.deepEqual(screenAOBudget(null, { x: 1280, y: 720 }), { passes: 0, taps: 0, bytes: 0 })
+  const kvalitet = screenAOBudget(renderFeatures('kvalitet').ao, { x: 1280, y: 720 })
+  assert.equal(kvalitet.passes, 2)
+  assert.equal(kvalitet.bytes, 2 * 640 * 360 * 8)
+})
+
+test('a camera cut drops the reprojected AO', async () => {
+  const { PerspectiveCamera } = await import('three/webgpu')
+  const { cameraCut } = await import('../src/lens.js')
+  const camera = new PerspectiveCamera()
+  camera.position.set(0, 2, 5)
+  camera.updateMatrixWorld()
+  const view = camera.matrixWorldInverse.clone()
+  camera.position.z -= 0.4
+  assert.equal(cameraCut(view, camera), false)
+  camera.position.z -= 4
+  assert.equal(cameraCut(view, camera), true)
+  camera.position.set(0, 2, 5)
+  camera.rotation.y = 0.6
+  assert.equal(cameraCut(view, camera), true)
+})
+
+test('lens installs AO only for tiers that ask for it and retires the shutter AO', async () => {
+  const lens = await readFile(new URL('../src/lens.js', import.meta.url), 'utf8')
+  assert.match(lens, /if \(features\.ao && !removeAO\)/)
+  assert.match(lens, /d\.lessThan\(36\)\.and\(u\.screenAO\.not\(\)\)/)
+  assert.match(lens, /ao\.scope\(\(\) => captureSceneAndViewZ\(scene, camera\)\)/)
+})

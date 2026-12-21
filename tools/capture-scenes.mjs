@@ -51,14 +51,17 @@ try {
     await page.goto(base + path + sep + 'debug=1&vaer=sol&grafikk=' + tier + '&renderer=webgl' + (extra ? '&' + extra : ''))
     await page.waitForFunction(() => window.__GAME__?.ready, null, { timeout: 240000 })
     if (scene && (await page.isVisible('#welcome'))) {
-      await page.click('#welcome')
-      if (await page.isVisible('#modePicker')) await page.click('[data-preview=fjellside]')
+      await page.click('#welcome', { timeout: 240000 })
+      if (await page.isVisible('#modePicker')) await page.click('[data-preview=fjellside]', { timeout: 240000 })
     }
     if (scene) {
-      await page.evaluate((s) => {
-        __GAME__.setPaused(true)
-        return __GAME__.setScene(s)
-      }, scene)
+      // Twice: effects that reuse the previous frame (screen AO, exposure
+      // history) then see the same camera instead of the ready screen.
+      for (let i = 0; i < Number(process.env.REPEAT || 2); i++)
+        await page.evaluate((s) => {
+          __GAME__.setPaused(true)
+          return __GAME__.setScene(s)
+        }, scene)
     }
     await page.waitForTimeout(1500)
     await page.evaluate(() => (window.__manualFrames = true))
