@@ -154,8 +154,10 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
   let warm = false
   function draw(state, focusId, mode, clip, shift = false, index = 0) {
     if (warm) {
+      // Draw once with hidden effects shown, then the real frame over it in
+      // the same task, so only the real frame reaches the screen.
       warm = false
-      return withReveal(renderer, [scene], () => draw(state, focusId, mode, clip, shift, index))
+      withReveal(renderer, [scene], () => draw(state, focusId, mode, clip, shift, index))
     }
     // A shared finish replay uses the full canvas between split draws.
     if (split && clip) {

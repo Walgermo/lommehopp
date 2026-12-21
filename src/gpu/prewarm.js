@@ -1,4 +1,5 @@
 import { compileSnapshot } from './compile-stats.js'
+import { realNow } from './real-clock.js'
 
 /**
  * Shared shader / pipeline warm-up behind each mode's loading state.
@@ -113,16 +114,25 @@ export function withReveal(renderer, scenes, draw, exclude) {
 export async function prewarm(renderer, { scenes, draws, exclude, timeout = 4000 }) {
   if (!renderer || !draws?.length) return null
   const before = compileSnapshot()
-  const started = performance.now()
+  const started = realNow()
+  // Several loading screens are only a label over the canvas. Keep the
+  // warm-up frames (with every hidden effect shown) off the screen.
+  const style = renderer.domElement?.style
+  const visibility = style?.visibility
+  if (style) style.visibility = 'hidden'
   let count = 0
-  for (const draw of draws) {
-    await pause()
-    try {
-      withReveal(renderer, scenes, draw, exclude)
-      count++
-    } catch (error) {
-      console.warn('[lommehopp] prewarm draw skipped', error)
+  try {
+    for (const draw of draws) {
+      await pause()
+      try {
+        withReveal(renderer, scenes, draw, exclude)
+        count++
+      } catch (error) {
+        console.warn('[lommehopp] prewarm draw skipped', error)
+      }
     }
+  } finally {
+    if (style) style.visibility = visibility
   }
   await settleGpu(renderer, timeout)
   const after = compileSnapshot()
@@ -130,7 +140,7 @@ export async function prewarm(renderer, { scenes, draws, exclude, timeout = 4000
     pipelines: after.pipelines - before.pipelines,
     programs: after.programs - before.programs,
     compute: after.compute - before.compute,
-    ms: Math.round(performance.now() - started),
+    ms: Math.round(realNow() - started),
     draws: count,
   }
   if (typeof window !== 'undefined') window.__LOMMEHOPP_PREWARM__ = result
