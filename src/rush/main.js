@@ -17,7 +17,7 @@ import { grindBonus } from './workbench.js'
 import { createCourse } from './course.js'
 import { METRE, KPH } from '../physics.js'
 import { createRace, stepRace } from './race.js'
-import { connect, createPlayback, takeSeat } from './client.js'
+import { connect, createPlayback, createPrediction, netDebug, takeSeat } from './client.js'
 import { localMotion } from './local-motion.js'
 import { fixedStep } from '../core/fixed-step.js'
 import { createHighlights, withReel, shotAt } from './highlights.js'
@@ -62,6 +62,13 @@ let received = 0,
   toastTimer,
   rosterKey = ''
 const playback = createPlayback()
+// Our own rider runs ahead on the room's simulation; rivals stay on playback.
+const prediction = createPrediction({
+  send: (packet) => link?.send(packet),
+  // Reuse the course built during the countdown instead of a second one at GO.
+  course: (seed, layout) => (course?.seed === seed && course.layout === layout ? course : createCourse(seed, layout)),
+})
+const netReadout = netDebug(prediction)
 const director = createSpectator()
 let coverage
 const map = createMap($('atlas'), (id) => {
@@ -95,6 +102,9 @@ const racer = () => state?.riders.find((r) => r.id === myId)
 function watching() {
   return !racer() || racer().dnf || racer().finish != null
 }
+// Keep our predicted rider through the finish splash: switching to the
+// delayed playback there would show the splash twice.
+const predicting = () => !!racer() && !racer().dnf
 function toast(message, delay = 2200) {
   clearTimeout(toastTimer)
   $('toast').hidden = !message
@@ -215,7 +225,7 @@ function showLobby() {
 function input(action) {
   if (trial) trial.control(action)
   else if (training) training.input = { ...action, jump: action.jump || training.input.jump }
-  else if (state?.phase === 'race' && !watching()) link.send({ type: 'input', ...action })
+  else if (state?.phase === 'race' && !watching()) prediction.input(action, performance.now())
 }
 let laneTimer
 function ready(value) {
@@ -391,6 +401,7 @@ function update(next) {
   received = performance.now()
   if (changed) playback.reset()
   if (state.phase === 'race') playback.push(state, received)
+  prediction.update(state, received, predicting() ? myId : null)
   makeCourse(state.seed, state.layout ?? 1)
   if (training && training.race.course !== course) practice(false)
   if (changed) {
@@ -668,8 +679,14 @@ function draw(now) {
   } else if (phase === 'race') {
     frame = playback.sample(now, presentRace)
     active = focus
+    if (predicting()) {
+      if (!watching()) prediction.keepalive(now)
+      frame = prediction.apply(frame, now)
+    }
+    netReadout?.(now)
     const i = frame.riders.findIndex((p) => p.id === myId)
-    if (i >= 0 && !watching()) {
+    // Against an older room only the lean pose can be previewed.
+    if (i >= 0 && !watching() && !prediction.active) {
       frame.riders[i] = controls.predict(frame.riders[i], dt)
     }
   } else if (phase === 'results') {
@@ -783,7 +800,9 @@ function joinRoom(room, name, seat) {
         }
       },
       retry: (left) => toast(left ? t('Prøver å koble til igjen … {0} s', left) : t('Prøver å koble til igjen …'), 0),
+      ack: (m) => prediction.acknowledge(m, performance.now()),
       welcome(m) {
+        prediction.welcome(m)
         myId = m.id
         $('roomId').textContent = m.room
         history.replaceState(null, '', '?rom=' + m.room)
@@ -792,6 +811,7 @@ function joinRoom(room, name, seat) {
       },
       update,
       error(message) {
+        prediction.reset()
         state = previous = training = focus = previewId = myId = null
         rosterKey = ''
         highlights.dispose()
