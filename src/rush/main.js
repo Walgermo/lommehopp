@@ -85,9 +85,7 @@ const controls = bindControls(
     (state?.phase === 'race' && !watching())),
   {
     split: () => !!split?.active,
-    menu: () => document.querySelector(
-      '#gate:not([hidden]), #splitSetup:not([hidden]), #trialBoard:not([hidden]), #splitResults:not([hidden]), #podium:not([hidden])',
-    ),
+    menu: '#gate, #splitSetup, #trialBoard, #splitResults, #podium',
   },
 )
 const me = () => state?.players.find((p) => p.id === myId)

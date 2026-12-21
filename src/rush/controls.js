@@ -1,4 +1,4 @@
-import { createInput } from '../input/index.js'
+import { createInput, visiblePanel } from '../input/index.js'
 
 // Split screen keys per pad slot, matching split.js: pad 1 is WASD, pad 2 the arrows.
 const splitKeys = [
@@ -8,7 +8,7 @@ const splitKeys = [
 
 // Each pointer owns one control. Releasing a jump never clears a held turn.
 // A pad's stick steers in quarter levels, which the room accepts as they are.
-export function bindControls(onChange, enabled, { split = () => false, menu = () => null } = {}) {
+export function bindControls(onChange, enabled, { split = () => false, menu = null } = {}) {
   const pointers = new Map(),
     keys = new Set()
   const buttons = [...document.querySelectorAll('[data-key]')]
@@ -17,7 +17,7 @@ export function bindControls(onChange, enabled, { split = () => false, menu = ()
   const stick = createInput({
     keys: (slot) => (split() ? splitKeys[slot] : slot === 0 && { restart: null }),
     analogue: () => enabled() && !split(),
-    menu: () => (enabled() ? null : menu()),
+    menu: () => (enabled() || !menu ? null : visiblePanel(menu)),
     legend: ['steer', 'tilt', 'jump', 'pause'],
     labels: { tilt: 'Løft / senk' },
   })

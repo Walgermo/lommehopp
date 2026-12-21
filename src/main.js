@@ -1261,7 +1261,7 @@ async function sendScore() {
 // stick as quarter-step lean levels; ski jumping keeps integer inputs.
 const stick = createInput({
   keys: { extra: 'KeyC' },
-  analogue: () => !jump,
+  analogue: () => !jump && welcome.hidden,
   legend: jump ? ['steer', 'jump', 'pause', 'restart'] : ['steer', 'tilt', 'jump', 'pause', 'restart'],
   labels: jump ? { jump: 'Sats' } : { tilt: 'Løft / senk' },
 })

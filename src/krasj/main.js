@@ -71,6 +71,7 @@ const keys = {
 // Pads press the same keys, so solo, online and replayed runs keep one mask format.
 createInput({
   keys: { extra: 'KeyX' },
+  menu: '.sheet',
   legend: ['steer', 'tilt', 'jump', 'pause'],
   labels: { tilt: 'Fart', jump: 'Hopp / spark' },
 })

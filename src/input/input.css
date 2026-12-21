@@ -3,11 +3,11 @@
   position: fixed;
   z-index: 2147483000;
   left: 50%;
-  bottom: max(10px, env(safe-area-inset-bottom));
+  bottom: max(4px, env(safe-area-inset-bottom));
   translate: -50% 0;
   display: flex;
   gap: 14px;
-  padding: 6px 12px;
+  padding: 4px 10px;
   border-radius: 999px;
   background: rgb(10 24 40 / 0.72);
   color: #f4f8fc;
@@ -76,7 +76,7 @@ html[data-input='gamepad'] :is(button, a, input, select, summary):focus {
   }
 }
 .inputLegend:popover-open {
-  inset: auto auto max(10px, env(safe-area-inset-bottom)) 50%;
+  inset: auto auto max(4px, env(safe-area-inset-bottom)) 50%;
   margin: 0;
   border: 0;
   overflow: visible;

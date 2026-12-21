@@ -84,6 +84,9 @@ function topDialog() {
   return open[open.length - 1] ?? null
 }
 
+export const visiblePanel = (selector) =>
+  [...document.querySelectorAll(selector)].find((el) => el.checkVisibility?.() ?? el.offsetParent) ?? null
+
 const FOCUSABLE = 'button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
 export function focusables(root) {
   return [...root.querySelectorAll(FOCUSABLE)].filter(
@@ -140,16 +143,18 @@ function back(dialog) {
 
 /**
  * Options are passed to createBridge (keys, analogue), plus
- * menu: () => a non-dialog container to navigate with focus, or null;
+ * menu: a selector for non-dialog menu panels (the first visible one is used),
+ *   or () => such a container or null;
  * legend: actions listed while playing; labels: label overrides per action.
  */
 export function createInput({
-  menu = () => null,
+  menu: panels = () => null,
   legend = ['steer', 'jump', 'pause'],
   labels = {},
   ...options
 } = {}) {
   const bridge = createBridge(options)
+  const menu = typeof panels === 'string' ? () => visiblePanel(panels) : panels
   const steerWatchers = new Set()
   const api = {
     // Quantized analogue steer of the first pad, 0 without a pad or in a menu.
@@ -188,7 +193,10 @@ export function createInput({
     const list = focusables(root)
     const current = list.includes(document.activeElement) ? document.activeElement : null
     if (kind === 'confirm') {
+      // Nothing focused yet: take the panel's default action if it has one.
+      const primary = list.find((el) => el.matches('.primary, [autofocus]'))
       if (current) current.click()
+      else if (primary && root.localName !== 'dialog') primary.click()
       else if (list[0]) focus(list[0])
     } else if (current?.matches('input[type=range]') && dx) {
       dx > 0 ? current.stepUp() : current.stepDown()
@@ -197,7 +205,9 @@ export function createInput({
     } else if (list.length) focus(current ? nearest(list, current, dx, dy) : list[0])
   }
 
-  function poll(now) {
+  // Real time, not the frame's start: a slow frame must not age the legend or menu repeat.
+  function poll() {
+    const now = performance.now()
     frame = 0
     const list = connectedPads()
     const root = topDialog() || menu()

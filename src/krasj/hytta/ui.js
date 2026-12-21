@@ -24,6 +24,7 @@ const keys = {
 }
 // Pads press the same keys, so their runs record the same masks.
 createInput({
+  menu: '#paused, #results',
   legend: ['steer', 'tilt', 'jump', 'pause', 'restart'],
   labels: { tilt: 'Høyt / lavt', jump: 'Start' },
 })
