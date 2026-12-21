@@ -1,0 +1,39 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "maxNodeModuleJsDepth": 0,
+    "types": ["node"]
+  },
+  "include": [
+    "types/**/*",
+    "src/physics.js",
+    "src/jump.js",
+    "src/fall.js",
+    "src/contact.js",
+    "src/sluff.js",
+    "src/freeride.js",
+    "src/wild.js",
+    "src/park/physics.js",
+    "src/pond/physics.js",
+    "src/krasj/physics.js",
+    "src/rush/course.js",
+    "src/goals.js",
+    "src/rewards.js",
+    "src/ranking.js",
+    "src/gpu/detect.js",
+    "src/gpu/frame-budget.js",
+    "src/gpu/reflection-policy.js",
+    "src/gpu/view-policy.js",
+    "*.mjs",
+    "api/*.mjs"
+  ]
+}

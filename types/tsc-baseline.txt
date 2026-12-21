@@ -1,0 +1,94 @@
+blob-boards.mjs: TS2345 Argument of type '{ access: string; addRandomSuffix: boolean; contentType: string; allowOverwrite: true; }' is not assignable to parameter of type 'PutCommandOptions'.
+blob-boards.mjs: TS2345 Argument of type '{ access: string; addRandomSuffix: boolean; contentType: string; ifMatch: any; } | { access: string; addRandomSuffix: boolean; contentType: string; allowOverwrite: false; }' is not assignable to parameter of type 'PutCommandOptions'.
+blob-boards.mjs: TS2345 Argument of type '{ access: string; useCache: boolean; }' is not assignable to parameter of type 'GetCommandOptions'.
+blob-boards.mjs: TS2345 Argument of type '{ access: string; useCache: boolean; }' is not assignable to parameter of type 'GetCommandOptions'.
+courses.mjs: TS2339 Property 'distance' does not exist on type '{ bestCombo: any; hits: any; score: any; secondary: any; }'.
+courses.mjs: TS2339 Property 'perfect' does not exist on type '{ bestCombo: any; hits: any; score: any; secondary: any; }'.
+courses.mjs: TS2339 Property 'results' does not exist on type '{ bestCombo: any; hits: any; score: any; secondary: any; }'.
+courses.mjs: TS2339 Property 'results' does not exist on type '{ bestCombo: any; hits: any; score: any; secondary: any; }'.
+courses.mjs: TS2339 Property 'success' does not exist on type '{ bestCombo: any; hits: any; score: any; secondary: any; }'.
+courses.mjs: TS2769 No overload matches this call.
+courses.mjs: TS2769 No overload matches this call.
+integrity.mjs: TS2345 Argument of type 'NonSharedBuffer' is not assignable to parameter of type 'string'.
+integrity.mjs: TS2741 Property 'pending' is missing in type '{ name: any; ms: any; details: any; rank: number; improved: boolean; jumpImproved: boolean; podium: number; }' but required in type '{ name: any; ms: any; details: any; pending: boolean; improved: boolean; }'.
+rooms.mjs: TS2339 Property 'origins' does not exist on type '{ now?: () => number; path?: string; rushKey?: any; vault?: any; wallTime?: () => number; }'.
+rooms.mjs: TS2339 Property 'router' does not exist on type '{ now?: () => number; path?: string; rushKey?: any; vault?: any; wallTime?: () => number; }'.
+rush-auth.mjs: TS2345 Argument of type 'Buffer<ArrayBuffer>' is not assignable to parameter of type 'string'.
+rush-channel.mjs: TS2345 Argument of type 'Buffer<ArrayBuffer>' is not assignable to parameter of type 'string'.
+rush-router.mjs: TS2339 Property 'bufferedAmount' does not exist on type 'EventEmitter<DefaultEventMap>'.
+rush-router.mjs: TS2339 Property 'close' does not exist on type 'EventEmitter<DefaultEventMap>'.
+rush-router.mjs: TS2339 Property 'close' does not exist on type 'EventEmitter<DefaultEventMap>'.
+rush-router.mjs: TS2339 Property 'readyState' does not exist on type 'EventEmitter<DefaultEventMap>'.
+rush-router.mjs: TS2339 Property 'readyState' does not exist on type 'EventEmitter<DefaultEventMap>'.
+rush-router.mjs: TS2339 Property 'seen' does not exist on type 'EventEmitter<DefaultEventMap>'.
+rush-router.mjs: TS2339 Property 'send' does not exist on type 'EventEmitter<DefaultEventMap>'.
+rush-router.mjs: TS2339 Property 'terminate' does not exist on type 'EventEmitter<DefaultEventMap>'.
+rush-server.mjs: TS2339 Property 'port' does not exist on type 'string | AddressInfo'.
+rush-server.mjs: TS2353 Object literal may only specify known properties, and 'origins' does not exist in type '{ now?: () => number; path?: string; rushKey?: any; vault?: any; wallTime?: () => number; }'.
+server.mjs: TS2339 Property 'auth' does not exist on type '{ adminHash?: string; attemptNow?: any; dbPath?: string; dist?: string; now?: () => number; readIndex?: () => Promise<string>; rush?: string; season?: string; trustProxy?: boolean; }'.
+server.mjs: TS2339 Property 'port' does not exist on type 'string | AddressInfo'.
+server.mjs: TS2339 Property 'profiles' does not exist on type '{ adminHash?: string; attemptNow?: any; dbPath?: string; dist?: string; now?: () => number; readIndex?: () => Promise<string>; rush?: string; season?: string; trustProxy?: boolean; }'.
+server.mjs: TS2339 Property 'rushKey' does not exist on type 'Server<typeof IncomingMessage, typeof ServerResponse>'.
+server.mjs: TS2339 Property 'rushVault' does not exist on type 'Server<typeof IncomingMessage, typeof ServerResponse>'.
+server.mjs: TS2339 Property 'storage' does not exist on type '{ adminHash?: string; attemptNow?: any; dbPath?: string; dist?: string; now?: () => number; readIndex?: () => Promise<string>; rush?: string; season?: string; trustProxy?: boolean; }'.
+server.mjs: TS2345 Argument of type 'SQLOutputValue' is not assignable to parameter of type 'string'.
+server.mjs: TS2345 Argument of type 'number | "daily"' is not assignable to parameter of type 'boolean'.
+server.mjs: TS2345 Argument of type '{ owner: string; racer: string; bound?: undefined; } | { owner: string; racer: string; bound: string; }' is not assignable to parameter of type '{ bound: any; owner: any; racer: any; }'.
+server.mjs: TS2345 Argument of type '{ owner: string; racer: string; bound?: undefined; } | { owner: string; racer: string; bound: string; }' is not assignable to parameter of type '{ bound: any; owner: any; racer: any; }'.
+src/fall.js: TS2362 The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+src/fall.js: TS2362 The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+src/fall.js: TS2362 The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+src/fall.js: TS2362 The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+src/fall.js: TS2365 Operator '+' cannot be applied to types 'string | number' and 'number'.
+src/gpu/reflection-policy.js: TS2322 Type 'number[][]' is not assignable to type 'readonly (readonly [number, number, number])[]'.
+src/gpu/reflection-policy.js: TS2339 Property '__LOMMEHOPP_REFLECTION__' does not exist on type 'Window & typeof globalThis'.
+src/gpu/reflection-policy.js: TS2339 Property 'crash' does not exist on type 'object'.
+src/gpu/reflection-policy.js: TS2339 Property 'crash' does not exist on type 'object'.
+src/gpu/reflection-policy.js: TS2339 Property 'danger' does not exist on type 'object'.
+src/gpu/reflection-policy.js: TS2339 Property 'phase' does not exist on type 'object'.
+src/gpu/reflection-policy.js: TS2339 Property 'phase' does not exist on type 'object'.
+src/gpu/reflection-policy.js: TS2339 Property 'phase' does not exist on type 'object'.
+src/gpu/reflection-policy.js: TS2339 Property 'phase' does not exist on type 'object'.
+src/gpu/reflection-policy.js: TS2339 Property 'tick' does not exist on type 'object'.
+src/gpu/reflection-policy.js: TS2339 Property 'v' does not exist on type 'object'.
+src/gpu/reflection-policy.js: TS2339 Property 'v' does not exist on type 'object'.
+src/graphics.js: TS2339 Property 'dataset' does not exist on type 'Element'.
+src/graphics.js: TS2339 Property 'dataset' does not exist on type 'Element'.
+src/graphics.js: TS2339 Property 'dataset' does not exist on type 'Element'.
+src/graphics.js: TS2339 Property 'dataset' does not exist on type 'Element'.
+src/graphics.js: TS2339 Property 'onclick' does not exist on type 'Element'.
+src/graphics.js: TS2339 Property 'showModal' does not exist on type 'HTMLElement'.
+src/impact.js: TS2363 The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+src/impact.js: TS2365 Operator '<' cannot be applied to types 'number' and 'string | number'.
+src/multiplayer/room.js: TS2339 Property 'newSeat' does not exist on type 'Room'.
+src/multiplayer/room.js: TS2339 Property 'privateState' does not exist on type 'Room'.
+src/multiplayer/room.js: TS2339 Property 'remove' does not exist on type 'Room'.
+src/multiplayer/room.js: TS2339 Property 'remove' does not exist on type 'Room'.
+src/multiplayer/room.js: TS2339 Property 'snapshot' does not exist on type 'Room'.
+src/multiplayer/room.js: TS2339 Property 'update' does not exist on type 'Room'.
+src/multiplayer/room.js: TS2551 Property 'hosted' does not exist on type 'Room'. Did you mean 'hostId'?
+src/physics.js: TS2362 The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+src/physics.js: TS2362 The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+src/physics.js: TS2363 The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+src/physics.js: TS2365 Operator '+' cannot be applied to types 'string | number' and 'number'.
+src/physics.js: TS2365 Operator '+' cannot be applied to types 'string | number' and 'number'.
+src/ranking.js: TS2339 Property 'disabled' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'disabled' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'disabled' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'disabled' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'open' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'open' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'setCustomValidity' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'status' does not exist on type 'Error'.
+src/ranking.js: TS2339 Property 'type' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'type' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'value' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'value' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'value' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2339 Property 'value' does not exist on type 'HTMLElement'.
+src/ranking.js: TS2551 Property 'select' does not exist on type 'HTMLElement'. Did you mean 'onselect'?
+src/ranking.js: TS2810 Expected 1 argument, but got 0. 'new Promise()' needs a JSDoc hint to produce a 'resolve' that can be called without arguments.
+src/rush/race.js: TS2739 Type '{ bins: any[]; tailwind: any; obstacles: any[]; height: (x: any, s: any) => any; length: any; slope: (x: any, s: any) => number[]; powder: (x: any, s: any) => number; bankDepth: any; ice(x: any, s: any): number; ... 4 more ...; support(r: any, x: any, s: any): ... | ... 2 more ... | ...; }' is missing the following properties from type '{ height: (x: any, s: any) => number; slope: (x: any, s: any) => number[]; ice: (x: any, s: any) => number; powder: (x: any, s: any) => number; obstacles: (string | number)[][]; width: (s: any) => number; center: ...; gate: number; LENGTH: number; shoots: any; }': width, center, gate, LENGTH
+src/sluff.js: TS2339 Property 'rest' does not exist on type '{ x: any; s: number; vx: number; v: number; size: number; mass: number; delay: number; phase: number; }'.
+src/sluff.js: TS2339 Property 'rest' does not exist on type '{ x: any; s: number; vx: number; v: number; size: number; mass: number; delay: number; phase: number; }'.
+src/sluff.js: TS2339 Property 'weight' does not exist on type '{ x: any; s: number; vx: number; v: number; size: number; mass: number; delay: number; phase: number; }'.
