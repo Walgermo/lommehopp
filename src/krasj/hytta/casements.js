@@ -3,6 +3,7 @@ import { abs, cameraPosition, dot, normalWorld, positionWorld, smoothstep, uv } 
 import { valueNoise } from '../../gpu/noise.js'
 import { OBJECTS, SILL, LINTEL } from './layout.js'
 import { HZ } from './physics.js'
+import { facesEntry } from './exterior.js'
 
 // Three bays. The centre pair has been opened by different amounts.
 // The side lights stay latched unless hit by the skier.
@@ -66,7 +67,7 @@ export function casements({ scene, camera, reduced, silhouette }) {
     }
   }
   return (r, time) => {
-    wood.visible = panes.visible = camera.position.z > -23
+    wood.visible = panes.visible = camera.position.z > -23 || facesEntry(camera)
     if (!wood.visible) return
     panes.count = 0
     for (const leaf of leaves) {
