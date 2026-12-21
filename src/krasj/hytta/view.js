@@ -24,7 +24,6 @@ import { follow, skid } from './camera.js'
 import { casements } from './casements.js'
 import { windows } from './windows.js'
 import { indirect } from './indirect.js'
-import { cabinLens } from './optics.js'
 import { lighting, TWILIGHT } from './lighting.js'
 import { exterior } from './exterior.js'
 import { television } from './television.js'
@@ -316,7 +315,7 @@ export async function makeView(canvas, programme) {
   if (metal) bindCabinProbe(scene, probeOrigin, glass)
   pmrem.dispose()
   const nightSky = nordlys(dome, ctx.reduced, tier)
-  const lens = compactLens(renderer, tier, dome, cabinLens, 1.55 * TOY_SCALE)
+  const lens = compactLens(renderer, tier, dome, 'hytta', 1.55 * TOY_SCALE)
   host.viewport(camera, { metal, budget })
   function draw(r, time, phase, dt, shot, rate, benchmark, cut = -1) {
     renderer.info.reset()

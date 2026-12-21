@@ -72,7 +72,7 @@ export async function makeView(canvas) {
   uniforms.toySky.capture()
   const direction = uniforms.daylight.value
   const dome = horizon(scene, low, uniforms, true)
-  const lens = compactLens(renderer, tier, dome)
+  const lens = compactLens(renderer, tier, dome, 'pond')
   sky.horizon = dome
   dome.children[0].renderOrder = 6
   const sun = new T.DirectionalLight(light, power)

@@ -55,6 +55,7 @@ import { height, LENGTH, gate } from './physics.js'
 import { valueNoise, fb, fb3 } from './gpu/noise.js'
 import { calderaMap } from './gpu/caldera.js'
 import { cutout } from './gpu/cutout.js'
+import { FoliageLightingModel, useLightingModel } from './gpu/surface-lighting.js'
 import {
   finishGateLayout,
   MODEL_TREE_FAR,
@@ -262,6 +263,10 @@ function bough(clearance, time, mobile, wind) {
   })
   // Coverage edges in multisampled lens targets, the classic test elsewhere.
   cutout(mat)
+  // Two-sided needles: back-lit boughs transmit a little of the sun.
+  useLightingModel(mat, function foliageLight() {
+    return new FoliageLightingModel({ transmission: 0.22 })
+  })
   const tint = varying(float(), 'pineTint')
   mat.positionNode = Fn(() => {
     const matrix = referenceAttribute('instanceMatrix', 'mat4')

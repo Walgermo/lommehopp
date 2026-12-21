@@ -98,12 +98,16 @@ function installFragmentNodeOutput() {
  * @param {string} options.colour texture name of attachment 0
  * @param {string} options.viewZ texture name of attachment 1
  * @param {number} [options.samples=0]
+ * @param {number} [options.type] colour attachment type; HalfFloatType = scene-linear HDR
+ *   (then stored linear), otherwise 8-bit sRGB
  */
-export function makeViewZTarget({ colour, viewZ, samples = 0, colorSpace = T.SRGBColorSpace }) {
+export function makeViewZTarget({ colour, viewZ, samples = 0, type = T.UnsignedByteType, colorSpace }) {
   installFragmentNodeOutput()
+  const hdr = type === T.HalfFloatType || type === T.FloatType
   const target = new T.RenderTarget(1, 1, {
     count: 2,
-    colorSpace,
+    type,
+    colorSpace: colorSpace ?? (hdr ? T.NoColorSpace : T.SRGBColorSpace),
     depthBuffer: true,
     stencilBuffer: false,
     samples,
@@ -156,5 +160,61 @@ export function makeViewZTarget({ colour, viewZ, samples = 0, colorSpace = T.SRG
     dispose() {
       target.dispose()
     },
+  }
+}
+
+// WEBGL_multisampled_render_to_texture (some Android/Quest GPUs) allows only
+// COLOR_ATTACHMENT0, and three takes that path for every MRT slot when the
+// extension exists. Two-attachment targets stay single-sample there.
+function singleAttachmentMsaa(renderer) {
+  const backend = renderer?.backend
+  return Boolean(backend?.isWebGLBackend && backend.extensions?.has('WEBGL_multisampled_render_to_texture'))
+}
+
+/** MSAA sample count a colour + view-Z target can use on this renderer. */
+export function viewZSamples(renderer, wanted = 4) {
+  return wanted > 1 && !singleAttachmentMsaa(renderer) ? wanted : 0
+}
+
+/**
+ * Run `draw` (which may switch render targets any number of times) with
+ * `enter()` in effect exactly while `target` is the renderer's current
+ * render target and `leave()` otherwise. Used to give one target its MRT,
+ * coverage cut-outs and AO while mirrors, captures and shadow maps drawn in
+ * between keep the plain state.
+ *
+ * @template R
+ * @param {import('three/webgpu').Renderer} renderer
+ * @param {import('three/webgpu').RenderTarget} target
+ * @param {{ enter: () => void, leave: () => void }} scope
+ * @param {() => R} draw
+ * @returns {R}
+ */
+export function withTargetScope(renderer, target, { enter, leave }, draw) {
+  const own = Object.prototype.hasOwnProperty.call(renderer, 'setRenderTarget')
+  const original = renderer.setRenderTarget
+  let inside = false
+  const sync = () => {
+    const now = renderer.getRenderTarget() === target
+    if (now === inside) return
+    inside = now
+    if (now) enter()
+    else leave()
+  }
+  renderer.setRenderTarget = function (...args) {
+    const result = original.apply(this, args)
+    sync()
+    return result
+  }
+  try {
+    sync()
+    return draw()
+  } finally {
+    if (own) renderer.setRenderTarget = original
+    else delete renderer.setRenderTarget
+    if (inside) {
+      inside = false
+      leave()
+    }
   }
 }

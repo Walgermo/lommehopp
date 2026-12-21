@@ -10,6 +10,7 @@ import {
   Mesh,
   MeshBasicNodeMaterial,
   NearestFilter,
+  NoColorSpace,
   Points,
   RGBAFormat,
   Vector3,
@@ -32,7 +33,7 @@ function resultFocus(belly) {
 }
 
 test('lens draws colour and nearest-filtered view-Z in one MRT pass with private depth', () => {
-  assert.match(lens, /makeViewZTarget\(\{ colour: 'lensScene', viewZ: 'lensViewZ', samples \}\)/)
+  assert.match(lens, /makeViewZTarget\(\{ colour: 'lensScene', viewZ: 'lensViewZ', samples, type: hdr \}\)/)
   assert.match(lens, /primeDepthAttachment\(renderer, target\)/)
   assert.doesNotMatch(lens, /overrideMaterial|makeViewZBuffer|viewZPass/)
   const { target, mrt } = makeViewZTarget({ colour: 'lensScene', viewZ: 'lensViewZ' })
@@ -51,6 +52,11 @@ test('lens draws colour and nearest-filtered view-Z in one MRT pass with private
   assert.equal(mrt.getBlendMode('lensViewZ').blending, CustomBlending)
   assert.equal(mrt.getBlendMode('lensScene').blending, MaterialBlending)
   target.dispose()
+  // Scene-linear HDR colour: half float, stored linear (no sRGB encode).
+  const hdr = makeViewZTarget({ colour: 'lensScene', viewZ: 'lensViewZ', type: HalfFloatType })
+  assert.equal(hdr.colour.type, HalfFloatType)
+  assert.equal(hdr.colour.colorSpace, NoColorSpace)
+  hdr.dispose()
 })
 
 test('quality and ultra multisample the lens target; ytelse stays single-sampled', () => {

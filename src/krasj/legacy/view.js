@@ -3,6 +3,7 @@ import { createRenderHost } from '../../core/render-host.js'
 import { compactTierIndex, isCompactView } from '../../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../../gpu/architectural-light.js'
 import { makeAtmospherePass } from '../../gpu/atmosphere-pass.js'
+import { applyRendererPicture } from '../../gpu/picture.js'
 import { resolveWeatherName, skyPreset, tiers } from '../../graphics.js'
 import { storage } from '../../storage.js'
 import { makeSky } from '../../sky.js'
@@ -183,6 +184,8 @@ export async function makeView(canvas) {
     powerPreference: 'high-performance',
   })
   const { renderer } = host
+  // Direct to canvas: the shared display curve in-material (src/gpu/picture.js).
+  applyRendererPicture(renderer, 'krasj')
   const camera = new T.PerspectiveCamera(60, 1, 0.08, 5700)
   const target = new T.Vector3()
   const scene = new T.Scene()

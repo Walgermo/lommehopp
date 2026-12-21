@@ -69,9 +69,11 @@ import {
   snowWindGradient,
   snowBankLight,
   snowGlitter,
-  snowScatterLight,
+  snowSkyLight,
+  snowSunLight,
   horizonSnowAccent,
 } from './gpu/snow-surface.js'
+import { SnowLightingModel, useLightingModel } from './gpu/surface-lighting.js'
 import { aurora } from './gpu/aurora.js'
 import { calderaMap } from './gpu/caldera.js'
 import { terrainNormalView } from './gpu/terrain-normal.js'
@@ -680,7 +682,11 @@ export function makePisteMaterial({
     return albedo
   })()
 
-  mat.emissiveNode = Fn(() => {
+  // Snow optics as light, not emissive (src/gpu/surface-lighting.js): the
+  // sun terms are evaluated per light with its shadowed radiance, the sky
+  // terms go to indirect light under the AO, and the diffuse is a normalised
+  // wrap. One set of surface inputs feeds both.
+  const surface = (() => {
     const p = wp.xz
     const glass = vColor.x
     const fluff = vColor.y
@@ -710,39 +716,42 @@ export function makePisteMaterial({
     const wall = clamp(dot(bedG, skyUniforms.daylight.xz), -0.5, 0.5)
     // normalWorld already includes wind, ice and track-wall detail from normalNode.
     const N = normalWorld
-    const bankLight = snowBankLight(p, glass, fluff, footprint)
     const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, skyUniforms.daylight)))
-    const scatter = snowScatterLight(
-      N,
-      V,
-      skyUniforms.daylight,
-      skyUniforms.night,
-      glass,
-      fluff,
-      rut,
-      swept,
-      wind,
-      skyUniforms.bounceTint,
-      compact,
-      rimAmt,
-      wall,
-      bankLight,
-      sunlit,
-      faces,
-    )
-    const glitter = snowGlitter(p, V, sunlit, skyUniforms.night, fine, skyUniforms.quality)
     // Compacted trench: retain cavity shadow after highlight rolloff (ice.glsl).
     const cavity = float(1)
       .sub(vec3(0.56, 0.42, 0.28).mul(compact))
       .sub(wall.mul(sunlit).mul(0.48))
       .add(rimAmt.mul(0.12))
-    // Sparse extras only — broad scatter double-counts MeshLambert and whites out snow.
-    const light = scatter.add(glitter).mul(cavity).mul(0.22)
-    if (!endless) return light
-    // Pick out wind-swept facets inside the larger pools of ice light.
-    const blueIce = vec3(0.008, 0.03, 0.056).mul(glass).mul(swept).mul(N.y.max(0))
-    return light.add(blueIce.mul(cavity))
+    return { p, glass, fluff, rut, footprint, fine, swept, faces, V, compact, rimAmt, wall, N, cavity }
   })()
+  const night = skyUniforms.night
+  // Light radiance of the clear-day sun: the emissive versions of these terms
+  // were tuned for it, so a sunny day keeps its sparkle; overcast loses it.
+  const SUN_RADIANCE = 3.3
+  useLightingModel(mat, function snowLight() {
+    const { p, glass, fluff, rut, fine, swept, faces, V, compact, rimAmt, wall, N, cavity, footprint } = surface
+    return new SnowLightingModel({
+      wrap: 0.12,
+      sun(L) {
+        const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, L)))
+        const terms = snowSunLight(N, V, L, night, glass, fluff, rut, swept, compact, rimAmt, wall).add(
+          snowGlitter(p, V, sunlit, night, fine, skyUniforms.quality),
+        )
+        return terms.mul(cavity).mul(0.22 / SUN_RADIANCE)
+      },
+      sky() {
+        const bankLight = snowBankLight(p, glass, fluff, footprint)
+        return snowSkyLight(N, V, night, swept, rut, skyUniforms.bounceTint, compact, bankLight, faces)
+          .mul(cavity)
+          .mul(0.22)
+      },
+    })
+  })
+  if (endless) {
+    // Pick out wind-swept facets inside the larger pools of ice light.
+    const { glass, swept, N, cavity } = surface
+    mat.emissiveNode = vec3(0.008, 0.03, 0.056).mul(glass).mul(swept).mul(N.y.max(0)).mul(cavity)
+  }
 
   return mat
 }
