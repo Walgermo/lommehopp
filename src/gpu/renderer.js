@@ -6,15 +6,17 @@ import { trackCompiles } from './compile-stats.js'
 import { benchAttach } from './bench.js'
 import { prewarmInternals } from './prewarm.js'
 import { useRenderer } from '../core/assets.js'
+import { enableGpuStamp, gpuStampAvailable } from './pass-timing.js'
+import { installSkySpecular } from './sky-specular.js'
 
 const { revealFor: revealHidden, restore: restoreHidden } = prewarmInternals
 
 /**
- * Optional r187 renderer flags from URL / localStorage.
+ * Optional renderer flags from URL / localStorage.
  * Defaults preserve gameplay look; opt-in only (no silent quality cuts).
  *
  * - `?reversedDepth=1` — better depth precision for SSR/shadows (needs depth-aware TSL)
- * - `?gpuStamp=1` — Timestamp Query API for honest GPU pass benches
+ * - `?gpuStamp=1` — GPU frame times through three's GPUTimer (pass-timing.js)
  */
 export function rendererFeatureFlags(search = typeof location !== 'undefined' ? location.search : '') {
   const params = new URLSearchParams(search)
@@ -31,7 +33,7 @@ export function rendererFeatureFlags(search = typeof location !== 'undefined' ? 
   }
   return {
     reversedDepthBuffer: flag('reversedDepth', 'reversedDepth'),
-    trackTimestamp: flag('gpuStamp', 'gpuStamp'),
+    gpuStamp: flag('gpuStamp', 'gpuStamp'),
   }
 }
 
@@ -55,7 +57,7 @@ export async function createGameRenderer(canvas, options = {}) {
     powerPreference = 'high-performance',
     forceWebGL: forceWebGLOption = false,
     reversedDepthBuffer = features.reversedDepthBuffer,
-    trackTimestamp = features.trackTimestamp,
+    gpuStamp = features.gpuStamp,
   } = options
 
   const forceWebGL = forceWebGLOption || !(await preferWebGPU())
@@ -68,7 +70,6 @@ export async function createGameRenderer(canvas, options = {}) {
       powerPreference,
       forceWebGL: useWebGL,
       reversedDepthBuffer,
-      trackTimestamp,
     })
 
   let renderer = build(forceWebGL)
@@ -102,6 +103,12 @@ export async function createGameRenderer(canvas, options = {}) {
 
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
+  // r188: dither the final 8-bit output against banding in sky gradients,
+  // dusk and dark interiors. It rides in the output colour transform the
+  // canvas already needs (sRGB), so it adds no pass.
+  renderer.dithering = true
+  // r188 reflects the hemisphere light; our own sky reflections already do (sky-specular.js).
+  installSkySpecular(renderer)
 
   const backend = renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl'
   canvas.dataset.rendererApi = 'webgpu'
@@ -109,7 +116,10 @@ export async function createGameRenderer(canvas, options = {}) {
   canvas.dataset.rendererPreference = preference
   canvas.dataset.threeRevision = String(REVISION)
   if (reversedDepthBuffer) canvas.dataset.reversedDepth = '1'
-  if (trackTimestamp) canvas.dataset.gpuStamp = '1'
+  if (gpuStamp) {
+    enableGpuStamp(renderer)
+    canvas.dataset.gpuStamp = '1'
+  }
 
   return {
     renderer,
@@ -120,7 +130,7 @@ export async function createGameRenderer(canvas, options = {}) {
     revision: REVISION,
     features: {
       reversedDepthBuffer: Boolean(renderer.reversedDepthBuffer),
-      trackTimestamp: Boolean(renderer.backend?.trackTimestamp),
+      gpuStamp: gpuStampAvailable(renderer),
     },
     dispose() {
       renderer.dispose()
