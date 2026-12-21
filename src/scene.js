@@ -4,6 +4,7 @@ import { frameShowcase } from './showcase.js'
 import { positionReplay } from './replay-camera.js'
 import { frameFreeride, freerideImpact } from './freeride-camera.js'
 import { readCamera, skiView } from './ski-camera.js'
+import { clearTerrain, longLens } from './long-lens.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
@@ -289,10 +290,12 @@ export async function makeScene(canvas, jump = false, mountain) {
     centreAt = new T.Vector3(),
     headAt = new T.Vector3(),
     lensAt = new T.Vector3(),
+    chestAt = new T.Vector3(),
     scratchA = new T.Vector3(),
     scratchB = new T.Vector3(),
     lensOptions = {},
     lensFocus = { tumbled: false, chestCancelled: false },
+    lensMove = { reach: 1.8, clear: clearTerrain((x, s) => height(x, s)) },
     softJoints = {}
   const SUN_AIM = new T.Vector3(0, -1.6, -16)
   let density
@@ -897,6 +900,9 @@ export async function makeScene(canvas, jump = false, mountain) {
       camera.rotateX(-snowHit.pitch * (first ? 0.52 : 1))
       camera.rotateZ(snowHit.roll * (first ? 0.52 : 1))
     }
+    // The ski-mounted shot stays wide, and results already use a long lens.
+    if (!first && !result && !macro && shot !== 'action')
+      longLens(camera, chestAt.copy(focus).setY(focus.y + (chestCancelled ? 0.58 : 0.72)), lensMove)
     dome.position.copy(camera.position)
     dome.userData.seconds.value = weatherTime
     const front =
@@ -972,7 +978,8 @@ export async function makeScene(canvas, jump = false, mountain) {
       : reduced.matches ? 0.012
       : tumble || replay || won ? 0.022
       : ready || demo ? 0.019
-      : (alpine ? 0.015 : 0.017) + 0.005 * cut
+      // Close the iris a little at speed, so the line ahead stays readable.
+      : (alpine ? 0.015 : 0.017) * (1 - 0.25 * fast * (1 - cut)) + 0.005 * cut
     o.splash =
       snowcam && won
         ? Math.min(1, post * 12) * Math.exp(-1.85 * post)

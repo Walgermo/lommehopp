@@ -20,6 +20,7 @@ import { EXIT, FINISH, HZ, MAX_TICKS, courseRun, height, slope } from './physics
 import { pondFilm } from '../rider-contact.js'
 import { landingStroke } from '../ski-motion.js'
 import { framePondCamera } from './camera.js'
+import { clearTerrain, longLens } from '../long-lens.js'
 import { createArena } from './arena.js'
 import { createWater } from './water.js'
 import { pondPoseAt, stepWithTrail } from './wake.js'
@@ -55,6 +56,7 @@ export async function makeView(canvas) {
   const camera = new T.PerspectiveCamera(47, 1, 0.07, 5700)
   const target = new T.Vector3()
   const focus = new T.Vector3()
+  const back = { reach: 1, clear: clearTerrain((x, s) => height(s), 0.9) }
   // Match park/alpine weather bootstrap so ?vaer=sol keeps winter sun on-screen.
   const skyName = resolveWeatherName(prefs, storage.getItem('light'))
   const evening = skyName === 'natt' || skyName === 'blaatime'
@@ -158,6 +160,9 @@ export async function makeView(canvas) {
       ghost.rotation.set(pace.pitch, -pace.yaw, -pace.roll, 'YXZ')
     }
     framePondCamera(camera, target, r, mode, reduced.matches, viewport.width, viewport.height, photo)
+    // The start and result sheets keep their composed distance.
+    back.reach = photo ? 1 : 1 + 0.6 * ease(s, 0, 14)
+    longLens(camera, focus.set(x, y + 0.58, -s), back)
     dome.position.copy(camera.position)
     dome.position.y += 305
     // Chase, replay, and result all look down the course, so the fjord stays put.

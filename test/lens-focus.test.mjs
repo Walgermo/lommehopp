@@ -75,9 +75,11 @@ test('every lens read of view-Z unpacks the MSAA-resolved mean distance', async 
   const lens = readFileSync(new URL('../src/lens.js', import.meta.url), 'utf8')
   const reads = lens.match(/u\.viewZ\.sample\(/g).length
   const unpacked = lens.match(/unpackViewZ\(u\.viewZ\.sample\(/g).length
+  // The blur needs the background at the far plane, not a hole in the distance.
+  const film = (lens.match(/filmDistance\(u\.viewZ\.sample\(/g) ?? []).length
   // Coverage reads (alpha-to-coverage sky floor) take the alpha, not a distance.
   const coverage = (lens.match(/viewZCoverage\(u\.viewZ\.sample\(/g) ?? []).length
-  assert.equal(unpacked + coverage, reads)
+  assert.equal(unpacked + coverage + film, reads)
   assert.ok(coverage <= 1)
   // Hytta draws its dome in the scene pass, not through withSkyDome().
   const hytta = readFileSync(new URL('../src/krasj/hytta/view.js', import.meta.url), 'utf8')
