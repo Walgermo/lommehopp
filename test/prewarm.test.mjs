@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
-import { prewarm } from '../src/gpu/prewarm.js'
+import { prewarm, settleGpu } from '../src/gpu/prewarm.js'
 import { warmupStates } from '../src/effect-warmup.js'
 
 function setup() {
@@ -87,4 +87,39 @@ test('main game warm-up states cover the start, a run and its end', () => {
   assert.ok(modes.includes('run') && modes.includes('coast') && modes.includes('result'))
   assert.ok(states.some((state) => state.run.air > 0), 'draws a flight frame')
   assert.ok(states.some((state) => state.run.status === 'crash' && state.post > 1), 'draws the crash camera')
+})
+
+function fakeGl({ polls = Infinity, lost = false } = {}) {
+  const gl = {
+    SYNC_GPU_COMMANDS_COMPLETE: 1,
+    TIMEOUT_EXPIRED: 2,
+    CONDITION_SATISFIED: 3,
+    waits: 0,
+    flushed: false,
+    deleted: false,
+    fenceSync: () => ({}),
+    flush: () => (gl.flushed = true),
+    isContextLost: () => lost,
+    clientWaitSync: () => (++gl.waits > polls ? gl.CONDITION_SATISFIED : gl.TIMEOUT_EXPIRED),
+    deleteSync: () => (gl.deleted = true),
+  }
+  return gl
+}
+const webgl = (gl) => ({ backend: { isWebGLBackend: true, gl } })
+
+test('on WebGL the warm-up ends when the GPU has run the queued draws', async () => {
+  const gl = fakeGl({ polls: 3 })
+  await settleGpu(webgl(gl))
+  assert.equal(gl.waits, 4)
+  assert.ok(gl.flushed && gl.deleted)
+})
+
+test('a stalled or lost WebGL context cannot hold the loading state', async () => {
+  const stalled = fakeGl()
+  await settleGpu(webgl(stalled), 50)
+  assert.ok(stalled.waits > 0 && stalled.deleted)
+  const lost = fakeGl({ lost: true })
+  await settleGpu(webgl(lost))
+  assert.equal(lost.waits, 0)
+  await settleGpu(webgl({ ...fakeGl(), fenceSync: () => null }))
 })

@@ -32,6 +32,14 @@ test('touch steering stays at both edges through rotation, pause and retry', asy
       await page.goto(
         'http://127.0.0.1:' + server.address().port + '/' + mode + '.html?debug=1&renderer=webgl',
       )
+      // Loading can take over 30 s on a hosted runner (software rendering), so it gets its own
+      // limit instead of eating into the tap's. The page is ready when the phase says so and
+      // the start button is enabled (Krasj never disables it, Triksparken starts in 'ready').
+      await page.waitForFunction(
+        () => document.body.dataset.phase === 'ready' && !document.getElementById('drop').disabled,
+        null,
+        { timeout: 120000 },
+      )
       await page.tap('#drop')
       await page.waitForSelector('.ski-pad button')
       await page.waitForFunction(() => __GAME__.state.tick >= 24)
