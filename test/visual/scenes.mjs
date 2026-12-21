@@ -1,0 +1,58 @@
+// Declarative list of the visual regression scenes (tools/visual.mjs, docs/testing.md).
+// Each page is loaded once with a fixed clock, seeded Math.random, fixed weather and
+// graphics tier on the WebGL backend; then each named debug scene (window.__GAME__.setScene,
+// `?debug=1`) is drawn with the clock paused and captured at 640×360.
+//   path:   page and query (debug, renderer, weather and tier are appended)
+//   scenes: names from __GAME__.scenes; null captures the page as loaded
+//   hold:   pause the draw loop before setScene (modes whose setScene draws a frame)
+//   settle: fake-clock milliseconds to run after setScene (modes that draw in their loop)
+//   hash:   appended after the query, e.g. #fortsett skips the welcome screen
+//   enter:  selectors to click through a start screen first
+//   wait:   page expression to wait for (real time) before the clock is paused
+//   tolerance: per-page override of tools/visual-diff.mjs defaults, with the reason
+
+/** @typedef {{ pixel?: number, share?: number, window?: number, block?: number }} Tolerance */
+/** @typedef {{ mode: string, path: string, hash?: string, scenes: (string | null)[], hold?: boolean, settle?: number, enter?: string[], wait?: string, tolerance?: Tolerance }} VisualPage */
+
+/** @type {VisualPage[]} */
+export const pages = [
+  {
+    mode: 'fjellside',
+    path: '/?',
+    scenes: ['ready', 'active-play', 'finish', 'crash'],
+    hold: true,
+    enter: ['#welcome', '[data-preview=fjellside]'],
+  },
+  { mode: 'hoppbakke', path: '/?hopp&', hash: '#fortsett', scenes: ['active-play', 'air'], hold: true },
+  { mode: 'frikjoring', path: '/?fri=123456&', hash: '#fortsett', scenes: ['touchdown'], hold: true },
+  { mode: 'triksparken', path: '/triksparken.html?', scenes: ['approach', 'lip', 'air'], hold: true },
+  {
+    mode: 'vannsklie',
+    path: '/vannsklie.html?',
+    scenes: ['approach', 'skim', 'shore'],
+    hold: true,
+    settle: 50,
+  },
+  { mode: 'krasj', path: '/krasj.html?', scenes: ['ready', 'bridge', 'cafe'], hold: true },
+  {
+    mode: 'hytta',
+    path: '/hytta.html?',
+    scenes: ['crest', 'lip', 'impact'],
+    hold: true,
+    // Glows behind the windows vary run to run (up to 0.44% of pixels, block mean 90, over
+    // three runs; source not found). Only large changes are caught here until that is fixed.
+    tolerance: { share: 0.008, block: 128 },
+  },
+  {
+    mode: 'skistua',
+    path: '/?',
+    scenes: [null],
+    enter: ['#welcome', '#pickerBuilder'],
+    wait: "document.querySelector('#collection')?.firstElementChild?.shadowRoot?.getElementById('toy')",
+    settle: 500,
+  },
+  { mode: 'fjordrush', path: '/fjordrush.html?', scenes: [null] },
+]
+
+/** Modes without a deterministic debug entry point (documented in docs/testing.md). */
+export const uncovered = {}
