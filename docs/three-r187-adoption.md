@@ -20,6 +20,8 @@ Lommehopp was already on the latest release. This change **adopts** r187 WebGPU 
 | `iridescenceThicknessMinimum` / `Maximum` | `src/skistua/equipment.js` | Replaces deprecated `iridescenceThicknessRange` |
 | `MeshPhysicalNodeMaterial` | Skistua Aurora goggles | Native NodeMaterial path (no classic→proxy) |
 | Curated addon surface | `src/gpu/three-addons.js` | Re-exports SSRNode, SSGI, GTAO, TRAA, Bloom, lensDirt, SpecularHelpers |
+| `CSMShadowNode` | `src/gpu/sun-shadow.js`, main game kvalitet/ultra | Custom splits, bound to the main camera; works on the WebGL backend |
+| `builder.context.getAO` | `src/gpu/screen-ao.js` | Screen AO multiplies indirect light only; estimated from packed view-Z instead of `GTAONode` (which needs a sampled depth texture, LOM-29) |
 
 ## Skipped (with reason)
 

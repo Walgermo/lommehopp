@@ -16,6 +16,59 @@ export const skies = {
 }
 export const tiers = ['ytelse', 'kvalitet', 'ultra']
 
+const FEATURES_OFF = Object.freeze({
+  cutoutCoverage: false,
+  ao: null,
+  sunCascades: 0,
+  sunMapSize: 0,
+  bloom: false,
+})
+
+/**
+ * Realism building blocks per tier (src/gpu/cutout.js, screen-ao.js,
+ * sun-shadow.js). Ytelse keeps every one off so its shaders and passes stay
+ * exactly as they were.
+ *
+ * @param {number|string} tier index into `tiers` or its name
+ * @param {{ mobile?: boolean, search?: string }} [options]
+ */
+export function renderFeatures(tier, { mobile = false, search = '' } = {}) {
+  const t = typeof tier === 'string' ? tiers.indexOf(tier) : tier
+  if (!(t > 0)) return FEATURES_OFF
+  const ultra = t >= 2
+  // ?realism=-ao,-cutout,-cascades,-bloom switches single features off for A/B captures.
+  const off = new Set(
+    (new URLSearchParams(search).get('realism') ?? '')
+      .split(',')
+      .filter((k) => k.startsWith('-'))
+      .map((k) => k.slice(1)),
+  )
+  const f = {
+    // Alpha-to-coverage cut-outs where the scene target is multisampled.
+    cutoutCoverage: true,
+    // Half-resolution ambient occlusion from the packed view-Z, applied to
+    // indirect light in the next frame's lit pass.
+    ao: Object.freeze({
+      directions: ultra ? 4 : 3,
+      steps: ultra ? 3 : 2,
+      radius: 0.62,
+      strength: ultra ? 1.1 : 1,
+    }),
+    // Cascaded sun shadows: a tight near cascade for contact sharpness.
+    sunCascades: ultra ? 3 : 2,
+    sunMapSize: ultra ? 2048 : mobile ? 1536 : 2048,
+    bloom: ultra,
+  }
+  if (off.has('cutout')) f.cutoutCoverage = false
+  if (off.has('ao')) f.ao = null
+  if (off.has('cascades')) f.sunCascades = 0
+  if (off.has('bloom')) f.bloom = false
+  return Object.freeze(f)
+}
+
+/** Current page query for `renderFeatures`; empty outside a browser. */
+export const pageSearch = () => (typeof location === 'undefined' ? '' : location.search)
+
 export function skyPreset(name) {
   return Object.hasOwn(skies, name) ? skies[name] : skies.sol
 }

@@ -7,6 +7,7 @@ import { chimneyFX } from './chimney-fx.js'
 import { nordlys } from './nordlys.js'
 import { metal, extreme, portable, profileUrl } from './profile.js'
 import * as T from 'three/webgpu'
+import { applyRendererPicture } from '../../gpu/picture.js'
 import { compactLens } from '../../gpu/compact-lens.js'
 import { createGameRenderer } from '../../gpu/renderer.js'
 import { shadowPolicy } from '../../gpu/shadow-policy.js'
@@ -226,8 +227,7 @@ export async function makeView(canvas, programme) {
     return null
   }
   renderer.info.autoReset = false
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1
+  applyRendererPicture(renderer, 'hytta')
   const scene = new T.Scene()
   shadowPolicy(scene, { tier: () => tier })
   const camera = new T.PerspectiveCamera(55, 1, 0.015, 5700)

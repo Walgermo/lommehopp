@@ -7,7 +7,8 @@ import { readCamera, skiView } from './ski-camera.js'
 import { storage } from './storage.js'
 import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
-import { skyPreset, tiers } from './graphics.js'
+import { pageSearch, renderFeatures, skyPreset, tiers } from './graphics.js'
+import { attachSunCascades, sunShadowPlan } from './gpu/sun-shadow.js'
 import { makeSky } from './sky.js'
 import { makeLens } from './lens.js'
 import { crashLensFocus } from './crash-focus.js'
@@ -96,6 +97,11 @@ export async function makeScene(canvas, jump = false, mountain) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(50, 1, 0.08, 5700)
   const sun = new T.DirectionalLight(0xffebce, 3.92)
+  // --- Sun shadow resolution and coverage -------------------------------
+  // One forward-biased ortho map on ytelse; kvalitet/ultra replace it with
+  // cascades (src/gpu/sun-shadow.js) chosen from the starting tier. A later
+  // tier switch resizes the maps; the cascade count holds until reload, as
+  // the canvas MSAA does.
   sun.castShadow = true
   sun.shadow.mapSize.setScalar(mobile ? 1024 : 2048)
   // Wide forward-biased ortho so tree/finish shadows ahead do not pop in.
@@ -110,6 +116,17 @@ export async function makeScene(canvas, jump = false, mountain) {
   sun.shadow.bias = -0.00028
   sun.shadow.normalBias = 0.035
   applySolarPenumbra(sun, { tier: mobile ? 0 : 1, occluderDistance: 22 })
+  const sunCascades = attachSunCascades(
+    sun,
+    camera,
+    renderer,
+    sunShadowPlan(renderFeatures(startProfile, { mobile, search: pageSearch() })),
+  )
+  const sunMapSize = (tier) =>
+    sunCascades && tier > 0
+      ? renderFeatures(tier, { mobile }).sunMapSize
+      : [1024, mobile ? 1536 : 2048, 3072][tier]
+  // --- end sun shadow ------------------------------------------------------
   // Keep the sun low over the fall line, clear of the gondola and ridge.
   const winterSun = new T.Vector3(-0.22, 0.145, -0.965)
   const sky = makeSky(renderer, { direction: winterSun }),
@@ -141,7 +158,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       canvas.dataset.graphicsTier = tiers[tier]
       skyUniforms.quality.value = tier
       for (const [l, n] of [
-        [sun, [1024, mobile ? 1536 : 2048, 3072][tier]],
+        [sun, sunMapSize(tier)],
         [lamp, [512, 1024, 1536][tier]],
       ]) {
         if (l.shadow.mapSize.x !== n) {
@@ -151,6 +168,7 @@ export async function makeScene(canvas, jump = false, mountain) {
         }
       }
       applySolarPenumbra(sun, { tier, occluderDistance: 22 })
+      sunCascades?.sync(sunMapSize(tier))
       budget.reset(tier)
       resize()
     }
@@ -172,6 +190,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     hemi.intensity = fill
     balanceSunSky({ sun, hemi }, { evening: n || name === 'blaatime' })
     applySolarPenumbra(sun, { tier: Math.max(0, tier), occluderDistance: 22 })
+    sunCascades?.sync(sunMapSize(Math.max(0, tier)))
     scene.fog.color.setHex(haze)
     scene.fog.density = density * (mountain ? 0.76 : 1)
     // 0.64 cd centre intensity expressed in the 8 cm simulation frame.
@@ -825,6 +844,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.
     sun.target.position.copy(focus).add(SUN_AIM)
     sun.position.copy(sun.target.position).addScaledVector(skyUniforms.daylight.value, 72)
+    sunCascades?.update()
     if (lamp.intensity) {
       // Beam originates in the Blender lens. Both axes follow the actual
       // head transform even when the ragdoll separates from the binding.
