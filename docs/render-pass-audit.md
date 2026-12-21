@@ -6,13 +6,13 @@ Goal: cut repeated full-scene work from planar reflections, wet-floor / refracti
 
 | Pass | Where | Full scene? | Notes |
 | --- | --- | --- | --- |
-| Main colour | `scene` / pond / rush / park `draw` | Yes | Primary camera |
+| Main colour | `scene` / pond / rush / park `draw` | Yes | Primary camera. Lens and pond SSR write packed view-Z as a second MRT output of this draw (`src/gpu/view-z-mrt.js`) |
 | Planar water mirror | `src/pond/water.js`, `src/rush/water.js` via `src/gpu/planar-mirror.js` | **Yes** | Reflected camera + Y-clip; shadows off for the pass |
 | Fjord backdrop | `src/alpine.js` `bakeReflection` | No | Baked `DataTexture` (analytic / precompute) |
 | Water refraction / wet bed | Pond & rush water TSL | No | `refract` + bed / caustic sampling — no second camera |
 | Toy / ski “wet” reflection | `src/toy-reflection.js` | No | Hemisphere probe, not a scene re-draw |
 | Shadow maps | Directional / spot lights | Geometry subset | Disabled during mirror; still update on the main pass |
-| Lens stack | `src/lens.js` | No (after scene) | Shafts + exposure meter + film quads; tier 0 skips |
+| Lens stack | `src/lens.js` | No (after scene) | Shafts + exposure meter + film quads; tier 0 skips. Kvalitet/ultra resolve 4× MSAA in the scene target |
 | Split-screen | `src/rush/view.js` `drawSplit` | **2× main** | Forces lens tier 0; previously also 2× mirror |
 
 ## What was already good
@@ -137,6 +137,18 @@ Still open: FarMap bake (P1), Fjordrush SSR, GPU-timestamp adaptive resolution, 
 - **Pond wire (LOM-22):** `src/pond/water.js` uses `createScheduledOpaqueReflection` in `drawPicture` so opaque colour+depth can reuse across calm frames; falls back to a full scene render if no capture is available.
 - Benches: `__LOMMEHOPP_SSR__.opaqueStats.reuses` + `__LOMMEHOPP_REFLECTION__.stats` (invalidations / reuses).
 - Optics: SSR confidence can multiply by LOM-12 `optics.js` Fresnel/GGX in a later pass — water already imports those helpers for the surface BRDF.
+
+## Single-draw view-Z and lens MSAA
+
+The lens (main game, Fjordrush) and pond SSR used to draw the scene twice: colour, then a view-Z pass with override materials. Both now draw once into a two-attachment target (`makeViewZTarget`): colour plus positive linear view-Z in RGBA16F, cleared to the zero sky sentinel.
+
+- Coverage matches the colour pass: alphaTest, `maskNode` and `Discard()` cut both outputs. Raw `fragmentNode` materials (summits, coast, water, banks) get the same MRT struct through a guarded `NodeMaterial.setupOutput` hook.
+- Draws without `depthWrite`, with `allowOverride = false`, points, sprites and particle quads output alpha 0. The view-Z attachment blends by source alpha, so they keep the distance underneath. On WebGL this relies on the material's own blending, so an opaque draw with `depthWrite = false` would still write.
+- Depth stays a private attachment (Metal LOM-29). Nothing samples a `DepthTexture`.
+- Kvalitet/ultra resolve the lens target with 4× MSAA, the same configuration `compactLens` already runs in park, pond and Krasj. At silhouettes the resolved view-Z is the average of both surfaces. Ytelse keeps a single-sample target and canvas MSAA for its direct path.
+- GPU cost of the 4× resolve (`?gpuStamp=1`, Apple Silicon, 1280×720, median of three runs of 180 frames): WebGPU main kvalitet 4.8 → 7.5 ms, Fjordrush kvalitet 17.9 → 22.3 ms, Fjordrush ultra 18.6 → 21.2 ms; WebGL about +1.5–2 ms. 2× is not an option on WebGPU: the spec only allows 1 or 4 samples, and three r187 rounds 2 down to 1 (`WebGPUUtils.getSampleCount`).
+- The main game, Fjordrush and the pond attach `?gpuStamp=1` timestamps, so `__LOMMEHOPP_PASS__.resolveGpuPassFrame()` reports GPU render time in each.
+- The sky dome lives on `SKY_DOME_LAYER`. Captures switch the camera layer mask instead of walking the scene graph each frame.
 
 ## Reproduce
 

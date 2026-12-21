@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { PerspectiveCamera, Scene, Vector3 } from 'three/webgpu'
 import { horizon } from '../src/alpine.js'
 import { makeLens } from '../src/lens.js'
+import { SKY_DOME_LAYER } from '../src/gpu/atmosphere-pass.js'
 
 const alpine = await readFile(new URL('../src/alpine-materials.js', import.meta.url), 'utf8')
 const lens = await readFile(new URL('../src/lens.js', import.meta.url), 'utf8')
@@ -17,10 +18,14 @@ test('direct views draw sky and ridges in one pass and leave the dome hidden for
   const ridge = backdrop.getObjectByName('summitAtmosphereMesh0')
   const views = [new PerspectiveCamera(), new PerspectiveCamera()]
   const draws = []
+  // The dome lives on its own layer; default cameras (layer 0) never see it.
+  assert.ok(sky.layers.isEnabled(SKY_DOME_LAYER) && !sky.layers.isEnabled(0))
+  for (const camera of views) assert.equal(sky.layers.test(camera.layers), false)
   const renderer = {
     render(world, camera) {
       assert.equal(world, scene)
       assert.ok(sky.visible && ridge.visible)
+      assert.ok(sky.layers.test(camera.layers) && ridge.layers.test(camera.layers))
       assert.ok(sky.renderOrder < ridge.renderOrder)
       assert.equal(sky.material.depthWrite, false)
       draws.push(camera)
@@ -29,14 +34,14 @@ test('direct views draw sky and ridges in one pass and leave the dome hidden for
   const draw = makeLens(renderer, false, {})
   for (const camera of views) {
     draw(scene, camera, new Vector3(), 0, 0, { tier: 0, clock: 0 })
-    assert.equal(sky.visible, false)
+    assert.equal(sky.layers.test(camera.layers), false)
   }
   assert.deepEqual(draws, views)
   renderer.render = () => {
     throw new Error('draw failed')
   }
   assert.throws(() => draw(scene, views[0], new Vector3(), 0, 0, { tier: 0, clock: 0 }), /draw failed/)
-  assert.equal(sky.visible, false)
+  assert.equal(sky.layers.test(views[0].layers), false)
 })
 
 test('sky disc stays readable on clear days and hides under high cloud', () => {

@@ -233,7 +233,9 @@ export async function makeView(canvas, programme) {
   sky.quality.value = tier
   sky.toySky.capture()
   const dome = horizon(scene, true, sky, false, true)
-  dome.userData.skyDome.visible = true
+  // The cabin draws the dome in its own scene pass, not via withSkyDome():
+  // let the layer-0 camera see it as before.
+  dome.userData.skyDome.layers.enable(0)
   // Late twilight. Grade the shared blue-hour dome and the far ridges
   // down and towards indigo, leaving a little warmth on the horizon.
   for (const layer of dome.children) {

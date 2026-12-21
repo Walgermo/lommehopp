@@ -17,6 +17,8 @@ import { rockSnow } from './rock-snow.js'
 import { powderFX } from './spray.js'
 import * as T from 'three/webgpu'
 import { createGameRenderer } from './gpu/renderer.js'
+import { attachGpuTimestamps } from './gpu/pass-timing.js'
+import { frameBudget } from './gpu/frame-budget.js'
 import {
   alpinePixelRatio,
   nativeRequested,
@@ -68,12 +70,19 @@ export async function makeScene(canvas, jump = false, mountain) {
     minSide: 570,
   })
   const surfaces = calderaReady('plaster', 'basalt', 'linen')
+  // Canvas MSAA only helps ytelse's direct path. Higher tiers draw through
+  // the lens target, which resolves its own MSAA.
+  // Same resolution as graphics.js. A later switch down to ytelse keeps the
+  // canvas it started with until the next load.
+  let startProfile = new URLSearchParams(location.search).get('grafikk') || storage.getItem('graphics')
+  if (!tiers.includes(startProfile)) startProfile = defaultQualityName(mobile, navigator.hardwareConcurrency)
   const { renderer } = await createGameRenderer(canvas, {
-    viewZ: true,
-    antialias: true,
+    antialias: startProfile === tiers[0],
     alpha: false,
     powerPreference: 'high-performance',
   })
+  // ?gpuStamp=1 benches read GPU render time through __LOMMEHOPP_PASS__.
+  attachGpuTimestamps(renderer)
   const impact = {}
   const lens = makeLens(renderer, mobile, terrain, !!mountain)
   const settings = {
@@ -114,35 +123,12 @@ export async function makeScene(canvas, jump = false, mountain) {
   scene.add(sun, sun.target, hemi, lamp, lamp.target)
   let tier = -1,
     skyName,
-    selectedSky,
-    scale = 1,
-    measured = 0,
-    samples = 0,
-    cooldown = 0
+    selectedSky
+  const budget = frameBudget({ mobile })
   function adapt(seconds) {
-    // Use long windows and hysteresis so a shader compile or a single late
-    // frame cannot change quality. Preserve the player's selected effects.
-    if (seconds <= 0 || document.hidden || (nativeRequested && !mobile && tier === 2)) return
-    if (cooldown > 0) {
-      cooldown -= seconds
-      return
-    }
-    measured += seconds
-    samples++
-    if (measured < (mobile ? 1.3 : 2.4)) return
-    const hz = samples / measured
-    const next =
-      hz < 49
-        ? Math.max([0.66, 0.7, 0.77][tier], scale - (mobile && hz < 35 ? 0.18 : 0.1))
-        : hz > 58
-          ? Math.min(1, scale + 0.05)
-          : scale
-    if (Math.abs(next - scale) > 0.01) {
-      scale = next
-      resize()
-      cooldown = mobile && hz < 35 ? 1 : 3
-    }
-    measured = samples = 0
+    // Native ultra captures stay at full resolution. The player's selected
+    // effects are kept; only the drawing buffer scales (frame-budget.js).
+    if (budget.sample(seconds, { locked: nativeRequested && !mobile && tier === 2 })) resize()
   }
   function environment(name, profile) {
     const next = tiers.indexOf(profile)
@@ -161,9 +147,7 @@ export async function makeScene(canvas, jump = false, mountain) {
         }
       }
       applySolarPenumbra(sun, { tier, occluderDistance: 22 })
-      scale = 1
-      measured = samples = 0
-      cooldown = 1.2
+      budget.reset(tier)
       resize()
     }
     selectedSky = name
@@ -257,7 +241,7 @@ export async function makeScene(canvas, jump = false, mountain) {
         height: innerHeight,
         tier,
         mobile,
-        scale,
+        scale: budget.scale,
       }),
     )
   }

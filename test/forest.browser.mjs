@@ -32,7 +32,7 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         const T = await import('/node_modules/three/build/three.webgpu.js')
         const { vec4, positionView, uniform } = await import('/node_modules/three/build/three.tsl.js')
         const { forestKit } = await import('/src/forest.js')
-        const { makeViewZPass } = await import('/src/gpu/view-z.js')
+        const { makeViewZTarget } = await import('/src/gpu/view-z-mrt.js')
         const renderer = new T.WebGPURenderer({
           forceWebGL: backend === 'webgl',
           antialias: false,
@@ -44,10 +44,9 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         const size = 256
         const camera = new T.OrthographicCamera(-3, 3, 3, -3, 0.1, 80)
         const target = new T.RenderTarget(size, size)
-        const pack = new T.NodeMaterial()
-        pack.side = T.DoubleSide
-        pack.fragmentNode = vec4(positionView.z.negate(), 0, 0, 1)
-        const depth = makeViewZPass(pack)
+        // Colour and packed view-Z from the same draw (lens MRT).
+        const depth = makeViewZTarget({ colour: 'forestColour', viewZ: 'forestViewZ' })
+        depth.target.setSize(size, size)
         const canopy = new T.InstancedMesh(kit.fir(false), kit.leaves, 1)
         const trunk = new T.InstancedMesh(kit.trunk, kit.wood, 1)
         const matrix = new T.Matrix4().makeScale(10, 10, 10)
@@ -58,8 +57,13 @@ test('Tree clearance, lens cutouts, wind shadows and travelling pond cheers', as
         async function capture(packed = false) {
           // Three updates the shadow map at most once per camera per frame.
           if (renderer.shadowMap.enabled) await new Promise(requestAnimationFrame)
-          if (packed) depth.render(renderer, scene, camera)
-          else renderer.render(scene, camera)
+          if (packed) {
+            depth.render(renderer, scene, camera)
+            const pixels = await renderer.readRenderTargetPixelsAsync(depth.target, 0, 0, size, size, 1)
+            renderer.setRenderTarget(target)
+            return pixels
+          }
+          renderer.render(scene, camera)
           return renderer.readRenderTargetPixelsAsync(target, 0, 0, size, size)
         }
         kit.clearance.value = 1

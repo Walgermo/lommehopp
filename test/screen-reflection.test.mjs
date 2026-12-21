@@ -30,20 +30,30 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
     getDrawingBufferSize(out) {
       return out.set(128, 72)
     },
+    mrt: null,
+    getMRT() {
+      return this.mrt
+    },
+    setMRT(next) {
+      this.mrt = next
+    },
     renderCalls: 0,
     render() {
       this.renderCalls++
-      // Colour capture then view-Z override pass — water stays hidden for both.
+      // One draw fills colour and view-Z (MRT) with the water hidden.
       assert.equal(water.visible, false)
       assert.equal(bank.visible, true)
-      if (this.renderCalls === 2) {
-        assert.equal(target.depthBuffer, true)
-        assert.equal(target.samples, 0)
-        assert.equal(target.texture.minFilter, T.NearestFilter)
-        assert.equal(scene.overrideMaterial.depthTest, true)
-        assert.equal(scene.overrideMaterial.depthWrite, true)
-        assert.equal(scene.overrideMaterial.side, T.DoubleSide)
-      }
+      assert.equal(scene.overrideMaterial, null)
+      assert.equal(target.depthBuffer, true)
+      assert.equal(target.depthTexture, null)
+      assert.equal(target.samples, 0)
+      const [colour, viewZ] = target.textures
+      assert.equal(colour.name, 'opaqueSceneColour')
+      assert.equal(viewZ.name, 'opaqueSceneViewZ')
+      assert.equal(viewZ.type, T.HalfFloatType)
+      assert.equal(viewZ.minFilter, T.NearestFilter)
+      assert.equal(viewZ.magFilter, T.NearestFilter)
+      assert.ok(this.mrt.has('opaqueSceneColour') && this.mrt.has('opaqueSceneViewZ'))
     },
     getClearColor(out) {
       return out.set(0, 0, 0)
@@ -68,8 +78,9 @@ test('opaque scene pass hides listed meshes for the capture only', () => {
     nearFar: new T.Vector2(),
   }
   assert.equal(pass.capture(renderer, camera, bind), true)
-  // Opaque colour + linear view-Z override. Materials bind packed colour view-Z only.
-  assert.equal(renderer.renderCalls, 2)
+  // Opaque colour + linear view-Z in one draw. Materials bind packed colour view-Z only.
+  assert.equal(renderer.renderCalls, 1)
+  assert.equal(renderer.mrt, null)
   assert.equal(opaqueSceneStats.captures, 1)
   assert.equal(water.visible, true)
   assert.ok(bind.colour.value)
@@ -107,10 +118,16 @@ test('failed SSR depth draw restores render state and rejects mismatched colour 
       this.target = target
     },
     getDrawingBufferSize: (size) => size.set(64, 64),
+    mrt: null,
+    getMRT() {
+      return this.mrt
+    },
+    setMRT(next) {
+      this.mrt = next
+    },
     render() {
-      if (scene.overrideMaterial && this.fail) {
-        assert.equal(scene.background, null)
-        assert.notEqual(this.draw, previousDraw)
+      if (this.fail) {
+        assert.ok(this.mrt)
         throw new Error('depth failure')
       }
     },
@@ -124,6 +141,7 @@ test('failed SSR depth draw restores render state and rejects mismatched colour 
   assert.equal(scene.background, background)
   assert.equal(water.visible, true)
   assert.equal(renderer.draw, previousDraw)
+  assert.equal(renderer.mrt, null)
   assert.equal(renderer.target, null)
   assert.equal(renderer.autoClear, false)
   assert.equal(renderer.shadowMap.autoUpdate, true)

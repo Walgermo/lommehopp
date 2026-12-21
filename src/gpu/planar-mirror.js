@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import { forEachSkyDomeMesh, hideSkyDomeAtmosphere } from './atmosphere-pass.js'
+import { SKY_DOME_LAYER, forEachSkyDomeMesh } from './atmosphere-pass.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
 
 /**
@@ -75,7 +75,6 @@ export function makePlanarMirrorPass({
 }) {
   const flip = new T.Vector3(-1, 1, 1)
   // Internal depth + samples=0. No explicit Float DepthTexture (Mac e9fe582 fog-void).
-  // Sky is hidden on first capture so depth allocates before skyDomeAtmosphere compiles.
   const primary = new T.RenderTarget(1, 1, {
     depthBuffer: true,
     stencilBuffer: false,
@@ -185,12 +184,12 @@ export function makePlanarMirrorPass({
         material.side = T.FrontSide
         material.needsUpdate = true
       }
-      object.visible = true
     })
+    mirror.layers.enable(SKY_DOME_LAYER)
   }
 
   function hideSkyDome() {
-    hideSkyDomeAtmosphere(scene)
+    mirror.layers.disable(SKY_DOME_LAYER)
     for (const material of skyDepthTest) material.depthTest = false
     skyDepthTest.length = 0
     for (let i = 0; i < skySides.length; i += 2) {
@@ -294,7 +293,6 @@ export function makePlanarMirrorPass({
       if (typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
       }
-      hideSkyDomeAtmosphere(scene)
       primeDepthAttachment(renderer, target)
       // Pond true-mirror needs DoubleSide banks and the sky dome in the RT.
       // Fjordrush keeps the previous FrontSide / hidden-sky capture.

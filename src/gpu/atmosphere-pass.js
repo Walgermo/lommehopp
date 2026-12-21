@@ -2,7 +2,8 @@
  * The lens composites the sky behind the scene using scene alpha. Its direct
  * path draws the dome first.
  * Coast/summit/fjord stay in the main depth-bearing scene; Metal depthStencil
- * format is guaranteed by patchMetalDepthStencilFormat (LOM-29).
+ * format is guaranteed by patchMetalDepthStencilFormat (LOM-29). The dome
+ * itself is kept apart with layers (SKY_DOME_LAYER).
  */
 import * as T from 'three/webgpu'
 import {
@@ -27,12 +28,30 @@ import { makeShaderQuad } from './shader-quad.js'
 const _sun = new T.Vector3()
 const _fwd = new T.Vector3()
 
-export function isSkyDomeAtmosphereMaterial(material) {
-  return material?.name === 'skyDomeAtmosphere'
+/**
+ * The depthless sky dome lives on its own layer. Cameras only see layer 0 by
+ * default, so every depth-bearing pass (scene, mirror, SSR, shadows) skips it
+ * without touching visibility, and a sky capture just switches the camera to
+ * this layer instead of walking the scene graph each frame.
+ */
+export const SKY_DOME_LAYER = 31
+const skyDomes = new Set()
+
+/**
+ * Forget the sky domes under `root` when its world is disposed. The set holds
+ * strong references, so a dome left behind would keep the whole old world
+ * (terrain, materials, uniforms) alive through `parent`.
+ */
+export function releaseSkyDomes(root) {
+  for (const mesh of skyDomes) if (inScene(mesh, root)) skyDomes.delete(mesh)
 }
 
-function isSkyDomeMesh(object) {
-  return object?.isMesh && isSkyDomeAtmosphereMaterial(object.material)
+/** Move a sky dome mesh onto SKY_DOME_LAYER. Idempotent. */
+export function markSkyDome(mesh) {
+  mesh.layers.set(SKY_DOME_LAYER)
+  mesh.visible = true
+  skyDomes.add(mesh)
+  return mesh
 }
 
 // Groups and lights must stay in the scene. Points, lines and sprites are
@@ -41,78 +60,47 @@ export function isSceneDrawable(object) {
   return Boolean(object?.isMesh || object?.isPoints || object?.isLine || object?.isSprite)
 }
 
-/** @param {import('three').Object3D} scene */
+function inScene(object, scene) {
+  for (let node = object; node; node = node.parent) if (node === scene) return true
+  return false
+}
+
+/** Visit the marked sky domes under `scene` (no scene traversal). */
 export function forEachSkyDomeMesh(scene, fn) {
-  if (!scene?.traverse) return
-  scene.traverse((object) => {
-    if (isSkyDomeMesh(object)) fn(object)
-  })
+  if (!scene) return
+  for (const mesh of skyDomes) {
+    if (!mesh.parent) skyDomes.delete(mesh)
+    else if (inScene(mesh, scene)) fn(mesh)
+  }
 }
 
-/** Force skyDomeAtmosphere meshes off the render list. */
-export function hideSkyDomeAtmosphere(scene) {
-  forEachSkyDomeMesh(scene, (object) => {
-    object.visible = false
-  })
-}
-
-/** @deprecated alias — only the sky dome is depthless-captured now */
-export function hideAtmosphere(scene) {
-  hideSkyDomeAtmosphere(scene)
+/** Let `camera` see the sky dome as well as the scene for the duration of `fn`. */
+export function withSkyDome(camera, fn) {
+  const mask = camera.layers.mask
+  camera.layers.enable(SKY_DOME_LAYER)
+  try {
+    return fn()
+  } finally {
+    camera.layers.mask = mask
+  }
 }
 
 /**
- * Depthless sky-only capture: reveal skyDome, hide everything else.
- * Always leaves the sky hidden afterward.
+ * Depthless sky-only capture: `camera` sees SKY_DOME_LAYER alone until
+ * endDepthlessSkyCapture. Lights stay on layer 0, so no shadow map renders.
  * @param {import('three').Object3D} scene
+ * @param {import('three').Camera} camera
  */
-export function beginDepthlessSkyCapture(scene) {
-  const hiddenOthers = []
-  const skyMeshes = []
-  if (!scene?.traverse) return { hiddenOthers, skyMeshes }
-  scene.traverse((object) => {
-    if (!isSceneDrawable(object)) return
-    if (isSkyDomeMesh(object)) {
-      skyMeshes.push(object)
-      object.visible = true
-      return
-    }
-    if (object.visible) {
-      object.visible = false
-      hiddenOthers.push(object)
-    }
-  })
-  return { hiddenOthers, skyMeshes }
+export function beginDepthlessSkyCapture(scene, camera) {
+  const token = { camera, mask: camera.layers.mask }
+  camera.layers.set(SKY_DOME_LAYER)
+  return token
 }
 
-/** @deprecated use beginDepthlessSkyCapture */
-export function beginDepthlessAtmosphereCapture(scene) {
-  return beginDepthlessSkyCapture(scene)
-}
-
-/** @param {{ hiddenOthers: import('three').Object3D[], skyMeshes?: import('three').Object3D[], atmosphereMeshes?: import('three').Object3D[] }} token */
+/** @param {{ camera: import('three').Camera, mask: number }} token */
 export function endDepthlessSkyCapture(token) {
   if (!token) return
-  for (const object of token.hiddenOthers) object.visible = true
-  token.hiddenOthers.length = 0
-  const meshes = token.skyMeshes || token.atmosphereMeshes || []
-  for (const object of meshes) object.visible = false
-  meshes.length = 0
-}
-
-/** @deprecated use endDepthlessSkyCapture */
-export function endDepthlessAtmosphereCapture(token) {
-  endDepthlessSkyCapture(token)
-}
-
-/** @deprecated */
-export function isAtmosphereMaterial(material) {
-  return isSkyDomeAtmosphereMaterial(material)
-}
-
-/** @deprecated */
-export function forEachAtmosphereMesh(scene, fn) {
-  forEachSkyDomeMesh(scene, fn)
+  token.camera.layers.mask = token.mask
 }
 
 /**
@@ -167,7 +155,7 @@ export function makeAtmospherePass() {
       if (typeof renderer.initRenderTarget === 'function') {
         renderer.initRenderTarget(target)
       }
-      const token = beginDepthlessSkyCapture(scene)
+      const token = beginDepthlessSkyCapture(scene, camera)
       const prev = renderer.getRenderTarget()
       try {
         renderer.setRenderTarget(target)

@@ -2,7 +2,8 @@ import * as T from 'three/webgpu'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { attachGpuTimestamps } from '../gpu/pass-timing.js'
-import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-policy.js'
+import { alpinePixelRatio, isCompactView, nativeRequested, rushTierIndex } from '../gpu/view-policy.js'
+import { frameBudget } from '../gpu/frame-budget.js'
 import { readCamera, skiView } from '../ski-camera.js'
 import { makeLens } from '../lens.js'
 import { storage } from '../storage.js'
@@ -19,10 +20,11 @@ import { boardingX, gondolaGlass, cableway, crossingLift, createDrop, dropFrame 
 const { min, max, cos, sin } = Math
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 export async function makeView(canvas, tags, ownId = () => 'preview') {
+  // Keep canvas MSAA on every tier: split screen draws both halves straight
+  // to the canvas (lens tier 0) even when the solo view uses the lens target.
   const { renderer } = await createGameRenderer(canvas, {
     antialias: true,
     powerPreference: 'high-performance',
-    viewZ: true,
   })
   attachGpuTimestamps(renderer)
   // Share the scene and renderer, never the spring state between cameras.
@@ -71,6 +73,16 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     density,
     split = false,
     film = storage.getItem('rush-film') !== 'off'
+  // Scale the drawing buffer by frame rate (frame-budget.js, as solo).
+  const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
+  const native = nativeRequested && !mobile && tier === 2
+  // Once per frame, before any viewport is set: resize() resets it.
+  function adapt(mode, clip) {
+    scaler.phase(mode)
+    // The entry and lobby preview draws at most 25 Hz on purpose.
+    const idle = mode === 'entry' || mode === 'lobby'
+    if (scaler.tick(undefined, { locked: (native && !split) || !!clip, idle })) resize()
+  }
   function resize() {
     if (innerWidth <= 0 || innerHeight <= 0) return
     density = devicePixelRatio
@@ -82,6 +94,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       height: innerHeight,
       tier,
       mobile,
+      scale: scaler.scale,
     })
     renderer.setDrawingBufferSize(innerWidth, innerHeight, pixelRatio)
     // Three floors the origin and width separately in physical pixels.
@@ -118,6 +131,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       setFilm(film)
       resize()
     }
+    adapt(state.phase, null)
     const half = innerWidth / 2
     renderer.setScissorTest(true)
     try {
@@ -141,6 +155,9 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       resize()
     }
     if (!split && density !== devicePixelRatio) resize()
+    // drawSplit measures once for both halves. Shared finish replays stay at
+    // full resolution.
+    if (!split) adapt(mode, clip)
     // Include bank captures and both halves of a split draw in frame stats.
     if (index === 0) renderer.info.reset()
     const { cam, tagNodes, lastId, lastTime, previous } = views[index]

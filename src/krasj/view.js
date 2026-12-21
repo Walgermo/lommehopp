@@ -2,9 +2,10 @@ import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { createGameRenderer } from '../gpu/renderer.js'
-import { compactTierIndex, compactViewport, isCompactView } from '../gpu/view-policy.js'
+import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
+import { frameBudget } from '../gpu/frame-budget.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
-import { hideSkyDomeAtmosphere, makeAtmospherePass } from '../gpu/atmosphere-pass.js'
+import { makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { resolveWeatherName, skyPreset, tiers } from '../graphics.js'
 import { storage } from '../storage.js'
 import { makeSky } from '../sky.js'
@@ -404,11 +405,22 @@ export async function makeView(canvas) {
   ])
   const animate = skier(scene, sky, light, reduced, silhouette)
   await calderaReady()
-  const viewport = compactViewport(renderer, camera, { tier, mobile })
+  // Scale the drawing buffer by frame rate. Film links, replays and photos
+  // render every frame at full resolution so the same shot gives the same image.
+  const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
+  const native = nativeRequested && !mobile && tier === 2
+  const viewport = compactViewport(renderer, camera, { tier, mobile, frame: scaler })
   const touch = matchMedia('(any-pointer:coarse), (max-width:850px)')
   let rivals
-  function draw(r, time, phase, { angle = 'follow' } = {}, photo, opponents, cinematic = false) {
+  function draw(r, time, phase, shot, photo, opponents, cinematic = false) {
+    const { angle = 'follow' } = shot ?? {}
     renderer.info.reset()
+    // Ready and result screens draw at most 30 Hz on purpose: not a GPU measure.
+    scaler.phase(phase)
+    scaler.tick(undefined, {
+      locked: native || !!shot || !!photo || phase === 'replay',
+      idle: phase === 'ready' || phase === 'result',
+    })
     viewport.update()
     if (opponents && !rivals) rivals = rivalBatch(scene, classicMould())
     rivals?.(r, phase === 'run' && !photo ? opponents : null)
@@ -424,7 +436,6 @@ export async function makeView(canvas) {
     sun.position.copy(sun.target.position).addScaledVector(sky.daylight.value, 48)
     atmosphere.capture(renderer, scene, camera)
     atmosphere.aimSun(camera, sky.solar.value, sky.night.value, sky.weather.value.x)
-    hideSkyDomeAtmosphere(scene)
     lens.draw(camera, pivot, photo ? 0.024 : 0.020, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })
