@@ -434,6 +434,41 @@ function loop(now) {
   render()
 }
 
+const RIGHT = ['cafe', 'glass', 'interior', 'hotel', 'pier']
+// Steer the actual simulation along a landmark route (debug scenes, prewarm).
+function drive(r, until, right, lodge = false, log = null) {
+  let mask = r.lastMask ?? 0
+  while (r.s < until && !r.done) {
+    if (r.tick % 9 === 0) {
+      const s = r.s + r.v * 0.14
+      const target = lodge && s > 136 ? -10 : routeX(s, right ? 1 : -1)
+      const dx = target - r.x - 0.11 * r.vx
+      const turn = Math.abs(dx) < 0.52 ? 0 : dx < 0 ? 4 : 8
+      mask = turn | (!right && s > 97 && s < 119 ? 2 : 1)
+      if (log && mask !== r.lastMask) log.push([r.tick, mask])
+    }
+    advance(r, mask)
+  }
+  return r
+}
+// Draw both routes past every landmark behind the loading label, so the
+// fragments, splinters, glass and splashes they break compile here.
+function warmDraws() {
+  const draws = [() => view.draw(freshRun(), 0, 'ready')]
+  for (const [right, marks] of [
+    [false, [8, 16, 38, 84, 114, 172, 244, 346, 360, Infinity]],
+    [true, [76, 94, 99, 239, 352, Infinity]],
+  ]) {
+    const r = freshRun()
+    for (const mark of marks)
+      draws.push(() => {
+        drive(r, mark, right)
+        view.draw(r, r.tick / HZ, r.done ? 'result' : 'run')
+      })
+  }
+  draws.push(() => view.draw(freshRun(), 0, 'ready'))
+  return draws
+}
 function debug() {
   const scenes = {
     ready: 0,
@@ -482,19 +517,7 @@ function debug() {
       run = freshRun()
       // Drive the actual simulation to the selected landmark. These previews
       // can be replayed locally and have no ticket for the leaderboard.
-      const right = ['cafe', 'glass', 'interior', 'hotel', 'pier'].includes(name)
-      let mask = 0
-      while (run.s < scenes[name] && !run.done) {
-        if (run.tick % 9 === 0) {
-          const s = run.s + run.v * 0.14
-          const target = name === 'lodge' && s > 136 ? -10 : routeX(s, right ? 1 : -1)
-          const dx = target - run.x - 0.11 * run.vx
-          const turn = Math.abs(dx) < 0.52 ? 0 : dx < 0 ? 4 : 8
-          mask = turn | (!right && s > 97 && s < 119 ? 2 : 1)
-          if (mask !== run.lastMask) inputs.push([run.tick, mask])
-        }
-        advance(run, mask)
-      }
+      drive(run, scenes[name], RIGHT.includes(name), name === 'lodge', inputs)
       time = run.tick / HZ
       change(name === 'ready' ? 'ready' : run.done ? 'result' : 'run')
       render()
@@ -526,6 +549,7 @@ async function load() {
     const shared = decodeRun(location.hash)
     const { makeView } = shared?.legacy ? await import('./legacy/view.js') : await import('./view.js')
     view = await makeView($('view'))
+    if (new URLSearchParams(location.search).get('prewarm') !== '0') await view.prewarm?.(warmDraws())
     if (shared) {
       inputs = shared.inputs
       run = watchRun(inputs, shared.legacy)

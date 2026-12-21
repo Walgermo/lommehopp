@@ -2,6 +2,8 @@ import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { createGameRenderer } from '../gpu/renderer.js'
+import { shadowPolicy } from '../gpu/shadow-policy.js'
+import { prewarm } from '../gpu/prewarm.js'
 import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
 import { frameBudget } from '../gpu/frame-budget.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
@@ -365,6 +367,7 @@ export async function makeView(canvas) {
   const camera = new T.PerspectiveCamera(60, 1, 0.08, 5700)
   const target = new T.Vector3()
   const scene = new T.Scene()
+  shadowPolicy(scene, { tier: () => tier })
   const evening = weather === 'natt' || weather === 'blaatime'
   const preset = skyPreset(weather)
   scene.fog = new T.FogExp2(preset.haze, max(0.012, preset.density))
@@ -454,5 +457,12 @@ export async function makeView(canvas) {
     if (point.z > 1 || point.z < -1 || Math.abs(point.x) > .94 || Math.abs(point.y) > .9) return null
     return point
   }
-  return { draw, renderer, camera, weather, projectTarget }
+  return {
+    draw,
+    renderer,
+    camera,
+    weather,
+    projectTarget,
+    prewarm: (draws) => prewarm(renderer, { scenes: [scene], draws }),
+  }
 }

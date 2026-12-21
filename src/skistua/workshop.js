@@ -24,6 +24,7 @@ import {
   select,
 } from 'three/tsl'
 import { createGameRenderer } from '../gpu/renderer.js'
+import { prewarm } from '../gpu/prewarm.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 
 // Match the shift-free Blender camera, including its landscape sensor fit.
@@ -457,5 +458,9 @@ export async function workshop(canvas, control) {
     oldAngle = angle
     renderer.render(scene, camera)
   }
-  return { rig, render, renderer }
+  // Every outfit, ski and binding in the rig compiles behind the first
+  // frame instead of on its first pick (src/gpu/prewarm.js).
+  const warm = () =>
+    prewarm(renderer, { scenes: [scene], draws: [() => render(0, 0, false, false, true, 0, true, magnification)] })
+  return { rig, render, renderer, prewarm: warm }
 }

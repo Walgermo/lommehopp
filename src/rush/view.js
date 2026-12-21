@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { createGameRenderer, warmCompile } from '../gpu/renderer.js'
+import { shadowPolicy } from '../gpu/shadow-policy.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { attachGpuTimestamps } from '../gpu/pass-timing.js'
 import { alpinePixelRatio, isCompactView, nativeRequested, rushTierIndex } from '../gpu/view-policy.js'
@@ -53,6 +54,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     mobile,
     cores: navigator.hardwareConcurrency,
   })
+  shadowPolicy(scene, { tier: () => tier })
   let cameraMode = readCamera()
   const shutter = storage.getItem('shutter')
   const blur = shutter === 'yes' || (!mobile && shutter !== 'no')

@@ -698,6 +698,7 @@ async function load() {
   try {
     const { makeView } = await import('./view.js')
     draw = await makeView($('view'), snow)
+    if (new URLSearchParams(location.search).get('prewarm') !== '0') await draw.prewarm(warmDraws())
     draw(r, 0, phase)
     installParkDebug()
     window.addEventListener('resize', drawStill)
@@ -710,6 +711,18 @@ async function load() {
     $('drop').disabled = false
     $('drop').onclick = () => location.reload()
   }
+}
+// A hands-off run through every kicker to the finish, drawn behind the
+// loading state so spray, landings and the result compile before play.
+function warmDraws() {
+  const run = createRun()
+  const draws = [() => draw(createRun(), 0, 'ready')]
+  for (const goal of [...lips.flatMap((lip) => [lip - 7, lip - 1, lip + 4]), length - 8, Infinity])
+    draws.push(() => {
+      while (!run.done && run.s < goal && run.tick < HZ * 40) step(run, 0)
+      draw(run, run.tick / HZ, run.done ? 'result' : 'run')
+    })
+  return draws
 }
 const parkScenes = ['ready', 'approach', 'lip', 'air', 'finish']
 function setParkScene(name) {
