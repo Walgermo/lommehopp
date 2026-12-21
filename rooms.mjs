@@ -82,11 +82,16 @@ function publicRider(r) {
   }
 }
 
-class RushRoom extends Room {
+// Echo window for predicting clients: two seconds of input changes.
+const ECHO = 120
+
+export class RushRoom extends Room {
   constructor(key, isPublic, today) {
     super(key, isPublic, 'rush', CAPACITY)
     this.hosted = isPublic
     this.inputs = new Map()
+    // Per racer: the tick on which each stamped input first took effect.
+    this.echo = new Map()
     this.today = today
     this.seed = isPublic ? today() : seed()
     this.choices = []
@@ -107,12 +112,14 @@ class RushRoom extends Room {
   detach(player, leaving, now) {
     super.detach(player, leaving, now)
     this.inputs.delete(player.id)
+    this.echo.delete(player.id)
   }
 
   join(peer, data, now, profile, token) {
     const player = super.join(peer, data, now, profile, token)
     if (typeof player === 'string') return player
     this.inputs.delete(player.id)
+    this.echo.delete(player.id)
     if (this.phase === 'results') sendRivals(player, this.starters)
     // Designs change only on entry. Never repeat wardrobe data on each physics tick.
     const looks = {}
@@ -132,10 +139,13 @@ class RushRoom extends Room {
       return
     }
     if (msg.type === 'input' && this.phase === 'race' && !player.spectator) {
-      const { steer, tilt, jump } = msg
+      const { steer, tilt, jump, seq } = msg
       if (!axis(steer) || !axis(tilt) || typeof jump !== 'boolean') return
       // Preserve a short jump press across multiple packets in a simulation step.
-      this.inputs.set(player.id, { steer, tilt, jump: jump || !!this.inputs.get(player.id)?.jump })
+      const input = { steer, tilt, jump: jump || !!this.inputs.get(player.id)?.jump }
+      // Older clients send no sequence and never receive an echo.
+      if (Number.isSafeInteger(seq) && seq > 0) input.seq = seq
+      this.inputs.set(player.id, input)
     } else if (msg.type === 'ready' && this.phase !== 'race' && typeof msg.ready === 'boolean') {
       if (player.id === this.hostId && (msg.ready !== player.ready || (axis(msg.start) && msg.start !== player.start))) {
         this.hostDeadline = null
@@ -183,6 +193,7 @@ class RushRoom extends Room {
     if (rider && rider.finish === null) rider.dnf = true
     this.players.delete(player.id)
     this.inputs.delete(player.id)
+    this.echo.delete(player.id)
     this.nextUpdate = 0
   }
 
@@ -231,6 +242,7 @@ class RushRoom extends Room {
         this.starters = new Map(ready.map(p => [p.id, p.profile]))
         this.race = createRace(createCourse(this.seed), ready.map(publicPlayer))
         this.inputs.clear()
+        this.echo.clear()
         this.start = this.end
         this.end = this.start + 120000
         this.nextUpdate = 0
@@ -241,6 +253,7 @@ class RushRoom extends Room {
       // Anchor to the monotonic clock. Bound catch-up work per loop after a stall.
       const target = Math.min(Math.floor(((now - this.start) * 60) / 1000), race.tick + 60)
       while (race.tick < target) {
+        this.stamp(race.tick)
         stepRace(race, this.inputs)
         for (const input of this.inputs.values()) input.jump = false
         for (const r of race.riders) {
@@ -255,6 +268,32 @@ class RushRoom extends Room {
         }
       }
     }
+  }
+
+  // Record the tick on which a new input sequence takes effect. Merged
+  // packets (two inside one step) appear under the later sequence.
+  stamp(tick) {
+    for (const [id, input] of this.inputs) {
+      if (!input.seq) continue
+      let echo = this.echo.get(id)
+      if (!echo) this.echo.set(id, (echo = { seq: 0, log: [] }))
+      if (echo.seq === input.seq) continue
+      echo.seq = input.seq
+      echo.log.push([tick, input.seq])
+      while (echo.log.length > 48 || (echo.log.length > 1 && echo.log[1][0] <= tick - ECHO)) echo.log.shift()
+    }
+  }
+
+  // Tells a predicting client it can trust its own simulation from GO.
+  welcomeFields() {
+    return { echo: 1 }
+  }
+
+  // Only the racer who stamped inputs gets this. Positions stay in the
+  // shared frame; the echo carries no state, so prediction cannot cheat.
+  privateMessage(player) {
+    const echo = this.phase === 'race' && this.echo.get(player.id)
+    if (echo) return { type: 'ack', round: this.round, tick: this.race.tick, inputs: echo.log }
   }
 
   snapshot(now, players) {

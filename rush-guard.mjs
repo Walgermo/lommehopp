@@ -46,8 +46,10 @@ function command(msg, mode) {
             Number.isInteger(mask) && mask >= 0 && mask <= 31) return { type, round, tick, mask }
         break
       }
-      const { steer, tilt, jump } = msg
-      if (axis(steer) && axis(tilt) && typeof jump === 'boolean') return { type, steer, tilt, jump }
+      const { steer, tilt, jump, seq } = msg
+      // An optional sequence lets a predicting client match the room's echo.
+      if (axis(steer) && axis(tilt) && typeof jump === 'boolean')
+        return { type, steer, tilt, jump, ...(Number.isSafeInteger(seq) && seq > 0 && { seq }) }
       break
     }
     case 'ready':
