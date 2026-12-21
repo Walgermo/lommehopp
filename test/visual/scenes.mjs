@@ -10,9 +10,10 @@
 //   enter:  selectors to click through a start screen first
 //   wait:   page expression to wait for (real time) before the clock is paused
 //   tolerance: per-page override of tools/visual-diff.mjs defaults, with the reason
+//   mask:   scene name → [[x, y, width, height]] rectangles left out of the comparison, with the reason
 
 /** @typedef {{ pixel?: number, share?: number, window?: number, block?: number }} Tolerance */
-/** @typedef {{ mode: string, path: string, hash?: string, scenes: (string | null)[], hold?: boolean, settle?: number, enter?: string[], wait?: string, tolerance?: Tolerance }} VisualPage */
+/** @typedef {{ mode: string, path: string, hash?: string, scenes: (string | null)[], hold?: boolean, settle?: number, enter?: string[], wait?: string | (() => unknown), timeout?: number, tolerance?: Tolerance, mask?: Record<string, number[][]> }} VisualPage */
 
 /** @type {VisualPage[]} */
 export const pages = [
@@ -23,7 +24,17 @@ export const pages = [
     hold: true,
     enter: ['#welcome', '[data-preview=fjellside]'],
   },
-  { mode: 'hoppbakke', path: '/?hopp&', hash: '#fortsett', scenes: ['active-play', 'air'], hold: true },
+  {
+    mode: 'hoppbakke',
+    path: '/?hopp&',
+    hash: '#fortsett',
+    scenes: ['active-play', 'air'],
+    hold: true,
+    // On GitHub's runner the yellow track line along the hill came out bright in one run and
+    // faint in the next (0.19% and 0.59% of pixels, block mean up to 85.5), identical across
+    // runs locally. Source not found yet; only large changes are caught here until it is.
+    tolerance: { share: 0.008, block: 128 },
+  },
   { mode: 'frikjoring', path: '/?fri=123456&', hash: '#fortsett', scenes: ['touchdown'], hold: true },
   { mode: 'triksparken', path: '/triksparken.html?', scenes: ['approach', 'lip', 'air'], hold: true },
   {
@@ -44,6 +55,9 @@ export const pages = [
     // Glows behind the windows vary run to run (up to 0.44% of pixels, block mean 90, over
     // three runs; source not found). Only large changes are caught here until that is fixed.
     tolerance: { share: 0.008, block: 128 },
+    // The TV in the far corner plays a video in real media time: a different frame every run
+    // (1.56% of the picture on GitHub's runner).
+    mask: { 'hytta-impact': [[60, 10, 150, 90]] },
   },
   {
     mode: 'skistua',
