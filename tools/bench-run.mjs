@@ -126,7 +126,8 @@ try {
       const path = PATHS[mode]
       const query =
         `bench=1&benchWait=1&benchFrames=${FRAMES}&benchWarmup=${WARMUP}&renderer=${RENDERER}` +
-        `&grafikk=${tier}&vaer=sol${process.env.GPU_STAMP === '1' ? '&gpuStamp=1' : ''}`
+        `&grafikk=${tier}&vaer=sol${process.env.GPU_STAMP === '1' ? '&gpuStamp=1' : ''}` +
+        (process.env.IDLE === '1' ? '&benchIdle=1' : '')
       // #fortsett skips the main game's welcome screen (a returning player).
       const url =
         path +
@@ -176,7 +177,8 @@ try {
         tier,
         run.error ??
           `cpu p50 ${run.cpuMs?.p50} p95 ${run.cpuMs?.p95} p99 ${run.cpuMs?.p99} max ${run.cpuMs?.max} ms, ` +
-            `hitches ${run.compileHitches}, alloc ${run.allocKBPerFrame} KB/frame, calls ${run.drawCalls?.p50}`,
+            `hitches ${run.compileHitches}, alloc ${run.allocKBPerFrame} KB/frame, calls ${run.drawCalls?.p50}, ` +
+            `tris ${run.triangles?.p50}, shadow maps/100 frames ${run.shadowMapRendersPer100Frames ?? '-'}`,
       )
       await page.close()
     }

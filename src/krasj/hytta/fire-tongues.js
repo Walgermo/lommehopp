@@ -30,10 +30,13 @@ const ROWS = F / C
 
 function atlasMap() {
   const map = new T.Texture()
-  assets.texture('/hytta/fire.png').then((loaded) => {
-    map.image = loaded.image
-    map.needsUpdate = true
-  }, () => {})
+  assets.texture('/hytta/fire.png').then(
+    (loaded) => {
+      map.image = loaded.image
+      map.needsUpdate = true
+    },
+    () => {},
+  )
   // Velocities live in G and B. Keep the bytes linear and stop mipmaps
   // from blending neighbouring frames across the cell borders.
   map.colorSpace = T.NoColorSpace

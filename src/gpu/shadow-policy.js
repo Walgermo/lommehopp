@@ -155,7 +155,8 @@ export function shadowPolicy(scene, { tier = () => 1, idleRefresh = IDLE_REFRESH
             forced = true
           }
           const c = s.camera
-          if (c.isOrthographicCamera && c.right > c.left) finest = Math.min(finest, (c.right - c.left) / s.mapSize.x)
+          if (c.isOrthographicCamera && c.right > c.left)
+            finest = Math.min(finest, (c.right - c.left) / s.mapSize.x)
         }
       } else if (texel > 0) finest = Math.min(finest, texel)
       // Perspective maps (spot, point) have no single texel size: exact checks.

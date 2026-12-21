@@ -186,3 +186,37 @@ test('Every Opus variant sits next to its MP3', () => {
       assert.ok(statSync(publicDir + kinds.opus.slice(1)).size < statSync(publicDir + mp3.slice(1)).size)
   }
 })
+
+test('Position rounding keeps float32 within the mantissa budget, and the alignment check finds a shift', async () => {
+  const { roundPositions, bestLag } = await import('../tools/build-assets.mjs')
+  const source = Float32Array.from([1.23456789, -0.000123, 0.5, 12.3456, 7.25, -3.1])
+  const rounded = roundPositions(source, 16)
+  for (let i = 0; i < source.length; i += 3) {
+    const m = Math.max(...[0, 1, 2].map((c) => Math.abs(source[i + c])))
+    for (let c = 0; c < 3; c++) assert.ok(Math.abs(rounded[i + c] - source[i + c]) <= m * 2 ** -15)
+  }
+  const a = Float32Array.from({ length: 20000 }, (_, i) => Math.sin(i * 0.05) * Math.sin(i * 0.0021))
+  const b = new Float32Array(a.length)
+  b.set(a.subarray(0, a.length - 7), 7)
+  assert.equal(bestLag(a, b, 4000, 2400, 48).lag, 7)
+})
+
+test('Low-priority downloads wait while anything urgent is in flight', async () => {
+  const net = network()
+  const assets = createAssets({ fetch: net.fetch })
+  assets.bytes('/rider.glb', { priority: 'critical' })
+  assets.bytes('/sound.mp3', { priority: 'low' })
+  assets.bytes('/maps.webp')
+  await tick()
+  assert.deepEqual(
+    net.calls.map((c) => c.url),
+    ['/rider.glb', '/maps.webp'],
+  )
+  net.calls[0].release()
+  await tick()
+  await tick()
+  assert.deepEqual(
+    net.calls.map((c) => c.url),
+    ['/rider.glb', '/maps.webp', '/sound.mp3'],
+  )
+})

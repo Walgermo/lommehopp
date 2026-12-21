@@ -387,6 +387,7 @@ async function boot() {
       link.hidden = false
     }
     change('ready')
+    programme.preload = 'auto'
     render(0)
     debug()
     showBest()

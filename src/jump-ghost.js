@@ -14,19 +14,22 @@ export function jumpGhost(scene) {
   ghost.visible = false
   scene.add(ghost)
   // The classic mould streams in (before the warm-up, which waits for it).
-  classicMouldReady().then((model) => {
-    model.updateMatrixWorld(true)
-    const parts = []
-    model.traverse((mesh) => {
-      if (!mesh.isMesh || ['Tread', 'Ivory'].includes(mesh.material.name)) return
-      const geo = new T.BufferGeometry()
-      geo.setIndex(mesh.geometry.index)
-      geo.setAttribute('position', mesh.geometry.attributes.position.clone())
-      geo.applyMatrix4(mesh.matrixWorld)
-      parts.push(geo)
-    })
-    ghost.geometry = distant(mergeGeometries(parts))
-  }, () => {})
+  classicMouldReady().then(
+    (model) => {
+      model.updateMatrixWorld(true)
+      const parts = []
+      model.traverse((mesh) => {
+        if (!mesh.isMesh || ['Tread', 'Ivory'].includes(mesh.material.name)) return
+        const geo = new T.BufferGeometry()
+        geo.setIndex(mesh.geometry.index)
+        geo.setAttribute('position', mesh.geometry.attributes.position.clone())
+        geo.applyMatrix4(mesh.matrixWorld)
+        parts.push(geo)
+      })
+      ghost.geometry = distant(mergeGeometries(parts))
+    },
+    () => {},
+  )
   return (r, mode, replay) => {
     const frames = ghostTape.current?.frames
     const frame = frames?.[r.airSteps]

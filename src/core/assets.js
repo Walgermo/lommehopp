@@ -132,13 +132,20 @@ export function createAssets({
     for (const listener of listeners) listener(progress)
   }
 
+  // Low-priority downloads (sound effects, scenery that can pop in) wait
+  // until nothing more urgent is downloading or queued.
+  let urgent = 0
   function pump() {
     while (active < concurrency && queue.length) {
       queue.sort((a, b) => a.priority - b.priority || a.order - b.order)
+      if (queue[0].priority >= PRIORITY.low && urgent > 0) break
       const job = queue.shift()
+      const counts = job.priority <= PRIORITY.high
       active++
+      if (counts) urgent++
       job.run().finally(() => {
         active--
+        if (counts) urgent--
         pump()
         notify()
       })
