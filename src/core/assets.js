@@ -115,7 +115,7 @@ function disposeValue(value) {
  * @param {{ fetch?: typeof fetch, concurrency?: number }} [options]
  */
 export function createAssets({
-  fetch: get = (...a) => globalThis.fetch(...a),
+  fetch: get = (input, init) => globalThis.fetch(input, init),
   concurrency = CONCURRENCY,
 } = {}) {
   /** @type {Map<string, any>} */
@@ -209,6 +209,10 @@ export function createAssets({
   /**
    * Load (or join) the entry for `key`. `make(bytes)` turns the downloaded
    * bytes into the cached value.
+   * @param {string} key
+   * @param {string | ((entry: any) => Promise<any>)} url A URL to download, or a function producing the source value.
+   * @param {(source: any) => any} make
+   * @param {{ priority?: string, signal?: AbortSignal, scope?: any }} [options]
    */
   function load(key, url, make, { priority = 'normal', signal, scope } = {}) {
     const rank = PRIORITY[priority] ?? PRIORITY.normal
