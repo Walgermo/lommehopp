@@ -279,10 +279,6 @@ Add the name to a page in `test/visual/scenes.mjs` (it must be in that mode's
 total under ~3 MB. Every mode gets the same adapter from the mode shell (`scenes`, `setScene`, `setPaused`;
 see [architecture.md](architecture.md)); `null` in a page's list captures the view as
 loaded, before any named scene. New scenes have no baseline until someone runs `--update`.
-total under ~3 MB. A mode without named scenes can still be captured as loaded (`[null]`,
-as Fjordrush and Skistua are), but only the initial view: Fjordrush exposes no `setScene` or
-`setPaused` in its debug adapter, and Skistua has no debug adapter at all. Adding those is
-the natural next step for those modes' owners.
 
 ## First run on GitHub Actions (PR 80, 21 December 2026)
 
