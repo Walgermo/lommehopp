@@ -169,12 +169,17 @@ export function createAssets({
                 entry.priority <= PRIORITY.high ? 'high' : entry.priority >= PRIORITY.low ? 'low' : 'auto',
             })
             if (!response.ok) throw new Error(url + ': HTTP ' + response.status)
-            const expected = Number(response.headers?.get?.('content-length')) || 0
+            // The body arrives decoded, so the length of a compressed response
+            // says nothing about it. Vercel compresses .glb and sends no length.
+            const encoding = response.headers?.get?.('content-encoding') || 'identity'
+            const expected =
+              encoding === 'identity' ? Number(response.headers?.get?.('content-length')) || 0 : 0
             progress.total += expected
             let received = 0
             let bytes
-            const reader = response.body?.getReader?.()
-            if (reader && expected) {
+            // getReader() locks the body: take it only when it will be used.
+            const reader = expected ? response.body?.getReader?.() : null
+            if (reader) {
               const out = new Uint8Array(expected)
               for (;;) {
                 const { done, value } = await reader.read()
