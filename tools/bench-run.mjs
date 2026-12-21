@@ -159,10 +159,10 @@ try {
         const result = await page.evaluate(() => window.__LOMMEHOPP_BENCH__.result)
         const alloc = topAllocators(profile)
         run = {
+          ...result,
           mode,
           tier,
           loadMs,
-          ...result,
           allocKBPerFrame: Math.round(alloc.total / 1024 / (FRAMES + WARMUP)),
           topAllocators: alloc.top,
           errors: errors.slice(0, 6),
