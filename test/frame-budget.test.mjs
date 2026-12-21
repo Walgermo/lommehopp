@@ -155,21 +155,27 @@ test('compactViewport skalerer pikselforholdet etter bildebudsjettet.', () => {
 
 test('Alle spillvisninger bruker den delte logikken, ikke egne kopier.', () => {
   const source = (path) => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')
-  for (const path of ['scene.js', 'rush/view.js', 'pond/view.js', 'park/view.js', 'krasj/view.js']) {
+  // The main scene and the shared render host (src/core/render-host.js) own the budget.
+  for (const path of ['scene.js', 'core/render-host.js']) {
     const text = source(path)
     assert.match(text, /frameBudget\(/, path)
     assert.doesNotMatch(text, /hz < 49/, path)
   }
-  // Film links, photos and replays render at full resolution.
-  assert.match(source('krasj/view.js'), /locked: native \|\| !!shot \|\| !!photo \|\| phase === 'replay'/)
+  // A phase change waits for its pipelines; ?opplosning=native pins full resolution on ultra.
+  const host = source('core/render-host.js')
+  assert.match(host, /budget\.phase\(phase\)/)
+  assert.match(host, /const native = nativeRequested && !mobile && tier === 2/)
+  assert.match(host, /locked: \(native && nativeLock\) \|\| locked, idle/)
   for (const path of ['rush/view.js', 'pond/view.js', 'park/view.js', 'krasj/view.js']) {
     const text = source(path)
-    // Throttled menus and ready screens never count as slow frames, and a
-    // phase change waits for its pipelines.
-    assert.match(text, /\bidle\b/, path)
-    assert.match(text, /scaler\.phase\(/, path)
-    assert.match(text, /const native = nativeRequested && !mobile && tier === 2/, path)
+    // Every mode view goes through the host, never a copy of the budget.
+    assert.match(text, /createRenderHost\(/, path)
+    assert.doesNotMatch(text, /frameBudget\(|hz < 49/, path)
+    // Throttled menus and ready screens never count as slow frames.
+    assert.match(text, /host\.frame\([^)]*\bidle\b/s, path)
   }
+  // Film links, photos and replays render at full resolution.
+  assert.match(source('krasj/view.js'), /locked: !!shot \|\| !!photo \|\| phase === 'replay'/)
   // Split screen measures once per frame, before either half sets its viewport.
   const rush = source('rush/view.js')
   const split = rush.slice(rush.indexOf('function drawSplit'))
