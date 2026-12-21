@@ -16,8 +16,9 @@ import { makeAudio } from './audio.js'
 import { leaders, startRun, saveRun } from './board.js'
 import { bindHabitResults } from '../habit-ui.js'
 import { HZ, createRun, step, height, lips, length, popWindow } from './physics.js'
-import { fixedStep, renderPose } from '../core/fixed-step.js'
-import { installGameDebug, snapshotRun } from '../debug-api.js'
+import { renderPose } from '../core/fixed-step.js'
+import { createShell } from '../core/shell.js'
+import { snapshotRun } from '../debug-api.js'
 import { resolveWeatherName } from '../graphics.js'
 import { createInput } from '../input/index.js'
 const habitUi = bindHabitResults({
@@ -46,7 +47,25 @@ if (silentHandoff)
 let muted = storage.getItem('sound') === 'off' || silentHandoff
 // Tick-unit clock; the rider is drawn between the last two ticks. Flips and
 // spins accumulate whole turns, so the angles blend along the short arc.
-const stepper = fixedStep(1)
+const shell = createShell(
+  {
+    name: 'park',
+    load,
+    fail,
+    pre: holdFrame,
+    throttle,
+    simulating: () => phase === 'run',
+    canStep: () => !r.done,
+    step: tick,
+    late,
+    render: (alpha, dt, now) => draw(phase === 'run' ? pose.sample(r, alpha) : r, now / 1000, phase),
+    resize: () => drawStill(),
+    pause: () => pause(),
+    debug: parkDebug(),
+  },
+  { canvas: $('view'), units: HZ, maxDelta: 0.25, pauseOnBlur: true },
+)
+const stepper = shell.clock
 const pose = renderPose(['s', 'y', 'v', 'vy', 'pitch', 'yaw', 'roll'], {
   angles: ['pitch', 'yaw', 'roll'],
 })
@@ -55,9 +74,7 @@ let r = createRun(),
   draw,
   ticket,
   inputs,
-  previousMask,
-  last = 0,
-  hold = false
+  previousMask
 let name = nickname(storage.getItem('nick'))
 const keys = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, Space: 16 }
 // Pads press the same keys, so their runs record the same five-bit masks.
@@ -89,8 +106,9 @@ function change(next) {
   else $('exitReplay').before($('audioControls'))
   if (phase === 'replay') return
   audio.update(r, phase)
-  last = performance.now()
-  draw?.(r, last / 1000, phase)
+  const now = performance.now()
+  shell.retime(now)
+  draw?.(r, now / 1000, phase)
 }
 
 // The map and the takeoff markers sample exactly the same hill as the skis.
@@ -234,10 +252,6 @@ $('pauseMenu').onclose = () => {
   }
 }
 $('pause').onclick = pause
-$('view').addEventListener('rendererlost', () => {
-  hold = true
-  pause()
-})
 $('resume').onclick = () => $('pauseMenu').close()
 $('reset').onclick = () => {
   $('pauseMenu').close()
@@ -334,10 +348,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (keys[e.code]) control(e.code, 0)
 })
-window.addEventListener('blur', pause)
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pause()
-})
+// Blur, a hidden tab and device loss pause through the shell.
 function pulse(el) {
   if (!reduced.matches)
     el.animate(
@@ -659,68 +670,69 @@ $('board').onclose = () => {
 }
 if (location.hash === '#toppliste') showBoard()
 
-function loop(now) {
-  requestAnimationFrame(loop)
-  if (document.hidden || hold) return
-  if (phase === 'replay') return film.advance(now)
-  if (phase === 'pause' && dirty) {
-    dirty = false
-    return drawStill()
+// A replay film and the pause screen draw on their own.
+function holdFrame(dt, now) {
+  if (phase === 'replay') {
+    film.advance(now)
+    return true
   }
-  if (phase === 'run') {
-    stepper.add(Math.max(0, Math.min(0.25, (now - last) / 1000)) * HZ)
-    last = now
-    while (stepper.due() && !r.done) {
-      const current = mask | (popped ? 16 : 0)
-      popped = false
-      if (practice && r.air && r.lastMask & 15 && !(current & 15)) practice.release = r.flight
-      if (!practice && previousMask !== current) inputs.push([r.tick, current])
-      previousMask = current
-      const before = r.results.length
-      coach.beforeStep(r, current, practice)
-      pose.before(r)
-      step(r, current)
-      if (before !== r.results.length) {
-        coach.finish(r)
-        markers[before].setAttribute('fill', r.results[before].points ? '#62edaf' : '#ff7152')
-        pulse($('score'))
-        pulse($('move'))
-      }
-      stepper.consume()
+  if (phase !== 'pause') return false
+  if (dirty) {
+    dirty = false
+    drawStill()
+  }
+  return true
+}
+// The ready screen idles at 25 Hz; other phases outside a run draw nothing.
+function throttle() {
+  if (phase === 'run') return 0
+  return phase === 'ready' && !reduced.matches && !document.querySelector('dialog[open]') ? 40 : Infinity
+}
+function tick() {
+  const current = mask | (popped ? 16 : 0)
+  popped = false
+  if (practice && r.air && r.lastMask & 15 && !(current & 15)) practice.release = r.flight
+  if (!practice && previousMask !== current) inputs.push([r.tick, current])
+  previousMask = current
+  const before = r.results.length
+  coach.beforeStep(r, current, practice)
+  pose.before(r)
+  step(r, current)
+  if (before !== r.results.length) {
+    coach.finish(r)
+    markers[before].setAttribute('fill', r.results[before].points ? '#62edaf' : '#ff7152')
+    pulse($('score'))
+    pulse($('move'))
+  }
+}
+function late() {
+  if (phase !== 'run') return
+  hud()
+  if (practice) {
+    if (r.done || (r.results.length > practice.index && r.tick - r.landedAt > HZ * 0.65)) {
+      finishPractice()
+      return false
     }
-    hud()
-    if (practice) {
-      if (r.done || (r.results.length > practice.index && r.tick - r.landedAt > HZ * 0.65))
-        return finishPractice()
-    } else if (r.done) return finish()
-    audio.update(r, phase)
-  } else if (
-    phase === 'ready' &&
-    !reduced.matches &&
-    !document.querySelector('dialog[open]') &&
-    now - last > 40
-  )
-    last = now
-  else return
-  draw(phase === 'run' ? pose.sample(r, stepper.alpha) : r, now / 1000, phase)
+  } else if (r.done) {
+    finish()
+    return false
+  }
+  audio.update(r, phase)
 }
 async function load() {
-  try {
-    const { makeView } = await import('./view.js')
-    draw = await makeView($('view'), snow)
-    if (new URLSearchParams(location.search).get('prewarm') !== '0') await draw.prewarm(warmDraws())
-    draw(r, 0, phase)
-    installParkDebug()
-    window.addEventListener('resize', drawStill)
-    $('drop').querySelector('span').textContent = tr('Slipp hopperen')
-    $('drop').disabled = false
-    requestAnimationFrame(loop)
-  } catch (e) {
-    console.error(e)
-    $('drop').querySelector('span').textContent = tr('Last inn på nytt')
-    $('drop').disabled = false
-    $('drop').onclick = () => location.reload()
-  }
+  const { makeView } = await import('./view.js')
+  draw = await makeView($('view'), snow)
+  shell.host = draw.host
+  await draw.prewarm(warmDraws())
+  draw(r, 0, phase)
+  $('drop').querySelector('span').textContent = tr('Slipp hopperen')
+  $('drop').disabled = false
+}
+function fail(e) {
+  console.error(e)
+  $('drop').querySelector('span').textContent = tr('Last inn på nytt')
+  $('drop').disabled = false
+  $('drop').onclick = () => location.reload()
 }
 // A hands-off run through every kicker to the finish, drawn behind the
 // loading state so spray, landings and the result compile before play.
@@ -753,24 +765,18 @@ function setParkScene(name) {
   hud()
   return { state: name, s: r.s, air: r.air }
 }
-function installParkDebug() {
-  installGameDebug({
-    mode: 'park',
+function parkDebug() {
+  return {
     ready: () => typeof draw === 'function',
     state: () => ({
       ...snapshotRun(r),
       playMode: phase,
-      hold,
       weather: resolveWeatherName(location.search, storage.getItem('light')),
       tier: $('view').dataset.graphicsTier,
     }),
     camera: () => ({ follow: null, shot: phase, available: false }),
-    canvas: () => $('view'),
-    scenes: parkScenes,
+    scenes: () => parkScenes,
     setScene: setParkScene,
-    setPaused: (held) => {
-      hold = held
-    },
-  })
+  }
 }
-load()
+shell.boot()
