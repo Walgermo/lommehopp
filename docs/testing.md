@@ -280,3 +280,13 @@ total under ~3 MB. A mode without named scenes can still be captured as loaded (
 as Fjordrush and Skistua are), but only the initial view: Fjordrush exposes no `setScene` or
 `setPaused` in its debug adapter, and Skistua has no debug adapter at all. Adding those is
 the natural next step for those modes' owners.
+
+## First run on GitHub Actions (PR 80, 21 December 2026)
+
+The hosted runner is slower than the container the survey above was made in. Six checks moved to
+the quarantine list in test/browser-suite.mjs after that run: check-park-audio, playtest-ready,
+pond-events, check-language and check-workshop (hard-coded waits too short for the runner) and
+golden-engines (a real Chrome-versus-Node divergence, see docs/DETERMINISM.md). The visual job now
+gives clicks and screenshots 180 s, and its baselines must be rendered by the runner's own Chrome:
+run the workflow by hand with `update-baselines` ticked and commit the uploaded
+`visual-baselines` artifact to test/visual/baselines/.
