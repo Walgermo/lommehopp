@@ -6,6 +6,7 @@
 //   BENCH_RENDERER=webgpu BENCH_HOST='Apple M5 Pro' HEADLESS=0 GPU_STAMP=1 \
 //     BENCH_OUT=docs/bench-run-m5pro.json node tools/bench-run.mjs
 //   IDLE=1 node tools/bench-run.mjs   # idle start screens (no script)
+//   BENCH_QUERY='realism=-traced' node tools/bench-run.mjs   # A/B a feature
 //
 // Each page opens with ?bench=1 (src/gpu/bench.js): a virtual clock advances
 // game time by exactly one 60 Hz step per frame, the mode's fixed script
@@ -128,7 +129,9 @@ try {
       const query =
         `bench=1&benchWait=1&benchFrames=${FRAMES}&benchWarmup=${WARMUP}&renderer=${RENDERER}` +
         `&grafikk=${tier}&vaer=sol${process.env.GPU_STAMP === '1' ? '&gpuStamp=1' : ''}` +
-        (process.env.IDLE === '1' ? '&benchIdle=1' : '')
+        (process.env.IDLE === '1' ? '&benchIdle=1' : '') +
+        // Extra query for A/B runs, e.g. BENCH_QUERY='realism=-traced'.
+        (process.env.BENCH_QUERY ? '&' + process.env.BENCH_QUERY : '')
       // #fortsett skips the main game's welcome screen (a returning player).
       const url =
         path +

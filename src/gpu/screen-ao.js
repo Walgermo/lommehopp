@@ -24,7 +24,6 @@ import {
   Fn,
   If,
   Loop,
-  context,
   cross,
   dot,
   exp,
@@ -48,6 +47,7 @@ import {
   floor,
 } from 'three/tsl'
 import { diffuseColor } from 'three/tsl'
+import { addRenderContext } from './render-context.js'
 import { makeShaderQuad } from './shader-quad.js'
 import { unpackViewZ } from './view-z-mrt.js'
 
@@ -367,9 +367,5 @@ export function cameraCut(view, camera, distance = 2.5, cosine = 0.94) {
 
 /** Install `ao`'s getAO hook on the renderer; returns an uninstall function. */
 export function installScreenAO(renderer, ao) {
-  const previous = renderer.contextNode
-  renderer.contextNode = context(ao.contextValue(previous?.value ?? {}))
-  return () => {
-    renderer.contextNode = previous
-  }
+  return addRenderContext(renderer, (value) => ao.contextValue(value))
 }
