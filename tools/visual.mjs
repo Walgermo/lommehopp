@@ -72,7 +72,8 @@ async function render(round) {
       reducedMotion: 'reduce',
     })
     // Clicks and screenshots wait on SwiftShader frames; a hosted runner needs far more than 30 s.
-    context.setDefaultTimeout(180e3)
+    // `timeout` on a page in scenes.mjs raises it for modes that redraw slowly (Vannsklie's water).
+    context.setDefaultTimeout(page.timeout ?? 180e3)
     const tab = await context.newPage()
     const errors = []
     tab.on('pageerror', (e) => errors.push(e.message))
