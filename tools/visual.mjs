@@ -71,6 +71,8 @@ async function render(round) {
       timezoneId: 'Europe/Oslo',
       reducedMotion: 'reduce',
     })
+    // Clicks and screenshots wait on SwiftShader frames; a hosted runner needs far more than 30 s.
+    context.setDefaultTimeout(180e3)
     const tab = await context.newPage()
     const errors = []
     tab.on('pageerror', (e) => errors.push(e.message))

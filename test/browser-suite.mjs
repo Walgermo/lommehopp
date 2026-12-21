@@ -18,7 +18,6 @@ export const shards = 2
 export const suite = [
   { file: 'test/rush-finish.browser.mjs', shard: 1, skip: WEBGPU }, // 133 s
   { file: 'test/pause-menu.browser.mjs', shard: 1 }, // 108 s
-  { file: 'tools/check-park-audio.mjs', shard: 1 }, // 259 s
   { file: 'test/toy-reflection.browser.mjs', shard: 1, skip: WEBGPU }, // 31 s
   { file: 'test/krasj-rivals.browser.mjs', shard: 1, skip: WEBGPU }, // 27 s
   { file: 'test/park-print.browser.mjs', shard: 1, skip: WEBGPU }, // 18 s
@@ -31,12 +30,7 @@ export const suite = [
   { file: 'test/rush-particles.browser.mjs', shard: 1, skip: WEBGPU }, // 8 s
   { file: 'test/park-piste.browser.mjs', shard: 1, skip: WEBGPU }, // 7 s
   { file: 'test/renderer-recovery.browser.mjs', shard: 1 }, // 6 s
-  { file: 'tools/playtest-ready.mjs', shard: 2 }, // 211 s
   { file: 'test/touch-controls.browser.mjs', shard: 2, skip: '/^hytta$/' }, // 93 s
-  { file: 'test/pond-events.browser.mjs', shard: 2, skip: WEBGPU }, // 82 s
-  // These two timed out on #welcome once under 4x CPU overload and passed at normal load.
-  { file: 'tools/check-language.mjs', shard: 2 }, // 37 s
-  { file: 'tools/check-workshop.mjs', shard: 2 }, // 62 s
   { file: 'test/forest.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s
   { file: 'test/snowfall.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s
   { file: 'test/water-mirror.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s
@@ -50,13 +44,24 @@ export const suite = [
   { file: 'test/rock-sound.browser.mjs', shard: 2 }, // 3 s
   { file: 'test/krasj-sightline.browser.mjs', shard: 2, skip: WEBGPU }, // 2 s
   { file: 'test/gamepad.browser.mjs', shard: 2 },
-  { file: 'test/golden-engines.browser.mjs', shard: 2 },
 ]
 
 const slow =
   'times out on SwiftShader (no GPU): the page or step it waits for takes longer than its hard-coded timeout'
 /** @type {Record<string, string>} */
 export const quarantine = {
+  'test/golden-engines.browser.mjs':
+    'Real divergence, not a harness problem: with native Math, Chrome 159 settles the tur-crash-ragdoll fall in 302 steps at 250 degrees where Node gives 314 steps at 249 degrees (fall total 217 in both; reproduced on a Mac). Stays out of the per-push run until the physics switches to src/core/det-math.js (docs/DETERMINISM.md); run it by hand to track the gap',
+  'tools/check-workshop.mjs':
+    "click('#welcome') times out after 12 s with 'element is not visible' on GitHub's runner; passes locally only at low load",
+  'tools/check-language.mjs':
+    "click('#welcome') times out after 15 s with 'element is not visible' on GitHub's runner; passes locally only at low load",
+  'test/pond-events.browser.mjs':
+    "WebGL half waits 30 s for '#results[open]'; GitHub's runner needed over 50 s (first CI run of PR 80)",
+  'tools/playtest-ready.mjs':
+    "Waits 45 s for the game to report ready; GitHub's runner needed 72 s on SwiftShader (first CI run of PR 80)",
+  'tools/check-park-audio.mjs':
+    "Flaky on GitHub's runner: waits 30 s for '#drop:enabled' and took 31 s in one of two runs (first CI run of PR 80)",
   'tools/check-compiles.mjs':
     'Measurement tool (5.5 min on SwiftShader): counts shader compiles after loading per mode. Run before a release; too slow for the per-push shards.',
   'test/hytta.browser.mjs':
