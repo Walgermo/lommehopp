@@ -161,6 +161,7 @@ export async function makeView(canvas) {
     }
     framePondCamera(camera, target, r, mode, reduced.matches, viewport.width, viewport.height, photo)
     // The start and result sheets keep their composed distance.
+    const composedY = camera.position.y
     back.reach = photo ? 1 : 1 + 0.6 * ease(s, 0, 14)
     longLens(camera, focus.set(x, y + 0.58, -s), back)
     dome.position.copy(camera.position)
@@ -202,7 +203,7 @@ export async function makeView(canvas) {
     arena.update(r, time)
     spray.update(r, time)
     // Frame order (Swash-inspired): sim → opaque → water/spray → blit.
-    water.update(r, time)
+    water.update(r, time, composedY)
     sun.shadow.needsUpdate = true
     focus.set(0, 0.58, 0).applyQuaternion(rider.root.quaternion).add(rider.root.position)
     lens.draw(camera, focus, photo ? 0.024 : 0.017, (frame) => water.drawPicture(renderer, frame))
