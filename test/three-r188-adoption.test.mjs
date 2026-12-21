@@ -109,3 +109,19 @@ test('curated three-addons re-exports load', async () => {
   assert.equal(typeof addons.lensDirt, 'function')
   assert.equal(typeof addons.ggxReflectionSample, 'function')
 })
+
+test('sky specular: no analytic sky reflection without an environment map (r188)', async () => {
+  const { SkySpecularNode, installSkySpecular } = await import('../src/gpu/sky-specular.js')
+  const node = new SkySpecularNode()
+  const lit = new T.Scene()
+  lit.environment = new T.Texture()
+  // Coverage (alpha) 1 replaces the hemisphere's reflection with zero; 0 keeps three's own.
+  assert.equal(node.setup({ scene: new T.Scene() }).value.w, 1)
+  assert.equal(node.setup({ scene: lit }).value.w, 0)
+  const renderer = { contextNode: { value: { getOutput: 1 } } }
+  const remove = installSkySpecular(renderer)
+  assert.equal(renderer.contextNode.value.getOutput, 1, 'keeps earlier context entries')
+  assert.ok(renderer.contextNode.value.indirectSpecular instanceof SkySpecularNode)
+  remove()
+  assert.deepEqual(renderer.contextNode, { value: { getOutput: 1 } })
+})

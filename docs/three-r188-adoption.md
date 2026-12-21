@@ -10,6 +10,12 @@
 | The `getAO`, `getShadow` and `getGI` renderer context hooks are removed. Materials read `context.ao` (`builtinAOContext`) and the new coverage-aware `builtinIndirectDiffuseContext` / `builtinIndirectSpecularContext` | `src/gpu/screen-ao.js` | The AO is now set as the `ao` context through `ScreenAOContextNode`, which resolves per material at build time and keeps AO = 1 for materials that `receivesScreenAO` rejects (unlit, basic, transparent, no depth write). Without the port the screen AO silently switched off. `test/screen-ao-context.browser.mjs` checks it in a real shader |
 | `trackTimestamp` and `renderer.resolveTimestampsAsync()` are removed (they only warn) | `src/gpu/renderer.js`, `src/gpu/pass-timing.js`, `src/gpu/bench.js` | `?gpuStamp=1` now opts the renderer into `GPUTimer` laps (`lapGpuTimer`): one timer per renderer, ended and restarted once per frame, so each lap is the GPU span of one frame. Works on WebGPU with `timestamp-query` and on WebGL with `EXT_disjoint_timer_query_webgl2` |
 
+## Kept as before
+
+| r188 change | Where | What we did |
+| --- | --- | --- |
+| `HemisphereLight` now also lights the specular term (GGX-prefiltered sky/ground, #35612), and ambient light reflects on physical materials (#35580) | `src/gpu/sky-specular.js`, installed by `createGameRenderer` | Modes without `scene.environment` already draw their own sky reflection (toy-reflection.js and the finish/snow shaders, through `emissiveNode`), so the new term reflected the sky twice and washed out paint, skis and the gondola (`test/park-print.browser.mjs` caught it: deck print contrast 106 → 75). `SkySpecularNode` sets the renderer's `indirectSpecular` context to zero radiance with full coverage in those scenes, and to no coverage (three's own result) where an environment map lights the scene (Skistua, Hytta) |
+
 ## Adopted
 
 | Feature | Where | Notes |
@@ -18,12 +24,12 @@
 
 ## Look changes that come with r188
 
-The lighting model is more physically correct: indirect specular is scaled by multiple
-scattering (`iblIrradiance` removed), `MeshStandardMaterial` uses multi-bounce AO,
-`HemisphereLight` reflections use GGX prefiltering, ambient light reflects on physical
-materials, and clearcoat uses specular occlusion. In our scenes this shows on glossy and
-painted objects (gondola, skis, riders, the Skistua jumper and turntable); snow and terrain
-are unchanged. The visual baselines were refreshed for it.
+In scenes lit by an environment map (Skistua, Hytta) r188's more physically correct model
+shows: indirect specular is scaled by multiple scattering (`iblIrradiance` removed),
+`MeshStandardMaterial` uses multi-bounce AO, and clearcoat uses specular occlusion. Glossy
+and painted objects there (the Skistua jumper and turntable, Hytta tableware) look slightly
+different; the visual baselines were refreshed for it. Outside those two, the outdoor modes
+match r187 within the suite's tolerance.
 
 ## Free with the bump
 

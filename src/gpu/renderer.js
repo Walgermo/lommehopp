@@ -7,6 +7,7 @@ import { benchAttach } from './bench.js'
 import { prewarmInternals } from './prewarm.js'
 import { useRenderer } from '../core/assets.js'
 import { enableGpuStamp, gpuStampAvailable } from './pass-timing.js'
+import { installSkySpecular } from './sky-specular.js'
 
 const { revealFor: revealHidden, restore: restoreHidden } = prewarmInternals
 
@@ -106,6 +107,8 @@ export async function createGameRenderer(canvas, options = {}) {
   // dusk and dark interiors. It rides in the output colour transform the
   // canvas already needs (sRGB), so it adds no pass.
   renderer.dithering = true
+  // r188 reflects the hemisphere light; our own sky reflections already do (sky-specular.js).
+  installSkySpecular(renderer)
 
   const backend = renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl'
   canvas.dataset.rendererApi = 'webgpu'
