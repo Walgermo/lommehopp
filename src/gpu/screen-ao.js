@@ -47,6 +47,7 @@ import {
   abs,
   floor,
 } from 'three/tsl'
+import { diffuseColor } from 'three/tsl'
 import { makeShaderQuad } from './shader-quad.js'
 import { unpackViewZ } from './view-z-mrt.js'
 
@@ -62,6 +63,25 @@ export function screenAOBudget(settings, size) {
     h = Math.ceil(size.y / 2)
   // Two RGBA16F half-resolution targets.
   return { passes: 2, taps: settings.directions * settings.steps * 2 + 5, bytes: 2 * w * h * 8 }
+}
+
+/**
+ * Multi-bounce approximation (Jimenez et al., "Practical Real-Time
+ * Strategies for Accurate Indirect Occlusion", 2016): light inter-reflected
+ * by a bright surface brightens its own occlusion, so snow (albedo ~0.9)
+ * keeps soft creases while dark bark and fabric get the full contact shade.
+ * Scalar version on the albedo's luminance.
+ */
+export function multiBounceAO(visibility, albedo, occluderAlbedo = 0.6) {
+  // The formula takes the receiver's albedo for the whole neighbourhood. Snow
+  // next to a trunk, a boot or a crate is occluded by something far darker,
+  // so the bounce is capped at a typical occluder albedo.
+  const a = dot(albedo, vec3(0.2126, 0.7152, 0.0722)).clamp(0, occluderAlbedo)
+  const x = visibility
+  const k1 = a.mul(2.0404).sub(0.3324)
+  const k2 = a.mul(-4.7951).add(0.6417)
+  const k3 = a.mul(2.7552).add(0.6903)
+  return max(x, x.mul(k1).add(k2).mul(x).add(k3).mul(x))
 }
 
 /**
@@ -127,8 +147,10 @@ export function makeScreenAO(renderer, { name = 'screenAO' } = {}) {
       const p = viewPos(st, z)
       // Normal from the flatter neighbour on each axis, so silhouettes
       // do not bend the plane towards the background.
-      const tx = vec2(float(1).div(u.full.x), 0)
-      const ty = vec2(0, float(1).div(u.full.y))
+      // Two-texel baseline: half-float distance steps (~0.05 %) would tilt a
+      // one-texel normal on grazing snow and stripe the estimate.
+      const tx = vec2(float(2).div(u.full.x), 0)
+      const ty = vec2(0, float(2).div(u.full.y))
       const zr = distanceAt(st.add(tx)),
         zl = distanceAt(st.sub(tx))
       const zd = distanceAt(st.add(ty)),
@@ -174,14 +196,19 @@ export function makeScreenAO(renderer, { name = 'screenAO' } = {}) {
               const hit = qz.greaterThan(0.001).and(onScreen)
               // Half-float distance steps tilt reconstructed normals at range;
               // the bias grows with distance so flat snow stays unoccluded.
-              const cosine = max(0, dot(v, n).mul(vv.max(1e-6).inverseSqrt()).sub(z.mul(0.004).add(0.14)))
-              sum.addAssign(select(hit, cosine.mul(max(0, float(1).sub(vv.div(r2)))), float(0)))
+              const cosine = max(0, dot(v, n).mul(vv.max(1e-6).inverseSqrt()).sub(z.mul(0.007).add(0.04)))
+              // Range falloff: no occluder past the radius (no halos round
+              // near silhouettes), full weight at contact.
+              const fall = max(0, float(1).sub(vv.div(r2)))
+              sum.addAssign(select(hit, cosine.mul(fall), float(0)))
               count.addAssign(1)
             })
           })
         })
       })
-      const visibility = float(1).sub(sum.div(count.max(1)).mul(u.strength).mul(2.6)).clamp(0, 1)
+      // Cosine-weighted obscurance; the power keeps open snow at 1 and
+      // deepens creases and contact (Jimenez et al. 2016 use the same shape).
+      const visibility = float(1).sub(sum.div(count.max(1)).mul(u.strength).mul(3.2)).clamp(0, 1).pow(2)
       out.assign(vec4(visibility, z, 0, 1))
     })
     return out
@@ -263,7 +290,8 @@ export function makeScreenAO(renderer, { name = 'screenAO' } = {}) {
         getAO(aoNode, builder) {
           const inner = value.getAO ? value.getAO(aoNode, builder) : aoNode
           if (!receivesScreenAO(builder.material)) return inner
-          return inner ? inner.mul(sampleNode) : sampleNode
+          const ao = multiBounceAO(sampleNode, diffuseColor.rgb)
+          return inner ? inner.mul(ao) : ao
         },
       }
     },
