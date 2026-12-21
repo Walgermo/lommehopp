@@ -30,6 +30,7 @@ export const suite = [
   { file: 'test/rush-particles.browser.mjs', shard: 1, skip: WEBGPU }, // 8 s
   { file: 'test/park-piste.browser.mjs', shard: 1, skip: WEBGPU }, // 7 s
   { file: 'test/renderer-recovery.browser.mjs', shard: 1 }, // 6 s
+  { file: 'test/screen-ao-context.browser.mjs', shard: 1 }, // 3 s
   { file: 'test/touch-controls.browser.mjs', shard: 2, skip: '/^hytta$/' }, // 93 s
   { file: 'test/forest.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s
   { file: 'test/snowfall.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s

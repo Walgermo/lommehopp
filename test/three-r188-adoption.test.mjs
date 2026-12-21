@@ -5,6 +5,9 @@ import { REVISION } from 'three/webgpu'
 import { rendererFeatureFlags } from '../src/gpu/renderer.js'
 import {
   attachGpuTimestamps,
+  enableGpuStamp,
+  gpuStampAvailable,
+  lapGpuTimer,
   passTiming,
   resetPassTiming,
   resolveGpuPassFrame,
@@ -12,22 +15,22 @@ import {
   endPassFrame,
 } from '../src/gpu/pass-timing.js'
 
-test('three revision is r187 (latest release)', () => {
-  assert.equal(String(REVISION), '187')
+test('three revision is r188 (latest release)', () => {
+  assert.equal(String(REVISION), '188')
 })
 
 test('rendererFeatureFlags default off; URL can opt in', () => {
   assert.deepEqual(rendererFeatureFlags(''), {
     reversedDepthBuffer: false,
-    trackTimestamp: false,
+    gpuStamp: false,
   })
   assert.deepEqual(rendererFeatureFlags('?reversedDepth=1&gpuStamp=1'), {
     reversedDepthBuffer: true,
-    trackTimestamp: true,
+    gpuStamp: true,
   })
   assert.deepEqual(rendererFeatureFlags('?reversedDepth=0&gpuStamp=false'), {
     reversedDepthBuffer: false,
-    trackTimestamp: false,
+    gpuStamp: false,
   })
 })
 
@@ -42,11 +45,31 @@ test('MeshPhysicalNodeMaterial exposes r187 iridescence thickness min/max', () =
   mat.dispose()
 })
 
-test('pass timing GPU attach is a no-op without trackTimestamp', async () => {
+// A stand-in for a renderer whose backend has timestamp queries: GPUTimer
+// calls backend.beginTimer() / endTimer() and checks renderer._initialized.
+function timedRenderer(deltas) {
+  let next = 0
+  return {
+    _initialized: true,
+    backend: {
+      hasTimestamp: true,
+      beginTimer: () => ({ id: next++ }),
+      endTimer: async (timer) => ({ start: null, end: null, delta: deltas[timer.id] }),
+    },
+  }
+}
+
+test('pass timing GPU attach is a no-op without gpuStamp or timestamp queries', async () => {
   resetPassTiming()
   assert.equal(attachGpuTimestamps(null), false)
-  assert.equal(attachGpuTimestamps({ backend: { trackTimestamp: false } }), false)
+  const plain = timedRenderer([1])
+  assert.equal(attachGpuTimestamps(plain), false, 'not opted in with ?gpuStamp=1')
+  const noQueries = { _initialized: true, backend: { hasTimestamp: false } }
+  enableGpuStamp(noQueries)
+  assert.equal(gpuStampAvailable(noQueries), false)
+  assert.equal(attachGpuTimestamps(noQueries), false)
   assert.equal(await resolveGpuPassFrame(), null)
+  assert.equal(await lapGpuTimer(noQueries), null)
   timePass('opaque', () => {})
   timePass('atmosphere', () => {})
   endPassFrame()
@@ -55,19 +78,27 @@ test('pass timing GPU attach is a no-op without trackTimestamp', async () => {
   assert.ok(passTiming.atmosphereMs >= 0)
 })
 
-test('pass timing resolves GPU stamps when backend supports them', async () => {
+test('pass timing reads GPU frame times through three r188 GPUTimer laps', async () => {
   resetPassTiming()
-  const renderer = {
-    backend: { trackTimestamp: true },
-    async resolveTimestampsAsync(type) {
-      assert.equal(type, 'render')
-      return 1.25
-    },
-  }
+  const renderer = timedRenderer([1.25, 2.5])
+  enableGpuStamp(renderer)
   assert.equal(attachGpuTimestamps(renderer), true)
   assert.equal(await resolveGpuPassFrame(), 1.25)
-  assert.equal(passTiming.gpuRenderMs, 1.25)
-  assert.equal(passTiming.gpuResolves, 1)
+  assert.equal(await resolveGpuPassFrame(), 2.5)
+  assert.equal(passTiming.gpuRenderMs, 3.75)
+  assert.equal(passTiming.gpuResolves, 2)
+  attachGpuTimestamps(null)
+})
+
+test('no trackTimestamp / resolveTimestampsAsync left (removed in r188)', async () => {
+  const { readFile } = await import('node:fs/promises')
+  for (const path of ['gpu/renderer.js', 'gpu/bench.js', 'gpu/pass-timing.js']) {
+    const code = (await readFile(new URL('../src/' + path, import.meta.url), 'utf8')).replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    )
+    assert.doesNotMatch(code, /\.trackTimestamp|resolveTimestampsAsync\(/, path)
+  }
 })
 
 test('curated three-addons re-exports load', async () => {
