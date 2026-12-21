@@ -448,7 +448,7 @@ export async function makeView(canvas) {
     sun.position.copy(sun.target.position).addScaledVector(sky.daylight.value, 48)
     atmosphere.capture(renderer, scene, camera)
     atmosphere.aimSun(camera, sky.solar.value, sky.night.value, sky.weather.value.x)
-    lens.draw(camera, pivot, photo ? 0.024 : 0.018, (frame) => {
+    lens.draw(camera, pivot, photo ? 0.024 : 0.015, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })
       renderer.autoClear = false

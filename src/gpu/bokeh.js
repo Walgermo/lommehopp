@@ -72,6 +72,7 @@ const blurAmount = (coc) => select(coc.lessThan(0), smoothstep(1.3, 2.3, coc.neg
 const PEAK = 6
 // Golden-angle spiral: equal area per sample, so coverage sums are exact.
 const TURN = 2.399963229728653
+const RING = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => [x, y])).filter(([x, y]) => x || y)
 
 /**
  * @param {import('three/webgpu').Renderer} renderer
@@ -235,6 +236,15 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
       ].map(([x, y]) => distance(st.add(texel.mul(vec2(x, y)))))
       const front = min(z, min(min(around[0], around[1]), min(around[2], around[3]))).toVar()
       const rear = max(z, max(max(around[0], around[1]), max(around[2], around[3]))).toVar()
+      // A stippled cutout (the sightline through a near tree) alternates near
+      // and far texel by texel, too fine for the half-resolution layers.
+      // Average the steps of anything in front of the focus; the toy's own
+      // edges stay crisp.
+      const picture = vec3(sharp).toVar()
+      If(coc(front, st).lessThan(-0.5).and(rear.sub(front).greaterThan(front.mul(0.12))), () => {
+        for (const [x, y] of RING) picture.addAssign(scene(st.add(texel.mul(vec2(x, y)))))
+        picture.divAssign(RING.length + 1)
+      })
       const share = z.sub(front).div(max(rear.sub(front), 1e-3))
       const radius = coc(rear, st).toVar()
       const amount = mix(blurAmount(coc(front, st)), blurAmount(radius), share)
@@ -249,7 +259,7 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
           .mul(0.25)
       const back = tent(farMap, spacing(abs(radius).mul(0.5)).toVar()).toVar()
       const cover = tent(nearMap, spacing(reachMap.sample(st).x).toVar()).toVar()
-      return compose(sharp, amount, back, cover)
+      return compose(picture, amount, back, cover)
     },
     /** One tap of the focused picture, for passes that average many (motion blur). */
     tap(sharp, st) {
