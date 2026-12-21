@@ -44,12 +44,13 @@ import { hash12 } from './gpu/noise.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
 import { beginDepthlessSkyCapture, endDepthlessSkyCapture, withSkyDome } from './gpu/atmosphere-pass.js'
-import { makeViewZTarget, unpackViewZ, viewZCoverage } from './gpu/view-z-mrt.js'
+import { makeViewZTarget, unpackViewZ, viewZCoverage, viewZSamples } from './gpu/view-z-mrt.js'
 import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
 import { cutoutMode, withCutoutCoverage } from './gpu/cutout.js'
-import { installScreenAO, makeScreenAO } from './gpu/screen-ao.js'
+import { cameraCut, installScreenAO, makeScreenAO } from './gpu/screen-ao.js'
 import { pageSearch, renderFeatures } from './graphics.js'
-import { filmShoulder, filmVignette, fjordGrade, PICTURES } from './gpu/picture.js'
+import { displayTransform, fjordGrade, hdrType, makeExposureMeter, PICTURES, withDirectPicture } from './gpu/picture.js'
+import { makeBloom } from './gpu/bloom.js'
 
 // Rolling, world-aligned bed. Split 16-bit local elevation into two
 // channels for bilinear filtering even on devices without float filtering.
@@ -95,22 +96,6 @@ const valueNoise = Fn(([p]) => {
   const d = hash2(i.add(vec2(1, 1)))
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y)
 })
-
-function meterFragment(u) {
-  return Fn(() => {
-    const l = float(0).toVar()
-    Loop({ start: int(0), end: int(5), type: 'int', condition: '<' }, ({ i: j }) => {
-      Loop({ start: int(0), end: int(7), type: 'int', condition: '<' }, ({ i }) => {
-        const sampleUV = vec2(0.14, 0.14).add(vec2(float(i).mul(0.12), float(j).mul(0.18)))
-        // Use the same coverage as the film. Transparent sky would otherwise
-        // meter as black and brighten the piste each time the horizon drops.
-        l.addAssign(float(0.024).add(dot(filmSample(u, sampleUV), vec3(0.2126, 0.7152, 0.0722))).log())
-      })
-    })
-    const gain = clamp(pow(mix(float(0.495), float(0.113), u.night).div(exp(l.div(35))), 0.27), 0.86, 1.22)
-    return vec4(mix(u.history.sample(vec2(0.5)).r, gain.mul(0.5), u.adapt), 0, 0, 1)
-  })()
-}
 
 function filmDepth(u, packed) {
   return select(packed.lessThan(0.001), u.far, packed)
@@ -214,15 +199,8 @@ function shaftsFragment(u) {
       tr.mulAssign(stepT)
     })
 
-    const bloom = vec3(0).toVar()
-    const a = vec2(1, 0).toVar()
-    const spin = mat2(-0.737, 0.676, -0.676, -0.737)
-    Loop({ start: int(0), end: int(10), type: 'int', condition: '<' }, ({ i }) => {
-      a.assign(spin.mul(a))
-      const v = u.frame.sample(tex.add(a.mul(float(1.8).add(float(i).mul(1.37))).div(u.resolution))).rgb
-      bloom.addAssign(min(vec3(2), max(v.sub(0.81), vec3(0))).mul(0.018))
-    })
-    return vec4(fog.add(bloom), tr)
+    // Highlights scatter through the shared HDR bloom (src/gpu/bloom.js).
+    return vec4(fog, tr)
   })()
 }
 
@@ -264,8 +242,10 @@ function filmSample(u, st, scene = u.frame.sample(st), owned = viewZCoverage(u.v
   return scene.rgb.add(u.skyFrame.sample(st).rgb.mul(max(scene.a, owned).oneMinus()))
 }
 
-// Exposure comes from the meter; curve, vignette and grade from the shared
+// Exposure comes from the meter; vignette, curve and grade from the shared
 // picture stage (src/gpu/picture.js). Fjordrush switches its grade on per frame.
+// The scene and sky targets are scene-linear RGBA16F: nothing clips before
+// the curve.
 function shutterFragment(u, freeride, picture = PICTURES.main) {
   return Fn(() => {
     const tex = uv()
@@ -398,7 +378,11 @@ function shutterFragment(u, freeride, picture = PICTURES.main) {
           )
         },
       )
-      col.mulAssign(u.gain.sample(vec2(0.5)).r.mul(2))
+      // Threshold-free HDR bloom (src/gpu/bloom.js), energy-conserving mix.
+      If(u.bloom.greaterThan(0), () => {
+        col.assign(mix(col, u.bloomMap(tex), u.bloom))
+      })
+      col.mulAssign(u.meterGain)
       // Film UV starts at the top. The snow fan rises from the ski edges.
       const spray = select(tex.x.lessThan(0.5), u.edgeSpray.x, u.edgeSpray.y)
       If(spray.greaterThan(0.005).and(abs(clip.x).greaterThan(0.6)).and(tex.y.greaterThan(0.38)), () => {
@@ -430,10 +414,10 @@ function shutterFragment(u, freeride, picture = PICTURES.main) {
         const refracted = filmSample(u, tex.sub(q.mul(0.044)))
         col.assign(mix(col, refracted.add(float(0.27).mul(float(1).sub(q.y.mul(4)))), alpha))
       })
-      col.assign(filmShoulder(col, picture.knee))
     })
 
-    col.assign(filmVignette(col, clip, picture.vignette, picture.vignetteFocal))
+    // One display transform for every mode and tier (src/gpu/picture.js).
+    col.assign(displayTransform(col, tex, picture, { grade: false }))
     If(u.fjordFilm, () => {
       col.assign(fjordGrade(col, tex))
     })
@@ -464,24 +448,9 @@ function shutterFragment(u, freeride, picture = PICTURES.main) {
 
 // Quality and ultra resolve 4× MSAA in the scene target. Ytelse keeps its
 // single-sample target (and the canvas MSAA of its direct path).
-export const lensSamples = (tier, renderer) => (tier > 0 && !singleAttachmentMsaa(renderer) ? 4 : 0)
+export const lensSamples = (tier, renderer) => (tier > 0 ? viewZSamples(renderer, 4) : 0)
 
-// WEBGL_multisampled_render_to_texture (some Android/Quest GPUs) allows only
-// COLOR_ATTACHMENT0, and three takes that path for every MRT slot when the
-// extension exists. The two-attachment lens target stays single-sample there.
-function singleAttachmentMsaa(renderer) {
-  const backend = renderer?.backend
-  return Boolean(backend?.isWebGLBackend && backend.extensions?.has('WEBGL_multisampled_render_to_texture'))
-}
-
-const cutScratch = new T.Matrix4()
-/** Did the camera jump since `view` (world-to-camera) was recorded? */
-export function cameraCut(view, camera, distance = 2.5, cosine = 0.94) {
-  camera.updateMatrixWorld()
-  const m = cutScratch.multiplyMatrices(view, camera.matrixWorld).elements
-  // m maps the current camera frame into the previous one.
-  return Math.hypot(m[12], m[13], m[14]) > distance || m[10] < cosine
-}
+export { cameraCut }
 
 export function makeLens(renderer, mobile, terrain, freeride = false) {
   const spray = makeEdgeSpray()
@@ -493,10 +462,12 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
   // MSAA keeps that depth private too; the resolve averages both colour
   // attachments, so a silhouette texel holds a blend of the two distances.
   const scenes = new Map()
+  const hdr = hdrType(renderer)
   function sceneTarget(samples) {
     let pass = scenes.get(samples)
     if (!pass) {
-      pass = makeViewZTarget({ colour: 'lensScene', viewZ: 'lensViewZ', samples })
+      // Scene-linear RGBA16F colour: highlights above 1 reach the curve and the bloom.
+      pass = makeViewZTarget({ colour: 'lensScene', viewZ: 'lensViewZ', samples, type: hdr })
       if (samples) {
         // Nothing reads the multisampled depth after the pass.
         pass.target.resolveDepthBuffer = false
@@ -509,13 +480,14 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
   let scenePass = sceneTarget(0)
   // Depthless atmosphere capture — *Atmosphere pipelines omit depthStencil (LOM-29).
   const skyTarget = new T.RenderTarget(1, 1, {
-    colorSpace: T.SRGBColorSpace,
+    type: hdr,
     depthBuffer: false,
     stencilBuffer: false,
   })
   skyTarget.texture.name = 'lensAtmosphere'
+  // In-scatter stays 8-bit, as before: the march can emit non-finite values
+  // that unorm storage flushes to zero (a float target turned them black).
   const fog = new T.RenderTarget(1, 1, { depthBuffer: false })
-  const meters = [0, 1].map(() => new T.RenderTarget(1, 1, { depthBuffer: false }))
   const view = new T.Matrix4(),
     prev = new T.Matrix4(),
     focus = new T.Vector3(),
@@ -557,9 +529,9 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     sunTint: uniform(new T.Vector3()),
     mist: texture(fog.texture),
     mistSize: uniform(new T.Vector2(1, 1)),
-    history: texture(meters[0].texture),
-    adapt: uniform(1),
-    gain: texture(meters[0].texture),
+    meterGain: float(1),
+    bloom: uniform(0),
+    bloomMap: (st) => vec3(0),
     focal: uniform(1),
     aperture: uniform(0),
     focusDepth: uniform(1),
@@ -573,13 +545,19 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     screenAO: uniform(false, 'bool'),
   }
 
+  // Average-luminance auto exposure over the HDR composite (picture.js).
+  const meter = makeExposureMeter(renderer, (st) => filmSample(u, st), { name: 'lensAdapt' })
+  u.meterGain = meter.gain
+  // Threshold-free HDR bloom over the same composite (kvalitet/ultra).
+  const bloom = makeBloom(renderer, (st) => filmSample(u, st), { name: 'lensBloom' })
+  u.bloomMap = bloom.sample
+  const picture = PICTURES.main
+  const meterParams = { ...picture.meter }
   // Compose colour conversion with the shutter. Rendering an intermediate
   // full-screen quad here would resolve the canvas twice per frame.
   const film = new T.RenderPipeline(renderer, shutterFragment(u, freeride))
   const air = makeShaderQuad({ fragmentNode: shaftsFragment(u) })
   air.material.name = 'lensShafts'
-  const adaptPass = makeShaderQuad({ fragmentNode: meterFragment(u) })
-  adaptPass.material.name = 'lensAdapt'
 
   // Ambient occlusion for the next frame's indirect light, estimated from
   // this target's view-Z. Installed into the renderer context only on tiers
@@ -593,8 +571,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
   let cutouts = 'test'
   let last = -1,
     quality = -1,
-    light,
-    flip = 0
+    light
   if (renderer.info) renderer.info.autoReset = false
 
   function captureSceneAndViewZ(scene, camera) {
@@ -660,7 +637,8 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       // in the current viewport (including each half of a Rush split), then
       // let the course cover it. Keep it out of later depth / mirror passes.
       primeDepthAttachment(renderer)
-      withSkyDome(camera, () => renderer.render(scene, camera))
+      // Same display curve in-material (fixed exposure): ytelse matches the lens tiers.
+      withDirectPicture(renderer, 'main', () => withSkyDome(camera, () => renderer.render(scene, camera)))
       return
     }
     if (tier !== quality) {
@@ -764,14 +742,14 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       u.mistSize.value.set(fog.width, fog.height)
       renderer.setRenderTarget(fog)
       air.render(renderer)
-      u.adapt.value = last < 0 || light !== key || dt <= 0 ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 3.4)
+      const adapt = last < 0 || light !== key || dt <= 0 ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 3.4)
       light = key
-      u.history.value = meters[flip].texture
-      flip = 1 - flip
-      renderer.setRenderTarget(meters[flip])
-      adaptPass.render(renderer)
-      u.gain.value = meters[flip].texture
-    }
+      const m = picture.meter
+      meterParams.key = T.MathUtils.lerp(m.key, m.nightKey, sky.night.value)
+      meter.update(meterParams, adapt)
+      u.bloom.value = features.bloom ? picture.bloom : 0
+      if (features.bloom) bloom.render()
+    } else u.bloom.value = 0
     last = options.paused ? -1 : now
     renderer.setRenderTarget(null)
     film.render()

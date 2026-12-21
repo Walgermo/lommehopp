@@ -1,0 +1,89 @@
+/**
+ * Lighting models for the two natural surfaces that dominate the frame:
+ * snow and conifer foliage. Both replace three's Lambert model
+ * (PhongLightingModel(false)) on a MeshLambertNodeMaterial, keeping its
+ * colour/normal/emissive setup, and stay energy-conserving:
+ *
+ * - Snow: normalised wrap diffuse ((N·L + w) / (1 + w)², Green 2004 /
+ *   UE's subsurface wrap): the same total energy as Lambert, spread past the
+ *   terminator like light diffusing through the top layer of the pack. The
+ *   view-dependent sun terms of the snow shader (glints, glaze, ice GGX and
+ *   the forward scatter of powder) are evaluated per light with the light's
+ *   own shadowed radiance, so they vanish in shadow and scale with the
+ *   weather. Sky-lit terms (Fresnel rim, bank tint) go to indirect light and
+ *   take the ambient occlusion. Nothing is added to the diffuse twice.
+ * - Foliage: Lambert reflection plus two-sided diffuse transmission
+ *   (max(0, −N·L) × transmittance × albedo, UE's "two sided foliage"): a
+ *   back-lit bough glows at its rim where the light reaches it.
+ */
+import * as T from 'three/webgpu'
+import { BRDF_Lambert, cameraWorldMatrix, diffuseColor, normalView, vec4 } from 'three/tsl'
+
+/** Normalised wrap diffuse factor (replaces the clamped N·L). */
+export function wrapDiffuse(dotNL, wrap) {
+  return dotNL
+    .add(wrap)
+    .div(1 + wrap)
+    .clamp(0, 1)
+    .div(1 + wrap)
+}
+
+/** View-space light direction to world space (for world-space surface terms). */
+const toWorld = (direction) => cameraWorldMatrix.mul(vec4(direction, 0)).xyz
+
+export class SnowLightingModel extends T.PhongLightingModel {
+  /**
+   * @param {object} options
+   * @param {number} [options.wrap] wrap width (0 = Lambert)
+   * @param {(L: object) => object} [options.sun] view-dependent terms for world light direction L
+   *   (rgb per unit light radiance)
+   * @param {() => object} [options.sky] sky-lit terms (rgb radiance), occluded by AO
+   */
+  constructor({ wrap = 0.2, sun = null, sky = null } = {}) {
+    super(false)
+    this.wrap = wrap
+    this.sun = sun
+    this.sky = sky
+  }
+
+  direct({ lightDirection, lightColor, reflectedLight }) {
+    const dotNL = normalView.dot(lightDirection)
+    const irradiance = wrapDiffuse(dotNL, this.wrap).mul(lightColor)
+    reflectedLight.directDiffuse.addAssign(irradiance.mul(BRDF_Lambert({ diffuseColor: diffuseColor.rgb })))
+    if (this.sun) reflectedLight.directSpecular.addAssign(lightColor.mul(this.sun(toWorld(lightDirection))))
+  }
+
+  indirect(builder) {
+    super.indirect(builder)
+    if (!this.sky) return
+    const { ambientOcclusion, reflectedLight } = builder.context
+    reflectedLight.indirectSpecular.addAssign(this.sky().mul(ambientOcclusion))
+  }
+}
+
+export class FoliageLightingModel extends T.PhongLightingModel {
+  /** @param {{ transmission?: number }} [options] fraction of the albedo transmitted */
+  constructor({ transmission = 0.18 } = {}) {
+    super(false)
+    this.transmission = transmission
+  }
+
+  direct({ lightDirection, lightColor, reflectedLight }) {
+    const dotNL = normalView.dot(lightDirection)
+    // Reflection on the lit side, transmission out of the far side.
+    const through = dotNL.negate().clamp(0, 1).mul(this.transmission)
+    const irradiance = dotNL.clamp(0, 1).add(through).mul(lightColor)
+    reflectedLight.directDiffuse.addAssign(irradiance.mul(BRDF_Lambert({ diffuseColor: diffuseColor.rgb })))
+  }
+}
+
+/** Give a Lambert node material one of these lighting models. */
+export function useLightingModel(material, make) {
+  material.setupLightingModel = make
+  const key = material.customProgramCacheKey
+  const name = make.name || 'surface'
+  material.customProgramCacheKey = function () {
+    return key.call(this) + '|' + name
+  }
+  return material
+}

@@ -16,6 +16,7 @@ import { rng } from '../alpine.js'
 import { grain } from './snow.js'
 import { powderLight, powderVeil } from '../gpu/powder-veil.js'
 import { billboardGeometry, billboardVertex, particleCenter, softDisc } from '../gpu/billboards.js'
+import { transparentFocus } from '../gpu/transparent-focus.js'
 
 // Coarse chips catch the scene lights. A smaller set of translucent soft
 // billboards follows the same trajectories, expanding as the fines disperse.
@@ -43,6 +44,8 @@ export function powder(scene, low, evening, boughs = [], daylight) {
     depthWrite: false,
     fog: false,
   })
+  // Kicked-up powder stays crisp over the defocused slope (after depth of field).
+  transparentFocus(material)
   material.vertexNode = Fn(() => {
     const depth = modelViewMatrix.mul(vec4(particleCenter, 1)).z.negate()
     const diameter = pixels.mul(cameraProjectionMatrix[1].y).mul(mistAttr.x).div(max(0.1, depth))

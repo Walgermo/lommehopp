@@ -1,0 +1,1433 @@
+{
+  "when": "2026-12-21T12:34:32.862Z",
+  "dist": "/tmp/ap/after-dist-3",
+  "network": "fast4g",
+  "afterMs": 5000,
+  "runs": [
+    {
+      "page": "race",
+      "url": "/?renderer=webgl&prewarm=0#fortsett",
+      "network": "fast4g",
+      "readyMs": 9182,
+      "networkMs": 9187,
+      "bytesToReady": 3661309,
+      "bytesAfterReady": 0,
+      "requestsToReady": 66,
+      "byClass": {
+        "document": {
+          "load": 37748,
+          "after": 0,
+          "files": 1
+        },
+        "font": {
+          "load": 116203,
+          "after": 0,
+          "files": 5
+        },
+        "script": {
+          "load": 1514598,
+          "after": 0,
+          "files": 31
+        },
+        "style": {
+          "load": 100160,
+          "after": 0,
+          "files": 8
+        },
+        "image": {
+          "load": 589652,
+          "after": 0,
+          "files": 11
+        },
+        "model": {
+          "load": 719223,
+          "after": 0,
+          "files": 2
+        },
+        "audio": {
+          "load": 583725,
+          "after": 0,
+          "files": 8
+        }
+      },
+      "files": [
+        {
+          "path": "/hopper.glb",
+          "bytes": 656816,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/ski-motion.js",
+          "bytes": 640618,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/three.core.js",
+          "bytes": 272070,
+          "phase": "load"
+        },
+        {
+          "path": "/fall/contacts.mp3",
+          "bytes": 257582,
+          "phase": "load"
+        },
+        {
+          "path": "/voss.mp3",
+          "bytes": 237730,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/main.js",
+          "bytes": 200018,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/basalt.webp",
+          "bytes": 195925,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/linen.webp",
+          "bytes": 182671,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/plaster.webp",
+          "bytes": 127595,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/wardrobe.js",
+          "bytes": 88970,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/forest.js",
+          "bytes": 85554,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/index.css",
+          "bytes": 71451,
+          "phase": "load"
+        },
+        {
+          "path": "/gondol.glb",
+          "bytes": 62407,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/i18n.js",
+          "bytes": 46744,
+          "phase": "load"
+        },
+        {
+          "path": "/models/modern.png",
+          "bytes": 45240,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/drop.js",
+          "bytes": 40954,
+          "phase": "load"
+        },
+        {
+          "path": "/",
+          "bytes": 37748,
+          "phase": "load"
+        },
+        {
+          "path": "/fall/yell1.mp3",
+          "bytes": 30340,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/steel.webp",
+          "bytes": 27840,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-800-italic.woff2",
+          "bytes": 24303,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-700-normal.woff2",
+          "bytes": 23311,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-600-normal.woff2",
+          "bytes": 23295,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-700-normal.woff2",
+          "bytes": 22967,
+          "phase": "load"
+        },
+        {
+          "path": "/fall/yell2.mp3",
+          "bytes": 22398,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/racing-sans-one-latin-400-normal.woff2",
+          "bytes": 22327,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/jumper.js",
+          "bytes": 20690,
+          "phase": "load"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "page": "jump",
+      "url": "/?hopp&renderer=webgl&prewarm=0#fortsett",
+      "network": "fast4g",
+      "readyMs": 9391,
+      "networkMs": 9394,
+      "bytesToReady": 3934894,
+      "bytesAfterReady": 0,
+      "requestsToReady": 65,
+      "byClass": {
+        "document": {
+          "load": 37429,
+          "after": 0,
+          "files": 1
+        },
+        "font": {
+          "load": 116203,
+          "after": 0,
+          "files": 5
+        },
+        "script": {
+          "load": 1514598,
+          "after": 0,
+          "files": 31
+        },
+        "style": {
+          "load": 100160,
+          "after": 0,
+          "files": 8
+        },
+        "image": {
+          "load": 925963,
+          "after": 0,
+          "files": 11
+        },
+        "model": {
+          "load": 656816,
+          "after": 0,
+          "files": 1
+        },
+        "audio": {
+          "load": 583725,
+          "after": 0,
+          "files": 8
+        }
+      },
+      "files": [
+        {
+          "path": "/hopper.glb",
+          "bytes": 656816,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/ski-motion.js",
+          "bytes": 640618,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/walnut.webp",
+          "bytes": 364151,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/three.core.js",
+          "bytes": 272070,
+          "phase": "load"
+        },
+        {
+          "path": "/fall/contacts.mp3",
+          "bytes": 257582,
+          "phase": "load"
+        },
+        {
+          "path": "/voss.mp3",
+          "bytes": 237730,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/main.js",
+          "bytes": 200018,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/basalt.webp",
+          "bytes": 195925,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/linen.webp",
+          "bytes": 182671,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/plaster.webp",
+          "bytes": 127595,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/wardrobe.js",
+          "bytes": 88970,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/forest.js",
+          "bytes": 85554,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/index.css",
+          "bytes": 71451,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/i18n.js",
+          "bytes": 46744,
+          "phase": "load"
+        },
+        {
+          "path": "/models/modern.png",
+          "bytes": 45240,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/drop.js",
+          "bytes": 40954,
+          "phase": "load"
+        },
+        {
+          "path": "/",
+          "bytes": 37429,
+          "phase": "load"
+        },
+        {
+          "path": "/fall/yell1.mp3",
+          "bytes": 30340,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-800-italic.woff2",
+          "bytes": 24303,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-700-normal.woff2",
+          "bytes": 23311,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-600-normal.woff2",
+          "bytes": 23295,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-700-normal.woff2",
+          "bytes": 22967,
+          "phase": "load"
+        },
+        {
+          "path": "/fall/yell2.mp3",
+          "bytes": 22398,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/racing-sans-one-latin-400-normal.woff2",
+          "bytes": 22327,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/jumper.js",
+          "bytes": 20690,
+          "phase": "load"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "page": "fri",
+      "url": "/?fri=123456&renderer=webgl&prewarm=0#fortsett",
+      "network": "fast4g",
+      "readyMs": 8146,
+      "networkMs": 8146,
+      "bytesToReady": 3660740,
+      "bytesAfterReady": 0,
+      "requestsToReady": 66,
+      "byClass": {
+        "document": {
+          "load": 37179,
+          "after": 0,
+          "files": 1
+        },
+        "font": {
+          "load": 116203,
+          "after": 0,
+          "files": 5
+        },
+        "script": {
+          "load": 1514598,
+          "after": 0,
+          "files": 31
+        },
+        "style": {
+          "load": 100160,
+          "after": 0,
+          "files": 8
+        },
+        "image": {
+          "load": 589652,
+          "after": 0,
+          "files": 11
+        },
+        "model": {
+          "load": 719223,
+          "after": 0,
+          "files": 2
+        },
+        "audio": {
+          "load": 583725,
+          "after": 0,
+          "files": 8
+        }
+      },
+      "files": [
+        {
+          "path": "/hopper.glb",
+          "bytes": 656816,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/ski-motion.js",
+          "bytes": 640618,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/three.core.js",
+          "bytes": 272070,
+          "phase": "load"
+        },
+        {
+          "path": "/fall/contacts.mp3",
+          "bytes": 257582,
+          "phase": "load"
+        },
+        {
+          "path": "/voss.mp3",
+          "bytes": 237730,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/main.js",
+          "bytes": 200018,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/basalt.webp",
+          "bytes": 195925,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/linen.webp",
+          "bytes": 182671,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/plaster.webp",
+          "bytes": 127595,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/wardrobe.js",
+          "bytes": 88970,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/forest.js",
+          "bytes": 85554,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/index.css",
+          "bytes": 71451,
+          "phase": "load"
+        },
+        {
+          "path": "/gondol.glb",
+          "bytes": 62407,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/i18n.js",
+          "bytes": 46744,
+          "phase": "load"
+        },
+        {
+          "path": "/models/modern.png",
+          "bytes": 45240,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/drop.js",
+          "bytes": 40954,
+          "phase": "load"
+        },
+        {
+          "path": "/",
+          "bytes": 37179,
+          "phase": "load"
+        },
+        {
+          "path": "/fall/yell1.mp3",
+          "bytes": 30340,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/steel.webp",
+          "bytes": 27840,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-800-italic.woff2",
+          "bytes": 24303,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-700-normal.woff2",
+          "bytes": 23311,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-600-normal.woff2",
+          "bytes": 23295,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-700-normal.woff2",
+          "bytes": 22967,
+          "phase": "load"
+        },
+        {
+          "path": "/fall/yell2.mp3",
+          "bytes": 22398,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/racing-sans-one-latin-400-normal.woff2",
+          "bytes": 22327,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/jumper.js",
+          "bytes": 20690,
+          "phase": "load"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "page": "pond",
+      "url": "/vannsklie.html?renderer=webgl&prewarm=0",
+      "network": "fast4g",
+      "readyMs": 12366,
+      "networkMs": 5808,
+      "bytesToReady": 3334092,
+      "bytesAfterReady": 0,
+      "requestsToReady": 47,
+      "byClass": {
+        "document": {
+          "load": 13284,
+          "after": 0,
+          "files": 1
+        },
+        "script": {
+          "load": 1357950,
+          "after": 0,
+          "files": 29
+        },
+        "style": {
+          "load": 41417,
+          "after": 0,
+          "files": 4
+        },
+        "image": {
+          "load": 788741,
+          "after": 0,
+          "files": 7
+        },
+        "font": {
+          "load": 93236,
+          "after": 0,
+          "files": 4
+        },
+        "model": {
+          "load": 1039464,
+          "after": 0,
+          "files": 2
+        }
+      },
+      "files": [
+        {
+          "path": "/hopper.glb",
+          "bytes": 656816,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/ski-motion.js",
+          "bytes": 640618,
+          "phase": "load"
+        },
+        {
+          "path": "/lykt.glb",
+          "bytes": 382648,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/three.core.js",
+          "bytes": 272070,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/basalt.webp",
+          "bytes": 195925,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/linen.webp",
+          "bytes": 182671,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/pebbles.webp",
+          "bytes": 169931,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/plaster.webp",
+          "bytes": 127595,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/cedar.webp",
+          "bytes": 110321,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/wardrobe.js",
+          "bytes": 88970,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/forest.js",
+          "bytes": 85554,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/view.js",
+          "bytes": 54206,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/i18n.js",
+          "bytes": 46744,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/vannsklie.js",
+          "bytes": 29421,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/vannsklie.css",
+          "bytes": 28713,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-800-italic.woff2",
+          "bytes": 24303,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-700-normal.woff2",
+          "bytes": 23311,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-600-normal.woff2",
+          "bytes": 23295,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/racing-sans-one-latin-400-normal.woff2",
+          "bytes": 22327,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/jumper.js",
+          "bytes": 20690,
+          "phase": "load"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "page": "park",
+      "url": "/triksparken.html?renderer=webgl&prewarm=0",
+      "network": "fast4g",
+      "readyMs": 6589,
+      "networkMs": 3762,
+      "bytesToReady": 2668326,
+      "bytesAfterReady": 0,
+      "requestsToReady": 47,
+      "byClass": {
+        "document": {
+          "load": 14665,
+          "after": 0,
+          "files": 1
+        },
+        "script": {
+          "load": 1332546,
+          "after": 0,
+          "files": 30
+        },
+        "style": {
+          "load": 34734,
+          "after": 0,
+          "files": 5
+        },
+        "image": {
+          "load": 536329,
+          "after": 0,
+          "files": 6
+        },
+        "font": {
+          "load": 93236,
+          "after": 0,
+          "files": 4
+        },
+        "model": {
+          "load": 656816,
+          "after": 0,
+          "files": 1
+        }
+      },
+      "files": [
+        {
+          "path": "/hopper.glb",
+          "bytes": 656816,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/ski-motion.js",
+          "bytes": 640618,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/three.core.js",
+          "bytes": 272070,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/basalt.webp",
+          "bytes": 195925,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/linen.webp",
+          "bytes": 182671,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/plaster.webp",
+          "bytes": 127595,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/wardrobe.js",
+          "bytes": 88970,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/forest.js",
+          "bytes": 85554,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/i18n.js",
+          "bytes": 46744,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/triksparken.js",
+          "bytes": 34081,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/steel.webp",
+          "bytes": 27840,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-800-italic.woff2",
+          "bytes": 24303,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/view.js",
+          "bytes": 23337,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-700-normal.woff2",
+          "bytes": 23311,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-600-normal.woff2",
+          "bytes": 23295,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/racing-sans-one-latin-400-normal.woff2",
+          "bytes": 22327,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/jumper.js",
+          "bytes": 20690,
+          "phase": "load"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "page": "krasj",
+      "url": "/krasj.html?renderer=webgl&prewarm=0",
+      "network": "fast4g",
+      "readyMs": 8345,
+      "networkMs": 8345,
+      "bytesToReady": 3700242,
+      "bytesAfterReady": 0,
+      "requestsToReady": 52,
+      "byClass": {
+        "document": {
+          "load": 17640,
+          "after": 0,
+          "files": 1
+        },
+        "script": {
+          "load": 1425035,
+          "after": 0,
+          "files": 32
+        },
+        "style": {
+          "load": 47236,
+          "after": 0,
+          "files": 5
+        },
+        "image": {
+          "load": 899442,
+          "after": 0,
+          "files": 6
+        },
+        "font": {
+          "load": 116203,
+          "after": 0,
+          "files": 5
+        },
+        "model": {
+          "load": 944804,
+          "after": 0,
+          "files": 2
+        },
+        "other": {
+          "load": 249882,
+          "after": 0,
+          "files": 1
+        }
+      },
+      "files": [
+        {
+          "path": "/hopper.glb",
+          "bytes": 656816,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/ski-motion.js",
+          "bytes": 640618,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/walnut.webp",
+          "bytes": 364151,
+          "phase": "load"
+        },
+        {
+          "path": "/krasj.glb",
+          "bytes": 287988,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/three.core.js",
+          "bytes": 272070,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/fjellvik.bin",
+          "bytes": 249882,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/basalt.webp",
+          "bytes": 195925,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/linen.webp",
+          "bytes": 182671,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/cast.webp",
+          "bytes": 154397,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/wardrobe.js",
+          "bytes": 88970,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/forest.js",
+          "bytes": 85554,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/view.js",
+          "bytes": 69141,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/krasj.js",
+          "bytes": 61343,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/i18n.js",
+          "bytes": 46744,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/krasj.css",
+          "bytes": 32551,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-800-italic.woff2",
+          "bytes": 24303,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-700-normal.woff2",
+          "bytes": 23311,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-600-normal.woff2",
+          "bytes": 23295,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-700-normal.woff2",
+          "bytes": 22967,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/racing-sans-one-latin-400-normal.woff2",
+          "bytes": 22327,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/jumper.js",
+          "bytes": 20690,
+          "phase": "load"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "page": "hytta",
+      "url": "/hytta.html?renderer=webgl&prewarm=0",
+      "network": "fast4g",
+      "readyMs": 24266,
+      "networkMs": 24266,
+      "bytesToReady": 13385834,
+      "bytesAfterReady": 0,
+      "requestsToReady": 73,
+      "byClass": {
+        "document": {
+          "load": 3790,
+          "after": 0,
+          "files": 1
+        },
+        "script": {
+          "load": 1425553,
+          "after": 0,
+          "files": 23
+        },
+        "style": {
+          "load": 21372,
+          "after": 0,
+          "files": 2
+        },
+        "model": {
+          "load": 7397260,
+          "after": 0,
+          "files": 22
+        },
+        "image": {
+          "load": 3183500,
+          "after": 0,
+          "files": 20
+        },
+        "font": {
+          "load": 93236,
+          "after": 0,
+          "files": 4
+        },
+        "video": {
+          "load": 1261123,
+          "after": 0,
+          "files": 1
+        }
+      },
+      "files": [
+        {
+          "path": "/hytta/jul.mp4",
+          "bytes": 1261123,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/feast.glb",
+          "bytes": 946460,
+          "phase": "load"
+        },
+        {
+          "path": "/hopper.glb",
+          "bytes": 656816,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/ski-motion.js",
+          "bytes": 640618,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/fireplace.glb",
+          "bytes": 515060,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/lounge.glb",
+          "bytes": 494176,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/jul.glb",
+          "bytes": 472708,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/floor_diff.webp",
+          "bytes": 468131,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/food.glb",
+          "bytes": 449268,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/pottery.glb",
+          "bytes": 436264,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/hearth.glb",
+          "bytes": 398916,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/decor.glb",
+          "bytes": 388692,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/walnut.webp",
+          "bytes": 364151,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/fire.png",
+          "bytes": 358448,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/music.glb",
+          "bytes": 330580,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/stone_nor_gl.webp",
+          "bytes": 323811,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/kitchen.glb",
+          "bytes": 313828,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/pantry.glb",
+          "bytes": 313360,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/winter.glb",
+          "bytes": 293400,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/finale.glb",
+          "bytes": 284712,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/three.core.js",
+          "bytes": 272070,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/games.glb",
+          "bytes": 259780,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/coffee.glb",
+          "bytes": 255004,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/stone_diff.webp",
+          "bytes": 243467,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/vista.webp",
+          "bytes": 242065,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/kitchenwall.glb",
+          "bytes": 238656,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/wool_nor_gl.webp",
+          "bytes": 220373,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/wool_diff.webp",
+          "bytes": 210757,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/basalt.webp",
+          "bytes": 195925,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/hytta.js",
+          "bytes": 195066,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/linen.webp",
+          "bytes": 182671,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/presents.glb",
+          "bytes": 125688,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/celadon.webp",
+          "bytes": 96120,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/wardrobe.js",
+          "bytes": 88970,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/forest.js",
+          "bytes": 85554,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/fyrverkeri.glb",
+          "bytes": 76779,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/stone_rough.webp",
+          "bytes": 72452,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/fittings.glb",
+          "bytes": 70871,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/wood_diff.webp",
+          "bytes": 65796,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/advent.glb",
+          "bytes": 53867,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/i18n.js",
+          "bytes": 46744,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/wool_rough.webp",
+          "bytes": 42858,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/wood_nor_gl.webp",
+          "bytes": 28960,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/steel.webp",
+          "bytes": 27840,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/textures/floor_nor_gl.webp",
+          "bytes": 25456,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-800-italic.woff2",
+          "bytes": 24303,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-700-normal.woff2",
+          "bytes": 23311,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-600-normal.woff2",
+          "bytes": 23295,
+          "phase": "load"
+        },
+        {
+          "path": "/hytta/setting.glb",
+          "bytes": 22375,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/racing-sans-one-latin-400-normal.woff2",
+          "bytes": 22327,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/jumper.js",
+          "bytes": 20690,
+          "phase": "load"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "page": "rush",
+      "url": "/fjordrush.html?renderer=webgl&prewarm=0",
+      "network": "fast4g",
+      "readyMs": 15673,
+      "networkMs": 6148,
+      "bytesToReady": 4575144,
+      "bytesAfterReady": 0,
+      "requestsToReady": 53,
+      "byClass": {
+        "document": {
+          "load": 16636,
+          "after": 0,
+          "files": 1
+        },
+        "script": {
+          "load": 1539232,
+          "after": 0,
+          "files": 31
+        },
+        "style": {
+          "load": 54574,
+          "after": 0,
+          "files": 5
+        },
+        "image": {
+          "load": 1085819,
+          "after": 0,
+          "files": 8
+        },
+        "font": {
+          "load": 93236,
+          "after": 0,
+          "files": 4
+        },
+        "model": {
+          "load": 1785647,
+          "after": 0,
+          "files": 4
+        }
+      },
+      "files": [
+        {
+          "path": "/hikers.glb",
+          "bytes": 910116,
+          "phase": "load"
+        },
+        {
+          "path": "/hopper.glb",
+          "bytes": 656816,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/ski-motion.js",
+          "bytes": 640618,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/walnut.webp",
+          "bytes": 364151,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/three.core.js",
+          "bytes": 272070,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/fjordrush.js",
+          "bytes": 242533,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/basalt.webp",
+          "bytes": 195925,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/wetrock.webp",
+          "bytes": 185339,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/linen.webp",
+          "bytes": 182671,
+          "phase": "load"
+        },
+        {
+          "path": "/fjordrush.glb",
+          "bytes": 156308,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/plaster.webp",
+          "bytes": 127595,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/wardrobe.js",
+          "bytes": 88970,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/forest.js",
+          "bytes": 85554,
+          "phase": "load"
+        },
+        {
+          "path": "/gondol.glb",
+          "bytes": 62407,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/i18n.js",
+          "bytes": 46744,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/fjordrush.css",
+          "bytes": 41003,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/drop.js",
+          "bytes": 40954,
+          "phase": "load"
+        },
+        {
+          "path": "/caldera/steel.webp",
+          "bytes": 27840,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-condensed-latin-800-italic.woff2",
+          "bytes": 24303,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-700-normal.woff2",
+          "bytes": 23311,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/barlow-latin-600-normal.woff2",
+          "bytes": 23295,
+          "phase": "load"
+        },
+        {
+          "path": "/assets/racing-sans-one-latin-400-normal.woff2",
+          "bytes": 22327,
+          "phase": "load"
+        }
+      ],
+      "errors": []
+    }
+  ]
+}

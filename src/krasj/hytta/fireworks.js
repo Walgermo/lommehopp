@@ -17,7 +17,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../../core/assets.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { billboardGeometry, particleCenter, softDisc } from '../../gpu/billboards.js'
 import { batch, buffer } from '../../gpu/particle-batch.js'
@@ -26,6 +26,7 @@ import { language } from '../../i18n.js'
 import { FIREWORKS } from './layout.js'
 import { HZ, START } from './physics.js'
 import { BURN, CEILING, COLOURS, HOLD, along, fireworksShow, ignition, roomFold } from './fireworks-show.js'
+import { transparentFocus } from '../../gpu/transparent-focus.js'
 
 const { abs, min, max, sin, cos, exp, sqrt, PI } = Math
 const ease = (x, a, b) => T.MathUtils.smoothstep(x, a, b)
@@ -137,7 +138,10 @@ function sprites(scene, camera, name, capacity, { mode, time, pixel }) {
   material.transparent = true
   material.depthWrite = false
   material.fog = false
-  if (mode !== 'smoke') material.blending = T.AdditiveBlending
+  if (mode !== 'smoke') {
+    material.blending = T.AdditiveBlending
+    transparentFocus(material)
+  }
   const look = attribute('shape', 'vec4')
   const colour = varying(vec4(), 'fireworkTint')
   const seed = varying(float(), 'fireworkSeed')
@@ -246,7 +250,7 @@ const STAR_LIFE = {
 export async function fireworks(ctx) {
   const { scene, reduced, tier, mobile, silhouette } = ctx
   const budget = mobile ? 0.38 : tier === 0 ? 0.55 : tier === 1 ? 0.8 : 1
-  const crate = crateModel(await new GLTFLoader().loadAsync('/hytta/fyrverkeri.glb'), silhouette)
+  const crate = crateModel(await assets.model('/hytta/fyrverkeri.glb'), silhouette)
   crate.mesh.position.set(FIREWORKS.x, 0, -FIREWORKS.s)
   crate.mesh.rotation.y = FIREWORKS.angle
   scene.add(crate.mesh)

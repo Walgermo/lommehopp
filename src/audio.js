@@ -8,6 +8,7 @@ import { makeRockImpact, reaction } from './impact-sound.js'
 // Everything lives on the Web Audio clock, including the individual strikes.
 import { forestLift } from './crossing.js'
 import { clamp, obstacles, exposure } from './physics.js'
+import { assets } from './core/assets.js'
 
 const { sin, min, abs, max, hypot, random } = Math
 const trees = obstacles.filter((o) => o[2] === 'pine')
@@ -36,25 +37,22 @@ export function toggleVoices() {
 }
 if (typeof location !== 'undefined' && /^https?:/.test(location.protocol)) {
   const decode = new OfflineAudioContext(1, 1, 44100)
-  fetch('/fall/contacts.mp3')
-    .then((r) => r.arrayBuffer())
-    .then((b) => decode.decodeAudioData(b))
+  assets
+    .audio('/fall/contacts.mp3', decode, { priority: 'low' })
     .then((b) => (clips.contacts = b))
     .catch(() => {})
   for (const kind of ['puff', 'cry', 'yell'])
     for (const i of [1, 2]) {
       const key = kind + i
-      fetch('/fall/' + key + '.mp3')
-        .then((r) => r.arrayBuffer())
-        .then((b) => decode.decodeAudioData(b))
+      assets
+        .audio('/fall/' + key + '.mp3', decode, { priority: 'low' })
         .then((buffer) => {
           clips[key] = buffer
         })
         .catch(() => {})
     }
-  fetch('/voss.mp3')
-    .then((res) => res.arrayBuffer())
-    .then((bytes) => new OfflineAudioContext(2, 1, 44100).decodeAudioData(bytes))
+  assets
+    .audio('/voss.mp3', new OfflineAudioContext(2, 1, 44100), { priority: 'low' })
     .then((buffer) => {
       field = buffer
       if (ski) ski.attachRecording(field)

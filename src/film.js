@@ -119,7 +119,12 @@ export function playFilm({ scene, frames, cuts, mountain, canvas, caption, score
       for (const b of f.brushes) if (b.tick === f.tick) sound.branch(b)
     }
     prior = i
-    const snowMix = scene.draw(r, post ? 'coast' : 'run', elapsed, post, true, frames, cut.shot)
+    const state = scene.frame(r, post ? 'coast' : 'run', elapsed)
+    state.post = post
+    state.replay = true
+    state.frames = frames
+    state.shot = cut.shot
+    const snowMix = scene.draw(state)
     sound.avalanche(snowMix, cut.shot !== 'drone')
     if (!post) sound.ambience(r, cut.shot !== 'drone', mountain)
     else {

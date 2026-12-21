@@ -1,0 +1,20 @@
+{
+  "/music/fjord-ascent.mp3": {
+    "opus": "/music/fjord-ascent.webm"
+  },
+  "/music/fjord-breakbeat.mp3": {
+    "opus": "/music/fjord-breakbeat.webm"
+  },
+  "/music/fjord-dash.mp3": {
+    "opus": "/music/fjord-dash.webm"
+  },
+  "/music/fjorden-at-dusk.mp3": {
+    "opus": "/music/fjorden-at-dusk.webm"
+  },
+  "/music/half-down-the-slope-2.mp3": {
+    "opus": "/music/half-down-the-slope-2.webm"
+  },
+  "/music/half-down-the-slope.mp3": {
+    "opus": "/music/half-down-the-slope.webm"
+  }
+}

@@ -9,6 +9,8 @@
 
 // `dt` is in whatever unit the caller accumulates (seconds of simulation time
 // or ticks). Slow motion scales the time handed to add(); the step is fixed.
+// A caller with a variable step threshold (Krasj's pace, src/core/shell.js
+// `stride`) may assign `clock.dt` before each due().
 export function fixedStep(dt, maxSteps = Infinity) {
   let steps = 0
   const clock = {
@@ -26,18 +28,18 @@ export function fixedStep(dt, maxSteps = Infinity) {
     // mode can still break or return mid-frame. Beyond maxSteps the backlog is
     // dropped rather than spiralling, keeping only the sub-step remainder.
     due() {
-      if (clock.acc < dt) return false
+      if (clock.acc < clock.dt) return false
       if (steps < maxSteps) return true
-      clock.acc %= dt
+      clock.acc %= clock.dt
       return false
     },
     consume() {
-      clock.acc -= dt
+      clock.acc -= clock.dt
       steps++
     },
     // Fraction of the next step already elapsed, in [0, 1].
     get alpha() {
-      return Math.min(1, Math.max(0, clock.acc / dt))
+      return Math.min(1, Math.max(0, clock.acc / clock.dt))
     },
     reset(acc = 0) {
       clock.acc = acc
@@ -63,6 +65,10 @@ const wrap = (a) => a - TAU * Math.round(a / TAU)
 // continuous(prev, state): when false the frame shows the raw state. The
 //   default requires exactly one step since before(), so resets, seeks and a
 //   run that stopped stepping are never blended across. cut() forces a snap.
+/**
+ * @param {string[]} keys
+ * @param {{ angles?: string[], base?: 'current' | 'previous', continuous?: (prev: any, state: any) => boolean }} [options]
+ */
 export function renderPose(keys, { angles = [], base = 'current', continuous } = {}) {
   const previous = {},
     image = {}

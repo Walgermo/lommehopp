@@ -107,8 +107,8 @@ export function endDepthlessSkyCapture(token) {
  * Depthless sky RT + fullscreen blit for pond/canvas paths without lens film.
  */
 export function makeAtmospherePass() {
-  // Pond has no lens film. Keep sky radiance above 1 so the blit can roll the
-  // HG core off instead of clipping a white ball into the 8-bit capture.
+  // Scene-linear HDR sky: the frame's display transform (src/gpu/picture.js)
+  // rolls the HG core off, whether in the lens pass or in-material.
   const target = new T.RenderTarget(1, 1, {
     type: T.HalfFloatType,
     colorSpace: T.SRGBColorSpace,
@@ -122,11 +122,7 @@ export function makeAtmospherePass() {
   const aspect = uniform(1)
   const quad = makeShaderQuad({
     fragmentNode: Fn(() => {
-      const sky = map.sample(uv()).rgb
-      // Same shoulder as the alpine lens, so the pond sky keeps a disc instead of a blown core.
-      const lit = min(sky, 0.84)
-        .add(float(0.16).mul(float(1).sub(exp(max(vec3(0), sky.sub(0.84)).mul(-6.25)))))
-        .toVar()
+      const lit = map.sample(uv()).rgb.toVar()
       const dSun = length(uv().sub(sunUV.xy).mul(vec2(aspect, 1)))
       // Readable cream core. The old dark limb (0.017–0.032) read as a gray iris.
       const core = float(1).sub(smoothstep(float(0.01), float(0.017), dSun))
@@ -183,8 +179,8 @@ export function makeAtmospherePass() {
       }
     },
     /**
-     * Pond has no lens punch. After the sky shoulder, the blit draws a cream
-     * core on the lighting sun. Scene geometry drawn afterward still occludes it.
+     * The blit draws a cream core on the lighting sun (scene-linear; the
+     * display transform keeps it readable). Scene geometry drawn afterward still occludes it.
      * @param {import('three').Camera} camera
      * @param {import('three').Vector3} solar
      * @param {number} night

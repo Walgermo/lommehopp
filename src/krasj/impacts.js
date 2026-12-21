@@ -10,6 +10,7 @@ import { smokeNoise, smokeAlpha } from '../gpu/plume.js'
 import { glazing } from './glazing.js'
 import { HOUSES, OBJECTS, creek, slope, crossSlope, height as terrainHeight } from './layout.js'
 import { HZ, groundHeight } from './physics.js'
+import { transparentFocus } from '../gpu/transparent-focus.js'
 
 const { min, max, abs, sin, cos } = Math
 const saturate = (t) => min(1, max(0, t))
@@ -109,6 +110,8 @@ function dust(scene, capacity, evening, noise) {
   const mat = new T.NodeMaterial()
   mat.transparent = true
   mat.depthWrite = false
+  // Powder and flares stay crisp over the defocused street (after depth of field).
+  transparentFocus(mat)
   mat.vertexNode = Fn(() => {
     const depth = modelViewMatrix.mul(vec4(particleCenter, 1)).z.negate()
     const pixels = data.x.mul(viewportSize.y).mul(cameraProjectionMatrix[1].y).div(tslMax(0.1, depth).mul(2))
@@ -164,6 +167,7 @@ function glassPool(low, evening, sky, light) {
   const rim = float(1).sub(attribute('normal', 'vec3').y.abs())
   material.colorNode = reflection.add(vec3(0.66, 0.9, 1).mul(rim.mul(0.56).add(fresnel.mul(0.45)))).add(flash)
   material.opacityNode = clamp(rim.mul(0.45).add(fresnel.mul(0.55)).add(flash).add(0.31), 0, 0.95)
+  transparentFocus(material)
   return new T.InstancedMesh(geometry, material, low ? 76 : 156)
 }
 

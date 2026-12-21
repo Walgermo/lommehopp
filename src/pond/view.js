@@ -1,11 +1,9 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaReady } from '../gpu/caldera.js'
-import { createGameRenderer } from '../gpu/renderer.js'
-import { prewarm as warm } from '../gpu/prewarm.js'
-import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
-import { frameBudget } from '../gpu/frame-budget.js'
-import { attachGpuTimestamps, endPassFrame } from '../gpu/pass-timing.js'
+import { createRenderHost } from '../core/render-host.js'
+import { compactTierIndex, isCompactView } from '../gpu/view-policy.js'
+import { endPassFrame } from '../gpu/pass-timing.js'
 import {
   applySolarPenumbra,
   balanceSunSky,
@@ -44,12 +42,15 @@ export async function makeView(canvas) {
   })
   canvas.dataset.graphicsTier = tiers[tier]
   const low = mobile || tier === 0
-  const { renderer } = await createGameRenderer(canvas, {
+  // Renderer, timestamps, frame budget and viewport: the shared render host.
+  const host = await createRenderHost(canvas, {
+    tier,
+    mobile,
     antialias: tier === 0,
     powerPreference: 'high-performance',
     viewZ: tier > 0,
   })
-  attachGpuTimestamps(renderer)
+  const { renderer } = host
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(47, 1, 0.07, 5700)
   const target = new T.Vector3()
@@ -71,7 +72,7 @@ export async function makeView(canvas) {
   uniforms.toySky.capture()
   const direction = uniforms.daylight.value
   const dome = horizon(scene, low, uniforms, true)
-  const lens = compactLens(renderer, tier, dome)
+  const lens = compactLens(renderer, tier, dome, 'pond')
   sky.horizon = dome
   dome.children[0].renderOrder = 6
   const sun = new T.DirectionalLight(light, power)
@@ -131,9 +132,7 @@ export async function makeView(canvas) {
   window.addEventListener('wardrobechange', changed)
   window.addEventListener('storage', changed)
   // Scale the drawing buffer by frame rate; stills and replays stay sharp.
-  const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
-  const native = nativeRequested && !mobile && tier === 2
-  const viewport = compactViewport(renderer, camera, { tier, mobile, frame: scaler })
+  const viewport = host.viewport(camera)
   function draw(r, time, mode, photo, pace) {
     if (dirty && (mode === 'ready' || !r.tick || !viewport.width)) {
       const { model, color, outfit } = playableWardrobe()
@@ -146,9 +145,7 @@ export async function makeView(canvas) {
       dirty = false
     }
     // Only play and replay draw every frame; the other phases idle at 25 Hz.
-    scaler.phase(mode)
-    scaler.tick(undefined, { locked: native || !!photo || mode === 'replay', idle: mode !== 'play' })
-    viewport.update()
+    host.frame(mode, { locked: !!photo || mode === 'replay', idle: mode !== 'play' })
     const { x, y, s, pitch, roll, yaw } = r
     ghost.visible =
       !!pace &&
@@ -239,7 +236,7 @@ export async function makeView(canvas) {
       () => advance(() => false),
     )
     try {
-      await warm(renderer, { scenes: [scene], draws })
+      await host.prewarm([scene], draws)
     } finally {
       reset()
       // Leave the start frame on the canvas.
@@ -265,7 +262,7 @@ export async function makeView(canvas) {
         if (u.value?.isTexture) resources.add(u.value.renderTarget ?? u.value)
     })
     for (const item of resources) item.dispose()
-    renderer.dispose()
+    host.dispose()
   }
-  return { draw, reset, prewarm, dispose }
+  return { host, draw, reset, prewarm, dispose }
 }

@@ -7,8 +7,9 @@ import { courseBoard } from '../course-board.js'
 import { createAudio } from './audio.js'
 import { HZ, MAX_TICKS, courseRun, gatesFor, ENTRY, EXIT, SAFE, SWEET, GATES } from './physics.js'
 import { stepWithTrail, TRAIL_TICKS } from './wake.js'
-import { fixedStep, renderPose } from '../core/fixed-step.js'
-import { installGameDebug, snapshotRun } from '../debug-api.js'
+import { renderPose } from '../core/fixed-step.js'
+import { ABORT, createShell } from '../core/shell.js'
+import { snapshotRun } from '../debug-api.js'
 import { resolveWeatherName } from '../graphics.js'
 import { photoMode } from '../photo.js'
 import { bindHabitResults } from '../habit-ui.js'
@@ -46,16 +47,40 @@ let phase = 'loading',
   ticket,
   inputs,
   result
-// Tick-unit clock; the rider is drawn between the last two ticks.
-const stepper = fixedStep(1)
+// The shared mode shell (src/core/shell.js) runs the frame loop on a
+// tick-unit clock; the rider is drawn between the last two ticks.
+const shell = createShell(
+  {
+    name: 'pond',
+    load,
+    fail,
+    pre: drawPaused,
+    throttle,
+    simulating: active,
+    rate: () => (reviewEnd ? 0.5 : 1),
+    canStep: () => !r.done,
+    step,
+    late,
+    render,
+    resize: () => drawStill(),
+    pause: () => pause(),
+    resume: showPauseMenu,
+    dispose({ persisted }) {
+      if (persisted) return
+      view.dispose()
+      audio.dispose()
+    },
+    debug: pondDebug(),
+  },
+  { canvas: $('view'), units: HZ, maxDelta: TRAIL_TICKS / HZ, pauseOnBlur: true },
+)
+const stepper = shell.clock
 const pose = renderPose(['x', 'y', 's', 'v', 'vx', 'vy', 'trim', 'danger', 'pitch', 'roll', 'yaw'], {
   angles: ['pitch', 'roll', 'yaw'],
 })
 let time = 0,
-  last = 0,
   previousMask = 0,
-  cursor = 0,
-  hold = false
+  cursor = 0
 let name = nickname(storage.getItem('nick'))
 const controls = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, KeyW: 1, KeyS: 2, KeyA: 4, KeyD: 8 }
 // Pads press the same keys, so their runs record the same four-bit masks.
@@ -81,7 +106,7 @@ function change(next) {
   if (next === 'result') $('resultAudio').append($('audioControls'))
   else $('exitReplay').before($('audioControls'))
   audio.update(r, phase)
-  last = performance.now()
+  shell.retime()
   if (next === 'play') hud()
   if (next !== 'pause') view.draw(r, time, phase)
 }
@@ -269,10 +294,6 @@ function pause() {
   $('pauseMenu').showModal()
 }
 $('pause').onclick = pause
-$('view').addEventListener('rendererlost', () => {
-  hold = true
-  pause()
-})
 $('resume').onclick = () => $('pauseMenu').close()
 $('pauseMenu').onclose = () => {
   if (phase === 'pause' && !document.hidden) change('play')
@@ -316,12 +337,10 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (held.has(e.code)) control(e.code, 0)
 })
-window.addEventListener('blur', pause)
-document.addEventListener('visibilitychange', () => {
-  last = performance.now()
-  if (document.hidden) pause()
-  else if (phase === 'pause' && !$('pauseMenu').open && !$('practiceResult').open) $('pauseMenu').showModal()
-})
+// Pause on blur, a hidden tab and device loss comes from the shell.
+function showPauseMenu() {
+  if (phase === 'pause' && !$('pauseMenu').open && !$('practiceResult').open) $('pauseMenu').showModal()
+}
 
 const markers = GATES.map((gate) => {
   const dot = document.createElement('i')
@@ -551,7 +570,7 @@ $('reviewGate').onclick = () => {
   }
   reviewEnd = focusGate.tick + HZ / 2
   time = r.tick / HZ
-  last = performance.now()
+  shell.retime()
 }
 function endReplay() {
   r = result
@@ -560,74 +579,78 @@ function endReplay() {
 }
 $('exitReplay').onclick = endReplay
 
-function loop(now) {
-  requestAnimationFrame(loop)
-  if (document.hidden || hold) return
-  if (phase === 'pause') {
-    if (photoDirty) drawStill()
-    photoDirty = false
+function active() {
+  return phase === 'play' || phase === 'replay'
+}
+function drawPaused() {
+  if (phase !== 'pause') return false
+  if (photoDirty) drawStill()
+  photoDirty = false
+  return true
+}
+// Only play and replay draw every frame; the other phases idle at 25 Hz.
+function throttle() {
+  if (active()) return 0
+  return reduced.matches || $('board').open || $('guide').open ? Infinity : 40
+}
+function step() {
+  if (phase === 'replay') {
+    replayControl()
+  } else if (mask !== previousMask) {
+    if (!practicing) inputs.push([r.tick, mask])
+    previousMask = mask
+  }
+  pose.before(r)
+  stepWithTrail(r, previousMask)
+  pace?.advance()
+  // A held acceleration button changes function at the waterline.
+  // Require a fresh press to lower the tip instead of causing an accidental dive.
+  if (phase === 'play' && r.tick === r.entryAt) {
+    for (const [id, bit] of held) if (bit === 1) control(id, 0)
+  }
+  if (practicing && (r.results.length > focusGate.index || r.crash)) {
+    time = r.tick / HZ
+    practiceFeedback()
+    return ABORT
+  }
+}
+function late(dt) {
+  if (!active()) {
+    time += dt
     return
   }
-  const active = phase === 'play' || phase === 'replay'
-  if (!active && (now - last < 40 || reduced.matches || $('board').open || $('guide').open)) return
-  const dt = Math.min(TRAIL_TICKS / HZ, Math.max(0, (now - last) / 1000))
-  last = now
-  if (active) {
-    stepper.add(dt * HZ * (reviewEnd ? 0.5 : 1))
-    while (stepper.due() && !r.done) {
-      if (phase === 'replay') {
-        replayControl()
-      } else if (mask !== previousMask) {
-        if (!practicing) inputs.push([r.tick, mask])
-        previousMask = mask
-      }
-      pose.before(r)
-      stepWithTrail(r, previousMask)
-      pace?.advance()
-      // A held acceleration button changes function at the waterline.
-      // Require a fresh press to lower the tip instead of causing an accidental dive.
-      if (phase === 'play' && r.tick === r.entryAt) {
-        for (const [id, bit] of held) if (bit === 1) control(id, 0)
-      }
-      stepper.consume()
-      if (practicing && (r.results.length > focusGate.index || r.crash)) {
-        time = r.tick / HZ
-        return practiceFeedback()
-      }
-    }
-    time = r.tick / HZ
-    if (reviewEnd && r.tick >= reviewEnd) return endReplay()
-    if (r.done && practicing) return practiceFeedback()
-    if (r.done) return phase === 'play' ? finish() : endReplay()
-    if (phase === 'play') hud()
-    audio.update(r, phase)
-  } else time += dt
-  view.draw(active ? pose.sample(r, stepper.alpha) : r, time, phase, undefined, pace?.run)
+  time = r.tick / HZ
+  if (reviewEnd && r.tick >= reviewEnd) {
+    endReplay()
+    return false
+  }
+  if (r.done) {
+    if (practicing) practiceFeedback()
+    else if (phase === 'play') finish()
+    else endReplay()
+    return false
+  }
+  if (phase === 'play') hud()
+  audio.update(r, phase)
+}
+function render(alpha) {
+  view.draw(active() ? pose.sample(r, alpha) : r, time, phase, undefined, pace?.run)
 }
 async function load() {
-  try {
-    const { makeView } = await import('./view.js')
-    view = await makeView($('view'))
-    await view.prewarm(layout.value)
-    change('ready')
-    $('loading').hidden = true
-    $('drop').disabled = false
-    installPondDebug()
-    window.addEventListener('resize', drawStill)
-    window.addEventListener('pagehide', (e) => {
-      if (!e.persisted) {
-        view.dispose()
-        audio.dispose()
-      }
-    })
-    requestAnimationFrame(loop)
-  } catch (error) {
-    console.error(error)
-    const retry = document.createElement('button')
-    retry.textContent = tr('Last inn på nytt')
-    retry.onclick = () => location.reload()
-    $('loading').replaceChildren(retry)
-  }
+  const { makeView } = await import('./view.js')
+  view = await makeView($('view'))
+  shell.host = view.host
+  await view.prewarm(layout.value)
+  change('ready')
+  $('loading').hidden = true
+  $('drop').disabled = false
+}
+function fail(error) {
+  console.error(error)
+  const retry = document.createElement('button')
+  retry.textContent = tr('Last inn på nytt')
+  retry.onclick = () => location.reload()
+  $('loading').replaceChildren(retry)
 }
 // Tick-locked inputs for comparing the same water interactions on both backends.
 const wakeScenes = {
@@ -664,9 +687,8 @@ function setPondScene(name) {
   hud()
   return { state: name, s: r.s, phase: r.phase }
 }
-function installPondDebug() {
-  installGameDebug({
-    mode: 'pond',
+function pondDebug() {
+  return {
     ready: () => Boolean(view) && $('loading').hidden,
     state: () => ({
       ...snapshotRun(r),
@@ -674,17 +696,14 @@ function installPondDebug() {
       course: layout.value,
       format: tour.format(),
       practicing,
-      hold,
       weather: resolveWeatherName(location.search, storage.getItem('light')),
       tier: $('view').dataset.graphicsTier,
     }),
     camera: () => ({ follow: null, shot: phase, available: false }),
-    canvas: () => $('view'),
-    scenes: pondScenes,
-    setScene: setPondScene,
-    setPaused: (held) => {
-      hold = held
+    get scenes() {
+      return pondScenes
     },
-  })
+    setScene: setPondScene,
+  }
 }
-load()
+shell.boot()

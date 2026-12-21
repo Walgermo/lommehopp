@@ -9,7 +9,7 @@ import {
 import { skyReflectionUV } from './toy-reflection.js'
 import { calderaFinish, calderaMap } from './gpu/caldera.js'
 import { billboardGeometry, billboardVertex, particleCenter, softDisc } from './gpu/billboards.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from './core/assets.js'
 
 const { smoothstep, clamp } = T.MathUtils
 // At the solo handoff the simulation still has 0.48 units to fall from rest.
@@ -99,12 +99,8 @@ export function gondolaGlass(sky) {
 let template, loadedCar
 async function loadCar() {
   // Keep the carrier usable if the model is unavailable on a slow connection.
-  const scene = await fetch('/gondol.glb', { signal: AbortSignal.timeout(5000) })
-    .then((response) => {
-      if (!response.ok) throw Error('Gondol utilgjengelig')
-      return response.arrayBuffer()
-    })
-    .then((data) => new GLTFLoader().parseAsync(data, ''))
+  const scene = await assets
+    .model('/gondol.glb', { priority: 'high', signal: AbortSignal.timeout(5000) })
     .then((model) => model.scene)
     .catch(() => {
       const car = new T.Group()

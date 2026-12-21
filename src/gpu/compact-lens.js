@@ -1,39 +1,102 @@
 import { displayDetail, focusDetail } from './focus-detail.js'
 import * as T from 'three/webgpu'
-import { Fn, If, context, float, positionView, smoothstep, texture, uniform, uv, vec2, vec4 } from 'three/tsl'
+import { Fn, If, float, mix, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import { miniatureDefocus, miniatureRadius } from './miniature.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
+import { makeViewZTarget, unpackViewZ, viewZSamples, withTargetScope } from './view-z-mrt.js'
+import { cutoutMode, setCutoutCoverage } from './cutout.js'
+import { cameraCut, installScreenAO, makeScreenAO } from './screen-ao.js'
+import { separateBlending } from './transparent-focus.js'
+import { makeBloom } from './bloom.js'
+import { displayTransform, hdrType, makeExposureMeter, picture as pictureOf, withDirectPicture } from './picture.js'
+import { pageSearch, renderFeatures } from '../graphics.js'
 
-// Park, pond and village have native MSAA and no velocity pass. Store focus
-// coverage in the spare alpha of opaque colour, avoiding both a second scene
-// draw and Metal depth texture reads. Glass and particles keep their normal
-// alpha blending, pulling the composite towards sharp with their opacity.
-export function compactLens(renderer, tier, horizon, optics, focusMargin) {
-  if (!tier) return { draw: (_, __, ___, picture) => picture(null), dispose() {} }
-  // Only this target needs MSAA. Tier zero still multisamples its canvas.
-  const frame = new T.RenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 })
-  frame.texture.name = 'miniature'
-  const colour = texture(frame.texture)
-  const coating = optics?.(colour)
+/**
+ * The lens of the compact modes (Vannsklie, Triksparken, Krasj, Hytta): the
+ * same frame as the alpine lens (src/lens.js), minus its weather effects.
+ *
+ * One scene draw fills a scene-linear RGBA16F colour and the packed view-Z
+ * (src/gpu/view-z-mrt.js) of a 4× MSAA target. The final pass reads view-Z
+ * for the miniature depth of field, mixes the shared HDR bloom, meters
+ * exposure where the mode asks for it and applies the one display transform
+ * (src/gpu/picture.js). With view-Z available the shared realism features
+ * work here too: coverage cut-outs (src/gpu/cutout.js) and screen AO on
+ * indirect light (src/gpu/screen-ao.js), per `renderFeatures(tier)`.
+ *
+ * Transparent effects choose their focus (src/gpu/transparent-focus.js):
+ * flames, sparks and spray flagged 'after-dof' draw into a third, premultiplied
+ * attachment that is composited over the blurred frame (separate
+ * translucency), glass flagged 'own' pulls view-Z towards its own distance.
+ *
+ * The mode's draw callback renders into `frame` as before. MRT, coverage
+ * and AO follow the render target (`withTargetScope`), so mirrors, captures
+ * and shadow maps the callback draws on the way keep their own state.
+ *
+ * Tier 0 draws straight to the canvas with the same curve in-material.
+ *
+ * @param {import('three/webgpu').Renderer} renderer
+ * @param {number} tier
+ * @param {import('three/webgpu').Object3D} _horizon kept for call compatibility
+ * @param {string} mode picture table entry (src/gpu/picture.js)
+ * @param {number} [focusMargin]
+ */
+export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin) {
+  const look = pictureOf(mode)
+  if (!tier) {
+    return { draw: (_, __, ___, picture) => withDirectPicture(renderer, mode, () => picture(null)), dispose() {} }
+  }
+  // The final pass applies the curve; the renderer must not tone map again.
+  renderer.toneMapping = T.NoToneMapping
+  renderer.toneMappingExposure = 1
+  const features = renderFeatures(tier, { search: pageSearch() })
+  const pass = makeViewZTarget({
+    colour: 'miniature',
+    viewZ: 'miniatureViewZ',
+    samples: viewZSamples(renderer, 4),
+    type: hdrType(renderer),
+    transparents: true,
+    // Without per-attachment blending the layer cannot blend; 'after-dof'
+    // effects then fall back to alpha-weighted view-Z.
+    translucency: separateBlending(renderer) ? 'miniatureLayer' : undefined,
+  })
+  if (pass.target.samples) {
+    pass.target.resolveDepthBuffer = false
+    pass.target.storeMultisampledDepthBuffer = false
+  }
+  const frame = pass.target
+  const colour = texture(pass.colour)
+  const layer = pass.translucency ? texture(pass.translucency) : null
+  // The after-DOF layer over a (blurred) scene colour: premultiplied "over".
+  const overLayer = (rgb, st) => {
+    if (!layer) return rgb
+    const t = layer.sample(st)
+    return rgb.mul(float(1).sub(t.a.clamp(0, 1))).add(t.rgb)
+  }
+  const composite = (st) => overLayer(colour.sample(st).rgb, st)
+  const distance = texture(pass.viewZ)
   const resolution = uniform(new T.Vector2())
   const subject = uniform(new T.Vector2())
   const depth = uniform(1)
   const aperture = uniform(0)
   const detail = uniform(1)
+  const far = uniform(5700)
+  const bloomMix = uniform(0)
   const focus = new T.Vector3()
-  // Horizon materials have custom fragment outputs so they bypass getOutput.
-  for (const { material } of horizon.children) {
-    if (material?.fragmentNode && material.depthWrite)
-      material.fragmentNode = vec4(material.fragmentNode.rgb, 0)
+  const cutouts = cutoutMode({ enabled: features.cutoutCoverage, samples: frame.samples })
+  if (renderer.domElement?.dataset) {
+    renderer.domElement.dataset.lensSamples = String(frame.samples)
+    renderer.domElement.dataset.lensCutouts = cutouts
   }
-  const previous = renderer.contextNode
-  renderer.contextNode = context({
-    ...renderer.contextNode.value,
-    getOutput(node, builder) {
-      if (builder.material.transparent || builder.renderer.getRenderTarget() !== frame) return node
-      return vec4(node.rgb, float(1).sub(miniatureDefocus(positionView.z.negate(), depth, focusMargin)))
-    },
-  })
+
+  // Focus (1 = sharp) from the packed distance; sky / background is far.
+  const sharpness = (st) => {
+    const z = unpackViewZ(distance.sample(st))
+    return float(1).sub(miniatureDefocus(select(z.greaterThan(0.001), z, far), depth, focusMargin))
+  }
+  // Meter and bloom see the whole picture, flames included.
+  const meter = look.meter ? makeExposureMeter(renderer, composite, { name: 'miniatureMeter' }) : null
+  const bloom = features.bloom ? makeBloom(renderer, composite, { name: 'miniatureBloom' }) : null
+  const sharpen = tier === 2 || mode === 'hytta'
   const taps = tier === 2 ? 14 : 8
   // RenderPipeline folds the renderer’s own output colour conversion into
   // this quad, avoiding a second full-resolution colour buffer and blit.
@@ -42,8 +105,8 @@ export function compactLens(renderer, tier, horizon, optics, focusMargin) {
     Fn(() => {
       const st = uv()
       const centre = colour.sample(st).toVar()
-      const radius = miniatureRadius(aperture, resolution, st.sub(subject))
-        .mul(float(1).sub(centre.a)).toVar()
+      const sharp = sharpness(st).toVar()
+      const radius = miniatureRadius(aperture, resolution, st.sub(subject)).mul(float(1).sub(sharp)).toVar()
       const rgb = centre.rgb.toVar()
       If(radius.greaterThan(0.45), () => {
         const weight = float(1).toVar()
@@ -51,23 +114,48 @@ export function compactLens(renderer, tier, horizon, optics, focusMargin) {
         for (let i = 1; i <= taps; i++) {
           const a = i * 2.399963
           const r = Math.sqrt(i / taps)
-          const offset = vec2(r * Math.cos(a), r * Math.sin(a)).mul(radius).div(resolution)
-          const tap = colour.sample(st.add(offset)).toVar()
-          const w = float(1).sub(smoothstep(0.07, 0.33, tap.a.sub(centre.a)))
-          rgb.addAssign(tap.rgb.mul(w))
+          const p = st.add(vec2(r * Math.cos(a), r * Math.sin(a)).mul(radius).div(resolution))
+          const w = float(1).sub(smoothstep(0.07, 0.33, sharpness(p).sub(sharp)))
+          rgb.addAssign(colour.sample(p).rgb.mul(w))
           weight.addAssign(w)
         }
         rgb.divAssign(weight)
       })
       // Skip all four detail samples behind the narrow focus band.
-      if (coating || tier === 2) {
-        If(centre.a.greaterThan(0.89), () => {
-          rgb.assign(rgb.add(focusDetail(colour, st, centre, resolution, detail)).max(0))
+      if (sharpen) {
+        If(sharp.greaterThan(0.89), () => {
+          rgb.assign(rgb.add(focusDetail(colour, st, centre, resolution, detail, sharp)).max(0))
         })
       }
-      return vec4(coating ? coating.finish(rgb, st) : rgb, 1)
+      rgb.assign(overLayer(rgb, st))
+      if (bloom) rgb.assign(mix(rgb, bloom.sample(st), bloomMix))
+      return vec4(displayTransform(rgb, st, look, { gain: meter?.gain ?? null }), 1)
     })(),
   )
+
+  // Screen AO for the next frame's indirect light, from this target's view-Z.
+  const ao = features.ao ? makeScreenAO(renderer, { name: 'miniatureAO' }) : null
+  const removeAO = ao ? installScreenAO(renderer, ao) : null
+  const aoView = new T.Matrix4(),
+    aoProjection = new T.Matrix4()
+  let aoFrame = false
+  const previousMRT = renderer.getMRT()
+  const scope = {
+    enter() {
+      renderer.setMRT(pass.mrt)
+      setCutoutCoverage(cutouts === 'coverage')
+      ao?.setActive(true)
+    },
+    leave() {
+      renderer.setMRT(previousMRT)
+      setCutoutCoverage(false)
+      ao?.setActive(false)
+    },
+  }
+  let last = -1
+  const clock = () => (typeof performance === 'undefined' ? 0 : performance.now() / 1000)
+  const meterParams = { ...look.meter }
+
   function draw(camera, pivot, macro, picture) {
     camera.updateMatrixWorld()
     focus.copy(pivot).applyMatrix4(camera.matrixWorldInverse)
@@ -75,25 +163,44 @@ export function compactLens(renderer, tier, horizon, optics, focusMargin) {
     focus.applyMatrix4(camera.projectionMatrix)
     subject.value.set(focus.x * 0.5 + 0.5, 0.5 - focus.y * 0.5)
     aperture.value = macro
+    far.value = camera.far
     renderer.getDrawingBufferSize(resolution.value)
     const { x, y } = resolution.value
-    detail.value = (coating ? 0.26 : 0.18) * displayDetail(innerWidth, innerHeight, devicePixelRatio, x)
+    detail.value = (mode === 'hytta' ? 0.26 : 0.18) * displayDetail(innerWidth, innerHeight, devicePixelRatio, x)
     if (x !== frame.width || y !== frame.height) {
       frame.setSize(x, y)
       primeDepthAttachment(renderer, frame)
+      aoFrame = false
     }
+    // The target still holds the previous frame: estimate its AO first.
+    if (aoFrame && cameraCut(aoView, camera)) aoFrame = false
+    if (ao && aoFrame) ao.update(pass.viewZ, aoView, aoProjection, features.ao)
+    else ao?.invalidate()
     try {
-      picture(frame)
+      withTargetScope(renderer, frame, scope, () => picture(frame))
     } finally {
       renderer.setRenderTarget(null)
     }
+    aoView.copy(camera.matrixWorldInverse)
+    aoProjection.copy(camera.projectionMatrix)
+    aoFrame = Boolean(ao)
+    if (meter) {
+      const now = clock()
+      const dt = now - last
+      meter.update(meterParams, last < 0 || dt <= 0 ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 3.4))
+      last = now
+    }
+    bloomMix.value = bloom ? look.bloom : 0
+    bloom?.render()
     film.render()
   }
   function dispose() {
-    renderer.contextNode = previous
-    coating?.dispose()
+    removeAO?.()
+    ao?.dispose()
+    meter?.dispose()
+    bloom?.dispose()
     film.dispose()
-    frame.dispose()
+    pass.dispose()
   }
   return { draw, dispose }
 }

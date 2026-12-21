@@ -43,7 +43,7 @@ export const suite = [
   { file: 'test/rush-snow-light.browser.mjs', shard: 2 }, // 3 s
   { file: 'test/rock-sound.browser.mjs', shard: 2 }, // 3 s
   { file: 'test/krasj-sightline.browser.mjs', shard: 2, skip: WEBGPU }, // 2 s
-  { file: 'test/gamepad.browser.mjs', shard: 2 },
+  { file: 'test/gamepad.browser.mjs', shard: 2, timeout: 15 * 60e3 }, // loads two modes; slow on SwiftShader
 ]
 
 const slow =

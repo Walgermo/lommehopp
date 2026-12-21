@@ -199,8 +199,8 @@ from `quarantine` to `suite` with a shard.
 | Vannsklie                                      | approach, skim, shore                    |
 | Krasj                                          | ready, bridge, cafe                      |
 | Hytta                                          | crest, lip, impact                       |
-| Skistua (workshop dialog from the mode picker) | as opened                                |
-| Fjordrush                                      | lobby as loaded                          |
+| Skistua (workshop dialog from the mode picker) | as opened, front, close                  |
+| Fjordrush                                      | lobby as loaded, countdown, race         |
 
 Determinism comes from: Playwright's fake clock installed at 2026-02-08 09:18 Oslo time and
 paused at a fixed offset before any scene is drawn (so `performance.now()`, `Date`, timers
@@ -276,10 +276,9 @@ match the CI environment exactly.
 
 Add the name to a page in `test/visual/scenes.mjs` (it must be in that mode's
 `__GAME__.scenes`), run with `--update --only <mode>`, look at the image, commit. Keep the
-total under ~3 MB. A mode without named scenes can still be captured as loaded (`[null]`,
-as Fjordrush and Skistua are), but only the initial view: Fjordrush exposes no `setScene` or
-`setPaused` in its debug adapter, and Skistua has no debug adapter at all. Adding those is
-the natural next step for those modes' owners.
+total under ~3 MB. Every mode gets the same adapter from the mode shell (`scenes`, `setScene`, `setPaused`;
+see [architecture.md](architecture.md)); `null` in a page's list captures the view as
+loaded, before any named scene. New scenes have no baseline until someone runs `--update`.
 
 ## First run on GitHub Actions (PR 80, 21 December 2026)
 

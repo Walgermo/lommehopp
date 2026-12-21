@@ -1,0 +1,44 @@
+[
+  {
+    "file": "/music/fjord-ascent.mp3",
+    "mp3Seconds": 212.8935,
+    "opusSeconds": 212.8935,
+    "maxOffsetMs": 0.021,
+    "minCorrelation": 0.9907
+  },
+  {
+    "file": "/music/fjord-breakbeat.mp3",
+    "mp3Seconds": 238.2535,
+    "opusSeconds": 238.2535,
+    "maxOffsetMs": 0.021,
+    "minCorrelation": 0.9852
+  },
+  {
+    "file": "/music/fjord-dash.mp3",
+    "mp3Seconds": 234.7735,
+    "opusSeconds": 234.7735,
+    "maxOffsetMs": 0.042,
+    "minCorrelation": 0.9832
+  },
+  {
+    "file": "/music/fjorden-at-dusk.mp3",
+    "mp3Seconds": 224.8535,
+    "opusSeconds": 224.8535,
+    "maxOffsetMs": 0.021,
+    "minCorrelation": 0.9869
+  },
+  {
+    "file": "/music/half-down-the-slope-2.mp3",
+    "mp3Seconds": 224.3735,
+    "opusSeconds": 224.3735,
+    "maxOffsetMs": 0,
+    "minCorrelation": 0.9794
+  },
+  {
+    "file": "/music/half-down-the-slope.mp3",
+    "mp3Seconds": 224.7735,
+    "opusSeconds": 224.7735,
+    "maxOffsetMs": 0,
+    "minCorrelation": 0.9826
+  }
+]

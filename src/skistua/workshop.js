@@ -24,9 +24,9 @@ import {
   clamp,
   select,
 } from 'three/tsl'
-import { createGameRenderer } from '../gpu/renderer.js'
-import { prewarm } from '../gpu/prewarm.js'
+import { createRenderHost } from '../core/render-host.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
+import { assets } from '../core/assets.js'
 
 // Match the shift-free Blender camera, including its landscape sensor fit.
 const aspect = 2760 / 1227,
@@ -190,9 +190,8 @@ function brassPlate(scene, root) {
   }
 }
 async function atmosphere(scene, time, light, canvas) {
-  const loader = new T.TextureLoader()
   const layer = async (name) => {
-    const t = await loader.loadAsync(canvas.dataset[name])
+    const t = await assets.texture(canvas.dataset[name], { priority: 'high' })
     t.colorSpace = T.SRGBColorSpace
     return t
   }
@@ -332,7 +331,9 @@ async function atmosphere(scene, time, light, canvas) {
   }
 }
 export async function workshop(canvas, control) {
-  const { renderer } = await createGameRenderer(canvas, { antialias: true, alpha: false })
+  // The shared render host; the bench sizes its panel itself (resize below).
+  const host = await createRenderHost(canvas, { budget: false, antialias: true, alpha: false })
+  const { renderer } = host
   applyRendererPicture(renderer, 'skistua')
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(fov, 1, 0.06, 7)
@@ -460,7 +461,6 @@ export async function workshop(canvas, control) {
   }
   // Every outfit, ski and binding in the rig compiles behind the first
   // frame instead of on its first pick (src/gpu/prewarm.js).
-  const warm = () =>
-    prewarm(renderer, { scenes: [scene], draws: [() => render(0, 0, false, false, true, 0, true, magnification)] })
-  return { rig, render, renderer, prewarm: warm }
+  const warm = () => host.prewarm([scene], [() => render(0, 0, false, false, true, 0, true, magnification)])
+  return { host, rig, render, renderer, prewarm: warm }
 }

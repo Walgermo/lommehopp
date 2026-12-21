@@ -33,6 +33,12 @@
     "src/gpu/frame-budget.js",
     "src/gpu/reflection-policy.js",
     "src/gpu/view-policy.js",
+    "src/core/fixed-step.js",
+    "src/core/shell.js",
+    "src/core/render-host.js",
+    "src/game/session.js",
+    "src/game/context.js",
+    "src/game/discipline.js",
     "*.mjs",
     "api/*.mjs"
   ]

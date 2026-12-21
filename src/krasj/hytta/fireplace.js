@@ -1,7 +1,7 @@
 import { MeshStandardNodeMaterial } from 'three/webgpu'
 import { materialColor, mix, normalMap, positionWorld, smoothstep, texture, vec2, vec3 } from 'three/tsl'
 import { calderaMap } from '../../gpu/caldera.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../../core/assets.js'
 
 // Each stone's UV island stays within a single split face in the scan.
 // Sample the fine relief again in metres to avoid stretching the grain
@@ -30,7 +30,7 @@ function masonry({ map, normalMap: relief, roughnessMap }) {
 // Three baked batches use the cabin's existing surface maps and indirect
 // lighting. Keep the animated flame slices and embers in lighting.js.
 export async function fireplace() {
-  const { scene: hearth } = await new GLTFLoader().loadAsync('/hytta/fireplace.glb')
+  const { scene: hearth } = await assets.model('/hytta/fireplace.glb', { priority: 'high' })
   return (scene, stock) => {
     for (const mesh of [...hearth.children]) {
       mesh.material = mesh.name === 'slate' ? masonry(stock.slate) : stock[mesh.name]

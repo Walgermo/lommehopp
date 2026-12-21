@@ -2,7 +2,8 @@ import { bindPause, quickRetry } from '../pause-menu.js'
 import { t, language } from '../i18n.js'
 import { storage, sessionOnly } from '../storage.js'
 import { rendererPreference } from '../gpu/detect.js'
-import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
+import { cameraSnapshot, snapshotRun } from '../debug-api.js'
+import { createShell } from '../core/shell.js'
 import { photoMode } from '../photo.js'
 import { routeX } from './terrain.js'
 import { crashRate } from './cinematic.js'
@@ -52,11 +53,36 @@ let run = freshRun(),
   film,
   party,
   rivals
-let hold = false,
-  starting = false,
-  last = 0,
-  elapsed = 0,
+let starting = false,
   time = 0
+// The shared mode shell (src/core/shell.js). Its tick clock steps every
+// 1/pace() ticks, so slow motion stretches each tick (stride).
+const shell = createShell(
+  {
+    name: 'krasj',
+    load,
+    fail,
+    pre: holdFrame,
+    throttle,
+    update,
+    simulating: live,
+    stride: () => 1 / pace(),
+    canStep: () => !run.done,
+    step: tick,
+    late,
+    render: () => render(),
+    resize: () => render(),
+    pause(why) {
+      pause()
+      if (why === 'hidden' && film && !film.paused) pauseFilm()
+    },
+    dispose({ persisted }) {
+      if (!persisted) audio.dispose()
+    },
+    debug: debug(),
+  },
+  { canvas: $('view'), units: HZ, maxDelta: 0.1, pauseOnBlur: true },
+)
 const keys = {
   ArrowUp: 1,
   KeyW: 1,
@@ -111,10 +137,10 @@ function change(next) {
   phase = next
   moving = false
   release()
-  elapsed = 0
+  shell.clock.acc = 0
   hud.update(frame(), phase, muted, music)
   audio.update(frame(), phase, pace())
-  last = performance.now()
+  shell.retime()
 }
 function sound() {
   if (phase !== 'loading' || muted) audio.mute(muted)
@@ -127,7 +153,7 @@ function sound() {
 }
 function render() {
   hud.update(frame(), phase, muted, music)
-  const image = moving ? motion.sample(run, elapsed * pace()) : frame()
+  const image = moving ? motion.sample(run, shell.clock.acc * pace()) : frame()
   view.draw(image, moving ? image.tick / HZ : film?.shot.time ?? time, phase, film?.shot, photo(), rivals, cinematic())
   lines.mark(frame(), goal, phase, view.projectTarget)
 }
@@ -219,7 +245,7 @@ function exitReplay() {
   film = null
   if (run.legacy) {
     // Leaving the archive releases its entire renderer before the beta starts.
-    hold = true
+    shell.held = true
     history.replaceState(null, '', location.pathname + location.search)
     location.reload()
     return
@@ -368,54 +394,54 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (held.has(e.code)) control(e.code, 0)
 })
-window.addEventListener('blur', pause)
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    pause()
-    if (film && !film.paused) pauseFilm()
-  }
-  last = performance.now()
-})
-$('view').addEventListener('rendererlost', () => {
-  hold = true
-  pause()
-})
-window.addEventListener('pagehide', (event) => {
-  if (!event.persisted) audio.dispose()
-})
+// Blur, a hidden tab, device loss and pagehide arrive through the shell.
 
-function loop(now) {
-  requestAnimationFrame(loop)
-  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
-  last = now
-  if (hold || document.hidden || film?.paused) return
-  if (phase === 'paused') {
-    if (photoDirty) render()
-    photoDirty = false
-    return
-  }
+// A paused film and the pause screen draw nothing new (photo mode aside).
+function holdFrame() {
+  if (film?.paused) return true
+  if (phase !== 'paused') return false
+  if (photoDirty) render()
+  photoDirty = false
+  return true
+}
+function live() {
+  return phase === 'run' && !film && !party?.active
+}
+// Let fragments settle, then leave idle results and reduced motion alone.
+// The ready screen draws at most 30 Hz.
+function throttle() {
+  if (film || phase === 'run') return 0
+  if (phase === 'result' && time - run.tick / HZ > 3) return Infinity
+  if (phase === 'ready') return reduced.matches ? (time > 0.2 ? Infinity : 0) : 1000 / 30
+  return 0
+}
+function update(dt, now) {
   if (film) {
     const at = film.at + dt * pace()
-    if (at >= film.duration) return exitReplay()
+    if (at >= film.duration) {
+      exitReplay()
+      return false
+    }
     seek(at)
   } else if (phase === 'run' && party?.active) {
-    const frame = party.step(now, readAction)
-    if (!frame) return
-    run = frame.run
-    inputs = frame.inputs
-    rivals = frame.rivals
+    const step = party.step(now, readAction)
+    if (!step) return false
+    run = step.run
+    inputs = step.inputs
+    rivals = step.rivals
     time = run.tick / HZ
-  } else if (phase === 'run') {
-    elapsed += dt * HZ
-    while (elapsed >= 1 / pace() && !run.done) {
-      elapsed -= 1 / pace()
-      motion.before(run)
-      moving = true
-      const action = readAction()
-      if ((inputs.at(-1)?.[1] ?? 0) !== action) inputs.push([run.tick, action])
-      advance(run, action)
-      if (goal) observe(goal, run)
-    }
+  } else if (phase !== 'run') time += dt
+}
+function tick() {
+  motion.before(run)
+  moving = true
+  const action = readAction()
+  if ((inputs.at(-1)?.[1] ?? 0) !== action) inputs.push([run.tick, action])
+  advance(run, action)
+  if (goal) observe(goal, run)
+}
+function late() {
+  if (live()) {
     time = run.tick / HZ
     lines.update(run, goal)
     if (run.done) {
@@ -427,19 +453,8 @@ function loop(now) {
       board.finish(ticket, inputs, run)
       ticket = null
     }
-  } else {
-    // Let fragments settle, then leave idle results and reduced motion alone.
-    if (phase === 'result' && time - run.tick / HZ > 3) return
-    if (phase === 'ready' && reduced.matches && time > 0.2) return
-    if (phase === 'ready' && !reduced.matches) {
-      elapsed += dt
-      if (elapsed < 1 / 30) return
-      time += elapsed
-      elapsed = 0
-    } else time += dt
   }
   audio.update(frame(), phase, pace())
-  render()
 }
 
 const RIGHT = ['cafe', 'glass', 'interior', 'hotel', 'pier']
@@ -496,8 +511,7 @@ function debug() {
     bell: 346,
     finish: 360,
   }
-  installGameDebug({
-    mode: 'krasj',
+  return {
     ready: () => Boolean(view),
     state: () => ({
       ...snapshotRun(frame()),
@@ -512,11 +526,10 @@ function debug() {
       rate: pace(),
       launched: !!frame().launched,
       combo: frame().combo,
-      hold,
       tier: $('view').dataset.graphicsTier,
       weather: view.weather,
     }),
-    scenes: run.legacy ? [] : Object.keys(scenes),
+    scenes: () => (run.legacy ? [] : Object.keys(scenes)),
     setScene(name) {
       if (party?.active || run.legacy || !Object.hasOwn(scenes, name)) throw Error(name)
       film = ticket = goal = retry = null
@@ -531,13 +544,8 @@ function debug() {
       render()
       return { state: name, tick: run.tick }
     },
-    setPaused(value) {
-      hold = value
-    },
     camera: () => ({ ...cameraSnapshot(view.camera), shot: film?.shot.angle ?? phase }),
-    canvas: () => $('view'),
-    renderer: () => view.renderer,
-  })
+  }
 }
 // Multiplayer never receives a solo ticket. Its input history comes from
 // the room and is replayed using the very same film/highlight controls.
@@ -553,38 +561,35 @@ function presentMatch(next, match) {
 }
 async function load() {
   sound()
-  try {
-    const shared = decodeRun(location.hash)
-    const { makeView } = shared?.legacy ? await import('./legacy/view.js') : await import('./view.js')
-    view = await makeView($('view'))
-    if (new URLSearchParams(location.search).get('prewarm') !== '0') await view.prewarm?.(warmDraws())
-    if (shared) {
-      inputs = shared.inputs
-      run = watchRun(inputs, shared.legacy)
-      play(false, true)
-    } else {
-      change('ready')
-      render()
-    }
-    if (__RUSH_ENABLED__ && !shared?.legacy) {
-      party = bindMultiplayer({
-        joinProfile: board.joinProfile,
-        unlock: () => audio.unlock(),
-        reset: () => presentMatch('ready'),
-        begin: (match) => presentMatch('run', match),
-        finish: (match) => presentMatch('result', match),
-        play,
-      }, !shared)
-    }
-    debug()
-    window.addEventListener('resize', render)
-    requestAnimationFrame(loop)
-  } catch (error) {
-    console.error(error)
-    const retry = document.createElement('button')
-    retry.textContent = t('Last inn på nytt')
-    retry.onclick = () => location.reload()
-    $('loading').replaceChildren(retry)
+  const shared = decodeRun(location.hash)
+  const { makeView } = shared?.legacy ? await import('./legacy/view.js') : await import('./view.js')
+  view = await makeView($('view'))
+  shell.host = view.host
+  await view.prewarm?.(warmDraws())
+  if (shared) {
+    inputs = shared.inputs
+    run = watchRun(inputs, shared.legacy)
+    play(false, true)
+  } else {
+    change('ready')
+    render()
+  }
+  if (__RUSH_ENABLED__ && !shared?.legacy) {
+    party = bindMultiplayer({
+      joinProfile: board.joinProfile,
+      unlock: () => audio.unlock(),
+      reset: () => presentMatch('ready'),
+      begin: (match) => presentMatch('run', match),
+      finish: (match) => presentMatch('result', match),
+      play,
+    }, !shared)
   }
 }
-load()
+function fail(error) {
+  console.error(error)
+  const retry = document.createElement('button')
+  retry.textContent = t('Last inn på nytt')
+  retry.onclick = () => location.reload()
+  $('loading').replaceChildren(retry)
+}
+shell.boot()

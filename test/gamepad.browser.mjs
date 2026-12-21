@@ -34,6 +34,14 @@ function mockPad() {
   Object.assign(localStorage, { nick: 'Ski', sound: 'off' })
 }
 
+// Software rendering on a hosted runner draws these pages at a few frames a second.
+const SLOW = { timeout: 120000 }
+// Page errors go to the log, so a wait that times out on CI shows why.
+const report = (page) => {
+  page.on('pageerror', (error) => console.error('[page error]', error.message))
+  page.on('console', (message) => message.type() === 'error' && console.error('[console]', message.text()))
+}
+
 test('a standard gamepad plays, pauses and navigates menus in each mode', async (t) => {
   const dist = await mkdtemp(join(tmpdir(), 'gamepad-'))
   t.after(() => rm(dist, { recursive: true, force: true }))
@@ -48,6 +56,7 @@ test('a standard gamepad plays, pauses and navigates menus in each mode', async 
 
   await t.test('krasj: A drops, the stick steers, Start pauses and B resumes', async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'nb-NO' })
+    report(page)
     await page.addInitScript(mockPad)
     await page.goto(origin + '/krasj.html?debug=1&renderer=webgl')
     await page.waitForFunction(() => window.__GAME__?.ready, null, { timeout: 120000 })
@@ -58,18 +67,18 @@ test('a standard gamepad plays, pauses and navigates menus in each mode', async 
       await page.waitForTimeout(150)
     }
     await tap('a')
-    await page.waitForFunction(() => __GAME__.state.playMode === 'run')
+    await page.waitForFunction(() => __GAME__.state.playMode === 'run', null, SLOW)
     await page.evaluate(() => (__pad.axes[0] = -0.9))
     await page.waitForFunction(() => __GAME__.state.vx < -1, null, { timeout: 60000 })
     await page.evaluate(() => (__pad.axes[0] = 0))
     assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'gamepad')
     await tap('start')
-    await page.waitForFunction(() => __GAME__.state.playMode === 'paused')
+    await page.waitForFunction(() => __GAME__.state.playMode === 'paused', null, SLOW)
     assert.match(await page.textContent('.inputLegend'), /Tilbake/)
     await tap('down')
     assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'resume')
     await tap('b')
-    await page.waitForFunction(() => __GAME__.state.playMode === 'run')
+    await page.waitForFunction(() => __GAME__.state.playMode === 'run', null, SLOW)
     const keys = await page.evaluate(() => __keys)
     assert.deepEqual(keys, ['Space', 'ArrowLeft', 'Escape', 'Escape'])
     await page.close()
@@ -77,21 +86,24 @@ test('a standard gamepad plays, pauses and navigates menus in each mode', async 
 
   await t.test('main game: the stick places the start gate in analogue steps', async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'nb-NO' })
+    report(page)
     await page.addInitScript(mockPad)
     await page.goto(origin + '/?debug=1&renderer=webgl')
-    await page.waitForFunction(() => document.getElementById('loading')?.hidden, null, { timeout: 120000 })
+    await page.waitForFunction(() => document.getElementById('loading')?.hidden, null, { timeout: 300000 })
     await page.evaluate(() => {
       __press('a', true)
     })
     await page.waitForTimeout(200)
     await page.evaluate(() => __press('a', false))
-    await page.waitForFunction(() => document.querySelector('dialog:modal')?.id === 'modePicker')
+    await page.waitForFunction(() => document.querySelector('dialog:modal')?.id === 'modePicker', null, SLOW)
     // A on the focused card (this mode) closes the picker to the start gate.
     await page.evaluate(() => __press('a', true))
     await page.waitForTimeout(200)
     await page.evaluate(() => __press('a', false))
     await page.waitForFunction(
       () => !document.querySelector('dialog:modal') && document.getElementById('welcome').hidden,
+      null,
+      SLOW,
     )
     const before = await page.evaluate(() => __GAME__.state.x)
     await page.evaluate(() => (__pad.axes[0] = 0.4))

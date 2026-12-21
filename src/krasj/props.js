@@ -1,11 +1,12 @@
 import * as T from 'three/webgpu'
 import { length, smoothstep, uv } from 'three/tsl'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../core/assets.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { glazing } from './glazing.js'
 import { joinery, surfaceUV } from './joinery.js'
 import { OBJECTS, crossSlope, slope } from './layout.js'
 import { HZ, groundHeight } from './physics.js'
+import { OWN_FOCUS, transparentFocus } from '../gpu/transparent-focus.js'
 
 const { abs, atan, atan2, cos, sin, min, max, exp, PI } = Math
 const ease = (t) => t >= 1 ? 1 : t * t * (3 - 2 * t)
@@ -45,7 +46,7 @@ function fitGrain(kind, g) {
 // The Blender kit uses one named mesh for each detachable part. Join the
 // intact assemblies once. An untouched row of tables costs a single draw.
 export async function props(scene, options) {
-  const { scene: kit } = await new GLTFLoader().loadAsync('/krasj.glb')
+  const { scene: kit } = await assets.model('/krasj.glb', { priority: 'high' })
   return assembleProps(scene, options, kit)
 }
 
@@ -63,6 +64,8 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
     vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false,
     side: T.DoubleSide, shininess: 88, specular: 0xadbcc4,
   })
+  // Shop windows take their own distance for the focus, weighted by opacity.
+  transparentFocus(pane, OWN_FOCUS)
   light?.tint(material, 1.04)
   light?.tint(debris, 1.26)
   if (sky && !mobile && tier > 0) {

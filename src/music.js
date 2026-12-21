@@ -1,6 +1,7 @@
 import { storage } from './storage.js'
 import { slideMusicLevel } from './sluff-sound.js'
 import { clamp } from './physics.js'
+import { assets } from './core/assets.js'
 
 const query = new URLSearchParams(location.search),
   route = location.pathname.split('/')[1]
@@ -103,7 +104,7 @@ function connect(song) {
     }
     song.fader.connect(duck)
   }
-  track.src = '/music/' + song.file + '.mp3'
+  track.src = assets.media('/music/' + song.file + '.mp3')
 }
 
 function play(song) {

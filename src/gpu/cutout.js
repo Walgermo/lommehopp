@@ -67,6 +67,20 @@ export function withCutoutCoverage(mode, draw) {
 }
 
 /**
+ * Switch coverage cut-outs on or off for the draws that follow (for scopes
+ * that follow a render target, see `withTargetScope` in view-z-mrt.js).
+ * Returns the previous state.
+ *
+ * @param {boolean} on
+ */
+export function setCutoutCoverage(on) {
+  const previous = cutoutCoverage.value > 0.5
+  cutoutCoverage.value = on ? 1 : 0
+  for (const material of materials) material.alphaToCoverage = on
+  return previous
+}
+
+/**
  * Sharpened coverage alpha (Golus, "Anti-aliased Alpha Test"): the
  * threshold crossing becomes a one-pixel ramp, and the alpha of a mip level
  * is scaled up to keep the coverage of the full-resolution texture.

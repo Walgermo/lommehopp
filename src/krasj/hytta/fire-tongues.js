@@ -22,13 +22,22 @@ import {
   vec4,
 } from 'three/tsl'
 import { rng } from '../../alpine.js'
+import { assets } from '../../core/assets.js'
 import { FIRE_ATLAS, fireTongues, tongueCount } from './fire-atlas.js'
+import { transparentFocus } from '../../gpu/transparent-focus.js'
 
 const { width: W, height: H, columns: C, frames: F, substeps: S, fps } = FIRE_ATLAS
 const ROWS = F / C
 
 function atlasMap() {
-  const map = new T.TextureLoader().load('/hytta/fire.png')
+  const map = new T.Texture()
+  assets.texture('/hytta/fire.png').then(
+    (loaded) => {
+      map.image = loaded.image
+      map.needsUpdate = true
+    },
+    () => {},
+  )
   // Velocities live in G and B. Keep the bytes linear and stop mipmaps
   // from blending neighbouring frames across the cell borders.
   map.colorSpace = T.NoColorSpace
@@ -83,6 +92,8 @@ export function fireTongues3D({ scene, mobile, tier, firelight }, seconds, gust,
   material.blending = T.AdditiveBlending
   material.depthWrite = false
   material.fog = false
+  // Stay crisp over the defocused hearth (composited after depth of field).
+  transparentFocus(material)
   material.vertexNode = Fn(() => {
     const anchor = tongueBase.xyz.add(vec3(origin.x, origin.y, origin.z))
     // The draft lobes of the point light also stretch the matching side.

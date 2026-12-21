@@ -19,6 +19,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { valueNoise } from '../../gpu/noise.js'
 import { OBJECTS } from './layout.js'
+import { assets } from '../../core/assets.js'
 import { TWILIGHT } from './lighting.js'
 
 // Match the rebates in interior.windowBay. Keep the entire hall on one
@@ -39,7 +40,7 @@ function glazing() {
 }
 
 export async function windows({ scene, tier }) {
-  const vista = await new T.TextureLoader().loadAsync('/hytta/vista.webp')
+  const vista = await assets.texture('/hytta/vista.webp')
   vista.wrapS = T.MirroredRepeatWrapping
   vista.colorSpace = T.SRGBColorSpace
   const candles = uniform(1)

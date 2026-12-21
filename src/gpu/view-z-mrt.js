@@ -11,9 +11,16 @@
  * (no depthWrite, allowOverride = false, points, particle quads, sprites)
  * write alpha 0, and the attachment blends by source alpha, so they leave the
  * distance underneath untouched.
+ *
+ * Targets made with `transparents: true` also let transparent materials
+ * flagged with `transparentFocus()` (src/gpu/transparent-focus.js) take part
+ * in depth of field: 'own' draws write their distance weighted by alpha, and
+ * with a `translucency` attachment 'after-dof' draws go to a separate
+ * premultiplied layer that the lens composites after its blur.
  */
 import * as T from 'three/webgpu'
 import { float, mrt, output, positionView, select, vec4 } from 'three/tsl'
+import { SceneColourNode, TranslucencyNode, layerBlendMode, viewZWeight } from './transparent-focus.js'
 
 const VIEW_Z = Symbol('lommehoppViewZ')
 const PATCHED = Symbol('lommehoppViewZOutput')
@@ -52,16 +59,20 @@ class PackedViewZNode extends T.Node {
     return 'PackedViewZNode'
   }
 
-  constructor() {
+  constructor({ layer = false, transparents = false } = {}) {
     super('vec4')
+    this.options = { layer, transparents }
   }
 
   setup(builder) {
-    // depthWrite / allowOverride are part of the material cache key and
-    // points / particle quads change geometry or topology, so each variant
-    // compiles its own program.
+    // depthWrite / allowOverride / transparentFocus are part of the material
+    // cache key and points / particle quads change geometry or topology, so
+    // each variant compiles its own program.
     const own = writesViewZ(builder.material, builder.object, builder.geometry)
-    return vec4(positionView.z.negate(), 0, 0, own ? 1 : 0)
+    const weight = viewZWeight(builder.material, own, this.options)
+    // Alpha-weighted ownership: dst = z · a + dst · (1 − a), a lerp of distances.
+    const a = weight === 'opaque' ? float(1) : weight === 'alpha' ? output.a.clamp(0, 1) : float(0)
+    return vec4(positionView.z.negate(), 0, 0, a)
   }
 }
 
@@ -98,12 +109,28 @@ function installFragmentNodeOutput() {
  * @param {string} options.colour texture name of attachment 0
  * @param {string} options.viewZ texture name of attachment 1
  * @param {number} [options.samples=0]
+ * @param {number} [options.type] colour attachment type; HalfFloatType = scene-linear HDR
+ *   (then stored linear), otherwise 8-bit sRGB
+ * @param {boolean} [options.transparents] flagged transparents take part in the focus
+ * @param {string} [options.translucency] texture name of a third attachment: the
+ *   premultiplied after-DOF layer (needs `transparents`)
  */
-export function makeViewZTarget({ colour, viewZ, samples = 0, colorSpace = T.SRGBColorSpace }) {
+export function makeViewZTarget({
+  colour,
+  viewZ,
+  samples = 0,
+  type = T.UnsignedByteType,
+  colorSpace,
+  transparents = false,
+  translucency,
+}) {
   installFragmentNodeOutput()
+  const hdr = type === T.HalfFloatType || type === T.FloatType
+  const layer = Boolean(translucency && transparents)
   const target = new T.RenderTarget(1, 1, {
-    count: 2,
-    colorSpace,
+    count: layer ? 3 : 2,
+    type,
+    colorSpace: colorSpace ?? (hdr ? T.NoColorSpace : T.SRGBColorSpace),
     depthBuffer: true,
     stencilBuffer: false,
     samples,
@@ -119,11 +146,23 @@ export function makeViewZTarget({ colour, viewZ, samples = 0, colorSpace = T.SRG
   distance.minFilter = T.NearestFilter
   distance.magFilter = T.NearestFilter
   distance.generateMipmaps = false
+  if (layer) {
+    // Same storage as the colour (scene-linear HDR); cleared to transparent black.
+    target.textures[2].name = translucency
+  }
 
-  const node = mrt({ [colour]: output, [viewZ]: new PackedViewZNode() })
+  const node = mrt({
+    [colour]: layer ? new SceneColourNode() : output,
+    [viewZ]: new PackedViewZNode({ layer, transparents }),
+    ...(layer ? { [translucency]: new TranslucencyNode() } : {}),
+  })
   node.setBlendMode(colour, new T.BlendMode(T.MaterialBlending))
   node.setBlendMode(viewZ, keepUnowned)
   node.setClearColor(viewZ, 0x000000, 0)
+  if (layer) {
+    node.setBlendMode(translucency, layerBlendMode())
+    node.setClearColor(translucency, 0x000000, 0)
+  }
   node[VIEW_Z] = true
 
   return {
@@ -134,6 +173,10 @@ export function makeViewZTarget({ colour, viewZ, samples = 0, colorSpace = T.SRG
     },
     get viewZ() {
       return target.textures[1]
+    },
+    /** The after-DOF translucency layer, or null. */
+    get translucency() {
+      return layer ? target.textures[2] : null
     },
     /**
      * Draw the scene once into colour and distance. The caller owns clear
@@ -156,5 +199,61 @@ export function makeViewZTarget({ colour, viewZ, samples = 0, colorSpace = T.SRG
     dispose() {
       target.dispose()
     },
+  }
+}
+
+// WEBGL_multisampled_render_to_texture (some Android/Quest GPUs) allows only
+// COLOR_ATTACHMENT0, and three takes that path for every MRT slot when the
+// extension exists. Two-attachment targets stay single-sample there.
+function singleAttachmentMsaa(renderer) {
+  const backend = renderer?.backend
+  return Boolean(backend?.isWebGLBackend && backend.extensions?.has('WEBGL_multisampled_render_to_texture'))
+}
+
+/** MSAA sample count a colour + view-Z target can use on this renderer. */
+export function viewZSamples(renderer, wanted = 4) {
+  return wanted > 1 && !singleAttachmentMsaa(renderer) ? wanted : 0
+}
+
+/**
+ * Run `draw` (which may switch render targets any number of times) with
+ * `enter()` in effect exactly while `target` is the renderer's current
+ * render target and `leave()` otherwise. Used to give one target its MRT,
+ * coverage cut-outs and AO while mirrors, captures and shadow maps drawn in
+ * between keep the plain state.
+ *
+ * @template R
+ * @param {import('three/webgpu').Renderer} renderer
+ * @param {import('three/webgpu').RenderTarget} target
+ * @param {{ enter: () => void, leave: () => void }} scope
+ * @param {() => R} draw
+ * @returns {R}
+ */
+export function withTargetScope(renderer, target, { enter, leave }, draw) {
+  const own = Object.prototype.hasOwnProperty.call(renderer, 'setRenderTarget')
+  const original = renderer.setRenderTarget
+  let inside = false
+  const sync = () => {
+    const now = renderer.getRenderTarget() === target
+    if (now === inside) return
+    inside = now
+    if (now) enter()
+    else leave()
+  }
+  renderer.setRenderTarget = function (...args) {
+    const result = original.apply(this, args)
+    sync()
+    return result
+  }
+  try {
+    sync()
+    return draw()
+  } finally {
+    if (own) renderer.setRenderTarget = original
+    else delete renderer.setRenderTarget
+    if (inside) {
+      inside = false
+      leave()
+    }
   }
 }

@@ -35,13 +35,10 @@ import {
   fwidth,
   If,
 } from 'three/tsl'
-import { createGameRenderer } from '../gpu/renderer.js'
-import { shadowPolicy } from '../gpu/shadow-policy.js'
-import { prewarm } from '../gpu/prewarm.js'
+import { createRenderHost } from '../core/render-host.js'
 import { snowfall } from '../gi/snowfall.js'
 import { courseLighting } from '../gi/course-light.js'
-import { compactTierIndex, compactViewport, isCompactView, nativeRequested } from '../gpu/view-policy.js'
-import { frameBudget } from '../gpu/frame-budget.js'
+import { compactTierIndex, isCompactView } from '../gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
 import { makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
@@ -579,10 +576,17 @@ export async function makeView(canvas, history = pisteHistory()) {
     mobile,
   })
   canvas.dataset.graphicsTier = tiers[tier]
-  const { renderer } = await createGameRenderer(canvas, { antialias: tier === 0, powerPreference: 'high-performance' })
+  // Renderer, timestamps, frame budget, viewport and shadow policy: the shared render host.
+  const host = await createRenderHost(canvas, {
+    tier,
+    mobile,
+    antialias: tier === 0,
+    powerPreference: 'high-performance',
+  })
+  const { renderer } = host
   const cam = new T.PerspectiveCamera(43, 1, 0.07, 5700)
   const scene = new T.Scene()
-  shadowPolicy(scene, { tier: () => tier })
+  host.shadows(scene)
   const skyName = resolveWeatherName(params, storage.getItem('light'))
   const evening = skyName === 'natt' || skyName === 'blaatime'
   const preset = skyPreset(skyName)
@@ -598,7 +602,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   })
   uniforms.quality.value = tier
   const sky = horizon(scene, mobile || tier === 0, uniforms, false, true)
-  const lens = compactLens(renderer, tier, sky)
+  const lens = compactLens(renderer, tier, sky, 'park')
   sky.rotation.y = yaw
   // Sky dome stays hidden in the depth-bearing scene (Metal LOM-29). Park
   // composites the same depthless capture as vannsklie.
@@ -654,11 +658,10 @@ export async function makeView(canvas, history = pisteHistory()) {
   const offset = new T.Vector3()
   const target = new T.Vector3()
   // Scale the drawing buffer by frame rate; stills and replays stay sharp.
-  const scaler = frameBudget({ mobile, tier, maxGap: 0.25 })
-  const native = nativeRequested && !mobile && tier === 2
-  const viewport = compactViewport(renderer, cam, { tier, mobile, frame: scaler })
+  host.viewport(cam)
   // Build effect pipelines behind the loading state (src/gpu/prewarm.js).
-  draw.prewarm = (draws) => prewarm(renderer, { scenes: [scene], draws })
+  draw.prewarm = (draws) => host.prewarm([scene], draws)
+  draw.host = host
   return draw
   function draw(r, time, phase, photo, camera) {
     if (outfitChanged && (phase === 'ready' || (phase === 'run' && !r.tick))) {
@@ -670,9 +673,7 @@ export async function makeView(canvas, history = pisteHistory()) {
       outfitChanged = false
     }
     // The ready screen draws at 25 Hz on purpose: not a GPU measure.
-    scaler.phase(phase)
-    scaler.tick(undefined, { locked: native || !!photo || phase === 'replay', idle: phase === 'ready' })
-    viewport.update()
+    host.frame(phase, { locked: !!photo || phase === 'replay', idle: phase === 'ready' })
     const { s, y, air, pitch, yaw, crash } = r
     const t = phase === 'ready' ? time : r.tick / HZ
     const touch = (r.tick - r.landedAt) / HZ

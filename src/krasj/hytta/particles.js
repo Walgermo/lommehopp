@@ -27,6 +27,7 @@ import { billboardGeometry, particleCenter } from '../../gpu/billboards.js'
 import { OBJECTS } from './layout.js'
 import { HZ, LIP, ground } from './physics.js'
 import { BODY_HEIGHT, SKI_HALF_WIDTH, SKI_TAIL } from './scale.js'
+import { transparentFocus } from '../../gpu/transparent-focus.js'
 
 const { abs, sin, cos, max, min, sqrt, PI } = Math
 const sat = (t) => min(1, max(0, t))
@@ -144,6 +145,7 @@ function sprayBatch(scene, n) {
   const mat = new T.NodeMaterial()
   mat.transparent = true
   mat.depthWrite = false
+  transparentFocus(mat)
   const tint = varying(vec4(), 'sprayTint')
   const style = varying(float(), 'sprayStyle')
   mat.vertexNode = Fn(() => {
@@ -197,6 +199,7 @@ function chipMaterial(glass) {
   const mat = new T.NodeMaterial()
   mat.transparent = glass
   mat.depthWrite = !glass
+  if (glass) transparentFocus(mat)
   mat.fragmentNode = Fn(() => {
     const color = attribute('pigment', 'vec4')
     const lit = dot(normalView, vec3(0.44, 0.82, 0.36))

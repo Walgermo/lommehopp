@@ -131,94 +131,64 @@ export const snowGlitter = Fn(([p, V, sunlit, night, fine, quality]) => {
   return base.add(select(quality.greaterThan(1.5), hi, lo))
 })
 
+/** Soft HDR ceiling for sparse glints: linear to ~1, never above `peak`. */
+const glintCeiling = (x, peak = 4) => x.div(x.div(peak).add(1))
+
 /**
- * Soft SSS / wrap + Fresnel rim + glaze GGX for snow beds.
- * Compact/rim/wall come from ski-bed imprint (0 when inactive).
+ * View-dependent sun terms of a snow bed for one light (world direction L),
+ * per unit of the light's radiance: specular glint lobes, wet glaze, ice GGX
+ * and the forward scatter of loose powder lit from behind. Evaluated by
+ * SnowLightingModel with the light's shadowed colour, so these vanish in
+ * shadow and scale with the weather (the old emissive versions did neither).
+ * Compact/rim/wall come from the ski-bed imprint (0 when inactive).
  */
-export const snowScatterLight = Fn(
-  ([
-    N,
-    V,
-    daylight,
-    night,
-    glass,
-    fluff,
-    rut,
-    swept,
-    wind,
-    bounceTint,
-    compact,
-    rim,
-    wall,
-    bankLight,
-    sunlit,
-    faces,
-  ]) => {
-    const viewRefl = reflect(V.negate(), N)
-    const glint = max(0, dot(normalize(viewRefl), daylight))
-    const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 3)
-    let light = vec3(0.13, 0.237, 0.31)
-      .mul(swept)
-      .mul(grazing.add(faces.mul(0.06)))
-      .mul(float(1).sub(night.mul(0.72)))
-    const burnished = compact.mul(smoothstep(0.01, 0.22, abs(wall))).mul(float(1).sub(swept))
-    const powder = clamp(fluff.add(rim), 0, 1).mul(float(1).sub(compact)).mul(float(1).sub(swept))
-    const backlight = clamp(float(0.5).sub(dot(V, daylight).mul(0.5)), 0, 1)
-    light = light.add(
-      vec3(0.11, 0.12, 0.14)
-        .mul(powder)
-        .mul(backlight)
-        .mul(backlight)
-        .mul(sunlit)
-        .mul(float(1).sub(night.mul(0.85))),
-    )
-    light = light.add(
-      vec3(1, 0.91, 0.748)
-        .mul(sunlit)
-        .mul(float(0.08).add(swept.mul(0.48)).add(burnished.mul(0.18)))
-        .mul(pow(glint, float(26).add(swept.mul(63)).add(burnished.mul(50)).sub(powder.mul(14)))),
-    )
-    // Soft sky fill in shade (keep thin — MeshLambert already lights diffuse).
-    light = light.add(
-      vec3(0.038, 0.06, 0.112)
-        .mul(float(1).sub(sunlit))
-        .mul(float(0.28).add(wind.mul(0.28)))
-        .mul(float(1).sub(night)),
-    )
-    // Blue bank / track-wall tint (localized).
-    light = light.add(
-      vec3(0.042, 0.125, 0.22)
-        .mul(bankLight.add(grazing.mul(0.18)).add(rut.mul(0.06)))
-        .mul(float(1).sub(night.mul(0.8)))
-        .mul(float(1).sub(swept)),
-    )
-    // Wet glaze + ice GGX — narrow lobes only.
-    const wet = smoothstep(0.46, 0.86, swept.mul(0.63).add(glass.mul(0.39)).add(rut.mul(0.74)))
-    light = light.add(
-      wet.mul(sunlit).mul(vec3(0.73, 0.86, 1)).mul(float(0.22).mul(pow(glint, 113)).add(grazing.mul(0.05))),
-    )
-    const iceRough = mix(float(0.22), float(0.05), swept.mul(0.65).add(compact.mul(0.35)))
-    const ggx = specularGGX(N, V, daylight, iceRough, float(0.035))
-    light = light.add(
-      vec3(0.95, 0.97, 1)
-        .mul(ggx)
-        .mul(sunlit)
-        .mul(float(0.28).add(swept.mul(0.45)))
-        .mul(float(1).sub(night.mul(0.5))),
-    )
-    // Fresnel rim — view edge, not a flood fill.
-    const rimF = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.6)
-    light = light.add(
-      vec3(0.55, 0.72, 0.92)
-        .mul(rimF)
-        .mul(float(0.12).add(swept.mul(0.08)))
-        .mul(float(1).sub(night.mul(0.55))),
-    )
-    light = light.add(bounceTint.mul(float(0.015).add(compact.mul(0.03))))
-    const high = max(light.sub(0.55), vec3(0))
-    return min(light, vec3(0.55)).add(float(1).sub(exp(high.div(-0.28))).mul(0.22))
-  },
-)
+export const snowSunLight = Fn(([N, V, L, night, glass, fluff, rut, swept, compact, rim, wall]) => {
+  const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, L)))
+  const viewRefl = reflect(V.negate(), N)
+  const glint = max(0, dot(normalize(viewRefl), L))
+  const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 3)
+  const burnished = compact.mul(smoothstep(0.01, 0.22, abs(wall))).mul(float(1).sub(swept))
+  const powder = clamp(fluff.add(rim), 0, 1).mul(float(1).sub(compact)).mul(float(1).sub(swept))
+  // Forward scatter: light through the loose top layer towards the viewer.
+  const backlight = clamp(float(0.5).sub(dot(V, L).mul(0.5)), 0, 1)
+  let light = vec3(0.11, 0.12, 0.14).mul(powder).mul(backlight).mul(backlight).mul(float(1).sub(night.mul(0.85)))
+  light = light.add(
+    vec3(1, 0.91, 0.748)
+      .mul(float(0.08).add(swept.mul(0.48)).add(burnished.mul(0.18)))
+      .mul(pow(glint, float(26).add(swept.mul(63)).add(burnished.mul(50)).sub(powder.mul(14)))),
+  )
+  // Wet glaze + ice GGX — narrow lobes only.
+  const wet = smoothstep(0.46, 0.86, swept.mul(0.63).add(glass.mul(0.39)).add(rut.mul(0.74)))
+  light = light.add(wet.mul(vec3(0.73, 0.86, 1)).mul(float(0.22).mul(pow(glint, 113)).add(grazing.mul(0.05))))
+  const iceRough = mix(float(0.22), float(0.05), swept.mul(0.65).add(compact.mul(0.35)))
+  const ggx = specularGGX(N, V, L, iceRough, float(0.035))
+  light = light.add(vec3(0.95, 0.97, 1).mul(ggx).mul(float(0.28).add(swept.mul(0.45))).mul(float(1).sub(night.mul(0.5))))
+  return glintCeiling(light).mul(sunlit)
+})
+
+/**
+ * Sky-lit terms of a snow bed (radiance): grazing blue on swept crust, the
+ * blue bank / track-wall tint, a Fresnel sky rim and the ski-bed bounce.
+ * Indirect light: SnowLightingModel multiplies it by the ambient occlusion.
+ * The old "sky fill in shade" is gone: the hemisphere light already lights
+ * the diffuse (it was counted twice).
+ */
+export const snowSkyLight = Fn(([N, V, night, swept, rut, bounceTint, compact, bankLight, faces]) => {
+  const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 3)
+  let light = vec3(0.13, 0.237, 0.31)
+    .mul(swept)
+    .mul(grazing.add(faces.mul(0.06)))
+    .mul(float(1).sub(night.mul(0.72)))
+  light = light.add(
+    vec3(0.042, 0.125, 0.22)
+      .mul(bankLight.add(grazing.mul(0.18)).add(rut.mul(0.06)))
+      .mul(float(1).sub(night.mul(0.8)))
+      .mul(float(1).sub(swept)),
+  )
+  const rimF = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.6)
+  light = light.add(vec3(0.55, 0.72, 0.92).mul(rimF).mul(float(0.12).add(swept.mul(0.08))).mul(float(1).sub(night.mul(0.55))))
+  return light.add(bounceTint.mul(float(0.015).add(compact.mul(0.03))))
+})
 
 /** Horizon frost sparkle + warm/cool face contrast for summit/coast snow. */
 export const horizonSnowAccent = Fn(([col, nrm, view, daylight, night, snowAmt, grit]) => {

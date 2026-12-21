@@ -36,7 +36,8 @@ import { recordFinishedRun } from '../habit.js'
 import { trialClock, trialResults, trialTarget } from './trial-ui.js'
 import { bindSplit } from './split.js'
 import { dropFrame } from '../drop.js'
-import { cameraSnapshot, installGameDebug, snapshotRun } from '../debug-api.js'
+import { cameraSnapshot, snapshotRun } from '../debug-api.js'
+import { createShell } from '../core/shell.js'
 
 translatePage(document, rushWords)
 const $ = (id) => document.getElementById(id)
@@ -53,7 +54,6 @@ bindPause('rush', () => muted, sound)
 let previewId, split, state, previous, link, myId, focus, view, course, preview, training
 let trial, trialAfter
 let received = 0,
-  last = 0,
   resultStart = 0,
   clips = [],
   replay,
@@ -266,7 +266,7 @@ function beginTrial(practice) {
   $('settings').querySelector('p b').textContent = t('Temporennet er satt på pause.')
   $('leave').textContent = t('Tilbake til Fjordrush')
   sound.unlock()
-  last = performance.now()
+  shell.retime()
 }
 
 function exitTrial() {
@@ -614,17 +614,32 @@ function launchFrame(frame, phase, left, rolling = false) {
 const camera = lobbyPreview($('view'), invalidateEntry)
 const refreshActivity = activityPreview()
 reduced.addEventListener('change', invalidateEntry)
-let drawnEntry, refreshCabin = true, rendererLost = false
+let drawnEntry, refreshCabin = true
 function invalidateEntry() { drawnEntry = null }
-window.addEventListener('resize', invalidateEntry)
-document.addEventListener('visibilitychange', invalidateEntry)
 $('view').addEventListener('webglcontextrestored', invalidateEntry)
-function draw(now) {
-  if (rendererLost) return
-  requestAnimationFrame(draw)
-  const dt = Math.min(0.12, (now - last) / 1000)
-  last = now
-  if (document.hidden || (saving && canFilm())) return
+// The shared mode shell (src/core/shell.js) runs the frame loop. Fjordrush
+// simulates on the server (and in the trial and practice clocks), so the
+// whole frame is one render hook that picks what to draw.
+const shell = createShell(
+  {
+    name: 'rush',
+    load,
+    fail,
+    render: (alpha, dt, now) => draw(now, dt),
+    resize: invalidateEntry,
+    pause(why) {
+      invalidateEntry()
+      if (why !== 'lost') return
+      controls.reset()
+      split.pause()
+    },
+    resume: invalidateEntry,
+    debug: rushDebug(),
+  },
+  { canvas: $('view'), maxDelta: 0.12 },
+)
+function draw(now, dt) {
+  if (saving && canFilm()) return
   if (recap.draw(now, view)) return
   if (replay) {
     const at = (now - replay.at) / 1000
@@ -971,11 +986,6 @@ function setup() {
     muteUI()
   }
   muteUI()
-  $('view').addEventListener('rendererlost', () => {
-    rendererLost = true
-    controls.reset()
-    split.pause()
-  })
   $('menu').onclick = () => {
     controls.reset()
     split.pause()
@@ -984,7 +994,7 @@ function setup() {
   }
   $('settings').onclose = () => {
     if ($('settings').open) return
-    last = performance.now()
+    shell.retime()
     sound.pause(false)
   }
   function cameraUI() {
@@ -1062,13 +1072,26 @@ function setup() {
     if (e.persisted) location.reload()
   })
 }
-formDisabled(true)
-try {
-  view = await makeView($('view'), $('tags'), () => split?.active ? 'left' : myId ?? 'preview')
-  await Promise.all([ridersReady, view.ready])
-  installGameDebug({
-    mode: 'rush',
-    ready: () => Boolean(view),
+// Named scenes for screenshots (?debug=1): the lobby preview, and the solo
+// time trial on the daily course at the countdown and in the race, advanced
+// in fixed 1/60 s steps without input.
+const rushScenes = { lobby: 0, countdown: 0.5, race: 7 }
+function setRushScene(name) {
+  if (!Object.hasOwn(rushScenes, name) || state || split?.active) throw Error(name)
+  if (replay) play(null)
+  if (name === 'lobby') {
+    if (trial) exitTrial()
+  } else {
+    beginTrial()
+    for (let t = 0; t < rushScenes[name]; t += 1 / 60) trial.advance(1 / 60)
+  }
+  invalidateEntry()
+  refreshCabin = true
+  draw(performance.now(), 0)
+  return { state: name, phase: trial?.frame.phase ?? 'entry', s: trial?.frame.riders[0]?.s }
+}
+function rushDebug() {
+  return {
     state: () => ({
       playMode: trial?.frame.phase ?? state?.phase ?? 'entry',
       trial: Boolean(trial),
@@ -1084,9 +1107,15 @@ try {
       available: Boolean(view.pose),
       ...cameraSnapshot(view.pose),
     }),
-    canvas: () => $('view'),
-    renderer: () => view.renderer,
-  })
+    scenes: () => Object.keys(rushScenes),
+    setScene: setRushScene,
+  }
+}
+formDisabled(true)
+async function load() {
+  view = await makeView($('view'), $('tags'), () => split?.active ? 'left' : myId ?? 'preview')
+  shell.host = view.host
+  await Promise.all([ridersReady, view.ready])
   makeCourse(dailySeed())
   lineup()
   setup()
@@ -1099,11 +1128,12 @@ try {
     joinRoom(invited, profile.name, seat)
   } else formDisabled(false)
   toast('')
-  requestAnimationFrame(draw)
-} catch (err) {
+}
+function fail(err) {
   console.error(err)
   toast('')
   $('message').textContent = t('Kunne ikke laste fjellet. Sjekk WebGL og prøv igjen.')
   $('retry').hidden = $('retry').disabled = false
   $('retry').onclick = () => location.reload()
 }
+await shell.boot()
