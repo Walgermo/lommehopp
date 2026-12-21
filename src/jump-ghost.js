@@ -1,6 +1,6 @@
 import * as T from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { classicMould } from './jumper.js'
+import { classicMouldReady } from './jumper.js'
 import { distant } from './gpu/rider-geometry.js'
 import { ghostTape } from './jump-cup.js'
 import { venue } from './jump-hills.js'
@@ -9,21 +9,24 @@ import { venue } from './jump-hills.js'
 // real ski stays clear. Synchronise at the lip, independent of start gate.
 export function jumpGhost(scene) {
   if (!venue.practice) return null
-  const model = classicMould()
-  model.updateMatrixWorld(true)
-  const parts = []
-  model.traverse((mesh) => {
-    if (!mesh.isMesh || ['Tread', 'Ivory'].includes(mesh.material.name)) return
-    const geo = new T.BufferGeometry()
-    geo.setIndex(mesh.geometry.index)
-    geo.setAttribute('position', mesh.geometry.attributes.position.clone())
-    geo.applyMatrix4(mesh.matrixWorld)
-    parts.push(geo)
-  })
   const material = new T.MeshBasicMaterial({ color: 0x0867bb, transparent: true, depthWrite: false })
-  const ghost = new T.Mesh(distant(mergeGeometries(parts)), material)
+  const ghost = new T.Mesh(new T.BufferGeometry(), material)
   ghost.visible = false
   scene.add(ghost)
+  // The classic mould streams in (before the warm-up, which waits for it).
+  classicMouldReady().then((model) => {
+    model.updateMatrixWorld(true)
+    const parts = []
+    model.traverse((mesh) => {
+      if (!mesh.isMesh || ['Tread', 'Ivory'].includes(mesh.material.name)) return
+      const geo = new T.BufferGeometry()
+      geo.setIndex(mesh.geometry.index)
+      geo.setAttribute('position', mesh.geometry.attributes.position.clone())
+      geo.applyMatrix4(mesh.matrixWorld)
+      parts.push(geo)
+    })
+    ghost.geometry = distant(mergeGeometries(parts))
+  }, () => {})
   return (r, mode, replay) => {
     const frames = ghostTape.current?.frames
     const frame = frames?.[r.airSteps]

@@ -309,6 +309,9 @@ const mime = {
   '.mp3': 'audio/mpeg',
   '.mp4': 'video/mp4',
   '.ogg': 'audio/ogg',
+  '.webm': 'audio/webm',
+  '.wasm': 'application/wasm',
+  '.ktx2': 'image/ktx2',
   '.wav': 'audio/wav',
 }
 
@@ -319,7 +322,7 @@ async function serveFile(req, res, root, path) {
   if (!type || !file.startsWith(root + sep)) throw new Rejection(404, 'Finner ikke filen.')
   // Production serves media from the CDN. Support the same byte probes,
   // seeking and loop restarts in standalone WebKit without buffering the entire file.
-  if (type === 'audio/mpeg' || type === 'video/mp4') {
+  if (type === 'audio/mpeg' || type === 'audio/webm' || type === 'video/mp4') {
     const info = await stat(file).catch(() => null)
     if (!info?.isFile() || !info.size) throw new Rejection(404, 'Finner ikke filen.')
     const { size } = info
@@ -404,7 +407,7 @@ export function createHandler({
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
-      `default-src 'self'; connect-src 'self' blob:${rush && /^\/(?:fjordrush|krasj)\.html(?:\?|$)/.test(req.url) ? ' ' + rush : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'`,
+      `default-src 'self'; connect-src 'self' blob:${rush && /^\/(?:fjordrush|krasj)\.html(?:\?|$)/.test(req.url) ? ' ' + rush : ''}; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'`,
     )
     const send = (status, payload) => {
       res.writeHead(status, {

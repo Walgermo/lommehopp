@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { Raycaster, Vector3 } from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { parseModel } from '../src/core/assets.js'
 import { createCourse } from '../src/rush/course.js'
 
 test('Blender cheese plane fits the launch decks and has an open cutting slot', async () => {
   const glb = await readFile(new URL('../public/fjordrush.glb', import.meta.url))
-  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(glb).buffer, '')
+  const { scene } = await parseModel(new Uint8Array(glb).buffer)
   const mesh = scene.getObjectByName('Slicer')
   const { min, max } = mesh.geometry.boundingBox
   assert.ok(mesh.geometry.hasAttribute('color'))

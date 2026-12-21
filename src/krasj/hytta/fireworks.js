@@ -17,7 +17,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../../core/assets.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { billboardGeometry, particleCenter, softDisc } from '../../gpu/billboards.js'
 import { batch, buffer } from '../../gpu/particle-batch.js'
@@ -246,7 +246,7 @@ const STAR_LIFE = {
 export async function fireworks(ctx) {
   const { scene, reduced, tier, mobile, silhouette } = ctx
   const budget = mobile ? 0.38 : tier === 0 ? 0.55 : tier === 1 ? 0.8 : 1
-  const crate = crateModel(await new GLTFLoader().loadAsync('/hytta/fyrverkeri.glb'), silhouette)
+  const crate = crateModel(await assets.model('/hytta/fyrverkeri.glb'), silhouette)
   crate.mesh.position.set(FIREWORKS.x, 0, -FIREWORKS.s)
   crate.mesh.rotation.y = FIREWORKS.angle
   scene.add(crate.mesh)

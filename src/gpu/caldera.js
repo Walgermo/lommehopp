@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { assets } from '../core/assets.js'
 import { materialColor, materialRoughness, mix, normalMap, texture, uv, vec2 } from 'three/tsl'
 
 // Shared by all renderers on the page. The packed WebPs contain DATA,
@@ -7,9 +8,10 @@ const tiles = new Map()
 async function load(map, tag) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return
   try {
-    const loader = new T.ImageBitmapLoader()
-    loader.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' })
-    map.image = await loader.loadAsync('/caldera/' + tag + '.webp')
+    map.image = await assets.image('/caldera/' + tag + '.webp', {
+      priority: 'high',
+      bitmap: { imageOrientation: 'flipY', premultiplyAlpha: 'none' },
+    })
     map.flipY = false
     map.needsUpdate = true
   } catch (error) {

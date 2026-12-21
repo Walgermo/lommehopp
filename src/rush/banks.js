@@ -22,17 +22,16 @@ import {
   and,
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets } from '../core/assets.js'
 import { rng } from '../alpine.js'
 import { valueNoise, valueNoiseD } from '../gpu/noise.js'
 
 // Optional scenery only. All colliders and race signage work without this download.
 export const kit = {}
 export const hikers = {}
-const loader = new GLTFLoader()
 async function loadParts(path, parts) {
   try {
-    const { scene } = await loader.loadAsync(path)
+    const { scene } = await assets.model(path, { priority: 'low' })
     for (const mesh of scene.children) parts[mesh.name] = mesh.geometry
   } catch (error) {
     console.warn('Fjordrush scenery unavailable', path, error)

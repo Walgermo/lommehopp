@@ -4,6 +4,7 @@ import { createSkiMix, filter } from '../ski-sound.js'
 import { makeApplause } from '../park/crowd.js'
 import { parkMusic } from '../park/music.js'
 import { GATES, SAFE, gatesFor, targetGate } from './physics.js'
+import { assets } from '../core/assets.js'
 
 const { abs, hypot, min, max, random, sin, tanh } = Math
 const clamp = (v) => max(0, min(1, v))
@@ -23,9 +24,7 @@ export function createAudio() {
 
   async function load(name, path) {
     try {
-      const response = await fetch(path, { signal: loading.signal })
-      if (!response.ok || disposed) return
-      const take = await ctx.decodeAudioData(await response.arrayBuffer())
+      const take = await assets.audio(path, ctx, { signal: loading.signal, priority: 'low' })
       if (disposed) return
       if (name === 'snow') ski.attachRecording(take)
       else samples[name] = take

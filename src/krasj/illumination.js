@@ -2,15 +2,14 @@ import * as T from 'three/webgpu'
 import { positionWorld, texture, vec2, vec3, vertexColor, normalWorld, smoothstep } from 'three/tsl'
 import { composeField, DENSITY, WIDTH, HEIGHT, START } from './light-field.js'
 import lightURL from './fjellvik.bin?url'
+import { assets } from '../core/assets.js'
 
 // HRC is baked in plan view. Use a linear, single-channel texture so both
 // backends sample the same flux, with a broad shoulder on very bright texels.
 export async function illumination(weather) {
   let field
   try {
-    const response = await fetch(lightURL)
-    if (!response.ok) throw Error('Missing village illumination')
-    field = composeField(new Uint8Array(await response.arrayBuffer()))
+    field = composeField(new Uint8Array(await assets.bytes(lightURL, { priority: 'high' })))
   } catch (error) {
     console.warn('Using sky and sun lighting only', error)
     return { glow: vec3(0), flux: vec3(0).r, tint() {}, suit() {}, update() {} }

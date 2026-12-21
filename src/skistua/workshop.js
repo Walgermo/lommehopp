@@ -27,6 +27,7 @@ import {
 import { createGameRenderer } from '../gpu/renderer.js'
 import { prewarm } from '../gpu/prewarm.js'
 import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js'
+import { assets } from '../core/assets.js'
 
 // Match the shift-free Blender camera, including its landscape sensor fit.
 const aspect = 2760 / 1227,
@@ -190,9 +191,8 @@ function brassPlate(scene, root) {
   }
 }
 async function atmosphere(scene, time, light, canvas) {
-  const loader = new T.TextureLoader()
   const layer = async (name) => {
-    const t = await loader.loadAsync(canvas.dataset[name])
+    const t = await assets.texture(canvas.dataset[name], { priority: 'high' })
     t.colorSpace = T.SRGBColorSpace
     return t
   }

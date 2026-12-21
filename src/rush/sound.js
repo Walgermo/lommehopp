@@ -10,6 +10,7 @@ import { slideMusicLevel, snowMixer } from '../sluff-sound.js'
 import { rockGlideAt } from './joints.js'
 import { createSlipstream } from './slipstream.js'
 import { raceBoat } from './shore.js'
+import { assets } from '../core/assets.js'
 
 const { abs, hypot, sin, min, max, random } = Math
 const clamp = (x) => min(1, max(0, x))
@@ -40,11 +41,8 @@ export function createSound(muted = storage.getItem('sound') === 'off') {
 
   async function load(name) {
     try {
-      const data = await fetch(name === 'field' ? '/voss.mp3' : '/fall/' + name + '.mp3', {
-        signal: loading.signal,
-      })
-      if (!data.ok || disposed) return
-      const sample = await ctx.decodeAudioData(await data.arrayBuffer())
+      const url = name === 'field' ? '/voss.mp3' : '/fall/' + name + '.mp3'
+      const sample = await assets.audio(url, ctx, { signal: loading.signal, priority: 'low' })
       if (disposed) return
       samples[name] = sample
       if (name === 'field') ski.attachRecording(sample)
@@ -71,7 +69,7 @@ export function createSound(muted = storage.getItem('sound') === 'off') {
       music.gain.value = 0
       // The three-second countdown leads into the beat at 46.8 s.
       const offset = racing ? 43.8 : [12.74, 42.12, 81.31, 140.09][Math.floor(random() * 4)]
-      track.src = '/music/' + song + '.mp3#t=' + offset
+      track.src = assets.media('/music/' + song + '.mp3') + '#t=' + offset
     }
     music.gain.setTargetAtTime(racing ? rideGain : 0.12, ctx.currentTime, 0.18)
     if (track.paused) track.play().catch(() => {})
