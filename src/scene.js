@@ -834,7 +834,9 @@ export async function makeScene(canvas, jump = false, mountain) {
       spray.aim(r, ready || tumble || post || paused || photo, settings.blur && !reduced.matches)
     }
     const reach = mobile && crash ? 116 : 184
-    for (let i = 0; i < parts.length; i++) parts[i].visible = (i - 1) * 42 - s < reach && (i - 1) * 42 - s > -55
+    // Streamed courses leave holes in parts (forEach skipped them).
+    for (let i = 0; i < parts.length; i++)
+      if (i in parts) parts[i].visible = (i - 1) * 42 - s < reach && (i - 1) * 42 - s > -55
     forest(
       s,
       demo || paused || tumble || mounted || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
