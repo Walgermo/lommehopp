@@ -6,6 +6,7 @@ import { glazing } from './glazing.js'
 import { joinery, surfaceUV } from './joinery.js'
 import { OBJECTS, crossSlope, slope } from './layout.js'
 import { HZ, groundHeight } from './physics.js'
+import { OWN_FOCUS, transparentFocus } from '../gpu/transparent-focus.js'
 
 const { abs, atan, atan2, cos, sin, min, max, exp, PI } = Math
 const ease = (t) => t >= 1 ? 1 : t * t * (3 - 2 * t)
@@ -63,6 +64,8 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
     vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false,
     side: T.DoubleSide, shininess: 88, specular: 0xadbcc4,
   })
+  // Shop windows take their own distance for the focus, weighted by opacity.
+  transparentFocus(pane, OWN_FOCUS)
   light?.tint(material, 1.04)
   light?.tint(debris, 1.26)
   if (sky && !mobile && tier > 0) {

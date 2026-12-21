@@ -4,6 +4,7 @@ import { valueNoise } from '../../gpu/noise.js'
 import { OBJECTS, SILL, LINTEL } from './layout.js'
 import { HZ } from './physics.js'
 import { facesEntry } from './exterior.js'
+import { OWN_FOCUS, transparentFocus } from '../../gpu/transparent-focus.js'
 
 // Three bays. The centre pair has been opened by different amounts.
 // The side lights stay latched unless hit by the skier.
@@ -24,6 +25,8 @@ export function casements({ scene, camera, reduced, silhouette }) {
     side: T.DoubleSide,
     forceSinglePass: true,
   })
+  // The panes take their own distance for the focus, weighted by opacity.
+  transparentFocus(glass, OWN_FOCUS)
   const ray = cameraPosition.sub(positionWorld).normalize()
   const bevel = uv().sub(0.5).abs()
   const mist = smoothstep(0.408, 0.504, bevel.x.max(bevel.y).add(valueNoise(uv().mul(37)).mul(0.026)))

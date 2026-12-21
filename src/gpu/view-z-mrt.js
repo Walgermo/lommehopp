@@ -11,9 +11,16 @@
  * (no depthWrite, allowOverride = false, points, particle quads, sprites)
  * write alpha 0, and the attachment blends by source alpha, so they leave the
  * distance underneath untouched.
+ *
+ * Targets made with `transparents: true` also let transparent materials
+ * flagged with `transparentFocus()` (src/gpu/transparent-focus.js) take part
+ * in depth of field: 'own' draws write their distance weighted by alpha, and
+ * with a `translucency` attachment 'after-dof' draws go to a separate
+ * premultiplied layer that the lens composites after its blur.
  */
 import * as T from 'three/webgpu'
 import { float, mrt, output, positionView, select, vec4 } from 'three/tsl'
+import { SceneColourNode, TranslucencyNode, layerBlendMode, viewZWeight } from './transparent-focus.js'
 
 const VIEW_Z = Symbol('lommehoppViewZ')
 const PATCHED = Symbol('lommehoppViewZOutput')
@@ -52,16 +59,20 @@ class PackedViewZNode extends T.Node {
     return 'PackedViewZNode'
   }
 
-  constructor() {
+  constructor({ layer = false, transparents = false } = {}) {
     super('vec4')
+    this.options = { layer, transparents }
   }
 
   setup(builder) {
-    // depthWrite / allowOverride are part of the material cache key and
-    // points / particle quads change geometry or topology, so each variant
-    // compiles its own program.
+    // depthWrite / allowOverride / transparentFocus are part of the material
+    // cache key and points / particle quads change geometry or topology, so
+    // each variant compiles its own program.
     const own = writesViewZ(builder.material, builder.object, builder.geometry)
-    return vec4(positionView.z.negate(), 0, 0, own ? 1 : 0)
+    const weight = viewZWeight(builder.material, own, this.options)
+    // Alpha-weighted ownership: dst = z · a + dst · (1 − a), a lerp of distances.
+    const a = weight === 'opaque' ? float(1) : weight === 'alpha' ? output.a.clamp(0, 1) : float(0)
+    return vec4(positionView.z.negate(), 0, 0, a)
   }
 }
 
@@ -100,12 +111,24 @@ function installFragmentNodeOutput() {
  * @param {number} [options.samples=0]
  * @param {number} [options.type] colour attachment type; HalfFloatType = scene-linear HDR
  *   (then stored linear), otherwise 8-bit sRGB
+ * @param {boolean} [options.transparents] flagged transparents take part in the focus
+ * @param {string} [options.translucency] texture name of a third attachment: the
+ *   premultiplied after-DOF layer (needs `transparents`)
  */
-export function makeViewZTarget({ colour, viewZ, samples = 0, type = T.UnsignedByteType, colorSpace }) {
+export function makeViewZTarget({
+  colour,
+  viewZ,
+  samples = 0,
+  type = T.UnsignedByteType,
+  colorSpace,
+  transparents = false,
+  translucency,
+}) {
   installFragmentNodeOutput()
   const hdr = type === T.HalfFloatType || type === T.FloatType
+  const layer = Boolean(translucency && transparents)
   const target = new T.RenderTarget(1, 1, {
-    count: 2,
+    count: layer ? 3 : 2,
     type,
     colorSpace: colorSpace ?? (hdr ? T.NoColorSpace : T.SRGBColorSpace),
     depthBuffer: true,
@@ -123,11 +146,23 @@ export function makeViewZTarget({ colour, viewZ, samples = 0, type = T.UnsignedB
   distance.minFilter = T.NearestFilter
   distance.magFilter = T.NearestFilter
   distance.generateMipmaps = false
+  if (layer) {
+    // Same storage as the colour (scene-linear HDR); cleared to transparent black.
+    target.textures[2].name = translucency
+  }
 
-  const node = mrt({ [colour]: output, [viewZ]: new PackedViewZNode() })
+  const node = mrt({
+    [colour]: layer ? new SceneColourNode() : output,
+    [viewZ]: new PackedViewZNode({ layer, transparents }),
+    ...(layer ? { [translucency]: new TranslucencyNode() } : {}),
+  })
   node.setBlendMode(colour, new T.BlendMode(T.MaterialBlending))
   node.setBlendMode(viewZ, keepUnowned)
   node.setClearColor(viewZ, 0x000000, 0)
+  if (layer) {
+    node.setBlendMode(translucency, layerBlendMode())
+    node.setClearColor(translucency, 0x000000, 0)
+  }
   node[VIEW_Z] = true
 
   return {
@@ -138,6 +173,10 @@ export function makeViewZTarget({ colour, viewZ, samples = 0, type = T.UnsignedB
     },
     get viewZ() {
       return target.textures[1]
+    },
+    /** The after-DOF translucency layer, or null. */
+    get translucency() {
+      return layer ? target.textures[2] : null
     },
     /**
      * Draw the scene once into colour and distance. The caller owns clear

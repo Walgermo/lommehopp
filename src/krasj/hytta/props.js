@@ -26,6 +26,7 @@ import { calderaMap } from '../../gpu/caldera.js'
 import { tableFinish } from './prop-surface.js'
 import { OBJECTS } from './layout.js'
 import { HZ } from './physics.js'
+import { OWN_FOCUS, transparentFocus } from '../../gpu/transparent-focus.js'
 
 const kits = [
   ...(expanded ? ['julestue'] : []),
@@ -414,6 +415,7 @@ function glassware(opaque, low) {
     depthWrite: false,
     envMapIntensity: 1.6,
   })
+  transparentFocus(glass, OWN_FOCUS)
   glass.positionNode = opaque.positionNode
   glass.depthNode = opaque.depthNode
   if (metal) {

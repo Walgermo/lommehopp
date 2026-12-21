@@ -19,6 +19,7 @@ import { metal, extreme } from './profile.js'
 import { rng } from '../../alpine.js'
 import { HZ, START } from './physics.js'
 import { chimneyPosition, ROOF_CUT, ERUPT, APEX, FINALE } from './chimney.js'
+import { transparentFocus } from '../../gpu/transparent-focus.js'
 
 const { sin, cos, max, exp } = Math
 const { smoothstep: ease } = T.MathUtils
@@ -36,7 +37,10 @@ function batch(scene, count, noise) {
   const mat = new T.NodeMaterial()
   mat.transparent = true
   mat.depthWrite = false
-  if (fire) mat.blending = T.AdditiveBlending
+  if (fire) {
+    mat.blending = T.AdditiveBlending
+    transparentFocus(mat)
+  }
   const data = varying(vec4(), 'chimneyData')
   mat.vertexNode = Fn(() => {
     const eye = modelViewMatrix.mul(vec4(particleCenter, 1))
