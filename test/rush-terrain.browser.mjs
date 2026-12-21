@@ -32,7 +32,7 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         const { slopes } = await import('/src/rush/world.js')
         const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl' })
         const { calderaReady } = await import('/src/gpu/caldera.js')
-        await Promise.all([renderer.init(), calderaReady('plaster', 'wetrock')])
+        await Promise.all([renderer.init(), calderaReady('snow', 'plaster', 'wetrock')])
         if (backend === 'webgpu' && !renderer.backend.isWebGPUBackend) throw Error('Expected native WebGPU')
         const scene = new T.Scene()
         const course = createCourse(152)

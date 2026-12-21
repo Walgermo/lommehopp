@@ -601,9 +601,9 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
     const coat = smoothstep(float(-0.02), float(0.42), normalWorldGeometry.y)
     const face = normalMap(vec3(basalt.rg, 1), vec2(0.66))
     // The same grain as the ground, or the crown looks like polished plaster.
-    const crown = negateOnBackSide(
-      normalize(normalize(capView).sub(crownGrain.xyz.mul(0.8).transformNormalByViewMatrix(cameraViewMatrix))),
-    )
+    // Rotate it by hand: transformNormalByViewMatrix would stretch it to length 1.
+    const grain = cameraViewMatrix.mul(vec4(crownGrain.xyz.mul(0.8), 0)).xyz
+    const crown = negateOnBackSide(normalize(normalize(capView).sub(grain)))
     return normalize(mix(face, crown, max(coat.mul(0.95), float(0.4))))
   })()
   granite.shininessNode = mix(mix(float(32), float(10), basalt.b), float(68), wet)
