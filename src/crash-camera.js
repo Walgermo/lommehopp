@@ -90,13 +90,14 @@ export function applyKnock(camera, hit, scale = 1) {
 // `clear` is the lowest the lens may sit over the snow, `stop` the length of
 // the frozen beat, `powder` [start, amount, seconds] of snow on the glass.
 const SHOTS = {
-  // At the foot of the trunk, looking up as the crown lets go of its snow.
+  // At the foot of the trunk as the crown lets go of its snow. The toy stays
+  // above the lower quarter of the frame, where the score of the fall stands.
   pine: {
     clear: 0.5, stop: 0.07, iris: 0.017, powder: [0.42, 1, 2.6],
     keys: [
-      [0, 0.45, 3.5, 0.75, 0.95, 0.5, 5, 0.07],
-      [1, 0.68, 3.5, 0.7, 0.8, 0.4, 3, 0.045],
-      [2.5, 1.05, 4.4, 1.8, 0.05, 0, -4, 0],
+      [0, 0.45, 3.7, 0.6, 0.1, 0.5, 6, 0.07],
+      [1, 0.68, 3.7, 0.6, 0, 0.4, 4, 0.045],
+      [2.5, 1.05, 4.4, 1.8, -0.1, 0, -4, 0],
       [9, 1.6, 4.2, 2.1, 0, 0, -7, 0],
     ],
   },
