@@ -504,7 +504,10 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       if (samples) {
         // Nothing reads the multisampled depth after the pass.
         pass.target.resolveDepthBuffer = false
-        pass.target.storeMultisampledDepthBuffer = false
+        // Store it all the same: with false, three makes it a transient
+        // (memoryless) attachment, and on an iPhone 16 Pro Max (iOS 27.2.1)
+        // that failed the Metal job and ended WebKit's GPU process.
+        pass.target.storeMultisampledDepthBuffer = true
       }
       scenes.set(samples, pass)
     }

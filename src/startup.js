@@ -1,4 +1,5 @@
 import { t as tr } from './i18n.js'
+import { eventError, restartWithWebGL, webgpuGone } from './gpu/webgl-restart.js'
 
 // What the loading screen is waiting for. Shown when a start takes too long,
 // so a report from a phone (no console there) says where it stopped.
@@ -23,7 +24,8 @@ export function simpleGraphicsUrl(href) {
 /**
  * Never leave the loading text standing alone: after `slow` ms, or when frames
  * keep failing, add the reason and a way on. The game may still start; the
- * help disappears with the loading screen.
+ * help disappears with the loading screen. When it is WebGPU that keeps failing,
+ * load the page once more with WebGL 2 instead.
  *
  * @param {HTMLElement} loading
  * @param {{ slow?: number, window?: Window & typeof globalThis }} [options]
@@ -33,6 +35,7 @@ export function watchStartup(loading, { slow = SLOW, window: win = window } = {}
   let errors = 0
   let lastError
   let details
+  const onWebGPU = () => win.document?.getElementById('view')?.dataset.rendererBackend === 'webgpu'
   const describe = () =>
     stage + (lastError ? ': ' + String(lastError?.message ?? lastError).slice(0, 160) : '')
   const stop = () => {
@@ -62,8 +65,11 @@ export function watchStartup(loading, { slow = SLOW, window: win = window } = {}
   }
   const onError = (event) => {
     if (loading.hidden) return stop()
-    lastError = event.error ?? event.reason ?? event.message
-    if (++errors >= FRAME_ERRORS || details) help(tr('Noe gikk galt da spillet skulle starte.'))
+    lastError = eventError(event)
+    errors++
+    // The page is still loading, so there is no run to lose: try WebGL first.
+    if ((errors >= FRAME_ERRORS || webgpuGone(lastError)) && onWebGPU() && restartWithWebGL(win)) return stop()
+    if (errors >= FRAME_ERRORS || details) help(tr('Noe gikk galt da spillet skulle starte.'))
   }
   const timer = setTimeout(() => help(tr('Dette tar lengre tid enn vanlig.')), slow)
   win.addEventListener('error', onError)

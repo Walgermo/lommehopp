@@ -3,6 +3,7 @@ import { vec4 } from 'three/tsl'
 import { t } from '../i18n.js'
 import { rememberWebGPUFailure } from './detect.js'
 import { makeShaderQuad } from './shader-quad.js'
+import { eventError, restartWithWebGL, webglUrl, webgpuGone } from './webgl-restart.js'
 
 // A single startup readback exercises the actual renderer, shader compilation,
 // queue and buffer mapping without touching any game canvas or frame loop.
@@ -29,23 +30,9 @@ export async function verifyWebGPUDraw(renderer) {
   }
 }
 
-// The same page on the WebGL 2 backend.
-function webglUrl() {
-  const url = new URL(location.href)
-  url.searchParams.set('renderer', 'webgl')
-  return url.href
-}
-
-// Lost while loading: no run to save, and the loading screen covers the dialog
-// below. Seen on iPhone, where a failing WebGPU job ends WebKit's GPU process.
-// The URL (not only the session flag) picks WebGL, so this can happen once.
-function restartWithWebGL() {
-  const loading = document.getElementById('loading')
-  const text = document.createElement('span')
-  text.textContent = t('Grafikken stoppet. Starter på nytt med WebGL 2 …')
-  loading?.append(text)
-  location.replace(webglUrl())
-}
+// Nothing to lose yet: the page is loading, or the start screen is up.
+const beforeFirstRun = () =>
+  document.body.classList.contains('booting') || document.getElementById('welcome')?.hidden === false
 
 // After a canvas has a context it cannot switch APIs in place. Pause the
 // affected game and let the player choose when to reload on a fresh canvas.
@@ -58,7 +45,7 @@ export function watchRendererLoss(renderer, canvas) {
     const native = renderer.backend.isWebGPUBackend
     if (native) rememberWebGPUFailure()
     canvas.dispatchEvent(new Event('rendererlost'))
-    if (native && document.body.classList.contains('booting')) return restartWithWebGL()
+    if (native && beforeFirstRun() && restartWithWebGL()) return
     if (document.getElementById('rendererRecovery')) return
     const dialog = document.createElement('dialog')
     dialog.id = 'rendererRecovery'
@@ -74,7 +61,7 @@ export function watchRendererLoss(renderer, canvas) {
     restart.textContent = native ? t('Last inn med WebGL 2') : t('Last inn på nytt')
     restart.onclick = () => {
       if (!native) return location.reload()
-      location.replace(webglUrl())
+      location.replace(webglUrl(location.href))
     }
     const dismiss = document.createElement('button')
     dismiss.textContent = t('Lukk')
@@ -85,4 +72,16 @@ export function watchRendererLoss(renderer, canvas) {
     document.body.append(dialog)
     dialog.showModal()
   }
+  if (!renderer.backend.isWebGPUBackend) return
+  // A crashed GPU process does not settle device.lost in WebKit; the calls
+  // that fail after it are the signal (webgl-restart.js).
+  const onError = (event) => {
+    const error = eventError(event)
+    if (!webgpuGone(error)) return
+    globalThis.removeEventListener('error', onError)
+    globalThis.removeEventListener('unhandledrejection', onError)
+    renderer.onDeviceLost({ api: 'WebGPU', message: String(error?.message ?? error), reason: 'unknown' })
+  }
+  globalThis.addEventListener?.('error', onError)
+  globalThis.addEventListener?.('unhandledrejection', onError)
 }

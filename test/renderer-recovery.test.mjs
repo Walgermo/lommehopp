@@ -39,19 +39,22 @@ test('the startup draw checks each device and always releases its target', async
   assert.equal(released, 3)
 })
 
-function lossPage(booting) {
+function lossPage(booting, welcome) {
   const went = []
   const body = { classList: { contains: (name) => booting && name === 'booting' }, append: () => went.push('dialog') }
   const make = () => ({ setAttribute() {}, append() {}, showModal() {} })
   const canvas = Object.assign(new EventTarget(), { isConnected: true, dataset: {} })
-  const saved = ['document', 'location'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
+  const events = new EventTarget()
+  const saved = ['document', 'location', 'addEventListener', 'removeEventListener'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
   const define = (key, value) => Object.defineProperty(globalThis, key, { value, configurable: true })
-  define('document', { body, createElement: make, getElementById: () => null })
+  define('document', { body, createElement: make, getElementById: (id) => (id === 'welcome' && welcome ? { hidden: false } : null) })
   define('location', { href: 'https://example.test/?bane=2', replace: (url) => went.push(url) })
+  define('addEventListener', events.addEventListener.bind(events))
+  define('removeEventListener', events.removeEventListener.bind(events))
   const restore = () => {
     for (const [key, old] of saved) old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]
   }
-  return { went, canvas, restore }
+  return { went, canvas, events, restore }
 }
 
 for (const [name, booting, native, expected] of [
@@ -67,6 +70,27 @@ for (const [name, booting, native, expected] of [
       renderer.onDeviceLost({})
       renderer.onDeviceLost({})
       assert.deepEqual(went, [expected])
+    } finally {
+      restore()
+    }
+  })
+
+// WebKit leaves device.lost pending after its GPU process ends; only the calls fail.
+for (const [name, booting, welcome, expected] of [
+  ['while loading', true, false, 'https://example.test/?bane=2&renderer=webgl'],
+  ['behind the start screen', false, true, 'https://example.test/?bane=2&renderer=webgl'],
+  ['during a run', false, false, 'dialog'],
+])
+  test(`failing WebGPU calls report the loss ${name}`, () => {
+    const { went, canvas, events, restore } = lossPage(booting, welcome)
+    try {
+      let stopped = 0
+      watchRendererLoss({ onDeviceLost: () => stopped++, backend: { isWebGPUBackend: true } }, canvas)
+      const fail = (message) => events.dispatchEvent(Object.assign(new Event('error'), { error: new Error(message) }))
+      fail('x is undefined')
+      assert.deepEqual([went, stopped], [[], 0])
+      for (let i = 0; i < 3; i++) fail('GPUDevice.createCommandEncoder: Unable to make command encoder.')
+      assert.deepEqual([went, stopped], [[expected], 1])
     } finally {
       restore()
     }
