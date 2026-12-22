@@ -66,13 +66,16 @@ import {
   valleyMist,
 } from './gpu/noise.js'
 import {
+  snowSideGrain,
   snowWindGradient,
   snowBankLight,
+  snowClumps,
   snowGlitter,
   snowSkyLight,
   snowSunLight,
   horizonSnowAccent,
 } from './gpu/snow-surface.js'
+import { grooveShadow, skiTrack } from './gpu/ski-track.js'
 import { SnowLightingModel, useLightingModel } from './gpu/surface-lighting.js'
 import { aurora } from './gpu/aurora.js'
 import { calderaMap } from './gpu/caldera.js'
@@ -517,6 +520,7 @@ export function makePisteMaterial({
   free,
   endless,
   gateX,
+  trackRows,
 }) {
   const bedTex = texture(bedMap)
   // Color attribute packs ice/powder/rut — not RGB. Keep vertexColors off so
@@ -549,13 +553,24 @@ export function makePisteMaterial({
     return select(border.lessThanEqual(0), vec2(0), bedTex.sample(uv).rg.mul(0.1275).mul(smoothstep(0, 0.025, border)))
   }
 
+  // Evaluated once per pixel and shared by the normal, the albedo and the light.
+  const footprint = max(length(dFdx(wp.xz)), length(dFdy(wp.xz))).toVar()
+  const micro = snowWindGradient(wp.xz, vColor.x, vColor.y, footprint).toVar()
+  // Past about 30 degrees the flat tile stretches; hand over to the side views.
+  const steep = smoothstep(0.88, 0.7, normalWorldGeometry.y).toVar()
+  const sides = snowSideGrain(wp, normalWorldGeometry, steep).toVar()
+  const track = skiTrack(trackRows)(wp.xz, footprint, snowClumps)
+
   mat.normalNode = Fn(() => {
     const p = wp.xz
     const glass = vColor.x
-    const fluff = vColor.y
-    const footprint = max(length(dFdx(p)), length(dFdy(p)))
-    const micro = snowWindGradient(p, glass, fluff, footprint)
-    const g = vec2(micro.x, micro.y).toVar()
+    const relief = track.get('relief')
+    // The base packs the grain flat; the crumbs beside it are rougher.
+    const g = micro.xy
+      .mul(steep.oneMinus())
+      .mul(float(1).sub(relief.z.mul(0.62)))
+      .add(relief.xy)
+      .toVar()
     // Track walls from ski-bed imprint (compacted trench normals).
     const e = float(0.046875)
     const h0 = bedSample(p)
@@ -584,14 +599,15 @@ export function makePisteMaterial({
       // Suppress on glaze and compacted tracks, and fade before aliasing.
       const q = vec2(p.x.mul(0.135), dot(p, vec2(0.21, 0.64)))
       const ridge = valueNoiseD(q)
-      const relief = float(1)
+      const exposed = float(1)
         .sub(smoothstep(0.12, 0.56, footprint))
         .mul(float(1).sub(swept))
         .mul(float(1).sub(compact.mul(bedOn)))
+        .mul(float(1).sub(relief.z))
       const lip = smoothstep(0.32, 0.82, ridge.x).mul(0.12).add(0.045)
-      g.addAssign(vec2(ridge.y.mul(0.135).add(ridge.z.mul(0.21)), ridge.z.mul(0.64)).mul(lip).mul(relief))
+      g.addAssign(vec2(ridge.y.mul(0.135).add(ridge.z.mul(0.21)), ridge.z.mul(0.64)).mul(lip).mul(exposed))
     }
-    return terrainNormalView(g.x, g.y)
+    return terrainNormalView(g.x, g.y, sides.xyz.mul(steep).mul(relief.z.oneMinus()))
   })()
 
   mat.colorNode = Fn(() => {
@@ -599,7 +615,6 @@ export function makePisteMaterial({
     const glass = vColor.x
     const fluff = vColor.y
     const rut = max(0, vColor.z)
-    const footprint = max(length(dFdx(p)), length(dFdy(p)))
     const wind = fb3(p.mul(vec2(1.4, 3.8)).add(vec2(0.25, 0.6).mul(valueNoise(p.mul(0.7)))))
     const drift = fb3(p.mul(vec2(1.3, 3.7)).add(wind.mul(0.81)))
     const blades = fb3(p.mul(vec2(5, 0.38)))
@@ -612,9 +627,18 @@ export function makePisteMaterial({
     const iceBreak = smoothstep(0.18, 0.72, drift.mul(0.58).add(faces.mul(0.42)).add(blades.mul(0.25)))
     const iceMask = swept.mul(iceBreak)
     const iceBed = mix(vec3(0.70, 0.80, 0.86), vec3(0.84, 0.90, 0.94), faces.mul(0.45).add(blades.mul(0.55)))
-    const albedo = mix(vec3(0.94, 0.976, 1), iceBed, iceMask.mul(0.62)).toVar()
-    albedo.mulAssign(float(1).sub(fluff.mul(0.15)))
-    albedo.mulAssign(float(1).sub(rut.mul(vec3(0.88, 0.716, 0.54))))
+    // Clean snow reflects all of the visible spectrum almost equally. Its blue
+    // comes from the sky light in the shade, not from the snow itself.
+    const albedo = mix(vec3(0.925, 0.96, 0.985), iceBed, iceMask.mul(0.62)).toVar()
+    albedo.mulAssign(float(1).sub(fluff.mul(0.05)))
+    // Unprepared snow outside the piste, a shade duller.
+    albedo.mulAssign(float(1).sub(rut.mul(vec3(0.3, 0.24, 0.17))))
+    // Ski track: the packed floor is denser and a touch darker, and loses
+    // sky light behind its walls. Light entering the walls comes out blue.
+    const relief = track.get('relief')
+    const open = track.get('frame').z
+    albedo.mulAssign(float(1).sub(vec3(0.15, 0.108, 0.07).mul(relief.z)))
+    albedo.mulAssign(mix(vec3(0.5, 0.63, 0.8), vec3(1), open))
 
     const ski = p.sub(contactPoint.xy)
     const across = dot(ski, vec2(cos(contactPoint.z), sin(contactPoint.z)))
@@ -673,9 +697,8 @@ export function makePisteMaterial({
       float(0.47).add(faces.mul(0.53)),
     )
     albedo.mulAssign(float(1).sub(wet.mul(vec3(0.12, 0.076, 0.047))))
-    // Soft dust only — heavy albedo noise reads as a hatch grid at distance.
-    const micro = snowWindGradient(p, glass, fluff, footprint)
-    albedo.mulAssign(mix(float(1), micro.z, 0.35))
+    // Sky light lost between the grains.
+    albedo.mulAssign(mix(mix(micro.z, sides.w, steep), float(1), relief.z.mul(0.7)))
     // Cool shade only — never lift sunlit albedo (clips to white under Lambert + sun).
     const sunAmt = smoothstep(-0.05, 0.4, dot(normalWorldGeometry, skyUniforms.daylight))
     albedo.mulAssign(mix(vec3(0.9, 0.94, 1.03), vec3(1), sunAmt))
@@ -691,7 +714,6 @@ export function makePisteMaterial({
     const glass = vColor.x
     const fluff = vColor.y
     const rut = max(0, vColor.z)
-    const footprint = max(length(dFdx(p)), length(dFdy(p)))
     const fine = float(1).sub(smoothstep(0.006, 0.024, footprint))
     const wind = fb3(p.mul(vec2(1.4, 3.8)).add(vec2(0.25, 0.6).mul(valueNoise(p.mul(0.7)))))
     const drift = fb3(p.mul(vec2(1.3, 3.7)).add(wind.mul(0.81)))
@@ -702,8 +724,8 @@ export function makePisteMaterial({
     const V = normalize(cameraPosition.sub(wp))
     const bedOn = smoothstep(0, 0.0001, bedOrigin.z)
     const h = bedSample(p)
-    const compact = float(1).sub(exp(h.x.mul(-58))).mul(bedOn)
-    const rimAmt = float(1).sub(exp(h.y.mul(-78))).mul(bedOn)
+    const compact = max(float(1).sub(exp(h.x.mul(-58))).mul(bedOn), track.get('frame').w)
+    const rimAmt = max(float(1).sub(exp(h.y.mul(-78))).mul(bedOn), track.get('relief').w.mul(0.5))
     const e = float(0.046875)
     const hX = bedSample(p.add(vec2(e, 0)))
     const hXn = bedSample(p.sub(vec2(e, 0)))
@@ -713,13 +735,13 @@ export function makePisteMaterial({
       hX.y.sub(hX.x).sub(hXn.y.sub(hXn.x)).div(e.mul(2)),
       hZ.y.sub(hZ.x).sub(hZn.y.sub(hZn.x)).div(e.mul(2)),
     ).mul(bedOn)
-    const wall = clamp(dot(bedG, skyUniforms.daylight.xz), -0.5, 0.5)
+    const wall = clamp(dot(bedG.add(track.get('relief').xy.mul(0.5)), skyUniforms.daylight.xz), -0.5, 0.5)
     // normalWorld already includes wind, ice and track-wall detail from normalNode.
     const N = normalWorld
     const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, skyUniforms.daylight)))
     // Compacted trench: retain cavity shadow after highlight rolloff (ice.glsl).
     const cavity = float(1)
-      .sub(vec3(0.56, 0.42, 0.28).mul(compact))
+      .sub(vec3(0.56, 0.42, 0.28).mul(float(1).sub(exp(h.x.mul(-58))).mul(bedOn)))
       .sub(wall.mul(sunlit).mul(0.48))
       .add(rimAmt.mul(0.12))
     return { p, glass, fluff, rut, footprint, fine, swept, faces, V, compact, rimAmt, wall, N, cavity }
@@ -728,14 +750,25 @@ export function makePisteMaterial({
   // Light radiance of the clear-day sun: the emissive versions of these terms
   // were tuned for it, so a sunny day keeps its sparkle; overcast loses it.
   const SUN_RADIANCE = 3.3
+  const GLITTER = 11
+  // Loose crystals glitter. The packed base of the track has few left, and
+  // the painted squares at the finish line have none.
+  const loose = () => {
+    const bed = track.get('relief').z.mul(0.75).oneMinus()
+    if (!includeGateMarks) return bed
+    const painted = and(abs(wp.z.add(LENGTH)).lessThan(0.52), abs(wp.x.sub(gate)).lessThan(10.15))
+    return select(painted, float(0.04), bed)
+  }
   useLightingModel(mat, function snowLight() {
     const { p, glass, fluff, rut, fine, swept, faces, V, compact, rimAmt, wall, N, cavity, footprint } = surface
     return new SnowLightingModel({
-      wrap: 0.12,
+      // Light travels a few millimetres inside the pack before it leaves.
+      // Red is absorbed first, so the terminator turns blue.
+      wrap: vec3(0.09, 0.13, 0.2),
+      shadow: (L) => grooveShadow(track, L, normalWorldGeometry),
       sun(L) {
-        const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, L)))
         const terms = snowSunLight(N, V, L, night, glass, fluff, rut, swept, compact, rimAmt, wall).add(
-          snowGlitter(p, V, sunlit, night, fine, skyUniforms.quality),
+          snowGlitter(p, N, V, L, footprint, night, skyUniforms.quality).mul(GLITTER).mul(loose()),
         )
         return terms.mul(cavity).mul(0.22 / SUN_RADIANCE)
       },

@@ -3,10 +3,19 @@ import { EDGE } from './jump.js'
 import { slideAt } from './finish.js'
 import { clamp } from './physics.js'
 import { span, width, dx, flow, eject, row } from './flow.js'
+import { SKI_EDGE } from './track-rows.js'
+
+// Sideways travel per unit of course distance.
+const drift = (f) => {
+  const slope = f.heading == null ? (f.vx || 0) / Math.max(0.1, f.v) : Math.tan(f.heading)
+  return Math.max(-2.2, Math.min(2.2, slope))
+}
 
 // The live strip follows the sampled centreline. Each terrain tile owns
 // a copy of its border, so both copies must receive the same displacement.
-export function tracks(parts, nx, ny, terrain) {
+// The mesh gets the coarse shape. `rows` (src/track-rows.js) receives the
+// exact profile, which the snow shader resolves per pixel.
+export function tracks(parts, nx, ny, terrain, rows) {
   const { height, slope, ice, powder } = terrain,
     ds = 42 / ny
   const originals = new Map(),
@@ -15,6 +24,25 @@ export function tracks(parts, nx, ny, terrain) {
     id = 0,
     clock = 0,
     last = null
+  // Reported once per mesh row, plus the row still ahead of the shovel, so the
+  // shaded track always ends exactly at the ski instead of at a vertex.
+  function record(f, x, k) {
+    if (!rows) return
+    const slope = drift(f)
+    const wide = 1 + 4.25 * (f.spread || 0)
+    rows.write(k, {
+      x,
+      slope,
+      half: SKI_EDGE * wide,
+      depth: f.sink,
+      edge: f.edgeDepth || 0,
+      left: f.throwL ?? f.sink * 0.45,
+      right: f.throwR ?? f.sink * 0.45,
+      hard: f.hard || 0,
+      deep: f.deep || 0,
+      skid: f.skid || 0,
+    })
+  }
   function prepare(f, x, s) {
     const axis = f.heading ?? f.yaw
     const a = row(id, x, axis, new Float32Array(width), ...slope(x, s))
@@ -24,15 +52,13 @@ export function tracks(parts, nx, ny, terrain) {
     a.tint = new Float32Array(width * 2)
     a.bindings = []
     a.scale = 1 / cos
-    a.strength = clamp(f.sink * 47 + 0.08, 0, 1.3)
     const depth = f.sink,
       slip = f.edgeDepth || 0
     for (let i = 0; i < width; i++) {
       const u = (i - span) * dx,
         xx = x + u / cos
-      // Wider soft taper so the groove walls do not form a hard triangular
-      // lip where the imprint starts under the aft ski in photo mode.
-      const cut = clamp((0.22 - Math.abs(u)) / 0.09)
+      // One column of taper: the shader draws the wall itself.
+      const cut = clamp((0.24 - Math.abs(u)) / 0.06)
       a.bed[i] = -cut * Math.max(0, depth + (slip * u) / 0.38)
       a.base[i] = height(xx, s)
       const [sx, sy] = slope(xx, s)
@@ -116,28 +142,43 @@ export function tracks(parts, nx, ny, terrain) {
     if (!j) attach(part - 1, ny)
     return a
   }
+  // Drawn height of the thrown snow. The simulation keeps the volume in a cell
+  // or two, a cliff that stretches every surface detail on it. Slump it to an
+  // angle loose snow can hold.
+  const heap = new Float32Array(width),
+    slump = new Float32Array(width)
+  function bank(a) {
+    for (let i = 0; i < width; i++) {
+      const h = a.solid[i] + a.m[i]
+      heap[i] = h / (1 + h / 0.045)
+    }
+    for (let k = 0; k < 3; k++) {
+      for (let i = 1; i < width - 1; i++) slump[i] = 0.25 * (heap[i - 1] + heap[i + 1]) + 0.5 * heap[i]
+      heap.set(slump)
+    }
+    return heap
+  }
   function draw(a) {
     // Keep eject berms outside the ski planform. Raised snow under the runners
     // reads as a white wedge cutting through the deck in close photo angles.
-    const skiHalf = 0.2 * a.scale
+    const skiHalf = SKI_EDGE * a.scale
+    const mound = bank(a)
     const levels = a.bed.map((v, i) => {
-      const piled = v + a.solid[i] + a.m[i]
+      const piled = v + mound[i]
       const across = Math.abs(i - span) * dx * a.scale
       if (across >= skiHalf) return piled
       return Math.min(piled, Math.min(0, v) + 0.001)
     })
+    // Vertex normals keep the undisturbed slope. Rows 40 cm apart cannot shade
+    // a wall a few centimetres wide, so the shader adds the exact relief.
     for (const { p, n, c, offset } of a.bindings) {
       for (let i = 0; i < width; i++) {
-        const slopeX = i === 0 || i === width - 1 ? 0 : (levels[i + 1] - levels[i - 1]) / (2 * dx * a.scale)
-        const sx = a.normal[i * 2] + slopeX,
-          ss = a.normal[i * 2 + 1] - slopeX * Math.tan(a.angle),
+        const sx = a.normal[i * 2],
+          ss = a.normal[i * 2 + 1],
           len = Math.hypot(sx, 1, ss)
-        const groom = clamp(-a.bed[i] * 15) * 0.85
-        const lip = clamp((a.solid[i] + a.m[i]) * 35)
-        const shade = groom + 0.27 * a.strength * (Math.abs(i - span) === 3 ? 1 : 0) - 0.17 * lip
         p.setXYZ(offset + i, a.x + (i - span) * dx * a.scale, a.base[i] + levels[i], -a.id * ds)
         n.setXYZ(offset + i, -sx / len, 1 / len, ss / len)
-        c.setXYZ(offset + i, a.tint[2 * i], a.tint[2 * i + 1], shade)
+        c.setXYZ(offset + i, a.tint[2 * i], a.tint[2 * i + 1], 0)
       }
       for (const attr of [p, n, c]) {
         attr.addUpdateRange((offset - 2) * 3, (width + 4) * 3)
@@ -150,6 +191,11 @@ export function tracks(parts, nx, ny, terrain) {
     flow(live, ds)
     while (live[0]?.age >= 36) draw(live.shift())
   }
+  const touching = (f, x, s) =>
+    (!terrain.jump || f.took || s < EDGE - 0.01) &&
+    f.air === 0 &&
+    f.sink > 0.0001 &&
+    (terrain.endless || Math.abs(x) < 33)
   function move(f) {
     // Cut just behind the shovel so the tips float on undisturbed snow and the
     // groove is fully formed under the boots and tails (avoids a hard triangle
@@ -163,14 +209,21 @@ export function tracks(parts, nx, ny, terrain) {
         const s = id * ds
         const t = clamp((s - last.s) / Math.max(0.000001, f.s - last.s))
         const x = last.x + (f.x - last.x) * t
-        if (
-          (!terrain.jump || f.took || s < EDGE - 0.01) &&
-          f.air === 0 &&
-          f.sink > 0.0001 &&
-          (terrain.endless || Math.abs(x) < 33)
-        )
+        if (touching(f, x, s)) {
+          record(f, x, id)
           live.push(prepare(f, x, s))
+        } else rows?.clear(id)
         id++
+      }
+      // Run the shaded track on to the shovel itself.
+      const ahead = id * ds - f.s
+      const x = f.x + drift(f) * ahead
+      if (touching(f, x, id * ds)) {
+        record(f, x, id)
+        if (rows) rows.head.value = f.s
+      } else if (rows) {
+        rows.clear(id)
+        rows.head.value = 1e6
       }
     } else if (!last) id = Math.max(0, Math.ceil(f.s / ds))
     if (!last || last.s <= f.s) last = f
@@ -206,6 +259,7 @@ export function tracks(parts, nx, ny, terrain) {
       }
       originals.clear()
       live.length = 0
+      rows?.reset()
       tick = id = clock = 0
       last = null
     }
