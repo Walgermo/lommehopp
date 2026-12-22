@@ -14,9 +14,10 @@ export function toyFinish(part, { name, roughness, metalness }) {
 }
 
 // Clear coat of the separately drawn parts: [strength, roughness]. The
-// lacquer over the printed deck and the visor are the glossiest pieces.
+// visor is the glossiest piece. The deck has its own lacquer and only takes a
+// trace more: at grazing angles a full coat mirrors the sky over the print.
 export function toyCoat({ name }) {
-  if (name === 'Lacquer') return [1, 0.05]
+  if (name === 'Lacquer') return [0.12, 0.05]
   if (name === 'Aurora') return [1, 0.03]
   return [0, 0]
 }
