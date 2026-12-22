@@ -24,6 +24,8 @@ const FEATURES_OFF = Object.freeze({
   sunReach: 'near',
   tracedLight: null,
   bloom: false,
+  msaa: false,
+  transientDepth: false,
 })
 
 /**
@@ -38,7 +40,7 @@ export function renderFeatures(tier, { mobile = false, search = '' } = {}) {
   const t = typeof tier === 'string' ? tiers.indexOf(tier) : tier
   if (!(t > 0)) return FEATURES_OFF
   const ultra = t >= 2
-  // ?realism=-ao,-cutout,-cascades,-traced,-bloom switches single features off for A/B captures.
+  // ?realism=-ao,-cutout,-cascades,-traced,-bloom,-msaa,-transient switches single features off for A/B captures.
   const off = new Set(
     (new URLSearchParams(search).get('realism') ?? '')
       .split(',')
@@ -80,6 +82,9 @@ export function renderFeatures(tier, { mobile = false, search = '' } = {}) {
     }),
     // Threshold-free HDR bloom (src/gpu/bloom.js) on every pipeline tier.
     bloom: true,
+    // 4× MSAA in the alpine lens's scene target, with its depth in tile memory only.
+    msaa: true,
+    transientDepth: true,
   }
   if (off.has('cutout')) f.cutoutCoverage = false
   if (off.has('ao')) f.ao = null
@@ -96,6 +101,8 @@ export function renderFeatures(tier, { mobile = false, search = '' } = {}) {
       }),
     })
   if (off.has('bloom')) f.bloom = false
+  if (off.has('msaa')) f.msaa = false
+  if (off.has('transient')) f.transientDepth = false
   return Object.freeze(f)
 }
 

@@ -504,12 +504,13 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       if (samples) {
         // Nothing reads the multisampled depth after the pass.
         pass.target.resolveDepthBuffer = false
-        pass.target.storeMultisampledDepthBuffer = false
+        pass.target.storeMultisampledDepthBuffer = !features.transientDepth
       }
       scenes.set(samples, pass)
     }
     return pass
   }
+  let features = renderFeatures(0)
   let scenePass = sceneTarget(0)
   // Depthless atmosphere capture — *Atmosphere pipelines omit depthStencil (LOM-29).
   const skyTarget = new T.RenderTarget(1, 1, {
@@ -614,7 +615,6 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     aoFrame = false
   const aoView = new T.Matrix4(),
     aoProjection = new T.Matrix4()
-  let features = renderFeatures(0)
   let cutouts = 'test'
   let last = -1,
     quality = -1,
@@ -691,12 +691,12 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     if (tier !== quality) {
       quality = tier
       u.viewZ.value = viewZPlaceholder
-      const next = sceneTarget(lensSamples(tier, renderer))
+      features = renderFeatures(tier, { mobile, search: pageSearch() })
+      const next = sceneTarget(features.msaa ? lensSamples(tier, renderer) : 0)
       // Keep both targets cached (bound textures); setSize(1, 1) gives the
       // idle one's memory back.
       if (next !== scenePass) scenePass.target.setSize(1, 1)
       scenePass = next
-      features = renderFeatures(tier, { mobile, search: pageSearch() })
       if (features.ao && !removeAO) {
         ao ??= makeScreenAO(renderer, { name: 'lensAO' })
         removeAO = installScreenAO(renderer, ao)

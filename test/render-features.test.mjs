@@ -39,6 +39,9 @@ test('?realism= switches single features off, never on', () => {
   assert.equal(f.bloom, false)
   assert.equal(f.cutoutCoverage, true)
   assert.equal(renderFeatures('ytelse', { search: '?realism=ao' }).ao, null)
+  assert.deepEqual([f.msaa, f.transientDepth], [true, true])
+  const plain = renderFeatures('kvalitet', { search: '?realism=-msaa,-transient' })
+  assert.deepEqual([plain.msaa, plain.transientDepth, plain.bloom], [false, false, true])
 })
 
 test('coverage cut-outs only on multisampled targets that opted in', () => {
