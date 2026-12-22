@@ -1,5 +1,6 @@
 // Accuracy and engine independence of the opt-in deterministic Math.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import * as det from '../src/core/det-math.js'
 import { hashState } from '../src/core/state-hash.js'
@@ -18,7 +19,6 @@ const domains = {
   cos: () => (rnd() - 0.5) * 2000,
   exp: () => (rnd() - 0.5) * 80,
   expm1: () => (rnd() - 0.5) * 6,
-  tanh: () => (rnd() - 0.5) * 12,
   atan: () => (rnd() - 0.5) * (rnd() < 0.5 ? 4 : 400),
   acos: () => rnd() * 2 - 1,
 }
@@ -32,6 +32,26 @@ for (const [name, sample] of Object.entries(domains))
     }
     assert.ok(worst <= 1, name + ' ' + worst)
   })
+
+// Math.tanh is no yardstick: it differs between platforms and is itself up to
+// about 2.1 ulp off, as is the fdlibm algorithm in det.tanh. So tanh is held to
+// exact values instead. Each row of det-tanh.json is [x, t, r]: t is the double
+// nearest to tanh(x) and r the remainder in ulps, so the true value is t + r ulp.
+// They were computed with Python's decimal module as (e^2x - 1) / (e^2x + 1) at
+// 60 digits (90 digits round to the same doubles). The inputs are 1000 evenly
+// picked from 50 000 random x in (-6, 6), every one of those 50 000 where det.tanh
+// is more than 1.5 ulp off, and the worst x found in a wider search (2.09 ulp).
+test('det tanh ligger innen 2,5 ulp av eksakte verdier', () => {
+  const rows = JSON.parse(readFileSync(new URL('./fixtures/det-tanh.json', import.meta.url), 'utf8'))
+  assert.ok(rows.length > 1000)
+  for (const [x, t, r] of rows) {
+    bits.setFloat64(0, Math.abs(t))
+    bits.setBigInt64(0, bits.getBigInt64(0) + 1n)
+    const ulp = bits.getFloat64(0) - Math.abs(t)
+    const error = Math.abs((det.tanh(x) - t) / ulp - r)
+    assert.ok(error <= 2.5, `tanh(${x}) ${error}`)
+  }
+})
 
 test('det atan2, hypot og pow ligger innen 1 ulp', () => {
   let worst = [0, 0, 0]
