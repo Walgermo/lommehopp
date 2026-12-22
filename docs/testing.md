@@ -322,10 +322,10 @@ on an unchanged `main` although they pass on GitHub:
 
 - `test/gamepad.browser.mjs` released A and pressed it again before the next frame polled the
   pad, so the game never saw the release. The test now waits between the presses.
-- `det tanh` in `test/det-math.test.mjs` still fails: it allows 1 ulp between `src/core/det-math.js`
-  and the engine's `Math.tanh`, and Node's `Math.tanh` on Apple Silicon is up to 3 ulp off for a few
-  inputs (Node 20, 24 and 26 alike). It passes on GitHub's x64 runner. Until the test is changed,
-  `npm run verify` reports the `test` stage as failed on such a Mac.
+- `det tanh` in `test/det-math.test.mjs` allowed 1 ulp between `src/core/det-math.js` and the engine's
+  `Math.tanh`. The two round differently for a few inputs on Apple Silicon (Node 20, 24 and 26 alike),
+  by up to 3 ulp. Neither is the more accurate one: both are up to about 2.1 ulp from the exact value.
+  The test now compares with exact values and allows 2.5 ulp, for `tanh` only.
 
 ## First run on GitHub Actions (PR 80, 21 December 2026)
 

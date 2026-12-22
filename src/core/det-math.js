@@ -5,7 +5,8 @@
 // Microsystems, freely redistributable) using only + - * /, sqrt and exact
 // bit manipulation, all of which IEEE 754 makes identical in every engine.
 // JavaScript forbids fused multiply-add contraction, so the result is the
-// same bit pattern everywhere. Errors stay below 1 ulp (see the tests).
+// same bit pattern everywhere. The tests hold each function within 1 ulp of
+// Math.*, except tanh: within 2.5 ulp of the exact value (worst found 2.09).
 // V8 implements these functions with the same fdlibm code, so under Node and
 // Chromium the results equal Math.* bit for bit; hypot follows V8's own
 // algorithm for the same reason.
