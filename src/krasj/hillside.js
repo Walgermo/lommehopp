@@ -10,6 +10,7 @@ import { forestKit, keepSightline } from '../forest.js'
 import { flutter, VILLAGE_WIND } from '../cloth.js'
 import { fb3, valueNoise } from '../gpu/noise.js'
 import { calderaMap } from '../gpu/caldera.js'
+import { snowGrain, snowSparkle } from '../gpu/snow-surface.js'
 import { surfaceFinish } from './joinery.js'
 import { ISLANDS } from './islands.js'
 import { RAMPS } from './layout.js'
@@ -73,15 +74,14 @@ function street(scene, low, evening, lamps, light) {
   const trail = smoothstep(2.5, 4.6, abs(u).add(edgeSnow)).oneMinus()
   const comb = u.mul(83).add(crust.mul(0.28))
   const groom = smoothstep(0.012, 0.042, fwidth(u)).oneMinus().mul(trail).mul(ice.oneMinus())
+  // The same grain as the mountain. The groomer packs it, the creek is bare ice.
+  const grain = snowGrain(p).toVar()
+  const loose = ice.oneMinus().mul(trail.mul(0.35).oneMinus())
   mat.colorNode = Fn(() => {
     const shade = max(bank, trail.oneMinus().mul(0.78))
-    const tint = mix(vec3(0.87, 0.95, 1), vec3(0.44, 0.64, 0.89), shade)
+    const tint = mix(vec3(0.89, 0.95, 0.985), vec3(0.6, 0.75, 0.92), shade)
     const density = float(0.81).add(crust.mul(0.074)).add(drift.mul(0.18))
-    const col = tint.mul(density).mul(groom.mul(cos(comb)).mul(0.063).add(1)).toVar()
-    if (!low) {
-      const grit = valueNoise(p.mul(62))
-      col.mulAssign(grit.sub(0.5).mul(0.17).mul(smoothstep(0.009, 0.042, px).oneMinus()).add(1))
-    }
+    const col = tint.mul(density).mul(mix(float(1), grain.z, ice.oneMinus())).mul(groom.mul(cos(comb)).mul(0.063).add(1)).toVar()
     // A pair of carved tracks and churned powder guide the eye over
     // the crest. Fade the narrow cuts as they become subpixel.
     const rut = abs(abs(u.add(sin(p.y.mul(0.43)).mul(0.48))).sub(1.55))
@@ -99,9 +99,15 @@ function street(scene, low, evening, lamps, light) {
   })()
   mat.emissiveNode = light.glow.mul(ice.mul(0.68).add(0.91)).mul(crust.mul(0.24).add(0.88))
   if (evening) mat.emissiveNode = mat.emissiveNode.add(vec3(0.29, 0.125, 0.035).mul(attribute('pools', 'float')))
-  mat.normalNode = normalize(normalViewGeometry.add(cameraViewMatrix.element(0).xyz.mul(sin(comb).mul(groom).mul(0.19))))
+  const relief = grain.xy.mul(loose)
+  mat.normalNode = normalize(
+    normalViewGeometry
+      .add(cameraViewMatrix.element(0).xyz.mul(sin(comb).mul(groom).mul(0.19).sub(relief.x)))
+      .add(cameraViewMatrix.element(2).xyz.mul(relief.y)),
+  )
   mat.shininessNode = bank.oneMinus().mul(24).add(10).add(ice.mul(51))
   mat.specularNode = vec3(bank.oneMinus().mul(0.014).add(0.005).add(ice.mul(0.31)))
+  snowSparkle(mat, low ? 0 : 1, loose)
   const mesh = new T.Mesh(geometry, mat)
   mesh.receiveShadow = true
   scene.add(mesh)

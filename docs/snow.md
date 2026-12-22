@@ -32,3 +32,9 @@ The records wrap after 2048 rows (about 800 units), more than any camera sees.
 ## Loose snow
 
 `src/snow-clump.js` is the shared crumb. Light passes through it, so its far side stays pale. The spray's small grains are lumpy, sun-lit billboards.
+
+## Triksparken and Krasj
+
+Their groomed snow has its own Phong material. `snowGrain` adds the same baked grain to it and
+`snowSparkle` the glitter (not on the low tier). Packed tracks, paint and creek ice stay smoother.
+The snowmen are modelled in `tools/krasj.py`; run `npm run assets -- models` after exporting.

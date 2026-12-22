@@ -35,17 +35,25 @@ export class SnowLightingModel extends T.PhongLightingModel {
    * @param {(L: object) => object} [options.shadow] extra visibility of world light direction L (1 = lit)
    * @param {(L: object) => object} [options.sun] view-dependent terms for world light direction L
    *   (rgb per unit light radiance)
+   * @param {boolean} [options.gloss] keep the material's own Phong diffuse and highlight, and only add `sun`
    * @param {() => object} [options.sky] sky-lit terms (rgb radiance), occluded by AO
    */
-  constructor({ wrap = 0.2, sun = null, sky = null, shadow = null } = {}) {
-    super(false)
+  constructor({ wrap = 0.2, sun = null, sky = null, shadow = null, gloss = false } = {}) {
+    super(gloss)
+    this.gloss = gloss
     this.wrap = wrap
     this.sun = sun
     this.sky = sky
     this.shadow = shadow
   }
 
-  direct({ lightDirection, lightColor: radiance, reflectedLight }) {
+  direct(input, builder) {
+    const { lightDirection, lightColor: radiance, reflectedLight } = input
+    if (this.gloss) {
+      super.direct(input, builder)
+      reflectedLight.directSpecular.addAssign(radiance.mul(this.sun(toWorld(lightDirection))))
+      return
+    }
     const lightColor = this.shadow ? radiance.mul(this.shadow(toWorld(lightDirection))) : radiance
     const dotNL = normalView.dot(lightDirection)
     const irradiance = wrapDiffuse(dotNL, this.wrap).mul(lightColor)

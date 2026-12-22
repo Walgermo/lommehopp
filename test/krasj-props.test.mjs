@@ -24,7 +24,7 @@ test('Ski prints follow the bank and stop on timber, with loose snow cleared nea
   }))
   const run = { events: [], trail, kickAt: -HZ }
   const print = scene.getObjectByName('skiPrint')
-  const crystals = scene.getObjectByName('iceCrystals')
+  const crystals = scene.getObjectByName('snowCrumbs')
   draw(run, 2 / HZ, camera)
   assert.ok(print.visible && crystals.visible)
   const p = print.geometry.attributes.position

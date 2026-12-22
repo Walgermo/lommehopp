@@ -20,6 +20,9 @@ import {
   exp2,
   dFdx,
   dFdy,
+  cameraPosition,
+  positionWorld,
+  normalWorld,
   log2,
   pow,
   fract,
@@ -34,6 +37,7 @@ import { fb3, valueNoise, valueNoiseD, hash12 } from './noise.js'
 import { calderaMap } from './caldera.js'
 import { SNOW_SLOPE_RANGE, SNOW_TILE } from './snow-tile.js'
 import { specularGGX } from './optics.js'
+import { SnowLightingModel, useLightingModel } from './surface-lighting.js'
 
 const rotXZ = (p) => vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.x.mul(-0.6).add(p.y.mul(0.8)))
 
@@ -79,6 +83,18 @@ export const snowSideGrain = Fn(([at, normal, amount]) => {
     out.assign(mix(vec4(0, a.y, a.x, a.z), vec4(b.x, b.y, 0, b.z), alongX))
   })
   return out
+})
+
+/**
+ * The grain alone, at two scales, for the groomed parks and streets that
+ * bring their own drifts and tracks.
+ * @returns {Node<vec3>} xy = height gradient along p, z = openness (about 1)
+ */
+export const snowGrain = Fn(([p]) => {
+  const grain = tileAt(p, 1, 0.35)
+  const lumps = tileAt(p, 0.29, 1.9)
+  const open = grain.z.sub(0.82).mul(0.6).add(lumps.z.sub(0.82).mul(0.7)).add(1)
+  return vec3(grain.xy.mul(0.65).add(lumps.xy.mul(0.34)), open)
 })
 
 /** The snow tile as loose lumps, for the crumbs along a ski track. */
@@ -186,6 +202,25 @@ export const snowGlitter = Fn(([p, N, V, L, footprint, night, quality]) => {
   const fade = smoothstep(0.03, 0.09, footprint).oneMinus()
   return vec3(1, 0.985, 0.95).mul(glint).mul(sunlit).mul(fade).mul(float(1).sub(night.mul(0.5)))
 })
+
+/**
+ * Add sun glitter to a Phong snow material. It takes the light's shadowed
+ * colour, so it goes out in the shade. The low tier keeps the plain material.
+ * @param {number} tier 0 = ytelse
+ * @param {Node<float>} loose share of loose crystals, 0 where the snow is packed or painted
+ */
+export function snowSparkle(material, tier, loose) {
+  if (!tier) return material
+  return useLightingModel(material, function snowSparkleLight() {
+    const p = positionWorld.xz
+    const footprint = max(length(dFdx(p)), length(dFdy(p)))
+    const V = normalize(cameraPosition.sub(positionWorld))
+    return new SnowLightingModel({
+      gloss: true,
+      sun: (L) => snowGlitter(p, normalWorld, V, L, footprint, float(0), float(tier)).mul(loose).mul(0.73),
+    })
+  })
+}
 
 /** Soft HDR ceiling for sparse glints: linear to ~1, never above `peak`. */
 const glintCeiling = (x, peak = 4) => x.div(x.div(peak).add(1))

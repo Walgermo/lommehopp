@@ -420,7 +420,7 @@ export async function makeView(canvas) {
     impacts(scene, options),
   ])
   const animate = skier(scene, sky, light, reduced, silhouette)
-  await calderaReady()
+  await calderaReady('snow')
   // Scale the drawing buffer by frame rate. Film links, replays and photos
   // render every frame at full resolution so the same shot gives the same image.
   host.viewport(camera)
