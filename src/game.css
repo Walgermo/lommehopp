@@ -3273,21 +3273,6 @@ body.freeride #pauseMenu { --pause-art: url('/modus/fri.webp'); }
   color: var(--accent);
   font-weight: 800;
 }
-.habitExtras {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .5rem;
-  margin: .35rem 0 .75rem;
-}
-.habitExtras button {
-  font: 700 14px Barlow, sans-serif;
-  padding: .45em .8em;
-  border-radius: .45em;
-  border: 1px solid #12345a33;
-  background: #fff;
-  color: var(--ink);
-  cursor: pointer;
-}
 .modes button.habitSuggest,
 #sports a.habitSuggest {
   outline: 2px solid #ffce48;
