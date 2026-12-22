@@ -96,6 +96,17 @@ test('a failing draw is skipped and state is still restored', async () => {
   assert.equal(t.shown.frustumCulled, true)
 })
 
+test('a spent budget skips to the last draw, which restores the start state', async () => {
+  const t = setup()
+  const drawn = []
+  const slow = (name) => () => {
+    drawn.push(name)
+    for (const end = performance.now() + 15; performance.now() < end;);
+  }
+  await prewarm(t.renderer, { scenes: [t.scene], draws: ['a', 'b', 'c', 'gate'].map(slow), budget: 10 })
+  assert.deepEqual(drawn, ['a', 'gate'])
+})
+
 test('main game warm-up states cover the start, a run and its end', () => {
   // A tiny stand-in course: 3 s straight, airborne at 2 s, crash at 4 s.
   const createRun = (x) => ({ x, s: 0, tick: 0, air: 0, status: 'running' })

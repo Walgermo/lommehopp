@@ -1,3 +1,4 @@
+import { startupStage } from './startup.js'
 import { toyCoat, toyFinish } from './toy-finish.js'
 import { bootSnow, contactSnow } from './rider-contact.js'
 import { applyCoat, applyRiderReflection, physicalCopy, plasticCoat } from './toy-reflection.js'
@@ -506,5 +507,6 @@ export function createJumper(sky, terrain) {
 // The player's own look is ready before any mode builds its scene.
 {
   const look = playableWardrobe()
+  startupStage('rider model')
   await (look.outfit ? workshopReady('critical') : loadRider(look.model, 'critical'))
 }
