@@ -1,6 +1,7 @@
-// The one place that says which browser checks CI runs. tools/browser-suite.mjs reads it.
+// The one place that says which browser checks the suite runs, locally (npm run verify) and
+// in the manually started GitHub job. tools/browser-suite.mjs reads it.
 // Every test/*.browser.mjs and tools/check-*.mjs (plus tools/playtest-ready.mjs) must
-// appear exactly once: in `suite` (runs in CI on the given shard) or in `quarantine` (with
+// appear exactly once: in `suite` (the shard splits the GitHub job) or in `quarantine` (with
 // the reason it cannot run there yet). test/browser-suite.test.mjs enforces that, so a new
 // check is never silently left out. Times in the comments are local runs on headless
 // Chrome + SwiftShader under heavy shared load (docs/testing.md has the full table).
@@ -53,7 +54,7 @@ const slow =
 /** @type {Record<string, string>} */
 export const quarantine = {
   'test/golden-engines.browser.mjs':
-    'Real divergence, not a harness problem: with native Math, Chrome 159 settles the tur-crash-ragdoll fall in 302 steps at 250 degrees where Node gives 314 steps at 249 degrees (fall total 217 in both; reproduced on a Mac). Stays out of the per-push run until the physics switches to src/core/det-math.js (docs/DETERMINISM.md); run it by hand to track the gap',
+    'Real divergence, not a harness problem: with native Math, Chrome 159 settles the tur-crash-ragdoll fall in 302 steps at 250 degrees where Node gives 314 steps at 249 degrees (fall total 217 in both; reproduced on a Mac). Stays out of the suite until the physics switches to src/core/det-math.js (docs/DETERMINISM.md); run it by hand to track the gap',
   'tools/check-workshop.mjs':
     "click('#welcome') times out after 12 s with 'element is not visible' on GitHub's runner; passes locally only at low load",
   'tools/check-language.mjs':
@@ -65,7 +66,7 @@ export const quarantine = {
   'tools/check-park-audio.mjs':
     "Flaky on GitHub's runner: waits 30 s for '#drop:enabled' and took 31 s in one of two runs (first CI run of PR 80)",
   'tools/check-compiles.mjs':
-    'Measurement tool (5.5 min on SwiftShader): counts shader compiles after loading per mode. Run before a release; too slow for the per-push shards.',
+    'Measurement tool (5.5 min on SwiftShader): counts shader compiles after loading per mode. Run before a release; too slow for the suite.',
   'test/hytta.browser.mjs':
     'WebGL entry test passes, but "Metal Max" waits 120 s for a benchmark result and "Extreme" finds no red rider pixels at the chimney exit on SwiftShader (240-394 s)',
   'test/hytta-mobile.browser.mjs': 'WebGL phone run ' + slow + ' (30 s for the touch course)',
