@@ -296,10 +296,60 @@ function twin(add, metal) {
   }
 }
 
+// Follow the hand-set [z, height, half width] stations with a smooth curve,
+// then round the nose and tail in plan. Stations are spaced by the length of
+// the curve, so the upturned tip gets as many as the light needs.
+function runner(points) {
+  const curve = new T.CatmullRomCurve3(
+    points.map(([z, y, w]) => new T.Vector3(z, y, w)),
+    false,
+    'centripetal',
+  )
+  const dense = curve.getPoints(1200)
+  const along = [0]
+  for (let i = 1; i < dense.length; i++)
+    along.push(along[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].y - dense[i - 1].y))
+  const length = along.at(-1)
+  const nose = 0.235,
+    tail = 0.1
+  // 1 along the runner, falling to 0 as a superellipse over the last `reach`.
+  const round = (rest, reach) => {
+    const t = Math.max(0, 1 - rest / reach)
+    return (1 - t ** 2.3) ** (1 / 2.3)
+  }
+  const width = (at) => {
+    const i = dense.findIndex((p, k) => along[k] >= at)
+    return dense[Math.max(0, i)].z
+  }
+  const rows = []
+  const add = (at) => {
+    const i = Math.min(
+      dense.length - 1,
+      Math.max(
+        1,
+        along.findIndex((a) => a >= at),
+      ),
+    )
+    const t = (at - along[i - 1]) / Math.max(1e-9, along[i] - along[i - 1])
+    const { x: z, y, z: half } = dense[i - 1].clone().lerp(dense[i], t)
+    const flat = at < tail ? width(tail) : at > length - nose ? width(length - nose) : half
+    rows.push([z, y, Math.max(0.003, flat * round(at, tail) * round(length - at, nose))])
+  }
+  // Cosine spacing closes the round ends without facets.
+  for (let i = 0; i <= 14; i++) add(tail * (1 - Math.cos((i / 14) * Math.PI * 0.5)))
+  for (let i = 1; i < 34; i++) add(tail + ((length - nose - tail) * i) / 34)
+  for (let i = 0; i <= 24; i++) add(length - nose * (1 - Math.sin((i / 24) * Math.PI * 0.5)))
+  // Physics and the Hytta scale measure the widest edge: keep it exact.
+  const widest = (list) => Math.max(...list.map((row) => row[2]))
+  const fit = widest(points) / widest(rows)
+  for (const row of rows) row[2] *= fit
+  return rows
+}
+
 function ski(add, steel, rubber, boot, tread) {
   if (style === 'retro') twin(add, steel)
   if (style !== 'retro') {
-    const points = [
+    let points = [
       [1.06, 0.031, 0.148],
       [1.055, 0.03, 0.163],
       [1.04, 0.028, 0.181],
@@ -317,6 +367,7 @@ function ski(add, steel, rubber, boot, tread) {
       [-1.58, 0.228, 0.114],
       [-1.59, 0.244, 0.071],
     ]
+    points = runner(points)
     if (style !== 'modern') {
       for (const pt of points) {
         pt[1] += 0.009
@@ -325,7 +376,7 @@ function ski(add, steel, rubber, boot, tread) {
     }
     const surface = (u, v, i, j) => {
       const [z, y, w] = points[j]
-      return [(2 * u - 1) * (w - 0.012), y + 0.001, z]
+      return [(2 * u - 1) * Math.max(0.0005, w - 0.012), y + 0.001, z]
     }
     const top = patch(1, points.length - 1, surface)
     for (let j = 0; j < points.length; j++) {

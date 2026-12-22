@@ -31,6 +31,8 @@ import {
   pow,
   exp,
   acos,
+  clearcoat,
+  clearcoatRoughness,
   clamp,
   cos,
   sin,
@@ -264,6 +266,29 @@ function watchSkyTexture(sky, onChange) {
   onChange(sky.value)
 }
 
+/**
+ * Clear plastic skin of the moulded parts: full on the helmet, the suit and
+ * the boots, none on bare steel or the rough soles. Derived from the finish
+ * the vertices already carry (src/toy-finish.js).
+ */
+export const plasticCoat = (rough, metal) =>
+  smoothstep(0.4, 0.62, rough).oneMinus().mul(smoothstep(0.3, 0.6, metal).oneMinus())
+
+/** A physical node copy of a loaded material, whichever kind the loader made. */
+export function physicalCopy(source) {
+  const material = new T.MeshPhysicalNodeMaterial()
+  const { copy } = source.isMeshPhysicalMaterial ? material : T.MeshStandardNodeMaterial.prototype
+  copy.call(material, source)
+  return material
+}
+
+/** Give a physical node material a thin, polished coat over its finish. */
+export function applyCoat(material, amount, rough = 0.07) {
+  material.clearcoatNode = float(amount)
+  material.clearcoatRoughnessNode = float(rough)
+  return material
+}
+
 // Both water courses use mean sea level zero. Let the film follow the
 // boots up the exit ramp, but attenuate only fragments actually underwater.
 export function applyRiderReflection(material, sky, trees, film) {
@@ -303,6 +328,7 @@ export function applyToyReflection(material, sky, trees, options = {}) {
     toySkyMap.value = tex?.isTexture ? tex : placeholder
   })
   const snowNormal = options.snowNormal ?? sky.snowNormal
+  const coated = Boolean(material.isMeshPhysicalNodeMaterial && material.clearcoatNode)
   const treeUniforms = trees
     ? Array.from({ length: 6 }, (_, i) => uniform(trees.value?.[i] || new T.Vector3(0, 0, 0.1)))
     : null
@@ -407,7 +433,23 @@ export function applyToyReflection(material, sky, trees, options = {}) {
       // peak inside the contour where the curved mould catches the sky.
       const enamel = smoothstep(0, 0.56, metal).oneMinus().mul(gloss)
       const roll = smoothstep(0.07, 0.72, NoV).oneMinus().mul(NoV).mul(enamel).mul(immerAmt.oneMinus())
-      add = add.add(skyLight.mul(roll))
+      add = add.add(skyLight.mul(roll).mul(coated ? 0.35 : 1))
+    }
+    if (coated) {
+      // The polished skin mirrors the scene itself: bright snow below, a dark
+      // line of hills and forest, then the sky. That crisp line running over
+      // the curves is what tells plastic from cloth.
+      const sharp = textureLevel(toySkyMap, skyUV, clamp(clearcoatRoughness.mul(9), 0, 7)).rgb
+      const line = float(0.02).add(clearcoatRoughness.mul(0.35))
+      const hills = smoothstep(line.negate(), line, elevation).mul(smoothstep(0.1, 0.2, elevation).oneMinus())
+      const snow = skyLight.mul(0.75).add(vec3(0.16, 0.19, 0.24))
+      const mirror = mix(snow, sharp, smoothstep(line.negate(), line, elevation)).mul(hills.mul(0.6).oneMinus())
+      // A little under the 4 % of clear plastic: the map has no dark side.
+      const fresnel = float(0.025).add(NoV.oneMinus().pow(5).mul(0.975))
+      const skin = clearcoat.mul(fresnel)
+      // Under the skin only bare metal still has a surface of its own to mirror.
+      const under = clearcoat.mul(metal.oneMinus()).mul(0.75).oneMinus()
+      add = add.mul(under).add(mirror.mul(skin).mul(immerSpec))
     }
     if (options.rider && sky.shadowFill) {
       // Moonlit snow acts as a broad fill between course lamps. Grazing
