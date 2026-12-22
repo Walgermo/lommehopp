@@ -32,7 +32,10 @@ test('Café chain follows the live frame above the touch controls', async (t) =>
           game.setScene('pier')
           const pier = game.camera
           game.setScene('interior')
-          if (pier.fov < 70 || cafe.fov < 66) throw Error('Chain did not widen the camera')
+          // Composed at 70 and 66 degrees or more, then photographed from up to
+          // 1.6 times as far outdoors and 1.15 times indoors (src/long-lens.js).
+          const photographed = (fov, reach) => (Math.atan(Math.tan((fov * Math.PI) / 360) / reach) * 360) / Math.PI
+          if (pier.fov < photographed(70, 1.6) || cafe.fov < photographed(66, 1.15)) throw Error('Chain did not widen the camera')
           if (game.camera.fov !== cafe.fov) throw Error('Camera changed after seek')
           await document.fonts.ready
           const num = id => Number(document.getElementById(id).textContent.replace(/\D/g, ''))

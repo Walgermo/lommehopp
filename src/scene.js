@@ -908,7 +908,12 @@ export async function makeScene(canvas, jump = false, mountain) {
     }
     // The ski-mounted shot stays wide, and results already use a long lens.
     if (!first && !result && !macro && shot !== 'action')
-      longLens(camera, chestAt.copy(focus).setY(focus.y + (chestCancelled ? 0.58 : 0.72)), lensMove)
+      // In the air, hold a point between the toy and the snow: both stay framed.
+      longLens(
+        camera,
+        chestAt.copy(focus).setY(focus.y + (chestCancelled ? 0.58 : 0.72) - 0.5 * Math.min(air, 3)),
+        lensMove,
+      )
     dome.position.copy(camera.position)
     dome.userData.seconds.value = weatherTime
     const front =
