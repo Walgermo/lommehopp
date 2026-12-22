@@ -6,6 +6,8 @@ import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-poli
 import { readCamera, skiView } from '../ski-camera.js'
 import { makeLens } from '../lens.js'
 import { clearTerrain, longLens } from '../long-lens.js'
+import { applyKnock, clearHit, crashShot, directCrash, knock, materialOf, still } from '../crash-camera.js'
+import { FALL, struck } from './crash-kind.js'
 import { storage } from '../storage.js'
 import { sceneryReady } from './banks.js'
 import { createWorld } from './world.js'
@@ -53,6 +55,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     grade: 0,
     soar: 0,
     railShot: 0,
+    hit: null,
     tagNodes: [],
   }))
   const scene = new T.Scene(),
@@ -68,7 +71,12 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
   const crossing = crossingLift(scene, villageLift, glass)
   const subject = new T.Vector3()
   const back = { reach: 1, clear: clearTerrain((x, s) => max(course.height(x, min(s, course.length)), course.iceY)) }
-  const lens = makeLens(renderer, mobile, { height: (x, s) => course.height(x, s) })
+  const lens = makeLens(renderer, mobile, { height: (x, s) => course.height(x, s) }, true)
+  const crashView = crashShot(),
+    blow = still(),
+    lensSnow = { left: 0, right: 0, age: 0 },
+    crashEye = new T.Vector3(),
+    crashAim = new T.Vector3()
   const lamp = { visible: false }
   let line,
     world,
@@ -213,6 +221,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       pitchSea = 0,
       rollSea = 0
     let area = s
+    let directed = 0
     if (preview) {
       bias = portrait ? 0 : min(0.24, max(0.13, 200 / width))
       if (scout) {
@@ -378,6 +387,45 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
         const limit = eye - reach * Math.tan(drop - margin)
         target.y -= max(0, target.y - limit) * T.MathUtils.smoothstep(s, course.length - 14, course.length - 2)
       }
+      // A fall gets the shot of whatever stopped it, then hands the chase
+      // back before the skier is on the ski again (src/crash-camera.js).
+      const view = views[index]
+      const fallAge = r.fall ? FALL - r.fall : 0
+      if (!r.fall || s >= course.length) view.hit = null
+      else if (!action) {
+        const onset = time - fallAge
+        if (!view.hit || view.hit.id !== r.id || Math.abs(view.hit.onset - onset) > 0.25)
+          view.hit = { id: r.id, onset, ...struck(r, state, course, onset) }
+        const { hit } = view
+        directed = T.MathUtils.smoothstep(fallAge, 0, 0.17) * (1 - T.MathUtils.smoothstep(fallAge, 1.35, FALL - 0.05))
+        // Two seconds hold a shot that runs for about four in the solo modes.
+        const shot = directCrash(crashView, hit.kind, fallAge * 2, reduced.matches)
+        crashAim.set(x, y + 0.1, -s)
+        const other = hit.rival && riders.find((p) => p.id === hit.rival)
+        const atX = other?.x ?? hit.x,
+          atS = other?.s ?? hit.s
+        const pull = shot.hold * min(1, (far ? 1.2 : 2.4) / max(0.01, Math.hypot(atX - x, atS - s)))
+        crashAim.x += (atX - x) * pull
+        crashAim.z -= (atS - s) * pull
+        const radius = shot.radius * (far ? 1.45 : 1)
+        // Stay on the uphill half, so the course below is in view all the way.
+        const azimuth = min(1.15, shot.azimuth)
+        crashEye.set(
+          crashAim.x + hit.side * radius * sin(azimuth),
+          crashAim.y + shot.height,
+          crashAim.z + radius * cos(azimuth),
+        )
+        if (hit.collider) clearHit(crashEye, subject.set(x, y, -s), hit.collider, hit.side)
+        for (let i = 1; i <= 6; i++) {
+          const u = i / 6
+          const floor = course.height(x + (crashEye.x - x) * u, min(course.length, s - (crashEye.z + s) * u))
+          crashEye.y = max(crashEye.y, y + (floor - y - 0.04) / u + shot.clear)
+        }
+        crashAim.y += shot.look
+        cam.position.lerp(crashEye, directed)
+        target.lerp(crashAim, directed)
+        cam.fov += directed * shot.field
+      }
     }
     // Frame the cable car and pull back to the exact chase camera before
     // the gate opens. Share a single gantry and never change simulation poses.
@@ -435,6 +483,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     cam.lookAt(target)
     if (pitchSea || rollSea) cam.rotateX(pitchSea).rotateZ(rollSea)
     if (!reduced.matches && !preview && !wet && !clip && state.coverage?.angle !== 'drone') cam.rotateZ(bank * 0.068 * fast - 0.035 * railShot)
+    if (directed) cam.rotateZ(views[index].hit.side * directed * crashView.roll)
     cam.clearViewOffset()
     if (portrait || (far && shift))
       cam.setViewOffset(
@@ -455,7 +504,15 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     cam.updateProjectionMatrix()
     // The lobby, the splash and the ski-mounted shot keep their distance.
     back.reach = first || preview || wet || state.coverage?.angle === 'action' ? 1 : 1.8 - 0.7 * boarding
-    longLens(cam, subject.set(x, y + 0.72, -s), back)
+    // A crash shot is already close and low.
+    back.reach = T.MathUtils.lerp(back.reach, 1.2, directed)
+    longLens(cam, subject.set(x, y + 0.72 - 0.6 * directed, -s), back)
+    if (directed && !reduced.matches) {
+      const { kind, side } = views[index].hit
+      applyKnock(cam, knock(blow, materialOf(kind), FALL - r.fall, 0.45 + 0.55 * min(1, (r.shock ?? 0) + 0.5), side))
+    }
+    lensSnow.left = lensSnow.right = directed * crashView.powder
+    lensSnow.age = crashView.powderAge
     if (scout) world.update(area, time, 0, course.height(0, area), [], index)
     else world.update(s, time, x, y, riders, index, state.spill)
     models.update(visible, slides, time, r.id, split ? 'left' : ownId(), state.looks, first)
@@ -474,6 +531,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       tier: split ? 0 : tier,
       tunnelSpeed: moving && !r.fall ? r.v : 0,
       firstPerson: first,
+      snowHit: directed && crashView.powder ? lensSnow : null,
       fieldCurve: first || rival || scout || wet || clip || preview ? 0 : 0.43,
       sprayRider: surface === 'snow' || surface === 'powder' ? r : null,
       fjordFilm: film && tier > 0,
@@ -485,6 +543,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       macro: first ? 0
         : rival || state.coverage?.angle === 'action' ? 0.011
         : wet || preview || clip ? 0.019
+        : directed > 0.5 ? crashView.iris
         // Close the iris a little at speed, so gates and shortcuts stay readable.
         : 0.018 * (1 - 0.25 * fast),
       splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
