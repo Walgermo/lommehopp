@@ -27,14 +27,9 @@ Object.defineProperty(globalThis, 'location', {
 const {
   pinNext,
   readPinnedNext,
-  clearPinnedNext,
-  markDoneForToday,
-  isDoneForToday,
   recordFinishedRun,
   modeHref,
   modeLabel,
-  reminderIcs,
-  todayChallenge,
   weekRunCount,
 } = await import('../src/habit.js')
 
@@ -63,13 +58,13 @@ test('Freeride aliases map to the frikjøring route', () => {
   assert.equal(modeLabel('fri'), modeLabel('tur'))
 })
 
-test('Pinned next expires after 48 hours and clears when asked', () => {
+test('Pinned next expires after 48 hours', () => {
   memory.clear()
   const pinned = pinNext({ mode: 'pond', reason: 'Én runde til' })
   assert.equal(pinned.mode, 'pond')
   assert.equal(pinned.href, '/vannsklie.html')
   assert.equal(readPinnedNext()?.mode, 'pond')
-  clearPinnedNext()
+  memory.set('lh-habit-next-v1', JSON.stringify({ ...pinned, expires: Date.now() - 1 }))
   assert.equal(readPinnedNext(), null)
 })
 
@@ -80,23 +75,6 @@ test('Finished runs pin a named next and normalize fri to tur', () => {
   assert.equal(habit.next.href, '/?fri')
   assert.ok(habit.next.reason)
   assert.equal(habit.log.last.mode, 'tur')
-})
-
-test('Reminder ICS uses floating local times for tomorrow evening', () => {
-  const ics = reminderIcs('park')
-  assert.match(ics, /BEGIN:VEVENT/)
-  assert.match(ics, /DTSTART:\d{8}T180000/)
-  assert.match(ics, /SUMMARY:Lommehopp/)
-  assert.match(ics, /triksparken\.html/)
-  assert.ok(todayChallenge().mode)
-})
-
-test('Done for today clears the pin and sticks for the Oslo day', () => {
-  memory.clear()
-  pinNext({ mode: 'race', reason: 'Én runde til' })
-  markDoneForToday()
-  assert.equal(readPinnedNext(), null)
-  assert.equal(isDoneForToday(), true)
 })
 
 test('Week run count tallies finished runs, not unique days', () => {

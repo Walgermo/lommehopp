@@ -1,5 +1,5 @@
 import { t as tr } from './i18n.js'
-import { recordFinishedRun, markDoneForToday, downloadReminder } from './habit.js'
+import { recordFinishedRun } from './habit.js'
 import { showTargets } from './progress-ui.js'
 
 // Shared result-panel actions for standalone courses.
@@ -27,10 +27,6 @@ export function bindHabitResults({ mode, getScore, path, version }) {
       link.textContent = habit.next.label
       link.href = habit.next.href
     }
-    for (const id of ['habitDone', 'habitRemind']) {
-      const el = $(id)
-      if (el) el.hidden = false
-    }
     const share = $('share')
     if (share) share.hidden = !(score > 0)
     const duel = $('duelResult')
@@ -46,15 +42,6 @@ export function bindHabitResults({ mode, getScore, path, version }) {
     return habit
   }
 
-  $('habitDone')?.addEventListener('click', () => {
-    markDoneForToday()
-    $('habitNext').hidden = true
-    $('habitDone').hidden = true
-    $('habitRemind').hidden = true
-    const verdict = $('verdict')
-    if (verdict) verdict.textContent = tr('Ferdig for i dag')
-  })
-  $('habitRemind')?.addEventListener('click', () => downloadReminder(mode))
   $('share')?.addEventListener('click', async () => {
     const score = getScore()
     if (!(score > 0)) return

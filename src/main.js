@@ -24,7 +24,7 @@ import { models } from './models.js'
 import { playableWardrobe } from './wardrobe-play.js'
 import { clamp, METRE } from './physics.js'
 import { modePicker } from './mode-picker.js'
-import { readPinnedNext, isDoneForToday, modeHref, modeLabel, todayChallenge, weekRunCount } from './habit.js'
+import { readPinnedNext, modeHref, modeLabel, todayChallenge, weekRunCount } from './habit.js'
 import { currentProfile } from './rewards.js'
 import { decoratePicker } from './progress-ui.js'
 import * as sound from './audio.js'
@@ -70,7 +70,6 @@ provide(game, {
   jumpPanel: () => jumpPanel,
   localRun: () => localRun,
   targetMs: () => targetMs,
-  refreshHabitPin: () => refreshHabitPin,
   refreshSkier: () => refreshSkier,
 })
 const menuSnow = winterMenus()
@@ -270,9 +269,8 @@ function refreshHabitPin() {
   const profile = currentProfile()
   const challenge = todayChallenge()
   const pinned = readPinnedNext()
-  const rested = isDoneForToday()
   const dailyDone = profile?.last === challenge.day
-  const highlight = !rested && profile && !dailyDone ? challenge.mode : ''
+  const highlight = profile && !dailyDone ? challenge.mode : ''
   const previewFor = {
     race: 'fjellside',
     jump: 'hoppbakke',
@@ -295,7 +293,7 @@ function refreshHabitPin() {
     link.href = challenge.href
     return
   }
-  if (!rested && pinned) {
+  if (pinned) {
     pin.hidden = false
     link.hidden = false
     label.textContent = pinned.reason || tr('Neste runde')
