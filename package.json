@@ -14,7 +14,8 @@
     "test:browser": "node tools/playtest-ready.mjs",
     "check": "node tools/typecheck.mjs && eslint .",
     "test:visual": "vite build && node tools/visual.mjs",
-    "test:browser-suite": "node tools/browser-suite.mjs"
+    "test:browser-suite": "node tools/browser-suite.mjs",
+    "verify": "node tools/verify.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",
