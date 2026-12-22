@@ -27,6 +27,7 @@ import { mirrorsDisabled } from './planar-mirror.js'
 import { makeShaderQuad } from './shader-quad.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
 import { makeViewZTarget } from './view-z-mrt.js'
+import { excludeFromPass } from './pass-exclusion.js'
 import {
   createReflectionPolicy,
   opaqueScale,
@@ -190,7 +191,6 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
   let lastGuard = 0
   let hasCapture = false
   let depthPacked = false
-  const hidden = []
 
   function bindPackedDepth(bind) {
     if (!bind?.depth) return
@@ -224,20 +224,6 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     viewProj.multiplyMatrices(pad.projectionMatrix, pad.matrixWorldInverse)
     nearFar.set(pad.near, pad.far)
     lastGuard = guard
-  }
-
-  function hideForCapture() {
-    hidden.length = 0
-    for (const object of getHide()) {
-      if (!object || object.visible === false) continue
-      hidden.push(object)
-      object.visible = false
-    }
-  }
-
-  function restoreHidden() {
-    for (const object of hidden) object.visible = true
-    hidden.length = 0
   }
 
   /** Hold last colour/depth + viewProj (no scene redraw). */
@@ -281,7 +267,7 @@ export function makeOpaqueScenePass({ scene, getHide, getGuard = () => 0.08, get
     const prev = renderer.getRenderTarget()
     // A failed pack must never pair the new colour with the old distance.
     hasCapture = false
-    hideForCapture()
+    const restoreHidden = excludeFromPass(getHide())
     try {
       primeDepthAttachment(renderer, target)
       scenePass.render(renderer, scene, pad)

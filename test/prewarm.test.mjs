@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
 import { prewarm, settleGpu } from '../src/gpu/prewarm.js'
+import { excludeFromPass } from '../src/gpu/pass-exclusion.js'
 import { warmupStates } from '../src/effect-warmup.js'
 
 function setup() {
@@ -52,6 +53,31 @@ test('prewarm reveals hidden objects during each render and restores them', asyn
   assert.equal(t.lamp.visible, false, 'lights keep their state: the light set is part of every key')
   assert.equal(t.shown.frustumCulled, true)
   assert.ok(!Object.hasOwn(t.renderer, 'render') || typeof t.renderer.render === 'function')
+})
+
+test('prewarm leaves objects a pass excludes hidden, and shows them in the next pass', async () => {
+  const t = setup()
+  await prewarm(t.renderer, {
+    scenes: [t.scene],
+    draws: [
+      () => {
+        // A mirror pass: neither the water it feeds nor the idle spray belongs in it.
+        const restore = excludeFromPass([t.shown, t.debris, null])
+        try {
+          t.renderer.render(t.scene, t.camera)
+        } finally {
+          restore()
+        }
+        t.renderer.render(t.scene, t.camera)
+      },
+    ],
+  })
+  const [mirror, picture] = t.seen
+  assert.ok(!mirror.visible.includes(t.shown) && !mirror.visible.includes(t.shard))
+  assert.ok(mirror.visible.includes(t.spray), 'other hidden effects are still warmed in the mirror')
+  assert.ok(picture.visible.includes(t.shown) && picture.visible.includes(t.shard))
+  assert.equal(t.shown.visible, true)
+  assert.equal(t.debris.visible, false)
 })
 
 test('a failing draw is skipped and state is still restored', async () => {
