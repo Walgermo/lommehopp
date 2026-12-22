@@ -38,7 +38,7 @@ import {
   greaterThan,
 } from 'three/tsl'
 import { blurLimit, FOCUS_MARGIN, miniatureCoC } from './gpu/miniature.js'
-import { BOKEH_TAPS, makeBokeh } from './gpu/bokeh.js'
+import { BOKEH_TAPS, BOKEH_TAPS_LIVE, makeBokeh } from './gpu/bokeh.js'
 import { worldToFilm } from './gpu/lens-projection.js'
 import { makeEdgeSpray } from './edge-spray.js'
 import { hash12 } from './gpu/noise.js'
@@ -302,7 +302,9 @@ function shutterFragment(u, freeride, picture = PICTURES.main) {
       col.assign(u.focused(col, tex))
     })
     // The camera moves behind an open shutter: average the focused picture.
-    If(pixels.greaterThan(0.46), () => {
+    // A streak shorter than the blur already there would not show.
+    If(pixels.greaterThan(max(0.46, coc.mul(0.8))), () => {
+      const layers = u.focusedLayers(tex)
       const count = select(u.quality.greaterThan(1.5), int(14), select(u.quality.greaterThan(0.5), int(8), int(4)))
       const motion = path.mul(min(1, float(15).min(u.resolution.y.mul(0.016)).add(stretch).div(max(0.01, pixels))))
       // Distant ridges and sky share a layer. Rejecting their depth
@@ -330,7 +332,7 @@ function shutterFragment(u, freeride, picture = PICTURES.main) {
           .toVar()
         const tap = filmSample(u, p).toVar()
         If(u.aperture.greaterThan(0), () => {
-          tap.assign(u.focusedTap(tap, p))
+          tap.assign(u.focusedTap(tap, p, sampleD, layers))
         })
         col.addAssign(tap.mul(w))
         total.addAssign(w)
@@ -574,6 +576,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
   })
   u.focused = bokeh.resolve
   u.focusedTap = bokeh.tap
+  u.focusedLayers = bokeh.layers
 
   // Average-luminance auto exposure over the HDR composite (picture.js).
   const meter = makeExposureMeter(renderer, (st) => filmSample(u, st), { name: 'lensAdapt' })
@@ -781,7 +784,10 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       if (features.bloom) bloom.render()
     } else u.bloom.value = 0
     last = options.paused ? -1 : now
-    if (u.aperture.value > 0) bokeh.render(blurLimit(u.aperture.value, size.x, size.y), BOKEH_TAPS[tier])
+    if (u.aperture.value > 0) {
+      const taps = options.paused ? BOKEH_TAPS : BOKEH_TAPS_LIVE
+      bokeh.render(blurLimit(u.aperture.value, size.x, size.y), taps[tier])
+    }
     renderer.setRenderTarget(null)
     film.render()
   }
