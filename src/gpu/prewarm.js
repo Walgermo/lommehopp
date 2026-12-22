@@ -133,10 +133,12 @@ export function withReveal(renderer, scenes, draw, exclude) {
  * @param {import('three').Object3D[]} options.scenes Scenes whose hidden objects are revealed while drawing.
  * @param {Array<() => void>} options.draws The mode's real draw in each state to warm.
  * @param {(object: import('three').Object3D) => boolean} [options.exclude]
+ * @param {number} [options.budget] Stop warming further states after this many ms of draws. The last
+ *   draw always runs: it returns the scene to its start state.
  * @param {number} [options.timeout] Cap on the final GPU wait (ms); see settleGpu.
  * @returns {Promise<{ pipelines: number, programs: number, compute: number, ms: number, draws: number } | null>}
  */
-export async function prewarm(renderer, { scenes, draws, exclude, timeout }) {
+export async function prewarm(renderer, { scenes, draws, exclude, budget = Infinity, timeout }) {
   if (!renderer || !draws?.length) return null
   const before = compileSnapshot()
   const started = realNow()
@@ -148,9 +150,11 @@ export async function prewarm(renderer, { scenes, draws, exclude, timeout }) {
   let count = 0
   // Models still streaming in for this scene (a rider mould, the lantern) are part of it.
   await assets.settled('high')
+  const drawing = realNow()
   try {
     for (const draw of draws) {
       await pause()
+      if (count && realNow() - drawing > budget && draw !== draws.at(-1)) continue
       try {
         withReveal(renderer, scenes, draw, exclude)
         count++

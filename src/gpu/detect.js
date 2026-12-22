@@ -5,7 +5,11 @@
 // (SwiftShader, Lavapipe, …) fall back to the WebGPURenderer WebGL 2 backend
 // so NodeMaterials still run. Force native WebGPU with `?renderer=webgpu`.
 
+import { deadline } from '../core/deadline.js'
+
 let adapterCheck
+// A GPU process that never answers must not hold the loading screen.
+const ADAPTER_WAIT = 4000
 const fallbackKey = 'lommehopp.webglFallback'
 
 const SOFTWARE_ADAPTER = /swiftshader|lavapipe|llvmpipe|softpipe|\bcpu\b/i
@@ -14,7 +18,11 @@ const SOFTWARE_ADAPTER = /swiftshader|lavapipe|llvmpipe|softpipe|\bcpu\b/i
 // renderer device, including a second renderer opened for the ski lodge.
 async function checkAdapter() {
   try {
-    const adapter = await globalThis.navigator?.gpu?.requestAdapter({ powerPreference: 'high-performance' })
+    const adapter = await deadline(
+      globalThis.navigator?.gpu?.requestAdapter({ powerPreference: 'high-performance' }),
+      ADAPTER_WAIT,
+      'WebGPU adapter',
+    )
     return { available: Boolean(adapter), hardware: !isSoftwareAdapter(adapter) }
   } catch {
     return { available: false, hardware: false }

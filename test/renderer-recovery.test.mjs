@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { verifyWebGPUDraw } from '../src/gpu/renderer-recovery.js'
+import { verifyWebGPUDraw, watchRendererLoss } from '../src/gpu/renderer-recovery.js'
 
 test('the startup draw checks each device and always releases its target', async () => {
   const original = {}
@@ -38,3 +38,36 @@ test('the startup draw checks each device and always releases its target', async
   assert.equal(draws, 3)
   assert.equal(released, 3)
 })
+
+function lossPage(booting) {
+  const went = []
+  const body = { classList: { contains: (name) => booting && name === 'booting' }, append: () => went.push('dialog') }
+  const make = () => ({ setAttribute() {}, append() {}, showModal() {} })
+  const canvas = Object.assign(new EventTarget(), { isConnected: true, dataset: {} })
+  const saved = ['document', 'location'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
+  const define = (key, value) => Object.defineProperty(globalThis, key, { value, configurable: true })
+  define('document', { body, createElement: make, getElementById: () => null })
+  define('location', { href: 'https://example.test/?bane=2', replace: (url) => went.push(url) })
+  const restore = () => {
+    for (const [key, old] of saved) old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]
+  }
+  return { went, canvas, restore }
+}
+
+for (const [name, booting, native, expected] of [
+  ['WebGPU lost while loading restarts once with WebGL', true, true, 'https://example.test/?bane=2&renderer=webgl'],
+  ['WebGL lost while loading does not restart by itself', true, false, 'dialog'],
+  ['WebGPU lost during a run asks first', false, true, 'dialog'],
+])
+  test(name, () => {
+    const { went, canvas, restore } = lossPage(booting)
+    try {
+      const renderer = { onDeviceLost() {}, backend: { isWebGPUBackend: native } }
+      watchRendererLoss(renderer, canvas)
+      renderer.onDeviceLost({})
+      renderer.onDeviceLost({})
+      assert.deepEqual(went, [expected])
+    } finally {
+      restore()
+    }
+  })

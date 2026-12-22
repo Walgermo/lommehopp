@@ -6,8 +6,12 @@ import { trackCompiles } from './compile-stats.js'
 import { benchAttach } from './bench.js'
 import { prewarmInternals } from './prewarm.js'
 import { useRenderer } from '../core/assets.js'
+import { deadline } from '../core/deadline.js'
 import { enableGpuStamp, gpuStampAvailable } from './pass-timing.js'
 import { installSkySpecular } from './sky-specular.js'
+
+// Adapter and device creation can stay pending on a stuck GPU process.
+const INIT_WAIT = 8000
 
 const { revealFor: revealHidden, restore: restoreHidden } = prewarmInternals
 
@@ -73,7 +77,20 @@ export async function createGameRenderer(canvas, options = {}) {
     })
 
   let renderer = build(forceWebGL)
-  await renderer.init()
+  if (forceWebGL || preference !== 'auto') await renderer.init()
+  else {
+    const starting = renderer.init()
+    try {
+      await deadline(starting, INIT_WAIT, 'WebGPU device')
+    } catch (error) {
+      console.warn('[lommehopp] WebGPU did not start, switching to WebGL 2', error)
+      // The canvas has no context yet (see below), so WebGL can take it.
+      const stuck = renderer
+      starting.then(() => stuck.dispose()).catch(() => {})
+      renderer = build(true)
+      await renderer.init()
+    }
+  }
 
   // r187 binds the WebGPU canvas lazily. Test only an offscreen target
   // before the first canvas draw so a failed probe leaves it free for GL.

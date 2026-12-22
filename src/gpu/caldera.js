@@ -1,21 +1,30 @@
 import * as T from 'three/webgpu'
 import { assets } from '../core/assets.js'
+import { deadline } from '../core/deadline.js'
 import { materialColor, materialRoughness, mix, normalMap, texture, uv, vec2 } from 'three/tsl'
 
 // Shared by all renderers on the page. The packed WebPs contain DATA,
 // including in alpha. Premultiplication would distort the tangent normals.
 const tiles = new Map()
+const TILE_WAIT = 10000
 async function load(map, tag) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return
+  const request = new AbortController()
   try {
-    map.image = await assets.image('/caldera/' + tag + '.webp', {
-      priority: 'high',
-      bitmap: { imageOrientation: 'flipY', premultiplyAlpha: 'none' },
-    })
+    map.image = await deadline(
+      assets.image('/caldera/' + tag + '.webp', {
+        priority: 'high',
+        signal: request.signal,
+        bitmap: { imageOrientation: 'flipY', premultiplyAlpha: 'none' },
+      }),
+      TILE_WAIT,
+      'Caldera surface',
+    )
     map.flipY = false
     map.needsUpdate = true
   } catch (error) {
-    // Texture detail is optional. A missing asset mustn't block the start gate.
+    request.abort() // The warm-up waits for pending assets; drop a stuck one.
+    // Texture detail is optional. A missing or stuck asset mustn't block the start gate.
     console.warn('Missing Caldera surface', tag, error)
     const pixel = document.createElement('canvas')
     pixel.width = pixel.height = 1

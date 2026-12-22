@@ -1,7 +1,11 @@
 import { translatePage, t as tr } from './i18n.js'
+import { watchStartup } from './startup.js'
 translatePage(document)
-import('./main.js').catch(() => {
-  const loading = document.getElementById('loading')
+const loading = document.getElementById('loading')
+const startup = watchStartup(loading)
+import('./main.js').catch((error) => {
+  startup.stop()
+  console.error('[lommehopp] start failed', error)
   if (loading.textContent.includes(tr('Laster fjellet …'))) {
     loading.textContent = tr('Kunne ikke laste fjellet. Sjekk forbindelsen og prøv igjen.')
   }

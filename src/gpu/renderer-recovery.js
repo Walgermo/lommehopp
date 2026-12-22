@@ -29,6 +29,24 @@ export async function verifyWebGPUDraw(renderer) {
   }
 }
 
+// The same page on the WebGL 2 backend.
+function webglUrl() {
+  const url = new URL(location.href)
+  url.searchParams.set('renderer', 'webgl')
+  return url.href
+}
+
+// Lost while loading: no run to save, and the loading screen covers the dialog
+// below. Seen on iPhone, where a failing WebGPU job ends WebKit's GPU process.
+// The URL (not only the session flag) picks WebGL, so this can happen once.
+function restartWithWebGL() {
+  const loading = document.getElementById('loading')
+  const text = document.createElement('span')
+  text.textContent = t('Grafikken stoppet. Starter på nytt med WebGL 2 …')
+  loading?.append(text)
+  location.replace(webglUrl())
+}
+
 // After a canvas has a context it cannot switch APIs in place. Pause the
 // affected game and let the player choose when to reload on a fresh canvas.
 export function watchRendererLoss(renderer, canvas) {
@@ -40,6 +58,7 @@ export function watchRendererLoss(renderer, canvas) {
     const native = renderer.backend.isWebGPUBackend
     if (native) rememberWebGPUFailure()
     canvas.dispatchEvent(new Event('rendererlost'))
+    if (native && document.body.classList.contains('booting')) return restartWithWebGL()
     if (document.getElementById('rendererRecovery')) return
     const dialog = document.createElement('dialog')
     dialog.id = 'rendererRecovery'
@@ -55,9 +74,7 @@ export function watchRendererLoss(renderer, canvas) {
     restart.textContent = native ? t('Last inn med WebGL 2') : t('Last inn på nytt')
     restart.onclick = () => {
       if (!native) return location.reload()
-      const url = new URL(location.href)
-      url.searchParams.set('renderer', 'webgl')
-      location.replace(url)
+      location.replace(webglUrl())
     }
     const dismiss = document.createElement('button')
     dismiss.textContent = t('Lukk')

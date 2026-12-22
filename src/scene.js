@@ -1021,6 +1021,8 @@ export async function makeScene(canvas, jump = false, mountain) {
     prewarm: (states) =>
       prewarm(renderer, {
         scenes: [scene],
+        // A slow phone starts with some effects left to compile rather than not at all.
+        ...(mobile && { budget: 10000, timeout: renderer.backend.isWebGLBackend ? 15000 : undefined }),
         draws: states.map((s) => () => draw(Object.assign(frame(s.run, s.mode, s.time), s))),
       }),
     drawShowcase(demo, time) {

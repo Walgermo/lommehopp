@@ -82,6 +82,7 @@ body.booting > :not(#loading) {
 }
 #loading button { color: var(--ink); }
 #loading :is(a, noscript) { color: white; }
+#loading small { color: #cfe0f3; opacity: 1; overflow-wrap: anywhere; }
 #loading .wordmark { font-size: min(12vw, 15vh, 78px); }
 .loadTrack {
   width: min(52vw, 225px);
@@ -2888,7 +2889,7 @@ body:not([data-mode='ready']) #credits {
 
 /* One full-screen touch target above the live snow. Keep inactive controls
    out of both hit testing and keyboard navigation until the first gesture. */
-body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker, #profileDialog, #emailDialog, #collection, #board, #player, #loading, #view, #shade) {
+body:has(#welcome:not([hidden]), #modePicker[open]) > :not(#welcome, #modePicker, #profileDialog, #emailDialog, #collection, #board, #player, #loading, #view, #shade, #rendererRecovery) {
   visibility: hidden;
 }
 #welcome {

@@ -1,3 +1,5 @@
+import { deadline } from './core/deadline.js'
+import { startupStage } from './startup.js'
 import { bindPause } from './pause-menu.js'
 import { setupFjell } from './fjell.js'
 import { freerideCoach } from './fri-coach.js'
@@ -131,6 +133,7 @@ if (!jump && (!free || endless)) {
     '<b>Løssnøskred.</b> I bratt pudder kan et hardt skjær løsne snø under skien. Slipp styretasten og rett opp, eller sprett ut av snøen med mellomrom før du mister balansen.'
   document.querySelector('#info ol').append(help)
 }
+startupStage('renderer')
 try {
   scene = await makeScene($('view'), jump, mountain)
   graphics(scene)
@@ -508,13 +511,20 @@ bindDebug()
 // Build effect pipelines behind the loading label (?prewarm=0 skips, for A/B).
 async function load() {
   shell.host = scene
+  startupStage('models')
   try {
-    await scene.ready
+    await deadline(scene.ready, 15000, 'Start models')
+  } catch (error) {
+    console.warn('[lommehopp] starting without every model', error)
+  }
+  startupStage('warm-up')
+  try {
     if (params.get('prewarm') !== '0')
       await scene.prewarm(warmupStates({ createRun, step, record: recordSnowFrame, start: session.start, jump }))
   } catch (error) {
     console.warn('[lommehopp] prewarm skipped', error)
   }
+  startupStage('first frame')
 }
 shell.boot()
 
