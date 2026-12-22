@@ -22,6 +22,8 @@ import { landingStroke } from '../ski-motion.js'
 import { framePondCamera } from './camera.js'
 import { clearTerrain, longLens } from '../long-lens.js'
 import { createArena } from './arena.js'
+import { createShoreField } from './shore-field.js'
+import { createShoreSurface } from './shore-surface.js'
 import { createWater } from './water.js'
 import { pondPoseAt, stepWithTrail } from './wake.js'
 import { createSpray } from './spray.js'
@@ -119,10 +121,12 @@ export async function makeView(canvas) {
   ghost.visible = false
   ghost.renderOrder = 3
   scene.add(ghost)
-  const arena = createArena(scene, options)
+  // The snow shows the wash and the water drives it, so they share its state.
+  const shore = createShoreSurface(createShoreField(), uniforms.toySky.value)
+  const arena = createArena(scene, { ...options, shore })
   arena.light.rider(rider.root)
   const spray = createSpray(scene, { ...options, hemi, snow: preset.snow })
-  const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys })
+  const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys, shore })
   await finishes
   // No compileAsync here: it built canvas-target pipelines the lens never
   // draws, which kept linking after the loading label. prewarm() below runs
@@ -254,6 +258,7 @@ export async function makeView(canvas) {
     window.removeEventListener('storage', changed)
     lens.dispose()
     water.dispose()
+    shore.dispose()
     spray.dispose()
     arena.dispose()
     sun.shadow.dispose()

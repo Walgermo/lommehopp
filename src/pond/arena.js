@@ -42,6 +42,7 @@ import { flutter, POND_WIND } from '../cloth.js'
 import { applyToyReflection } from '../toy-reflection.js'
 import { valueNoise, fb3 } from '../gpu/noise.js'
 import { DT, ENTRY, EXIT, FINISH, HALF_WIDTH, GATES, height } from './physics.js'
+import { pondGround as ground, shoreAt, shoreGround } from './shore-field.js'
 import { pondPoseAt } from './wake.js'
 
 const { sin, cos, PI, abs, min, max } = Math
@@ -99,23 +100,9 @@ export function pondBuoyMarkerSize() {
   }
 }
 
-function ground(x, s) {
-  const d = abs(x)
-  const bank = smoothstep(d, W - 0.1, W + 0.55)
-  const rough = smoothstep(d, W + 6, W + 18)
-  const drift = 0.55 * sin(0.45 * x + 0.23 * s) + 0.32 * cos(0.83 * x - 0.46 * s)
-  return (
-    height(s) +
-    bank * (0.44 + drift * 0.088) +
-    rough * drift -
-    max(0, d - 26) * (0.39 + 0.09 * cos(s * 0.04 + x * 0.08)) -
-    max(0, s - FINISH - 34) * 0.52
-  )
-}
-
-// Cut the basin out of the skiable mesh. A narrow strip of extra vertices
-// rolls the icy edge over to the flat spectator apron on either side.
-function piste(root, light) {
+// One mesh carries the piste, the shelf the pond washes over and the basin.
+// Extra vertices near the waterline round the shelf down under the water.
+function piste(root, light, shore) {
   const xs = [
     // Interior columns keep a continuous submerged bed (was a hard cutout hole).
     W - 8,
@@ -131,7 +118,10 @@ function piste(root, light) {
     W + 0.22,
     W + 0.35,
     W + 0.55,
+    W + 0.72,
     W + 0.9,
+    W + 1.1,
+    W + 1.3,
     W + 1.5,
     W + 2.4,
     W + 3.5,
@@ -153,40 +143,21 @@ function piste(root, light) {
   const vertices = [],
     damp = [],
     indices = []
-  // Continuous snow bed under the pool — the hard water↔snow silhouette on Metal was
-  // the piste INDEX hole, not water alpha (Mac 2be634b: gray overhang + hard clip).
-  const lipStart = ENTRY - 0.85
-  const lipEnd = EXIT + 0.45
-  for (let s = -90; s <= FINISH + 108; s += s < -10 || s >= FINISH + 28 ? 4 : s >= lipStart && s <= lipEnd ? 0.28 : 0.5) {
-    const water = s >= lipStart && s <= lipEnd
+  const rowStep = (s) => {
+    if (s < -10 || s >= FINISH + 28) return 4
+    if (min(abs(s - ENTRY), abs(s - EXIT)) < 1.2) return 0.14
+    return s > ENTRY && s < EXIT ? 0.28 : 0.5
+  }
+  for (let s = -90; s <= FINISH + 108; s += rowStep(s)) {
     for (const x of xs) {
       const i = vertices.length / 3,
         j = i - xs.length
-      let y = ground(x, s),
-        dx = 0
-      const ax = abs(x)
-      if (water && ax <= W + 0.9) {
-        const l = smoothstep(min(s - lipStart, lipEnd - s), 0, 0.95)
-        const w = sin(5.6 * x + 2.73 * s) * 0.045 + 0.028 * cos(s * 6.6 - 2 * x)
-        dx = w * l
-        if (ax <= W - 0.35) {
-          // Keep the ice lip shallow but put the basin below the deepest
-          // wave trough (-128/320) and the submerged skier in a crash.
-          const bed = 0.14 + 1.42 * smoothstep(W - ax, 0.35, 2.4)
-          y = ground(x, s) * (1 - l) + l * (-bed + w * 0.08)
-        } else if (ax <= W - 0.22) y = ground(x, s) * (1 - l) + l * (-0.02 + w * 0.15)
-        else if (ax <= W - 0.12) y = ground(x, s) * (1 - l) + l * (0.04 + w * 0.25)
-        else if (ax <= W - 0.04) y = ground(x, s) * (1 - l) + l * (0.1 + w * 0.35)
-        else if (ax <= W + 0.04) y = ground(x, s) * (1 - l) + l * (0.15 + w)
-        else if (ax <= W + 0.12) y = ground(x, s) * (1 - l) + l * (0.17 + w)
-        else if (ax <= W + 0.22) y = ground(x, s) * (1 - l) + l * (0.2 + w)
-        else if (ax <= W + 0.55) y += l * (0.12 + w * 0.5)
-        else if (ax <= W + 0.9) y += l * (0.08 + w * 0.3)
-      }
-      vertices.push(x + dx, y, -s)
-      // Capillary staining follows the irregular ice lip. Bake it into the
+      const { d } = shoreAt(x, s)
+      const y = shoreGround(x, s)
+      vertices.push(x, y, -s)
+      // Capillary staining follows the scalloped waterline. Bake it into the
       // existing mesh so it never disturbs the mirror or costs another draw.
-      damp.push(water && ax >= W - 0.35 && ax <= W + 0.55 ? 1 - smoothstep(y, 0.01, 0.23) : 0)
+      damp.push(1 - smoothstep(d + 4 * max(0, y - height(s)), 0.02, 0.42))
       if (j <= 0 || x === xs[0]) continue
       indices.push(j - 1, j, i, j - 1, i, i - 1)
     }
@@ -207,7 +178,7 @@ function piste(root, light) {
   const frost = fb3(p.mul(vec2(0.6, 0.29)))
   const grain = texture(calderaMap('plaster'), p.mul(vec2(0.64, 0.42)).add(frost.mul(0.21)))
   const dampness = attribute('damp', 'float')
-  snow.colorNode = Fn(() => {
+  const dry = Fn(() => {
     const s = p.y
     const d = tslAbs(p.x)
     const aa = fwidth(p.x)
@@ -247,13 +218,20 @@ function piste(root, light) {
     )
     return col
   })()
+  // Coarse enough to be shared by the colour, relief and gloss below.
+  const wash = shore?.shade(dry, p, grain.a)
+  snow.colorNode = wash?.colour ?? dry
   // Wet shore ice smooths the frost and catches a tighter highlight. The
   // same local coordinates drive colour and relief, even in the mirror.
-  const ice = grain.rg.sub(0.5).mul(float(2.6).sub(dampness.mul(1.9)))
+  const wet = wash ? tslMax(dampness, wash.wet) : dampness
+  let ice = grain.rg.sub(0.5).mul(float(2.6).sub(wet.mul(1.9)))
+  // The water lies level over the sloping lip.
+  if (wash) ice = ice.mul(wash.sheet.mul(0.9).oneMinus()).add(vec2(wash.tilt.x, wash.tilt.y.negate()).mul(1.4))
   snow.normalNode = normalize(
-    normalViewGeometry.add(cameraViewMatrix.element(0).xyz.mul(ice.x)).sub(cameraViewMatrix.element(2).xyz.mul(ice.y)),
+    (wash ? mix(normalViewGeometry, cameraViewMatrix.element(1).xyz, wash.sheet) : normalViewGeometry).add(cameraViewMatrix.element(0).xyz.mul(ice.x)).sub(cameraViewMatrix.element(2).xyz.mul(ice.y)),
   )
-  snow.shininessNode = grain.b.oneMinus().mul(52).add(8).add(dampness.mul(46))
+  snow.shininessNode = grain.b.oneMinus().mul(52).add(8).add(wet.mul(46))
+  if (wash) snow.emissiveNode = wash.reflection
   light.apply(snow, 1, snow.colorNode)
   const mound = new T.Mesh(g, snow)
   mound.name = 'pondSnow'
@@ -849,7 +827,7 @@ function festival(root, add, box, low, light) {
 }
 
 export function createArena(scene, options) {
-  const { mobile, tier, reduced, sky } = options
+  const { mobile, tier, reduced, sky, shore } = options
   const root = new T.Group()
   const low = mobile || tier === 0
   scene.add(root)
@@ -859,7 +837,7 @@ export function createArena(scene, options) {
   const pane = (...args) => box(...args, 0, 0, 0, glass, null, false)
   const light = festivalLights(root, box, pane, options)
   light.apply(paint, 0.71, diffuseColor.rgb)
-  piste(root, light)
+  piste(root, light, shore)
   finishArch(root, sky, light)
   const updateBuoys = buoys(root, sky)
   const wind = trees(add, low)
