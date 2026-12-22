@@ -47,7 +47,7 @@ import { makeShaderQuad } from './shader-quad.js'
 
 /** Gather samples per pass, by quality tier (0 = a paused ytelse frame). */
 export const BOKEH_TAPS = Object.freeze([28, 36, 60])
-/** The same while the big solo courses move: a wider tent hides the difference. */
+/** The same for a solo course in a chase shot: a wider tent hides the difference. */
 export const BOKEH_TAPS_LIVE = Object.freeze([18, 18, 44])
 
 /** Tile edge in half-resolution pixels: a one-tile dilation covers the largest near CoC. */

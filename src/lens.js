@@ -799,7 +799,9 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     } else u.bloom.value = 0
     last = options.paused ? -1 : now
     if (u.aperture.value > 0) {
-      const taps = options.paused ? BOKEH_TAPS : BOKEH_TAPS_LIVE
+      // The close shots (start, crash, replay) open the iris wider than a chase:
+      // their larger discs need every sample, and little else moves in them.
+      const taps = macro > 0.018 ? BOKEH_TAPS : BOKEH_TAPS_LIVE
       bokeh.render(blurLimit(u.aperture.value, size.x, size.y), taps[tier])
     }
     renderer.setRenderTarget(null)
