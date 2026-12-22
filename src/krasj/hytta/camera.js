@@ -3,6 +3,8 @@ import { ROOF_CUT, ERUPT, APEX, chimneyPosition } from './chimney.js'
 import { MathUtils, Vector3 } from 'three/webgpu'
 import { HZ, LIP, ground } from './physics.js'
 import { BODY_HEIGHT, SKI_LENGTH } from './scale.js'
+import { OBJECTS } from './layout.js'
+import { applyKnock, knocks, still } from '../../crash-camera.js'
 
 const { smoothstep: ease, clamp } = MathUtils
 const { max, min, sin, cos, hypot } = Math
@@ -175,6 +177,19 @@ function watchFireworks(camera, focus, show, portrait) {
   camera.fov = MathUtils.lerp(camera.fov, 66 + 12 * portrait, w)
 }
 
+const blow = still()
+const MATERIAL = { wood: 'wood', metal: 'metal', glass: 'glass', ceramic: 'glass', food: 'soft', fabric: 'cloth' }
+const felt = { material: 'wood', force: 0, side: 1 }
+// Chain reactions across the room do not reach the lens.
+function describe(event) {
+  if (event.source >= 0) return null
+  const object = OBJECTS[event.id]
+  felt.material = MATERIAL[object.material] ?? 'wood'
+  felt.force = min(1, 0.3 + object.points / 600)
+  felt.side = event.vx < 0 ? 1 : -1
+  return felt
+}
+
 export function follow({ camera, reduced, fireworks }, r, phase, focus, shot) {
   const portrait = 1 - ease(camera.aspect, 0.55, 1.4)
   if (r.chimneyAt) return chimneyShot(camera, r, focus, portrait, reduced)
@@ -189,12 +204,18 @@ export function follow({ camera, reduced, fireworks }, r, phase, focus, shot) {
   camera.near = max(0.015, ease(r.s, 16, 19) * margin)
   camera.lookAt(focus)
   if (!reduced) {
-    const t = r.tick / HZ
-    const shock = r.shock ** 2
-    camera.fov += 2.4 * shock
-    camera.rotateZ(0.032 * shock * sin(57 * t) - 0.022 * r.lean)
-    camera.rotateX(0.014 * shock * cos(67 * t))
-    camera.rotateY(0.01 * shock * sin(39 * t))
+    camera.rotateZ(-0.022 * r.lean)
+    // What the toy runs into sets how the lens shakes. A landing or
+    // a bare wall has no object and keeps the plain jolt.
+    if (knocks(blow, r, HZ, describe)) applyKnock(camera, blow, BODY_HEIGHT / 1.55)
+    else {
+      const t = r.tick / HZ
+      const shock = r.shock ** 2
+      camera.fov += 2.4 * shock
+      camera.rotateZ(0.032 * shock * sin(57 * t))
+      camera.rotateX(0.014 * shock * cos(67 * t))
+      camera.rotateY(0.01 * shock * sin(39 * t))
+    }
   }
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()

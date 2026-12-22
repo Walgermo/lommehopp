@@ -15,11 +15,13 @@ import { rivalBatch } from './rivals.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { height, crossSlope, routeX, HOUSES } from './layout.js'
 import { HZ, groundHeight, groundSlope } from './physics.js'
+import { OBJECTS } from './layout.js'
 import { hillside } from './hillside.js'
 import { landmarks } from './landmarks.js'
 import { lodges } from './lodges.js'
 import { sightline } from './sightline.js'
 import { clearTerrain, longLens } from '../long-lens.js'
+import { applyKnock, knocks, materialOf, still } from '../crash-camera.js'
 import { props } from './props.js'
 import { gulls } from './gulls.js'
 import { mist } from './mist.js'
@@ -263,6 +265,16 @@ function revealChain(cam, target, r, room, canopy, portrait) {
 }
 
 const toy = new T.Vector3()
+const blow = still()
+const felt = { material: 'wood', force: 0, side: 1 }
+// Chain reactions down the street do not reach the lens.
+function describe(event) {
+  if (event.secondary) return null
+  felt.material = materialOf(event.kind)
+  felt.force = min(1, 0.45 + OBJECTS[event.id].points / 600)
+  felt.side = event.side
+  return felt
+}
 const back = { reach: 1, clear: clearTerrain((x, s) => groundHeight(s, x), 1.35) }
 
 function position(cam, target, r, time, phase, angle, reduced, photo, cinematic, lift) {
@@ -280,7 +292,10 @@ function position(cam, target, r, time, phase, angle, reduced, photo, cinematic,
         (1 - ease(abs(x - h.x), h.w / 2, h.w / 2 + 4)),
     )
   }
-  const impact = reduced ? 0 : r.shock
+  // What the skier runs into sets how the lens shakes (crash-camera.js).
+  // A landing has no object and keeps the plain jolt.
+  const hit = !reduced && knocks(blow, r, HZ, describe)
+  const impact = reduced || hit ? 0 : r.shock
   const boost = reduced ? 0 : 1 - ease(time - r.kickAt / HZ, 0, 0.58)
   cam.zoom = photo?.zoom ?? 1
   if (photo) {
@@ -353,6 +368,7 @@ function position(cam, target, r, time, phase, angle, reduced, photo, cinematic,
   const indoors = max(room, ease(s, 151, 171) * (1 - ease(s, 199, 215)))
   back.reach = photo || launch ? 1 : lerp(1.6, 1.15, indoors)
   longLens(cam, toy.set(x, r.y + 0.8, -s), back)
+  if (hit && !photo && !launch) applyKnock(cam, blow, 1.4)
 }
 
 export async function makeView(canvas) {

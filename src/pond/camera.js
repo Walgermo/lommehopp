@@ -1,4 +1,5 @@
 import { MathUtils, Vector3 } from 'three'
+import { applyKnock, knock, still } from '../crash-camera.js'
 import { HZ, ENTRY, EXIT, FINISH, HALF_WIDTH, height } from './physics.js'
 
 const { sin, cos, max } = Math
@@ -15,6 +16,18 @@ export const POND_CHASE_PITCH_DEG = 16
 export const POND_COMPACT_CHASE_PITCH_DEG = 10
 export const POND_CHASE_FOV_BOOST = 20
 export const POND_CHASE_RANGE = 16
+
+// How the skier goes down picks the shot, for the second before the result
+// sheet settles: dive follows the ski tips to the waterline, stall is thrown
+// back as the tips rear up, edge swings out from the bank that caught it.
+//   [azimuth, range, lift, look, field, roll]
+const PLUNGE = {
+  dive: [0.16, -1.1, -0.55, -0.2, -4, 0.05],
+  stall: [-0.2, 1.5, 0, 0.3, 6, -0.03],
+  edge: [0.5, -0.4, -0.15, 0.05, 2, 0.13],
+  slow: [0.12, -0.7, -0.3, -0.1, -3, 0.02],
+}
+const blow = still()
 
 export function pondChasePitchDeg(s, portrait = 0) {
   const start = 1 - ease(s, 0, 14)
@@ -56,6 +69,19 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
       lift += 0.14 * sin(25 * t) * Math.exp(-7 * t)
     }
   }
+  const plunge = !reduced && !photo && r.crashAt ? PLUNGE[r.crash] : null
+  const age = plunge ? (tick - r.crashAt) / HZ : 0
+  const swing = plunge ? ease(age, 0, 0.28) * (1 - ease(age, 0.75, 1.35)) : 0
+  const side = x < 0 ? 1 : -1
+  let look = 0
+  if (swing) {
+    azimuth += side * swing * plunge[0]
+    range += swing * plunge[1]
+    lift = max(0.55, lift + swing * plunge[2])
+    look = swing * plunge[3]
+    fov += swing * plunge[4]
+    bank += side * swing * plunge[5]
+  }
   if (photo) {
     const d = max(4.6, (2.4 * heightPx) / width) / photo.zoom
     range = d * cos(photo.elevation)
@@ -71,7 +97,7 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   eye.x = clamp(x + range * sin(azimuth), -limit, limit)
   eye.z = -s + Math.sign(cos(azimuth)) * Math.sqrt(range * range - (eye.x - x) ** 2)
   eye.y = height(-eye.z) + lift
-  target.set(x, height(s) + 0.76 - fall * 0.51, -s)
+  target.set(x, height(s) + 0.76 - fall * 0.51 + look, -s)
   camera.lookAt(target)
   // Original chase looks down the pitch. Lift enough that the world sun sits
   // in the sky band on lobby / approach and stays on-film through mid-run.
@@ -90,6 +116,8 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
   const cy = photo
     ? 0
     : lerp(lerp(-0.105, -0.03, portrait), stacked ? resultOffset : -0.015, panel) + 0.08 * skim
+  // The banks are packed snow; everywhere else the water takes the blow.
+  if (plunge) applyKnock(camera, knock(blow, r.crash === 'edge' ? 'snow' : 'water', age, 1 - ease(age, 1, 1.4), side))
   camera.setViewOffset(width, heightPx, cx * width, cy * heightPx, width, heightPx)
   camera.updateMatrixWorld()
 }
