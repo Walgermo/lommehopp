@@ -47,6 +47,7 @@ import {
   landingMotion,
   jumpSettle,
   landingFlex,
+  rattle,
   takeoffFlex,
 } from './ski-motion.js'
 import { collision, beginFall, fallHeight } from './fall.js'
@@ -251,7 +252,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       }),
     }),
     forest = scenery(scene, mobile, terrain, caps, lighting),
-    { flags, scaleProps, gondola, line, crossing, shoots } = attachSoloDressing(scene, {
+    { flags, scaleProps, keepsakes, gondola, line, crossing, shoots } = attachSoloDressing(scene, {
       sky: skyUniforms,
       lighting,
       jump,
@@ -430,11 +431,16 @@ export async function makeScene(canvas, jump = false, mountain) {
 
     if (ghost) ghost(r, mode, replay)
     jumper.polish(r, frames, post)
-    jumper.root.position.set(launch ? boardingX(x, launch) : x, skiY, -s)
+    // Loose steel on hard snow. Still at the start, in the air and in a crash.
+    const loose =
+      reduced.matches || ready || crash || air || launch || won
+        ? null
+        : rattle(tick / 120 + extra, r.v, r.sink)
+    jumper.root.position.set(launch ? boardingX(x, launch) : x, skiY + (loose?.lift ?? 0), -s)
     jumper.root.rotation.set(
-      skiPitch,
+      skiPitch + (loose?.pitch ?? 0),
       -yaw + fall * 0.5,
-      roll + (r.snowRoll || 0) * 0.31 + fall * 1.52,
+      roll + (r.snowRoll || 0) * 0.31 + fall * 1.52 + (loose?.roll ?? 0),
       'YXZ',
     )
     // Share the contact search with the camera. A skipped draw or replay
@@ -493,7 +499,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       if (jump && won && !reduced.matches && elapsed < 0.84)
         motion = jumpSettle(motion, elapsed, styleMarks(hit).landing, hit.error)
       jumper.pose(
-        lean - (r.snowRoll || 0) * 1.75,
+        lean - (r.snowRoll || 0) * 1.75 + (loose?.body ?? 0),
         ready && !launch ? 0 : clamp(air * 1.6),
         hard ? tick / 120 : time,
         impact,
@@ -954,6 +960,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     shoots?.(r, hard ? post / 3 : post)
     flags(weatherTime)
     if (scaleProps) scaleProps.visible = s < 6
+    keepsakes?.(s)
     if (first) camera.getWorldDirection(focus).multiplyScalar(9).add(camera.position)
     lensFocus.tumbled = !!tumble
     lensFocus.chestCancelled = chestCancelled

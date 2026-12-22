@@ -101,3 +101,21 @@ export function landingClearance(pitch, incline) {
   const offset = Math.sin(pitch - incline) / Math.cos(incline)
   return Math.max(1.06 * offset, -1.33 * offset)
 }
+
+// A 12 cm toy with a steel running surface has almost no mass to hold it down.
+// On packed snow it hops by fractions of a millimetre, far quicker than the
+// ride itself, and the stiff rivets let the body answer a moment later. Two
+// incommensurate rates never settle into a visible loop, and both stay below
+// a third of a 60 Hz display so they read as rattle, not flicker. A function
+// of course time alone: replays and paused frames show the same pose.
+export function rattle(seconds, speed, soft = 0) {
+  const strength = saturate((speed - 1.5) / 9) * (1 - 0.8 * saturate(soft * 9))
+  const a = Math.sin(seconds * 71),
+    b = Math.sin(seconds * 113 + 1.3)
+  return {
+    lift: strength * 0.007 * (1 + 0.6 * a + 0.4 * b),
+    pitch: strength * 0.0045 * b,
+    roll: strength * 0.0075 * (0.6 * a - 0.4 * b),
+    body: strength * 0.045 * (0.7 * Math.sin(seconds * 71 - 0.9) + 0.3 * Math.sin(seconds * 113)),
+  }
+}

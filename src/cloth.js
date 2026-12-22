@@ -37,6 +37,7 @@ export function gustPhase(direction, x, s) {
 // Numerically integrate the local fabric tangent along each warp yarn.
 // Pole edge pinned, equal arc length in every row. A travelling bend, gravity
 // and tip flutter vary orientation without stretching the printed cross.
+// A flag this small flaps quickly: the rates belong to 15 cm of cloth.
 export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff, wind } = {}) {
   const pennant = !map
   const cols = pennant ? 14 : 32,
@@ -78,7 +79,7 @@ export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff, 
     const gust = (0.5 - 0.5 * cos(GUST_RATE * time + phase)) ** 4
     const billow = 0.48 + 0.42 * gust + 0.13 * sin(1.12 * time + 0.28 * x)
     const travel =
-      time * (wind ? 0.52 + Math.hypot(wind.along, wind.cross) : 1) * (pennant ? 5.4 : 4.3) + phase
+      time * (wind ? 0.52 + Math.hypot(wind.along, wind.cross) : 1) * (pennant ? 8.6 : 6.9) + phase
     for (let j = 0; j <= rows; j++) {
       const v = j / rows - 0.5
       let px = 0,
@@ -88,7 +89,7 @@ export function flutter(scene, x, y, s, width, height, { map, color = 0xffffff, 
         const id = j * (cols + 1) + i,
           u = i / cols
         const w = travel - 8.5 * u + 1.37 * v + 0.47 * sin(2.04 * time - 3 * u + x)
-        const wrinkle = sin(18 * u - 3.76 * time + v * 4.4 + x * 0.16)
+        const wrinkle = sin(18 * u - 6.1 * time + v * 4.4 + x * 0.16)
         if (i) {
           const yaw =
             0.24 +

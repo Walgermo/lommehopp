@@ -10,7 +10,7 @@ import { bindFall, fallPose } from '../fall.js'
 import { makeRig } from '../rig.js'
 import { sharedGeometry, distant } from '../gpu/rider-geometry.js'
 import { edgeLoad } from './edge-load.js'
-import { compression, skiLift } from '../ski-motion.js'
+import { compression, rattle, skiLift } from '../ski-motion.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { jointNames } from './joints.js'
 import { createSnow } from './riders-snow.js'
@@ -364,6 +364,7 @@ function poseRider(r, time, course, near, add, racers, dressed, first, still) {
       temp.position.set(x, y + sea.height, -s)
     } else temp.position.set(x, y + 0.03 - sink, -s)
   }
+  let loose = 0
   let stroke = near && s > 0 ? compression(r) : 0
   let flex = stroke
   let balance = lean - (r.snowRoll || 0) * 1.75
@@ -373,8 +374,14 @@ function poseRider(r, time, course, near, add, racers, dressed, first, still) {
     const slip = atan2(vx, max(3, v)) - (r.yaw ?? 0)
     balance -= max(-0.18, min(0.18, slip * 2.4))
     flex = min(1, stroke + 0.38 * edgeLoad(r, time))
+    const toy = rattle(time, v, r.sink)
+    temp.position.y += toy.lift
+    temp.rotation.x += toy.pitch
+    temp.rotation.z += toy.roll
+    loose = toy.body
     stroke = min(1, stroke + 0.27 * edgeLoad(r, time, 0.056))
   }
+  balance += loose
   if (dressed) return dressed.ride(r, time, racers, first, stroke, flex, balance)
   temp.updateMatrix()
   if (first) {

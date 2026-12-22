@@ -132,19 +132,21 @@ function branches(mobile) {
           c.moveTo(x, y)
           c.lineTo(x + len * tx, y + len * ty)
           c.stroke()
-          for (let j = 0; j < len * 0.7; j++) {
-            const t = j / (len * 0.7)
+          // Bottle-brush needles: at 1:12 a model maker's bristle is several
+          // times thicker than a spruce needle, with fewer of them per shoot.
+          for (let j = 0; j < len * 0.46; j++) {
+            const t = j / (len * 0.46)
             const side = j % 2 ? 1 : -1
             const u = x + len * tx * t,
               v = y + len * ty * t
             const theta = a + side * (0.33 + random() * 1.13) * (1 - 0.58 * t)
-            const reach = size * (9 + 21 * random())
-            const w = size * (1 + 2.6 * random())
+            const reach = size * (12 + 17 * random())
+            const w = size * (2.1 + 3 * random())
             c.beginPath()
             c.moveTo(u - ty * w, v + tx * w)
             c.lineTo(u + reach * sin(theta), v + reach * cos(theta))
             c.lineTo(u + ty * w, v - tx * w)
-            c.fillStyle = ['#153f3d', '#213e34', '#092e33', '#315545', '#204f4a'][Math.floor(random() * 5)]
+            c.fillStyle = ['#1a4a3b', '#2a4b36', '#0e362f', '#3b6146', '#255546'][Math.floor(random() * 5)]
             c.fill()
           }
         }
@@ -480,6 +482,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
     ),
   )
   const barkUv = varying(vec2(), 'barkUv')
+  const footRadius = varying(length(positionGeometry.xz), 'treeFoot')
   wood.positionNode = Fn(() => {
     const height = length(referenceAttribute('instanceMatrix', 'mat4').mul(vec4(0, 1, 0, 0)).xyz)
     barkUv.assign(vec2(uv().x, positionGeometry.y.mul(select(height.greaterThan(36), float(3.6), float(1)))))
@@ -491,16 +494,25 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
     const grooves = float(0.75).mul(valueNoise(grain)).add(float(0.25).mul(valueNoise(grain.mul(3))))
     const bark = mix(vec3(0.027, 0.019, 0.017), vec3(0.21, 0.117, 0.064), grooves.mul(grooves).add(float(0.26).mul(flakes)))
     const coating = float(1).sub(smoothstep(0, 0.026, barkUv.y.sub(float(0.018).mul(flakes))))
-    return mix(bark, vec3(0.69, 0.81, 0.95), coating.mul(0.86))
+    const snowy = mix(bark, vec3(0.69, 0.81, 0.95), coating.mul(0.86))
+    // The turned beech foot, with growth rings and a little frost.
+    const rings = tslSin(footRadius.mul(1100).add(flakes.mul(2.4))).mul(0.12).add(0.94)
+    const beech = vec3(0.45, 0.27, 0.13).mul(rings).mul(grooves.mul(0.3).add(0.8))
+    const frost = smoothstep(0.35, 0.8, flakes).mul(0.22)
+    return mix(snowy, mix(beech, vec3(0.74, 0.84, 0.95), frost), smoothstep(0.044, 0.049, footRadius))
   })()
   const trunk = new T.LatheGeometry(
     [
-      new T.Vector2(0.05, -0.064),
-      new T.Vector2(0.042, 0.01),
+      // Model trees stand on a turned wooden foot, half sunk in the snow.
+      new T.Vector2(0.07, -0.064),
+      new T.Vector2(0.071, 0.009),
+      new T.Vector2(0.066, 0.0135),
+      new T.Vector2(0.044, 0.0145),
+      new T.Vector2(0.04, 0.02),
       new T.Vector2(0.029, 0.089),
       new T.Vector2(0.009, 0.93),
     ],
-    mobile ? 7 : 10,
+    mobile ? 9 : 14,
   )
   const distantTrunk = new T.CylinderGeometry(0.01, 0.029, 0.98, 5, 1, true).translate(0, 0.425, 0)
   const granite = new T.MeshPhongNodeMaterial({ side: T.DoubleSide })
@@ -634,7 +646,8 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
       } else add(rocks, x, s, r, h, 0, height(x, s) - 0.16)
   if (!terrain.endless)
     for (const sign of [-1, 1]) {
-      for (let i = 0; i < 99; i++) {
+      // Fewer, stouter trees: gaps between them show the set they stand on.
+      for (let i = 0; i < 78; i++) {
         const s = terrain.free
             ? terrain.treeline + random() * (terrain.LENGTH + 46 - terrain.treeline)
             : random() * 478 - 8,
@@ -645,15 +658,15 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
         } else {
           const stature = modelTreeHeight(random, MODEL_TREE_NEAR)
           const stout = i % 3 === 1
-          add(list, x, s, stature * (stout ? 0.34 : 0.26), stature)
+          add(list, x, s, stature * (stout ? 0.44 : 0.36), stature)
         }
       }
-      for (let i = 0; i < 272; i++) {
+      for (let i = 0; i < 204; i++) {
         const s = terrain.free
             ? terrain.treeline + random() * (terrain.LENGTH + 46 - terrain.treeline)
             : random() * 480 - 5
         const stature = modelTreeHeight(random, MODEL_TREE_FAR)
-        add(far, center(s) + sign * (width(s) + 12 + random() * 61), s, stature * 0.3, stature)
+        add(far, center(s) + sign * (width(s) + 12 + random() * 61), s, stature * 0.38, stature)
       }
     }
   // Framing trunks at model-tree height; leave the skyline open.

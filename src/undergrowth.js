@@ -91,8 +91,8 @@ export function undergrowth(scene, terrain, trees) {
     const up = radial.clone().cross(axis)
     const p = v(x, height(x, s) + 0.065, -s)
     stick(p.clone().addScaledVector(axis, -0.4), p.clone().addScaledVector(axis, 0.4), 0.128, 0.055, 0x4c3020)
-    for (let i = 0; i < 60; i++) {
-      const k = i / 60,
+    for (let i = 0; i < 74; i++) {
+      const k = i / 74,
         theta = i * 2.399963
       const dir = up.clone().multiplyScalar(cos(theta)).addScaledVector(radial, sin(theta))
       const edge = dir.clone().cross(axis)
@@ -105,12 +105,51 @@ export function undergrowth(scene, terrain, trees) {
         .clone()
         .addScaledVector(dir, 0.044 + radius * 0.51)
         .addScaledVector(axis, 0.105)
-      const l = outer.clone().addScaledVector(edge, -0.051),
-        r = outer.clone().addScaledVector(edge, 0.051)
-      const tip = outer.addScaledVector(axis, 0.047).addScaledVector(dir, 0.017)
-      const hue = dir.y > 0.68 && rnd() > 0.54 ? 0xe6f4fd : 0x945f38
-      tri(root, l, tip, hue, 0.46 + rnd() * 0.33)
-      tri(root, tip, r, hue, 0.69 + rnd() * 0.46)
+      // A rounded woody shield: raised umbo, pale worn rim, snow on top.
+      const w = 0.035 + radius * 0.13
+      const rim = [
+        [root, 0, 0],
+        [outer, -0.8, 0],
+        [outer, -0.66, 0.032],
+        [outer, 0, 0.054],
+        [outer, 0.66, 0.032],
+        [outer, 0.8, 0],
+      ].map(([p, u, t]) =>
+        p
+          .clone()
+          .addScaledVector(edge, u * w)
+          .addScaledVector(axis, t)
+          .addScaledVector(dir, t * 0.45),
+      )
+      const umbo = outer.clone().addScaledVector(dir, 0.026).addScaledVector(axis, 0.004)
+      const hue = dir.y > 0.68 && rnd() > 0.54 ? 0xe6f4fd : 0x8a5732
+      const tone = 0.62 + rnd() * 0.36
+      for (let j = 0; j < rim.length; j++) tri(umbo, rim[j], rim[(j + 1) % rim.length], hue, tone)
+    }
+  }
+  // Static grass, as model makers plant it: a dense clump of thin, bowed
+  // fibres rising from one point, with the oldest blades bent to the snow.
+  function tuft(x, s, tall, count) {
+    const root = v(x, height(x, s) - 0.02, -s)
+    const lean = rnd() * 6.28
+    for (let i = 0; i < count; i++) {
+      const a = 2.4 * i + rnd()
+      const out = v(cos(a), 0, sin(a))
+      const h = tall * (0.5 + 0.5 * rnd())
+      const spread = h * (0.16 + 0.5 * (i / count) ** 2)
+      const w = v(-sin(a), 0, cos(a)).multiplyScalar(0.0085 + 0.006 * rnd())
+      const foot = root.clone().addScaledVector(out, 0.045 * rnd())
+      const bend = foot.clone().addScaledVector(out, spread * 0.36).add(v(0, h * 0.62, 0))
+      const tip = foot
+        .clone()
+        .addScaledVector(out, spread)
+        .add(v(0.05 * cos(lean), h * (0.96 - 0.22 * (i / count)), 0.05 * sin(lean)))
+      const hue = i % 7 === 3 ? 0xd9e6ea : i % 3 ? 0xb19a5c : 0x8c7a43
+      const [a0, a1] = [foot.clone().sub(w), foot.clone().add(w)]
+      const [b0, b1] = [bend.clone().addScaledVector(w, -0.8), bend.clone().addScaledVector(w, 0.8)]
+      tri(a0, a1, b1, hue, 0.72)
+      tri(a0, b1, b0, hue, 0.86)
+      tri(b0, b1, tip, hue, 1)
     }
   }
   function needles(base, axis, scale) {
@@ -169,6 +208,8 @@ export function undergrowth(scene, terrain, trees) {
   ) {
     const s = (terrain.treeline || 0) + i * (terrain.jump ? 1.46 : 1.76) + rnd()
     const x = center(s) + (i % 2 ? 1 : -1) * ((terrain.jump ? 3.25 : 1.68) + rnd() * 8.6)
+    // Swept clean around the finish line, where the slow motion lingers.
+    if (!terrain.jump && !terrain.free && s > terrain.LENGTH - 14 && Math.abs(x - center(s)) < 6) continue
     start(s)
     if (i % 5 === 1) {
       const first = geo.positions.length
@@ -180,19 +221,17 @@ export function undergrowth(scene, terrain, trees) {
       const X = x + (rnd() - 0.5) * 1.3,
         S = s + (rnd() - 0.5) * 1.4
       const p = v(X, height(X, S) - 0.016, -S)
-      const q = p.clone().add(v(0.22 * cos(a), 0.085 + 0.38 * rnd(), 0.22 * sin(a)))
       if (i % 3) {
-        const px = X + 0.32 * cos(a),
-          ps = S + 0.32 * sin(a)
+        // Shed needles lying flat on the crust.
+        const px = X + 0.17 * cos(a),
+          ps = S + 0.17 * sin(a)
         tri(
           p,
-          p.clone().add(v(0.022, 0.035, 0.018)),
+          p.clone().add(v(0.011, 0.026, 0.009)),
           v(px, height(px, ps) + 0.017, -ps),
           k % 2 ? 0x675133 : 0x43472c,
         )
-      } else {
-        tri(p, p.clone().add(v(0.037, 0.019, 0.02)), q, k % 3 ? 0x948456 : 0xd6e9ed)
-      }
+      } else if (k < 3) tuft(X, S, k ? 0.24 : 0.44, k ? 11 : 20)
     }
     if (i % 4 === 0) {
       const first = geo.positions.length

@@ -51,7 +51,7 @@ import { forestKit } from '../forest.js'
 import { flutter, PARK_WIND, gustPhase, windDirection } from '../cloth.js'
 import { makeSky } from '../sky.js'
 import { createJumper } from '../jumper.js'
-import { landingFlex, landingMotion, takeoffFlex } from '../ski-motion.js'
+import { landingFlex, landingMotion, rattle, takeoffFlex } from '../ski-motion.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { storage } from '../storage.js'
 import { floodlights, gates, gateOffset, timingLights } from './lighting.js'
@@ -696,7 +696,8 @@ export async function makeView(canvas, history = pisteHistory()) {
     let flex = load
     if (landing && air) flex = takeoffFlex(r.flight, r.pop ? 1 : 0.65)
     else if (landing && touch < 0.4) flex = landingFlex(landingLoad(r.landings.at(-1)), touch, load)
-    rider.pose(soar * 0.24 * sin(yaw), soar * tuck, t, load, stroke, flex, stroke ** 0.75, landing)
+    const loose = reduced.matches || air || crash || phase !== 'run' ? 0 : rattle(t, r.v).body
+    rider.pose(soar * 0.24 * sin(yaw) + loose, soar * tuck, t, load, stroke, flex, stroke ** 0.75, landing)
     stretch(soar, tuck, tumble + shock * 0.32, t, r, reduced.matches)
     pivot.rotation.set(pitch, yaw, 0.67 * tumble * sin(crash * 7), 'XYZ')
     // Centre the somersault at the hips, with exact ski contact at rest.

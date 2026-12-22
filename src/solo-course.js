@@ -9,6 +9,7 @@ import { summit } from './summit.js'
 import { stadium } from './stadium.js'
 import { raceKit } from './forest.js'
 import { reference } from './scale.js'
+import { keepsakes } from './keepsakes.js'
 import { forestLift } from './crossing.js'
 import { gondolaGlass, cableway, crossingLift, createDrop } from './drop.js'
 import { lowBranches } from './twigs.js'
@@ -39,6 +40,7 @@ export function attachSoloDressing(scene, { jump, mountain, alpine, height, leng
   return {
     flags: mountain ? summit(scene, mountain) : jump ? stadium(scene, lighting) : raceKit(scene, lighting),
     scaleProps: jump || mountain ? null : reference(scene),
+    keepsakes: alpine || terrain.endless ? null : keepsakes(scene, terrain, lighting),
     gondola: jump ? null : createDrop(scene, glass),
     line: jump ? null : cableway(scene, height, 13.8, Math.min(length, 840)),
     crossing: jump || mountain ? null : crossingLift(scene, forestLift, glass),
