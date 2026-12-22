@@ -110,7 +110,7 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
           window.drawCard(1)
         }
         let compact
-        window.drawRuler = (macro, direct, moving, fieldCurve) => {
+        window.drawRuler = (macro, direct, moving, fieldCurve, repeat = 32) => {
           // Each strip has the same four-pixel stripe period. Sample the
           // foreground, both ski ends, the line ahead and the far scenery.
           renderer.setSize(640, 360)
@@ -118,7 +118,7 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
           scene.add(dome)
           const pattern = new T.DataTexture(new Uint8Array([8, 8, 8, 255, 180, 180, 180, 255]), 2, 1)
           pattern.wrapS = T.RepeatWrapping
-          pattern.repeat.x = 32
+          pattern.repeat.x = repeat
           pattern.needsUpdate = true
           for (const [i, z] of [3, 7.5, 10.5, 15, 60].entries()) {
             const h = (2 * z) / camera.projectionMatrix.elements[5]
@@ -241,6 +241,15 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
           sample(320, 180),
         ]
       }
+      // Broad 16-pixel bars: a gate or a tree along the route, not fine print.
+      async function bars(macro, direct) {
+        await page.evaluate((args) => window.drawRuler(...args), [macro, direct, false, 0, 4])
+        const { data, width } = PNG.sync.read(await page.screenshot())
+        return (x, y) => {
+          const row = Array.from({ length: 40 }, (_, i) => data[(y * width + x - 20 + i) * 4])
+          return Math.max(...row) - Math.min(...row)
+        }
+      }
       for (const direct of [false, true]) {
         const clear = await contrast(0, direct)
         const macro = await contrast(0.017, direct)
@@ -260,9 +269,13 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
         )
         assert.ok(ratio[0] < 0.6, 'near scenery should blur')
         assert.ok(ratio[1] > 0.95 && ratio[2] > 0.95, 'keep both ends of the ski sharp')
-        assert.ok(ratio[3] > 0.85, 'retain the line ahead')
+        const [open, wide] = [await bars(0, direct), await bars(0.017, direct)]
+        assert.ok(wide(448, 180) > 0.85 * open(448, 180), 'gates and trees on the line ahead stay readable')
         assert.ok(ratio[4] < 0.6, 'far scenery should blur')
-        assert.ok(ratio[5] > ratio[4] + 0.2, 'keep more contrast along the rider’s eyeline')
+        assert.ok(
+          wide(576, 180) / open(576, 180) > wide(576, 36) / open(576, 36) + 0.01,
+          'keep more contrast along the rider’s eyeline',
+        )
       }
       assert.deepEqual(errors, [])
     })

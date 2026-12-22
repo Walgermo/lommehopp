@@ -18,6 +18,7 @@ import { hillside } from './hillside.js'
 import { landmarks } from './landmarks.js'
 import { lodges } from './lodges.js'
 import { sightline } from './sightline.js'
+import { clearTerrain, longLens } from '../long-lens.js'
 import { props } from './props.js'
 import { gulls } from './gulls.js'
 import { mist } from './mist.js'
@@ -257,6 +258,9 @@ function revealChain(cam, target, r, room, canopy, portrait) {
   cam.fov += open * (13 + room * 4)
 }
 
+const toy = new T.Vector3()
+const back = { reach: 1, clear: clearTerrain((x, s) => groundHeight(s, x), 1.35) }
+
 function position(cam, target, r, time, phase, angle, reduced, photo, cinematic, lift) {
   const { s, x, vx } = r
   const portrait = 1 - ease(cam.aspect, 0.55, 1.3)
@@ -341,6 +345,10 @@ function position(cam, target, r, time, phase, angle, reduced, photo, cinematic,
   if (!photo && !launch) cam.rotateX(-lift)
   if (!photo && !launch && !reduced) cam.rotateZ(-0.045 * r.lean + impact * 0.017 * sin(time * 47))
   cam.updateProjectionMatrix()
+  // Doors and the market canvas close in on a lens that steps back.
+  const indoors = max(room, ease(s, 151, 171) * (1 - ease(s, 199, 215)))
+  back.reach = photo || launch ? 1 : lerp(1.6, 1.15, indoors)
+  longLens(cam, toy.set(x, r.y + 0.8, -s), back)
 }
 
 export async function makeView(canvas) {
@@ -440,7 +448,7 @@ export async function makeView(canvas) {
     sun.position.copy(sun.target.position).addScaledVector(sky.daylight.value, 48)
     atmosphere.capture(renderer, scene, camera)
     atmosphere.aimSun(camera, sky.solar.value, sky.night.value, sky.weather.value.x)
-    lens.draw(camera, pivot, photo ? 0.024 : 0.020, (frame) => {
+    lens.draw(camera, pivot, photo ? 0.024 : 0.015, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })
       renderer.autoClear = false

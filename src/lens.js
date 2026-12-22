@@ -37,14 +37,15 @@ import {
   lessThan,
   greaterThan,
 } from 'three/tsl'
-import { FOCUS_MARGIN, miniatureCoC } from './gpu/miniature.js'
+import { blurLimit, FOCUS_MARGIN, miniatureCoC } from './gpu/miniature.js'
+import { BOKEH_TAPS, BOKEH_TAPS_LIVE, makeBokeh } from './gpu/bokeh.js'
 import { worldToFilm } from './gpu/lens-projection.js'
 import { makeEdgeSpray } from './edge-spray.js'
 import { hash12 } from './gpu/noise.js'
 import { makeShaderQuad } from './gpu/shader-quad.js'
 import { volumeSunTint } from './gpu/architectural-light.js'
 import { beginDepthlessSkyCapture, endDepthlessSkyCapture, withSkyDome } from './gpu/atmosphere-pass.js'
-import { makeViewZTarget, unpackViewZ, viewZCoverage, viewZSamples } from './gpu/view-z-mrt.js'
+import { filmDistance, makeViewZTarget, unpackViewZ, viewZCoverage, viewZSamples } from './gpu/view-z-mrt.js'
 import { primeDepthAttachment } from './gpu/metal-depth-stencil.js'
 import { cutoutMode, withCutoutCoverage } from './gpu/cutout.js'
 import { cameraCut, installScreenAO, makeScreenAO } from './gpu/screen-ao.js'
@@ -242,6 +243,36 @@ function filmSample(u, st, scene = u.frame.sample(st), owned = viewZCoverage(u.v
   return scene.rgb.add(u.skyFrame.sample(st).rgb.mul(max(scene.a, owned).oneMinus()))
 }
 
+// The same for a pass that takes many samples: the sky is read only where it shows.
+function filmTap(u, st, packed) {
+  const scene = u.frame.sample(st).toVar()
+  const behind = max(scene.a, viewZCoverage(packed)).oneMinus().toVar()
+  If(behind.greaterThan(0), () => {
+    scene.rgb.addAssign(u.skyFrame.sample(st).rgb.mul(behind))
+  })
+  return scene.rgb
+}
+
+// The toy's own reach from its centre: half a ski, plus a tilt.
+const TOY_REACH = 1.55
+
+// A fixed screen ellipse loses the tip on a close side view and
+// protects too much scenery in a wide shot. Convert the radial offset
+// back to scene units and track only the toy's depth band.
+function toyMask(u, d, dist, reach) {
+  const extent = max(length(dist).mul(d).div(u.focal), abs(d.sub(u.focusDepth)))
+  return smoothstep(reach, reach + 0.52, extent).oneMinus()
+}
+
+// Signed circle of confusion of the alpine lens, in drawing-buffer pixels.
+function lensCoC(u, d, st) {
+  const offset = st.sub(u.subject).mul(vec2(u.aspect, 1))
+  const { fieldCurve } = u
+  return miniatureCoC(d, u.focusDepth, u.aperture, u.resolution, offset, { fieldCurve }).mul(
+    toyMask(u, d, offset, FOCUS_MARGIN).mul(u.tracking).oneMinus(),
+  )
+}
+
 // Exposure comes from the meter; vignette, curve and grade from the shared
 // picture stage (src/gpu/picture.js). Fjordrush switches its grade on per frame.
 // The scene and sky targets are scene-linear RGBA16F: nothing clips before
@@ -263,30 +294,31 @@ function shutterFragment(u, freeride, picture = PICTURES.main) {
     const then = u.backProject.mul(vec4(tex.mul(d), d, 1))
     const travel = then.xy.div(max(then.z, 0.001)).sub(tex)
     const dist = tex.sub(u.subject).mul(ratio)
-    // A fixed screen ellipse loses the tip on a close side view and
-    // protects too much scenery in a wide shot. Convert the radial offset
-    // back to scene units and track only the toy's depth band.
-    const extent = max(length(dist).mul(d).div(u.focal), abs(d.sub(u.focusDepth)))
-    const mask = smoothstep(FOCUS_MARGIN, FOCUS_MARGIN + 0.52, extent).oneMinus().mul(u.tracking)
+    const mask = toyMask(u, d, dist, TOY_REACH).mul(u.tracking)
     const feather = smoothstep(0.07, 1, length(clip))
     const path = travel.mul(feather).mul(mask.oneMinus()).mul(u.resolution).mul(u.exposure).toVar()
     const edge = u.tunnel.mul(smoothstep(0.58, 1.12, length(clip))).mul(float(1).sub(mask)).mul(float(1).sub(smoothstep(10, 48, d)))
     const stretch = edge.mul(min(4, u.resolution.y.mul(0.0037)))
     path.subAssign(clip.mul(ratio).mul(stretch.div(max(0.5, length(clip.mul(ratio))))))
     const pixels = length(path)
-    const coc = miniatureCoC(d, u.focusDepth, u.aperture, u.resolution, dist, u.fieldCurve)
-      .mul(mask.oneMinus())
-      .toVar()
+    const coc = abs(u.lensCoC(d, tex)).toVar()
 
     // Preserve the toy's painted edges without amplifying motion trails.
     If(u.quality.greaterThan(1.5).and(coc.lessThan(0.47)).and(pixels.lessThan(0.46)), () => {
       col.assign(col.add(focusDetail(u.frame, tex, scene, u.resolution, u.detail)).max(0))
     })
-    If(pixels.greaterThan(0.46).or(coc.greaterThan(0.47)), () => {
-      const count = select(u.quality.greaterThan(1.5), int(14), select(u.aperture.greaterThan(0), int(8), int(4)))
+    // Depth of field: the gathered near and far layers (src/gpu/bokeh.js).
+    If(u.aperture.greaterThan(0), () => {
+      col.assign(u.focused(col, tex))
+    })
+    // The camera moves behind an open shutter: average the focused picture.
+    // A streak shorter than the blur already there would not show.
+    If(pixels.greaterThan(max(0.46, coc.mul(0.8))), () => {
+      const layers = u.focusedLayers(tex)
+      const count = select(u.quality.greaterThan(1.5), int(14), select(u.quality.greaterThan(0.5), int(6), int(4)))
       const motion = path.mul(min(1, float(15).min(u.resolution.y.mul(0.016)).add(stretch).div(max(0.01, pixels))))
-      // Distant ridges and sky share a bokeh layer. Rejecting their
-      // depth differences leaves a sharp cutout around a soft mountain.
+      // Distant ridges and sky share a layer. Rejecting their depth
+      // differences leaves a sharp cutout around a mountain in motion.
       // Always keep occlusion in front of and around the focal plane.
       const farLayer = u.focusDepth.mul(2.4).add(FOCUS_MARGIN)
       const nearLayer = u.focusDepth.mul(1.65).add(FOCUS_MARGIN)
@@ -296,12 +328,11 @@ function shutterFragment(u, freeride, picture = PICTURES.main) {
         If(i.greaterThan(count), () => {
           Break()
         })
-        const t = float(i).div(float(count))
-        disk.assign(spin.mul(disk))
+        const t = float(i).sub(seed).div(float(count))
         const sign = select(float(i).mod(2).equal(0), float(-0.82), float(1))
-        const p = tex.add(disk.mul(t.sqrt().mul(coc)).add(motion.mul(sign).mul(t)).div(u.resolution))
-        const sampleView = unpackViewZ(u.viewZ.sample(p))
-        const sampleD = filmDepth(u, sampleView)
+        const p = tex.add(motion.mul(sign).mul(t).div(u.resolution))
+        const packed = u.viewZ.sample(p).toVar()
+        const sampleD = filmDepth(u, unpackViewZ(packed)).toVar()
         const gap = d.sub(sampleD)
         const guard = float(1).sub(smoothstep(nearLayer, farLayer, sampleD))
         const reject = mix(abs(gap), max(0, gap).mul(guard), blur)
@@ -309,8 +340,10 @@ function shutterFragment(u, freeride, picture = PICTURES.main) {
           .sub(t.mul(0.29))
           .mul(float(1).sub(smoothstep(0.04, 0.28, reject.div(d))))
           .toVar()
-        const tap = filmSample(u, p)
-        w.mulAssign(float(1).add(float(0.75).mul(smoothstep(0.76, 1, tap.g)).mul(smoothstep(1, 4, coc))))
+        const tap = filmTap(u, p, packed).toVar()
+        If(u.aperture.greaterThan(0), () => {
+          tap.assign(u.focusedTap(tap, p, sampleD, layers))
+        })
         col.addAssign(tap.mul(w))
         total.addAssign(w)
       })
@@ -544,6 +577,20 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     clock: uniform(0),
     screenAO: uniform(false, 'bool'),
   }
+  u.lensCoC = (d, st) => lensCoC(u, d, st)
+  const bokeh = makeBokeh(renderer, {
+    scene: (st) => filmSample(u, st),
+    distance: (st) => filmDistance(u.viewZ.sample(st), u.far),
+    read: (st) => {
+      const packed = u.viewZ.sample(st).toVar()
+      return [filmTap(u, st, packed), filmDistance(packed, u.far)]
+    },
+    coc: u.lensCoC,
+    name: 'lensBokeh',
+  })
+  u.focused = bokeh.resolve
+  u.focusedTap = bokeh.tap
+  u.focusedLayers = bokeh.layers
 
   // Average-luminance auto exposure over the HDR composite (picture.js).
   const meter = makeExposureMeter(renderer, (st) => filmSample(u, st), { name: 'lensAdapt' })
@@ -751,6 +798,12 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       if (features.bloom) bloom.render()
     } else u.bloom.value = 0
     last = options.paused ? -1 : now
+    if (u.aperture.value > 0) {
+      // The close shots (start, crash, replay) open the iris wider than a chase:
+      // their larger discs need every sample, and little else moves in them.
+      const taps = macro > 0.018 ? BOKEH_TAPS : BOKEH_TAPS_LIVE
+      bokeh.render(blurLimit(u.aperture.value, size.x, size.y), taps[tier])
+    }
     renderer.setRenderTarget(null)
     film.render()
   }

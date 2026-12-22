@@ -1,9 +1,10 @@
 import { displayDetail, focusDetail } from './focus-detail.js'
 import * as T from 'three/webgpu'
-import { Fn, If, float, mix, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
-import { miniatureDefocus, miniatureRadius } from './miniature.js'
+import { Fn, If, float, mix, select, texture, uniform, uv, vec4 } from 'three/tsl'
+import { BOKEH_TAPS, BOKEH_TAPS_LIVE, makeBokeh } from './bokeh.js'
+import { blurLimit, miniatureCoC, miniatureDefocus } from './miniature.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
-import { makeViewZTarget, unpackViewZ, viewZSamples, withTargetScope } from './view-z-mrt.js'
+import { filmDistance, makeViewZTarget, unpackViewZ, viewZSamples, withTargetScope } from './view-z-mrt.js'
 import { cutoutMode, setCutoutCoverage } from './cutout.js'
 import { cameraCut, installScreenAO, makeScreenAO } from './screen-ao.js'
 import { separateBlending } from './transparent-focus.js'
@@ -96,11 +97,18 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
     const z = unpackViewZ(distance.sample(st))
     return float(1).sub(miniatureDefocus(select(z.greaterThan(0.001), z, far), depth, focusMargin))
   }
+  // Gathered near and far blur (src/gpu/bokeh.js), before the after-DOF layer.
+  const bokeh = makeBokeh(renderer, {
+    scene: (st) => colour.sample(st).rgb,
+    distance: (st) => filmDistance(distance.sample(st), far),
+    coc: (d, st) => miniatureCoC(d, depth, aperture, resolution, st.sub(subject), { margin: focusMargin }),
+    taps: BOKEH_TAPS[tier],
+    name: 'miniatureBokeh',
+  })
   // Meter and bloom see the whole picture, flames included.
   const meter = look.meter ? makeExposureMeter(renderer, composite, { name: 'miniatureMeter' }) : null
   const bloom = features.bloom ? makeBloom(renderer, composite, { name: 'miniatureBloom' }) : null
   const sharpen = tier === 2 || mode === 'hytta'
-  const taps = tier === 2 ? 14 : 8
   // RenderPipeline folds the renderer’s own output colour conversion into
   // this quad, avoiding a second full-resolution colour buffer and blit.
   const film = new T.RenderPipeline(
@@ -109,27 +117,16 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
       const st = uv()
       const centre = colour.sample(st).toVar()
       const sharp = sharpness(st).toVar()
-      const radius = miniatureRadius(aperture, resolution, st.sub(subject)).mul(float(1).sub(sharp)).toVar()
       const rgb = centre.rgb.toVar()
-      If(radius.greaterThan(0.45), () => {
-        const weight = float(1).toVar()
-        // Uniform disc area. Don't pull a sharp edge onto the background.
-        for (let i = 1; i <= taps; i++) {
-          const a = i * 2.399963
-          const r = Math.sqrt(i / taps)
-          const p = st.add(vec2(r * Math.cos(a), r * Math.sin(a)).mul(radius).div(resolution))
-          const w = float(1).sub(smoothstep(0.07, 0.33, sharpness(p).sub(sharp)))
-          rgb.addAssign(colour.sample(p).rgb.mul(w))
-          weight.addAssign(w)
-        }
-        rgb.divAssign(weight)
-      })
       // Skip all four detail samples behind the narrow focus band.
       if (sharpen) {
         If(sharp.greaterThan(0.89), () => {
           rgb.assign(rgb.add(focusDetail(colour, st, centre, resolution, detail, sharp)).max(0))
         })
       }
+      If(aperture.greaterThan(0), () => {
+        rgb.assign(bokeh.resolve(rgb, st))
+      })
       rgb.assign(overLayer(rgb, st))
       if (bloom) rgb.assign(mix(rgb, bloom.sample(st), bloomMix))
       return vec4(displayTransform(rgb, st, look, { gain: meter?.gain ?? null }), 1)
@@ -195,6 +192,8 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
     }
     bloomMix.value = bloom ? look.bloom : 0
     bloom?.render()
+    // As in src/lens.js: only the wider iris of a close shot needs every sample.
+    if (macro > 0) bokeh.render(blurLimit(macro, x, y), (macro > 0.018 ? BOKEH_TAPS : BOKEH_TAPS_LIVE)[tier])
     film.render()
   }
   function dispose() {
@@ -202,6 +201,7 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
     ao?.dispose()
     meter?.dispose()
     bloom?.dispose()
+    bokeh.dispose()
     film.dispose()
     pass.dispose()
   }

@@ -5,6 +5,7 @@ import { calderaReady } from '../gpu/caldera.js'
 import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-policy.js'
 import { readCamera, skiView } from '../ski-camera.js'
 import { makeLens } from '../lens.js'
+import { clearTerrain, longLens } from '../long-lens.js'
 import { storage } from '../storage.js'
 import { sceneryReady } from './banks.js'
 import { createWorld } from './world.js'
@@ -66,6 +67,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
   const drops = [createDrop(scene, glass)]
   const crossing = crossingLift(scene, villageLift, glass)
   const subject = new T.Vector3()
+  const back = { reach: 1, clear: clearTerrain((x, s) => max(course.height(x, min(s, course.length)), course.iceY)) }
   const lens = makeLens(renderer, mobile, { height: (x, s) => course.height(x, s) })
   const lamp = { visible: false }
   let line,
@@ -381,10 +383,12 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     // the gate opens. Share a single gantry and never change simulation poses.
     let cars = 0
     let visible = riders
+    let boarding = 0
     if (launch) {
       const carX = boardingX(x, launch)
       const station = line.base + line.rise(carX)
       const shot = reduced.matches ? 1 : 1 - T.MathUtils.smoothstep(launch.t, -0.54, 0.38)
+      boarding = shot
       // View outside lanes in profile. In a packed row, pull in behind
       // the skier so neither the camera nor its sightline hits another car.
       const left = riders.some((p) => p.x < x && p.x > x - 10)
@@ -449,6 +453,9 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       skiView(cam, x, y, s, yaw, r.tilt, -Math.atan(grade), heading / 0.62, bank, fast, reduced.matches)
     }
     cam.updateProjectionMatrix()
+    // The lobby, the splash and the ski-mounted shot keep their distance.
+    back.reach = first || preview || wet || state.coverage?.angle === 'action' ? 1 : 1.8 - 0.7 * boarding
+    longLens(cam, subject.set(x, y + 0.72, -s), back)
     if (scout) world.update(area, time, 0, course.height(0, area), [], index)
     else world.update(s, time, x, y, riders, index, state.spill)
     models.update(visible, slides, time, r.id, split ? 'left' : ownId(), state.looks, first)
@@ -477,7 +484,9 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
       clock: time,
       macro: first ? 0
         : rival || state.coverage?.angle === 'action' ? 0.011
-        : wet || preview || clip ? 0.019 : 0.021,
+        : wet || preview || clip ? 0.019
+        // Close the iris a little at speed, so gates and shortcuts stay readable.
+        : 0.018 * (1 - 0.25 * fast),
       splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
     })
     let used = 0

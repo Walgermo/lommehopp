@@ -19,11 +19,24 @@
  * premultiplied layer that the lens composites after its blur.
  */
 import * as T from 'three/webgpu'
-import { float, mrt, output, positionView, select, vec4 } from 'three/tsl'
+import { exp2, float, floor, log2, mrt, output, positionView, select, vec4 } from 'three/tsl'
 import { SceneColourNode, TranslucencyNode, layerBlendMode, viewZWeight } from './transparent-focus.js'
 
 const VIEW_Z = Symbol('lommehoppViewZ')
 const PATCHED = Symbol('lommehoppViewZOutput')
+
+/**
+ * Split a distance into a half float with 8 bits of fraction and the exact
+ * remainder. One half float steps by 0.05–0.1 %: 4–8 mm of model snow at the
+ * chase distance, enough to tilt reconstructed normals and weave a pattern
+ * into the ambient occlusion. The sum is good to 0.0002 %, and blending or
+ * resolving the two channels separately gives the same sum.
+ */
+export function splitDistance(z) {
+  const step = exp2(floor(log2(z.max(1e-3))).sub(8))
+  const coarse = floor(z.div(step)).mul(step)
+  return [coarse, z.sub(coarse)]
+}
 
 /**
  * Distance from a sampled view-Z texel. Owners write alpha 1 over a clear
@@ -32,7 +45,16 @@ const PATCHED = Symbol('lommehoppViewZOutput')
  * the 0 sky sentinel. Single-sample targets have alpha 0 or 1.
  */
 export function unpackViewZ(packed) {
-  return select(packed.w.greaterThan(0.001), packed.x.div(packed.w.max(0.001)), float(0))
+  return select(packed.w.greaterThan(0.001), packed.x.add(packed.y).div(packed.w.max(0.001)), float(0))
+}
+
+/**
+ * Distance with the background at `far`, averaged over the texel's samples.
+ * A silhouette texel lies between its two neighbours by its coverage, which
+ * is what a blur needs to anti-alias the same edge (src/gpu/bokeh.js).
+ */
+export function filmDistance(packed, far) {
+  return packed.x.add(packed.y).add(far.mul(packed.w.clamp(0, 1).oneMinus()))
 }
 
 /**
@@ -72,7 +94,8 @@ class PackedViewZNode extends T.Node {
     const weight = viewZWeight(builder.material, own, this.options)
     // Alpha-weighted ownership: dst = z · a + dst · (1 − a), a lerp of distances.
     const a = weight === 'opaque' ? float(1) : weight === 'alpha' ? output.a.clamp(0, 1) : float(0)
-    return vec4(positionView.z.negate(), 0, 0, a)
+    const [coarse, fine] = splitDistance(positionView.z.negate())
+    return vec4(coarse, fine, 0, a)
   }
 }
 

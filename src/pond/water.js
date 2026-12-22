@@ -210,7 +210,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const disturbed = smoothstep(0.001, 0.065, agitation).mul(active).toVar()
     // As the camera comes down the ramp the bed becomes visible even on
     // flat water. Only the local disturbance bends the image or creates foam.
-    const calm = max(uniforms.calm, float(1).sub(disturbed).mul(smoothstep(2.8, 4.1, eye.y)))
+    const calm = max(uniforms.calm, float(1).sub(disturbed).mul(smoothstep(2.8, 4.1, uniforms.eyeY.sub(point.y))))
     const d = float(1e5).toVar()
     const buoy = vec2(1).toVar()
     const front = float(-2).toVar()
@@ -540,6 +540,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     ssrNearFar: uniform(new T.Vector2(0.07, 5700)),
     ssrWeight: uniform(0),
     calm: uniform(1),
+    eyeY: uniform(0),
   }
   const geometry = new T.PlaneGeometry(width, length, field.cols - 1, field.rows - 1)
   geometry.rotateX(-Math.PI / 2)
@@ -588,7 +589,10 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     lastRun = null
     uniforms.calm.value = 1
   }
-  function update(r, time) {
+  // `eyeY`: camera height as composed, before a longer lens steps back and up.
+  // The switch between clear and mirrored water belongs to the shot.
+  function update(r, time, eyeY = camera.position.y) {
+    uniforms.eyeY.value = eyeY
     if (lastRun && r.tick < lastTick) reset()
     lastTick = r.tick
     lastRun = r
@@ -612,7 +616,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       const right = wake.buoys[2 * i + 1]
       gateUniforms[i].value.set(left.x, right.x, left.front, right.front)
     }
-    const w = pondReflectionWeights({ tier, cameraY: camera.position.y, calm: uniforms.calm.value })
+    const w = pondReflectionWeights({ tier, cameraY: eyeY, calm: uniforms.calm.value })
     uniforms.ssrWeight.value = useSsr ? w.ssr : 0
     if (mirror) timePass('mirror', () => mirror.update(time, w.planar))
     else uniforms.weight.value = 0
