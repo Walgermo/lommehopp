@@ -1,5 +1,6 @@
 import { compileSnapshot } from './compile-stats.js'
 import { realNow } from './real-clock.js'
+import { excludedFromPass } from './pass-exclusion.js'
 import { assets } from '../core/assets.js'
 
 /**
@@ -21,14 +22,15 @@ import { assets } from '../core/assets.js'
  * after each render; the caller then draws its real start frame.
  *
  * Objects (and their subtrees) are skipped when `exclude(object)` is true or
- * `object.userData.prewarm === false`.
+ * `object.userData.prewarm === false`, and while a mirror or capture pass holds
+ * them out of its own texture (pass-exclusion.js).
  */
 
 const drawable = (o) => o.isMesh || o.isPoints || o.isLine || o.isSprite
 
 function revealFor(root, camera, exclude, changed) {
   const visit = (o) => {
-    if (o.isLight || o.isCamera || o.userData?.prewarm === false || exclude?.(o)) return
+    if (o.isLight || o.isCamera || o.userData?.prewarm === false || excludedFromPass(o) || exclude?.(o)) return
     if (camera && !o.layers.test(camera.layers)) {
       // Children may still be on the camera's layers.
       if (o.visible) for (const child of o.children) visit(child)

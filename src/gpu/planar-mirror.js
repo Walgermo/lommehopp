@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import { SKY_DOME_LAYER, forEachSkyDomeMesh } from './atmosphere-pass.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
+import { excludeFromPass } from './pass-exclusion.js'
 
 /**
  * Shared planar Y≈0 reflection camera pass for pond / Fjordrush water.
@@ -92,7 +93,6 @@ export function makePlanarMirrorPass({
   // that keeps the submerged bed and underside out of the planar capture.
   const clipGroup = new T.ClippingGroup()
   clipGroup.clippingPlanes = clip
-  const hidden = []
   const reparented = []
   const cloneList = []
   const doubleSideClones = new WeakMap()
@@ -278,12 +278,7 @@ export function makePlanarMirrorPass({
     const prev = renderer.getRenderTarget()
     const previousDraw = renderer.getRenderObjectFunction?.()
     const planes = renderer.clippingPlanes
-    hidden.length = 0
-    for (const object of getHide()) {
-      if (!object || object.visible === false) continue
-      hidden.push(object)
-      object.visible = false
-    }
+    const restoreHidden = excludeFromPass(getHide())
     let usedGroup = false
     try {
       usedGroup = beginWebGPUClip(renderer)
@@ -321,8 +316,7 @@ export function makePlanarMirrorPass({
         hideSkyDome()
         restoreMirrorFaces()
       }
-      for (const object of hidden) object.visible = true
-      hidden.length = 0
+      restoreHidden()
     }
   }
 
