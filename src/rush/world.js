@@ -238,7 +238,7 @@ function snow(bed, tier, { sections, glades }) {
     const shade = float(0.62)
       .add(float(0.18).mul(broad))
       .add(float(0.155).mul(crust))
-      .add(float(0.27).mul(grit.sub(0.5)).mul(dust))
+      .add(float(0.39).mul(grit.sub(0.5)).mul(dust))
     // Cool powder base — warm Rush sun + pink albedo washed the track salmon.
     const snowCol = mix(vec3(0.86, 0.935, 1), vec3(0.66, 0.8, 1), bank)
     const glass = mix(vec3(0.38, 0.63, 0.83), vec3(0.7, 0.88, 0.99), float(0.43).mul(broad).add(float(0.37).mul(crust)))
