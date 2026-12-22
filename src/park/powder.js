@@ -13,6 +13,7 @@ import {
 } from 'three/tsl'
 import { GUST_RATE, PARK_WIND, windDirection } from '../cloth.js'
 import { rng } from '../alpine.js'
+import { snowClump } from '../snow-clump.js'
 import { grain } from './snow.js'
 import { powderLight, powderVeil } from '../gpu/powder-veil.js'
 import { billboardGeometry, billboardVertex, particleCenter, softDisc } from '../gpu/billboards.js'
@@ -25,7 +26,7 @@ export function powder(scene, low, evening, boughs = [], daylight) {
   const random = rng(380)
   const count = low ? 240 : 450
   const cloud = new T.InstancedMesh(
-    new T.IcosahedronGeometry(1, 0),
+    snowClump(low ? 0 : 1),
     new T.MeshLambertNodeMaterial({ color: 0xf5fcff, emissive: evening ? 0x23344f : 0x444f61 }),
     count,
   )

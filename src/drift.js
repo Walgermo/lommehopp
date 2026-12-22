@@ -16,6 +16,7 @@ import {
 } from 'three/tsl'
 import { powderLight, powderVeil } from './gpu/powder-veil.js'
 import { snowField } from './sluff-sound.js'
+import { clumpMaterial, snowClump } from './snow-clump.js'
 import { simulateSlide } from './sluff.js'
 import { clamp as clampNum } from './physics.js'
 import { billboardGeometry, billboardVertex, particleCenter } from './gpu/billboards.js'
@@ -60,8 +61,8 @@ export function powderClouds(scene, terrain, sky) {
   cloud.frustumCulled = false
   scene.add(cloud)
   const grains = new T.InstancedMesh(
-    new T.IcosahedronGeometry(1, 0),
-    new T.MeshStandardNodeMaterial({ color: 0xeef7ff, roughness: 0.8 }),
+    snowClump(1),
+    clumpMaterial(),
     160,
   )
   grains.frustumCulled = false

@@ -516,7 +516,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     ready: Promise.all([
       drops[0].ready,
       sceneryReady,
-      calderaReady('plaster', 'linen', 'wetrock', 'basalt', 'steel', 'walnut'),
+      calderaReady('snow', 'plaster', 'linen', 'wetrock', 'basalt', 'steel', 'walnut'),
     ]),
     setCourse,
     draw,
