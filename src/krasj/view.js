@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import { rattle } from '../ski-motion.js'
 import { compactLens } from '../gpu/compact-lens.js'
+import { routeAhead } from '../gpu/miniature.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { createRenderHost } from '../core/render-host.js'
 import { compactTierIndex, isCompactView } from '../gpu/view-policy.js'
@@ -468,6 +469,7 @@ export async function makeView(canvas) {
     sun.position.copy(sun.target.position).addScaledVector(sky.daylight.value, 48)
     atmosphere.capture(renderer, scene, camera)
     atmosphere.aimSun(camera, sky.solar.value, sky.night.value, sky.weather.value.x)
+    const route = phase === 'run' && !shot && !photo && !r.tumbling && !r.done ? routeAhead(r.v) : 0
     lens.draw(camera, pivot, photo ? 0.024 : 0.015, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })
@@ -477,7 +479,7 @@ export async function makeView(canvas) {
       } finally {
         renderer.autoClear = true
       }
-    })
+    }, route)
   }
   // The renderer has updated camera matrices by the time the HUD is drawn.
   const point = new T.Vector3()

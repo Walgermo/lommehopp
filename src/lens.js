@@ -37,7 +37,7 @@ import {
   lessThan,
   greaterThan,
 } from 'three/tsl'
-import { blurLimit, FOCUS_MARGIN, miniatureCoC } from './gpu/miniature.js'
+import { blurLimit, FOCUS_MARGIN, miniatureCoC, pullRoute } from './gpu/miniature.js'
 import { BOKEH_TAPS, BOKEH_TAPS_LIVE, makeBokeh } from './gpu/bokeh.js'
 import { worldToFilm } from './gpu/lens-projection.js'
 import { makeEdgeSpray } from './edge-spray.js'
@@ -267,8 +267,8 @@ function toyMask(u, d, dist, reach) {
 // Signed circle of confusion of the alpine lens, in drawing-buffer pixels.
 function lensCoC(u, d, st) {
   const offset = st.sub(u.subject).mul(vec2(u.aspect, 1))
-  const { fieldCurve } = u
-  return miniatureCoC(d, u.focusDepth, u.aperture, u.resolution, offset, { fieldCurve }).mul(
+  const { fieldCurve, ahead } = u
+  return miniatureCoC(d, u.focusDepth, u.aperture, u.resolution, offset, { fieldCurve, ahead }).mul(
     toyMask(u, d, offset, FOCUS_MARGIN).mul(u.tracking).oneMinus(),
   )
 }
@@ -574,6 +574,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     sunUV: uniform(new T.Vector3()),
     tracking: uniform(1),
     fieldCurve: uniform(0),
+    ahead: uniform(0),
     splash: uniform(0),
     edgeSpray: uniform(new T.Vector4()),
     powder: uniform(new T.Vector3()),
@@ -759,6 +760,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     u.subject.value.set(focus.x * 0.5 + 0.5, 0.5 - focus.y * 0.5)
     u.tracking.value = options.firstPerson ? 0 : 1
     u.fieldCurve.value = options.fieldCurve ?? 0
+    u.ahead.value = pullRoute(u.ahead.value, options.ahead ?? 0, last < 0 ? 0 : dt)
     u.aspect.value = camera.aspect
     u.focal.value = camera.projectionMatrix.elements[5] * 0.5
     u.aperture.value = tier || options.paused ? macro : 0

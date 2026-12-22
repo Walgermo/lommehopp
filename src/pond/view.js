@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
+import { routeAhead } from '../gpu/miniature.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { createRenderHost } from '../core/render-host.js'
 import { compactTierIndex, isCompactView } from '../gpu/view-policy.js'
@@ -210,7 +211,8 @@ export async function makeView(canvas) {
     water.update(r, time, composedY)
     sun.shadow.needsUpdate = true
     focus.set(0, 0.58, 0).applyQuaternion(rider.root.quaternion).add(rider.root.position)
-    lens.draw(camera, focus, photo ? 0.024 : 0.017, (frame) => water.drawPicture(renderer, frame))
+    const route = mode === 'play' && !photo && !r.crash ? routeAhead(r.v) : 0
+    lens.draw(camera, focus, photo ? 0.024 : 0.017, (frame) => water.drawPicture(renderer, frame), route)
     endPassFrame()
   }
   function reset() {
