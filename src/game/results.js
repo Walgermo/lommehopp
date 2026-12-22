@@ -9,7 +9,7 @@ import { showJump, showFall } from '../results.js'
 import { highlights } from '../cuts.js'
 import { collision } from '../fall.js'
 import { METRE, KPH } from '../physics.js'
-import { recordFinishedRun, downloadReminder } from '../habit.js'
+import { recordFinishedRun } from '../habit.js'
 import { showTargets } from '../progress-ui.js'
 import * as sound from '../audio.js'
 import { session } from './session.js'
@@ -89,9 +89,7 @@ export function finish() {
   }
   $('share').hidden = !won || game.localRun()
   const habitNext = $('habitNext')
-  const habitDone = $('habitDone')
-  const habitRemind = $('habitRemind')
-  // Keep habit CTAs after a reprise — only refresh them on a real finish.
+  // Keep the next-run link after a reprise — only refresh it on a real finish.
   if (!session.replay && !game.localRun() && (won || endless)) {
     const habit = recordFinishedRun(sport, {
       score,
@@ -106,15 +104,8 @@ export function finish() {
       nextLink.textContent = habit.next.label
       nextLink.href = habit.next.href
     }
-    if (habitDone) habitDone.hidden = false
-    if (habitRemind) {
-      habitRemind.hidden = false
-      habitRemind.onclick = () => downloadReminder(habit.next?.mode || sport)
-    }
   } else if (!session.replay && habitNext) {
     habitNext.hidden = true
-    if (habitDone) habitDone.hidden = true
-    if (habitRemind) habitRemind.hidden = true
   }
   if (violent) {
     $('crashScore').hidden = false
