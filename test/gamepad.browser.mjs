@@ -96,6 +96,8 @@ test('a standard gamepad plays, pauses and navigates menus in each mode', async 
     await page.waitForTimeout(200)
     await page.evaluate(() => __press('a', false))
     await page.waitForFunction(() => document.querySelector('dialog:modal')?.id === 'modePicker', null, SLOW)
+    // The pad is polled once per frame: the next press must not land before the release is seen.
+    await page.waitForTimeout(150)
     // A on the focused card (this mode) closes the picker to the start gate.
     await page.evaluate(() => __press('a', true))
     await page.waitForTimeout(200)

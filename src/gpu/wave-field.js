@@ -38,7 +38,8 @@ export function pondWaveGrid(tier) {
   }
 }
 
-const damping = 0.958
+// Enough swell must survive the ten units to the bank to wash over the snow.
+const damping = 0.982
 const foamDecay = 0.991
 const crestThreshold = 0.023
 const crestGain = 11
@@ -117,8 +118,19 @@ export function createWaveFieldCPU(grid) {
     for (let i = 3; i < bytes.length; i += 4) bytes[i] = 0
     map.needsUpdate = true
   }
+  // Surface height in world units, for the wash at the waterline.
+  function level(x, s) {
+    const u = Math.min(cols - 1.001, Math.max(0, (x + grid.width / 2) * dx))
+    const v = Math.min(rows - 1.001, Math.max(0, (s - grid.entry) * ds))
+    const i = Math.floor(u),
+      j = Math.floor(v)
+    const a = u - i,
+      b = v - j,
+      k = j * cols + i
+    return (h[k] * (1 - a) + h[k + 1] * a) * (1 - b) + (h[k + cols] * (1 - a) + h[k + cols + 1] * a) * b
+  }
   reset()
-  return { map, cols, rows, disturb, step, upload, reset, gpu: false }
+  return { map, cols, rows, disturb, step, upload, level, reset, gpu: false }
 }
 
 // Native WebGPU compute. No readback on the game path.

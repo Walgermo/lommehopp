@@ -71,6 +71,6 @@ test('Pond foam has the same 60 Hz decay and pre-step crest response as the CPU 
   assert.deepEqual(pixel(field, x, y), [159, 128, 128, 0])
   field.step()
   field.upload()
-  assert.equal(pixel(field, x, y)[3], Math.floor((0.0958 - 0.023) * 11 * 220))
+  assert.equal(pixel(field, x, y)[3], Math.floor((0.0982 - 0.023) * 11 * 220))
   field.map.dispose()
 })
