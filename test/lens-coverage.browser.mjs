@@ -272,7 +272,10 @@ test('The lens keeps sky transparency, blur, low edge spray and headlamp occlusi
         const [open, wide] = [await bars(0, direct), await bars(0.017, direct)]
         assert.ok(wide(448, 180) > 0.85 * open(448, 180), 'gates and trees on the line ahead stay readable')
         assert.ok(ratio[4] < 0.6, 'far scenery should blur')
-        assert.ok(wide(576, 180) >= wide(576, 36), 'keep more contrast along the rider’s eyeline')
+        assert.ok(
+          wide(576, 180) / open(576, 180) > wide(576, 36) / open(576, 36) + 0.01,
+          'keep more contrast along the rider’s eyeline',
+        )
       }
       assert.deepEqual(errors, [])
     })
