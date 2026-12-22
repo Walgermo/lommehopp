@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { applyKnock, knock, still } from '../crash-camera.js'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaMap, calderaReady } from '../gpu/caldera.js'
 import { snowGrain, snowSparkle } from '../gpu/snow-surface.js'
@@ -655,6 +656,7 @@ export async function makeView(canvas, history = pisteHistory()) {
     new T.Vector3(0, 1.24, -1.19),
   ]
   const offset = new T.Vector3()
+  const blow = still()
   const target = new T.Vector3()
   // Scale the drawing buffer by frame rate; stills and replays stay sharp.
   host.viewport(cam)
@@ -747,7 +749,16 @@ export async function makeView(canvas, history = pisteHistory()) {
         y + 2.28 - 0.47 * flying - 0.72 * start,
         target.z - distance * sin(angle),
       )
-      if (!reduced.matches) cam.position.y += shock * (crash ? 0.17 : 0.08) * sin(42 * touch)
+      // A missed landing drops the lens to the snow beside the tumbling skier.
+      const fallen = reduced.matches || photo || !crash ? 0 : ease(touch, 0, 0.16) * ease(crash, 0, 0.6)
+      if (fallen) {
+        const near = 1 - 0.3 * fallen
+        cam.position.x *= near
+        cam.position.z = target.z + (cam.position.z - target.z) * near
+        cam.position.y = max(height(-cam.position.z) + 0.6, cam.position.y - 1.25 * fallen)
+        target.y -= 0.35 * fallen
+        target.z += lead * 0.6 * fallen
+      } else if (!reduced.matches && !crash) cam.position.y += shock * 0.08 * sin(42 * touch)
       if (photo) {
         target.copy(pivot.position)
         const d = max(5.2, 3.55 / cam.aspect) / photo.zoom
@@ -759,6 +770,10 @@ export async function makeView(canvas, history = pisteHistory()) {
       cam.fov = cam.aspect < 0.8 ? 54 : 43
       cam.updateProjectionMatrix()
       cam.lookAt(target)
+      if (fallen) {
+        cam.rotateZ(0.09 * fallen)
+        applyKnock(cam, knock(blow, 'snow', touch, 0.5 + 0.5 * min(1, shock * 1.5)))
+      }
     }
     sky.position.copy(cam.position)
     sky.position.z += 0.33 * s

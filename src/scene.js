@@ -14,6 +14,17 @@ import { makeTracedLight } from './gpu/traced-light/index.js'
 import { makeSky } from './sky.js'
 import { makeLens } from './lens.js'
 import { crashLensFocus } from './crash-focus.js'
+import {
+  applyKnock,
+  clearHit,
+  crashKind,
+  crashShot,
+  directCrash,
+  fallClock,
+  knock,
+  materialOf,
+  still,
+} from './crash-camera.js'
 import { landingMesh } from './landing.js'
 import { tracks } from './tracks.js'
 import { rockSnow } from './rock-snow.js'
@@ -111,7 +122,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   // ?gpuStamp=1 benches read GPU render time through __LOMMEHOPP_PASS__.
   attachGpuTimestamps(renderer)
   const impact = {}
-  const lens = makeLens(renderer, mobile, terrain, !!mountain)
+  const lens = makeLens(renderer, mobile, terrain, true)
   const settings = {
     camera: readCamera(),
     blur:
@@ -298,7 +309,12 @@ export async function makeScene(canvas, jump = false, mountain) {
     lensOptions = {},
     lensFocus = { tumbled: false, chestCancelled: false },
     lensMove = { reach: 1.8, clear: clearTerrain((x, s) => height(x, s)) },
-    softJoints = {}
+    softJoints = {},
+    crashView = crashShot(),
+    blow = still(),
+    lensSnow = { left: 0, right: 0, age: 0 },
+    // A crash shot is composed close and low already: only a short step back.
+    crashMove = { reach: 1.3, clear: clearTerrain((x, s) => height(x, s), 0.5) }
   const SUN_AIM = new T.Vector3(0, -1.6, -16)
   let density
   function resize() {
@@ -374,7 +390,9 @@ export async function makeScene(canvas, jump = false, mountain) {
     if (!crash) landing(r, false)
     const contact = collision(r, terrain),
       hard = contact?.dynamic
-    const extra = hard ? post / 3 : won ? (jump ? runoutTime(post) : skateTime(post)) : post
+    const hitKind = crashKind(r, contact)
+    const fallen = hard ? fallClock(post, hitKind, reduced.matches) : 0
+    const extra = hard ? fallen : won ? (jump ? runoutTime(post) : skateTime(post)) : post
     if (won) r = slideAt(frames.at(-1), extra, terrain)
     const ready = mode === 'ready'
     if (ready && gondola) launch = dropFrame(0, 2.65, reduced.matches, true)
@@ -430,6 +448,9 @@ export async function makeScene(canvas, jump = false, mountain) {
     }
     const fall = crash && !hard ? ease(post * 2.9) : 0
 
+    // Tip over into the bank and come to rest along it, not out in the air.
+    const topple = slopeX > 0.12 ? Math.atan(slopeX) - 1.52 : 1.52 + Math.atan(min(0, slopeX))
+
     if (ghost) ghost(r, mode, replay)
     jumper.polish(r, frames, post)
     // Loose steel on hard snow. Still at the start, in the air and in a crash.
@@ -441,7 +462,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     jumper.root.rotation.set(
       skiPitch + (loose?.pitch ?? 0),
       -yaw + fall * 0.5,
-      roll + (r.snowRoll || 0) * 0.31 + fall * 1.52 + (loose?.roll ?? 0),
+      roll + (r.snowRoll || 0) * 0.31 + fall * topple + (loose?.roll ?? 0),
       'YXZ',
     )
     // Share the contact search with the camera. A skipped draw or replay
@@ -532,7 +553,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       const p = tumble.physics
       tumble.last = post
       tumble.impact = 0
-      while (!p.settled && p.time + 1 / 120 <= post / 3) {
+      while (!p.settled && p.time + 1 / 120 <= fallen) {
         p.step(tumble.strike)
         packFall(tumble.snow, p.by)
         bed.follow(p.by.belly.pos)
@@ -687,12 +708,38 @@ export async function makeScene(canvas, jump = false, mountain) {
       target.y -= 0.47 * approach
       target.z -= (portrait ? 0.18 : 0.61) * approach
     }
-    if (tumble) {
-      const turn = ease(post / 0.82)
-      const sign = (contact.normal.x >= 0 ? 1 : -1) * (jump && replay ? -1 : 1)
-      const offset = scratchA.set(sign * (3.1 + sin(post * 0.38) * 0.6), 2.37, 3.5 - min(post, 10) * 0.31)
-      camera.position.lerp(scratchB.copy(focus).add(offset), turn)
-      target.lerp(focus, turn)
+    let clearance = 1.15
+    let directed = 0
+    let hitSide = 1
+    if (hitKind) {
+      // Each kind of obstacle has its own shot (src/crash-camera.js).
+      // A blow cuts to it within a few frames; loose snow eases in.
+      directed = ease(post / (hard ? 0.24 : 0.9))
+      // Without an obstacle, film from the side where the ground falls away.
+      hitSide = (contact?.hit ? contact.normal.x >= 0 : height(r.x + 2.5, r.s) <= height(r.x - 2.5, r.s)) ? 1 : -1
+      if (jump && replay) hitSide *= -1
+      const shot = directCrash(crashView, hitKind, post, reduced.matches)
+      const aim = scratchA.copy(focus)
+      if (!hard) aim.y += 0.45
+      if (contact?.hit && shot.hold) {
+        // Stay with the point of contact, but never let the toy leave the frame.
+        const at = contact.point ?? scratchB.set(contact.hit[0], focus.y, -contact.hit[1])
+        const gap = Math.hypot(at.x - focus.x, at.z - focus.z)
+        const pull = shot.hold * min(1, (portrait ? 1 : 2.2) / max(0.01, gap))
+        aim.x += (at.x - focus.x) * pull
+        aim.z += (at.z - focus.z) * pull
+      }
+      const radius = shot.radius * (portrait ? 1.5 : 1)
+      const eye = scratchB.set(
+        aim.x + hitSide * radius * sin(shot.azimuth),
+        aim.y + shot.height,
+        aim.z + radius * cos(shot.azimuth),
+      )
+      if (contact?.hit) clearHit(eye, focus, contact.hit, hitSide)
+      aim.y += shot.look
+      camera.position.lerp(eye, directed)
+      target.lerp(aim, directed)
+      clearance = T.MathUtils.lerp(clearance, shot.clear, directed)
     }
     // Check both the camera and the segment to the ski against ridges.
     // The offset must be applied after the replay and slow-motion blend.
@@ -700,7 +747,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     for (let i = 1; i <= 10; i++) {
       const u = i / 10
       const surface = height(focus.x + (eye.x - focus.x) * u, -focus.z - (eye.z - focus.z) * u)
-      eye.y = max(eye.y, focus.y + (surface - focus.y - 0.04) / u + 1.15)
+      eye.y = max(eye.y, focus.y + (surface - focus.y - 0.04) / u + clearance)
     }
     // Stay side-on through scored contact, then look down over the binding.
     // This separates the outstretched arms from the measuring boards.
@@ -710,8 +757,8 @@ export async function makeScene(canvas, jump = false, mountain) {
       (jump ? 0 : wideFov - (portrait ? 55 : 50)) * (1 - f) +
       f * (jump ? 5 + min(10, r.v * 0.4) : reduced.matches ? 8 : 4 + 11 * fast) -
       cut * finishZoom -
-      (jump ? 11 * ease((s - EDGE + 12 * HILL) / (28 * HILL)) : 0) -
-      (tumble ? ease(post) * 7 : 0)
+      (jump ? 11 * ease((s - EDGE + 12 * HILL) / (28 * HILL)) : 0) +
+      directed * crashView.field
     if (alpine) camera.fov += portrait ? 5 * f : freeride ? 8 : 5
     camera.updateProjectionMatrix()
     // A short damped spring responds to normal impact, including replay seeks.
@@ -762,7 +809,8 @@ export async function makeScene(canvas, jump = false, mountain) {
       camera.rotateX(lift)
     }
     if (!reduced.matches)
-      camera.rotateZ(((close ? 0.059 : 0.024) * bank + 0.05 * carveOffset) * f * (1 - cut))
+      camera.rotateZ(((close ? 0.059 : 0.024) * bank + 0.05 * carveOffset) * f * (1 - cut) * (1 - directed))
+    if (directed) camera.rotateZ(hitSide * directed * crashView.roll)
     const macro = shot === 'macro' && !crash && !r.air
     crystals(frames, r, macro, 1)
     const mounted = shot === 'action' || shot === 'drone'
@@ -908,7 +956,13 @@ export async function makeScene(canvas, jump = false, mountain) {
       camera.rotateZ(snowHit.roll * (first ? 0.52 : 1))
     }
     // The ski-mounted shot stays wide, and results already use a long lens.
-    if (!first && !result && !macro && shot !== 'action')
+    if (hitKind && !result) {
+      longLens(camera, chestAt.copy(focus), crashMove)
+      if (!reduced.matches) {
+        const force = contact ? 0.45 + 0.55 * clamp((contact.impact || contact.speed) / 14) : 0.6
+        applyKnock(camera, knock(blow, materialOf(hitKind), post, force, hitSide))
+      }
+    } else if (!first && !result && !macro && shot !== 'action')
       // In the air, hold a point between the toy and the snow: both stay framed.
       longLens(
         camera,
@@ -958,7 +1012,7 @@ export async function makeScene(canvas, jump = false, mountain) {
         ? (tumble?.physics.by.head.pos ?? jumper.joints.head.getWorldPosition(headAt))
         : null
     const snowMix = drift(r, weatherTime, extra + fxOrbit, tier, canvas.height, tumble?.physics.flow, head)
-    shoots?.(r, hard ? post / 3 : post)
+    shoots?.(r, hard ? fallen : post)
     flags(weatherTime)
     if (scaleProps) scaleProps.visible = s < 6
     keepsakes?.(s)
@@ -972,6 +1026,13 @@ export async function makeScene(canvas, jump = false, mountain) {
     o.tunnelSpeed = !jump && mode === 'run' && !replay && !tumble ? velocity : 0
     o.firstPerson = first
     o.snowHit = snowHit
+    if (hitKind && !result && crashView.powder > 0) {
+      // More on the side the snow came from.
+      lensSnow.left = crashView.powder * (hitSide > 0 ? 0.75 : 1)
+      lensSnow.right = crashView.powder * (hitSide > 0 ? 1 : 0.75)
+      lensSnow.age = crashView.powderAge
+      o.snowHit = lensSnow
+    }
     o.sprayFrames = frames
     o.sprayRider =
       followShot && !jump && mode === 'run' && !demo && !launch && !tumble && !crash && !won && !photo && !reduced.matches
@@ -989,6 +1050,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       : paused || macro || result ? 0.022
       : mounted ? (shot === 'action' ? 0.011 : 0.016)
       : reduced.matches ? 0.012
+      : hitKind ? crashView.iris
       : tumble || replay || won ? 0.022
       : ready || demo ? 0.019
       // Close the iris a little at speed, so the line ahead stays readable.

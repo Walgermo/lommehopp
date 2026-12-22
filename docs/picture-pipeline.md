@@ -49,6 +49,22 @@ The player steers a 12 cm toy, and the picture should look like a photograph of 
 - **Gather.** `makeBokeh()` is the half-resolution near/far gather of Jimenez 2014: a prefilter with Karis weights, a tile maximum of the near radius with one tile of dilation, a far gather that rejects samples whose own blur does not reach the pixel, and a near gather with coverage. A blurred post spreads over the sharp toy behind it and loses its own hard edge; the toy never bleeds into the blurred mountain. 28, 36 and 60 samples for a paused ytelse frame, kvalitet and ultra (18 and 44 in a chase shot on the solo courses), and never more than the disc has texels. A motion streak shorter than the blur already there is skipped. The sky is read only where it shows, and a pixel's neighbours only beside a silhouette. Five passes and three RGBA16F half-resolution targets, about 5.6 MB at 1280×720. Motion blur averages the focused picture afterwards.
 - **Distance precision.** View-Z is stored as a coarse half float plus the exact remainder (`splitDistance()`). A single half float stepped by 4–8 mm at the chase distance, which tilted the normals the AO reconstructs and wove a pattern into shaded snow.
 
+## The crash camera (src/crash-camera.js)
+
+What the toy hits directs the shot and decides how the camera shakes. It is presentation only: a pure
+function of the time since the hit, so pauses, seeks and replays agree and scores are untouched.
+
+- **Shots** (`directCrash`): keyed moves per obstacle for the falls where the skier has no control. Fjellside,
+  Frikjøring and Hoppbakke use pine, rock, slide, drift and landing; Fjordrush adds cabin, fence, flask, mug,
+  fruit and rider, and names the obstacle from the course (`src/rush/crash-kind.js`), since the room only
+  sends that a skier fell.
+- **Knocks** (`knock`, `knocks`): one damped shake per material. Krasj and Hytta, where the skier keeps going,
+  use only these, summed and softly limited.
+- **Hit stop** (`fallClock`): the film of a solo fall freezes for 70 to 150 ms and is back on the plain clock
+  within a second. The fall takes the same steps as before.
+- Vannsklie and Triksparken keep their own short moves in `pond/camera.js` and `park/view.js`.
+- Reduced motion holds one still shot, with no shake, roll, freeze or snow on the lens.
+
 ## Transparents and depth of field (src/gpu/transparent-focus.js)
 
 Opaque draws own view-Z, so they are blurred by their own distance. A transparent draw writes none; left alone it takes the focus of what is behind it, and a flame in front of the far wall dissolves into the wall's blur. Each transparent material can choose, through one flag, `transparentFocus(material, pass)`:
