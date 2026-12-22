@@ -331,7 +331,9 @@ npm start
 
 Open [127.0.0.1:4173](http://127.0.0.1:4173/). Leaderboards and challenge cards need the server routes. See [SERVER.md](SERVER.md) for self-hosting and Vercel Blob setup.
 
-After building, run these checks with Chrome installed. Each starts its own local server with an isolated database.
+Before you merge, run every check with Chrome installed: `npm run verify` (or `npm run verify -- --quick` for tests, static checks and build only). GitHub runs only the quick part by itself; see [docs/testing.md](docs/testing.md).
+
+These further checks are separate. Run them after building, with Chrome installed. Each starts its own local server with an isolated database.
 
 | Command | Coverage |
 | --- | --- |
