@@ -504,13 +504,15 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
       if (samples) {
         // Nothing reads the multisampled depth after the pass.
         pass.target.resolveDepthBuffer = false
-        pass.target.storeMultisampledDepthBuffer = !features.transientDepth
+        // Store it all the same: with false, three makes it a transient
+        // (memoryless) attachment, and on an iPhone 16 Pro Max (iOS 27.2.1)
+        // that failed the Metal job and ended WebKit's GPU process.
+        pass.target.storeMultisampledDepthBuffer = true
       }
       scenes.set(samples, pass)
     }
     return pass
   }
-  let features = renderFeatures(0)
   let scenePass = sceneTarget(0)
   // Depthless atmosphere capture — *Atmosphere pipelines omit depthStencil (LOM-29).
   const skyTarget = new T.RenderTarget(1, 1, {
@@ -615,6 +617,7 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     aoFrame = false
   const aoView = new T.Matrix4(),
     aoProjection = new T.Matrix4()
+  let features = renderFeatures(0)
   let cutouts = 'test'
   let last = -1,
     quality = -1,
@@ -691,12 +694,12 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     if (tier !== quality) {
       quality = tier
       u.viewZ.value = viewZPlaceholder
-      features = renderFeatures(tier, { mobile, search: pageSearch() })
-      const next = sceneTarget(features.msaa ? lensSamples(tier, renderer) : 0)
+      const next = sceneTarget(lensSamples(tier, renderer))
       // Keep both targets cached (bound textures); setSize(1, 1) gives the
       // idle one's memory back.
       if (next !== scenePass) scenePass.target.setSize(1, 1)
       scenePass = next
+      features = renderFeatures(tier, { mobile, search: pageSearch() })
       if (features.ao && !removeAO) {
         ao ??= makeScreenAO(renderer, { name: 'lensAO' })
         removeAO = installScreenAO(renderer, ao)

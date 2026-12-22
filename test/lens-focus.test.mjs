@@ -59,6 +59,14 @@ test('lens draws colour and nearest-filtered view-Z in one MRT pass with private
   hdr.dispose()
 })
 
+test('no target asks for a transient multisampled depth buffer (crashes WebGPU on iPhone)', async () => {
+  for (const file of ['lens.js', 'gpu/compact-lens.js', 'gpu/view-z-mrt.js'])
+    assert.doesNotMatch(
+      await readFile(new URL('../src/' + file, import.meta.url), 'utf8'),
+      /storeMultisampledDepthBuffer\s*[=:]\s*false/,
+    )
+})
+
 test('quality and ultra multisample the lens target; ytelse stays single-sampled', () => {
   assert.equal(lensSamples(0), 0)
   assert.equal(lensSamples(1), 4)
