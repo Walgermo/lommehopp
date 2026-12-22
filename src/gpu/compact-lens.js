@@ -1,7 +1,7 @@
 import { displayDetail, focusDetail } from './focus-detail.js'
 import * as T from 'three/webgpu'
 import { Fn, If, float, mix, select, texture, uniform, uv, vec4 } from 'three/tsl'
-import { BOKEH_TAPS, makeBokeh } from './bokeh.js'
+import { BOKEH_TAPS, BOKEH_TAPS_LIVE, makeBokeh } from './bokeh.js'
 import { blurLimit, miniatureCoC, miniatureDefocus } from './miniature.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
 import { filmDistance, makeViewZTarget, unpackViewZ, viewZSamples, withTargetScope } from './view-z-mrt.js'
@@ -192,7 +192,8 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
     }
     bloomMix.value = bloom ? look.bloom : 0
     bloom?.render()
-    if (macro > 0) bokeh.render(blurLimit(macro, x, y))
+    // As in src/lens.js: only the wider iris of a close shot needs every sample.
+    if (macro > 0) bokeh.render(blurLimit(macro, x, y), (macro > 0.018 ? BOKEH_TAPS : BOKEH_TAPS_LIVE)[tier])
     film.render()
   }
   function dispose() {
