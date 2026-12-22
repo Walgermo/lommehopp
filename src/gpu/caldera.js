@@ -32,7 +32,7 @@ export function calderaMap(tag) {
     const map = new T.Texture()
     map.name = 'Caldera · ' + tag
     map.wrapS = map.wrapT = T.RepeatWrapping
-    map.anisotropy = 2
+    map.anisotropy = tag === 'snow' ? 8 : 2 // snow is seen at grazing angles
     tiles.set(tag, { map, ready: load(map, tag) })
   }
   return tiles.get(tag).map

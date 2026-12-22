@@ -1,5 +1,6 @@
 import { surface } from './contact.js'
 import * as T from 'three/webgpu'
+import { clumpMaterial, snowClump } from './snow-clump.js'
 // Larger crumbs share the emitter with the spray, but have a separate
 // ballistic phase, an inelastic bounce and a damped roll on the actual bed.
 export function granules(scene, terrain, quality) {
@@ -8,12 +9,8 @@ export function granules(scene, terrain, quality) {
     chunks = [],
     tmp = new T.Object3D()
   const mesh = new T.InstancedMesh(
-    new T.IcosahedronGeometry(1, 0),
-    new T.MeshStandardMaterial({
-      color: 0xe3effa,
-      roughness: 0.78,
-      flatShading: true,
-    }),
+    snowClump(),
+    clumpMaterial(),
     capacity,
   )
   mesh.receiveShadow = true
