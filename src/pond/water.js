@@ -466,8 +466,9 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
  * @param {'webgpu'|'webgl'} [options.backend]
  * @param {boolean} [options.mobile]
  * @param {Function} [options.updateBuoys]
+ * @param {ReturnType<import('./shore-surface.js').createShoreSurface>} [options.shore] wash on the snow
  */
-export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backend, mobile = false, updateBuoys }) {
+export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backend, mobile = false, updateBuoys, shore }) {
   const grid = pondWaveGrid(tier)
   const { width, length } = grid
   const useGpu = Boolean(renderer?.backend?.isWebGPUBackend || backend === 'webgpu')
@@ -481,7 +482,21 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
   }
   field ||= createWaveFieldCPU(grid)
   const detail = detailMap()
-  const wake = createPondWake(field)
+  // The shore reads wave heights on the CPU. With the waves on the GPU, a
+  // coarse copy of the same solver feeds it without a readback.
+  const swell = shore && field.gpu ? createWaveFieldCPU(pondWaveGrid(0)) : field
+  const waves = swell === field ? field : {
+    disturb(...hit) {
+      field.disturb(...hit)
+      swell.disturb(...hit)
+    },
+    step() {
+      field.step()
+      swell.step()
+    },
+    upload: field.upload,
+  }
+  const wake = createPondWake(waves, shore && { step: (t, r) => shore.step(swell, t, r) })
   const gateUniforms = GATES.map((g) => uniform(new T.Vector4(g.x - g.half, g.x + g.half, -2, -2)))
   const peaksSource =
     sky?.horizon?.children.find((o) => o.material?.uniforms?.mirrored)?.material.uniforms.mirrored ??
@@ -564,6 +579,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
   let lastSimTime = 0
   function reset() {
     field.reset()
+    if (swell !== field) swell.reset()
+    shore?.reset()
     mirror?.reset()
     scheduled?.reset()
     wake.clear()
@@ -584,7 +601,10 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       r.phase === 'water' || r.crash ? 1 : 0,
       r.crash ? T.MathUtils.smoothstep((r.tick - r.crashAt) / HZ, 0.1, 0.5) : 0,
     )
-    timePass('sim', () => wake.update(r))
+    timePass('sim', () => {
+      wake.update(r)
+      shore?.upload()
+    })
     // Keep the mirror, shadow and underwater offsets on the same buoy pose.
     if (r.entryAt || r.tick === 0) updateBuoys?.(wake.buoys, r.crash ? GATES.length : r.results?.length)
     for (let i = 0; i < gateUniforms.length; i++) {
@@ -741,6 +761,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     surface.material.dispose()
     field.dispose?.()
     if (!field.gpu) field.map.dispose()
+    if (swell !== field) swell.map.dispose()
     detail.dispose()
     mirror?.dispose()
     scheduled?.dispose()
