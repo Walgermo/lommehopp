@@ -47,6 +47,8 @@ import { makeShaderQuad } from './shader-quad.js'
 
 /** Gather samples per pass, by quality tier (0 = a paused ytelse frame). */
 export const BOKEH_TAPS = Object.freeze([28, 36, 60])
+/** The same while the big solo courses move: a wider tent hides the difference. */
+export const BOKEH_TAPS_LIVE = Object.freeze([18, 18, 44])
 
 /** Tile edge in half-resolution pixels: a one-tile dilation covers the largest near CoC. */
 export const bokehTile = (radius) => Math.max(8, Math.ceil(radius / 2))
@@ -79,11 +81,14 @@ const RING = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => [x, y])).filter(([x
  * @param {object} options
  * @param {(st: object) => object} options.scene scene-linear rgb at film UV
  * @param {(st: object) => object} options.distance view distance at film UV (background = far)
+ * @param {(st: object) => object[]} [options.read] scene and distance together, when they share a texture read
  * @param {(distance: object, st: object) => object} options.coc signed CoC radius in full-resolution pixels
  * @param {number} [options.taps]
  * @param {string} [options.name]
  */
-export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1], name = 'bokeh' }) {
+export function makeBokeh(renderer, options) {
+  const { scene, distance, coc, taps = BOKEH_TAPS[1], name = 'bokeh' } = options
+  const read = options.read ?? ((st) => [scene(st), distance(st)])
   const target = (kind, filter = T.LinearFilter) => {
     const t = new T.RenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false, type: T.HalfFloatType })
     t.texture.name = name + kind
@@ -108,20 +113,21 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
 
   const prefilter = Fn(() => {
     const st = uv()
-    const read = [
+    const four = [
       [-0.5, -0.5],
       [0.5, -0.5],
       [-0.5, 0.5],
       [0.5, 0.5],
     ].map(([x, y]) => {
       const p = st.add(texel.mul(vec2(x, y)))
-      return vec4(min(scene(p), vec3(PEAK)), coc(distance(p), p).mul(0.5)).toVar()
+      const [colour, z] = read(p)
+      return vec4(min(colour, vec3(PEAK)), coc(z, p).mul(0.5)).toVar()
     })
     // The nearest of the four owns the texel: the focused toy keeps its
     // edge texels out of the far layer, a near post keeps its own.
-    const own = min(min(read[0].w, read[1].w), min(read[2].w, read[3].w))
+    const own = min(min(four[0].w, four[1].w), min(four[2].w, four[3].w))
     const sum = vec4(0).toVar()
-    for (const s of read) {
+    for (const s of four) {
       const w = float(1)
         .div(dot(s.rgb, vec3(0.2126, 0.7152, 0.0722)).add(1))
         .mul(float(1).sub(clamp(s.w.sub(own), 0, 0.95)))
@@ -149,15 +155,18 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
   })()
 
   // Sum `add(sample, distance from the centre)` over a disc of `radius`.
-  function gather(st, radius, add) {
+  // A small disc needs few samples: never more than one for each texel it covers.
+  function gather(st, radius, n, add) {
     const turn = mat2(Math.cos(TURN), Math.sin(TURN), -Math.sin(TURN), Math.cos(TURN))
     const direction = vec2(1, 0).toVar()
-    Loop({ start: int(0), end: int(count), type: 'int', condition: '<' }, ({ i }) => {
+    Loop({ start: int(0), end: int(n), type: 'int', condition: '<' }, ({ i }) => {
       direction.assign(turn.mul(direction))
-      const away = sqrt(float(i).add(0.5).div(count)).mul(radius)
+      const away = sqrt(float(i).add(0.5).div(n)).mul(radius)
       add(halfMap.sample(st.add(direction.mul(away).mul(halfTexel))), away)
     })
   }
+
+  const enough = (radius) => min(count, radius.mul(radius).mul(3.2).add(4).floor())
 
   const far = Fn(() => {
     const st = uv()
@@ -168,7 +177,7 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
       const near = centre.w.lessThan(0)
       const radius = select(near, max(reachMap.sample(st).x, 1), centre.w)
       const sum = vec4(centre.rgb, 1).mul(select(near, float(0.001), float(1))).toVar()
-      gather(st, radius, (tap, away) => {
+      gather(st, radius, enough(radius).toVar(), (tap, away) => {
         const reaches = clamp(tap.w.sub(away).add(1), 0, 1).mul(smoothstep(0.05, 0.3, tap.w))
         const behind = smoothstep(-0.5, 0.25, tap.w)
         sum.addAssign(vec4(tap.rgb, 1).mul(select(near, behind, reaches)))
@@ -185,7 +194,8 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
     If(radius.greaterThan(0.2), () => {
       radius.assign(max(radius, 1))
       const sum = vec4(0).toVar()
-      gather(st, radius, (tap, away) => {
+      const n = enough(radius).toVar()
+      gather(st, radius, n, (tap, away) => {
         const own = max(tap.w.negate(), 0)
         // One sample's light spreads over its own disc: the smaller the
         // disc, the more of it lands on each pixel inside.
@@ -195,7 +205,7 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
           .mul(radius.mul(radius).div(spread.mul(spread)))
         sum.addAssign(vec4(tap.rgb, 1).mul(w))
       })
-      const alpha = clamp(sum.w.div(count).mul(1.15), 0, 1)
+      const alpha = clamp(sum.w.div(n).mul(1.15), 0, 1)
       result.assign(vec4(sum.rgb.div(max(sum.w, 1e-4)).mul(alpha), alpha))
     })
     return result
@@ -228,14 +238,24 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
      */
     resolve(sharp, st) {
       const z = distance(st).toVar()
-      const around = [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ].map(([x, y]) => distance(st.add(texel.mul(vec2(x, y)))))
-      const front = min(z, min(min(around[0], around[1]), min(around[2], around[3]))).toVar()
-      const rear = max(z, max(max(around[0], around[1]), max(around[2], around[3]))).toVar()
+      const front = z.toVar()
+      const rear = z.toVar()
+      const reach = reachMap.sample(st).x.toVar()
+      // The half-resolution CoC is the nearest of four texels, so it leaves this
+      // pixel's own beside any silhouette. Elsewhere the neighbours say nothing new.
+      const step = abs(halfMap.sample(st).w.mul(2).sub(coc(z, st)))
+      If(reach.greaterThan(0).or(step.greaterThan(0.25)), () => {
+        for (const [x, y] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const next = distance(st.add(texel.mul(vec2(x, y)))).toVar()
+          front.assign(min(front, next))
+          rear.assign(max(rear, next))
+        }
+      })
       // A stippled cutout (the sightline through a near tree) alternates near
       // and far texel by texel, too fine for the half-resolution layers.
       // Average the steps of anything in front of the focus; the toy's own
@@ -247,7 +267,7 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
       })
       const share = z.sub(front).div(max(rear.sub(front), 1e-3))
       const radius = coc(rear, st).toVar()
-      const amount = mix(blurAmount(coc(front, st)), blurAmount(radius), share)
+      const amount = mix(blurAmount(coc(front, st)), blurAmount(radius), share).toVar()
       // Close the gaps between the gather's samples with a small tent.
       const spacing = (r) => halfTexel.mul(clamp(r.div(sqrt(count)).mul(0.9), 0.5, 3))
       const tent = (map, step) =>
@@ -257,14 +277,23 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
           .add(map.sample(st.add(step.mul(vec2(1, -1)))))
           .add(map.sample(st.sub(step.mul(vec2(1, -1)))))
           .mul(0.25)
-      const back = tent(farMap, spacing(abs(radius).mul(0.5)).toVar()).toVar()
-      const cover = tent(nearMap, spacing(reachMap.sample(st).x).toVar()).toVar()
+      const back = vec4(0).toVar()
+      const cover = vec4(0).toVar()
+      If(amount.greaterThan(0), () => {
+        back.assign(tent(farMap, spacing(abs(radius).mul(0.5)).toVar()))
+      })
+      If(reach.greaterThan(0), () => {
+        cover.assign(tent(nearMap, spacing(reach).toVar()))
+      })
       return compose(picture, amount, back, cover)
     },
-    /** One tap of the focused picture, for passes that average many (motion blur). */
-    tap(sharp, st) {
-      return compose(sharp, blurAmount(coc(distance(st), st)), farMap.sample(st), nearMap.sample(st))
-    },
+    /** The blurred layers at one point, to share between the taps of a pass. */
+    layers: (st) => [farMap.sample(st).toVar(), nearMap.sample(st).toVar()],
+    /**
+     * One tap of the focused picture, for passes that average many (motion
+     * blur). The layers are already smooth: read once, at the centre.
+     */
+    tap: (sharp, st, z, [back, front]) => compose(sharp, blurAmount(coc(z, st)), back, front),
     /**
      * Rebuild the blurred layers from the current frame.
      *
@@ -286,7 +315,9 @@ export function makeBokeh(renderer, { scene, distance, coc, taps = BOKEH_TAPS[1]
       count.value = samples
       const previous = renderer.getRenderTarget()
       const autoClear = renderer.autoClear
-      renderer.autoClear = false
+      // Every pass covers its whole target. Clearing is free on a tile-based GPU;
+      // keeping the old contents would read them back from memory first.
+      renderer.autoClear = true
       try {
         for (const { quad, to } of passes) {
           renderer.setRenderTarget(to)
