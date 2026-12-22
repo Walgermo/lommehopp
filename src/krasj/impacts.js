@@ -10,6 +10,7 @@ import { smokeNoise, smokeAlpha } from '../gpu/plume.js'
 import { glazing } from './glazing.js'
 import { HOUSES, OBJECTS, creek, slope, crossSlope, height as terrainHeight } from './layout.js'
 import { HZ, groundHeight } from './physics.js'
+import { clumpMaterial, snowClump } from '../snow-clump.js'
 import { transparentFocus } from '../gpu/transparent-focus.js'
 
 const { min, max, abs, sin, cos } = Math
@@ -176,9 +177,7 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
   const print = skiPrint(scene, evening)
   const temp = new T.Object3D()
   const paint = new T.Color()
-  const flakes = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0), new T.MeshLambertNodeMaterial({
-    emissive: evening ? 0x1c2639 : 0x475466,
-  }), low ? 128 : 320)
+  const flakes = new T.InstancedMesh(snowClump(low ? 0 : 1), clumpMaterial(), low ? 128 : 320)
   const shards = glassPool(low, evening, sky, light)
   const splash = airborne(scene, low ? 24 : 96, !low && tier === 2, 'cocoa splash')
   const cocoa = new T.Color(0x904321)
@@ -195,7 +194,7 @@ export function impacts(scene, { mobile, tier, evening, reduced, sky, light, sil
   const chips = new T.InstancedMesh(wedge, new T.MeshPhongNodeMaterial({
     shininess: 50, specular: 0x858989, emissive: evening ? 0x100e0c : 0x000000,
   }), low ? 100 : 256)
-  flakes.name = 'iceCrystals'
+  flakes.name = 'snowCrumbs'
   chips.name = 'splinters'
   shards.name = 'glassShards'
   const pools = [chips, flakes, shards]

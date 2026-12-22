@@ -72,6 +72,21 @@ def ball(p,size,c,n=10):
         size=(size,)*3
     lathe(p,[(sin(a*pi/6),cos(a*pi/6),c) for a in (-2.9,-2,-1,0,1,2,2.9)],n,scale=size)
 
+# Rolled by hand: round in outline, with shallow dents and pressed-on clumps.
+def snowball(p,size,c,seed,dents=1):
+    n,rings=32,15
+    vs=[]
+    for i in range(rings):
+        a=pi*((i+.5)/rings-.5)
+        for j in range(n):
+            t=2*pi*j/n
+            x,y,z=cos(a)*cos(t),cos(a)*sin(t),sin(a)
+            swell=sin(3.1*x+seed)*cos(2.7*z-1.9*y+seed)
+            clump=sin(7.3*x+4.1*z+seed)*sin(6.7*y-3.9*x)*cos(5.9*z+seed)
+            k=1+dents*(.018*swell+.022*clump)-.02*dents
+            vs.append(Vector(p)+Vector((x*size[0]*k,y*size[1]*k,z*size[2]*k)))
+    mesh(vs,solid(n,rings),c,True)
+
 def disc(p,radius,d,c,n=10,r=I):
     lathe(p,[(-d*.5,radius,c),(d*.5,radius,c)],n,r)
 
@@ -171,15 +186,15 @@ bar((0,0,.76),(.081,0,.86),.036,.036,fir)
 
 # Scarf, brim, carrot and coal buttons read in flight, even on compact screens.
 part='snowman_body'
-ball((0,0,.524),(.63,.622,.582),snow,14)
-ball((0,0,1.222),(.48,.463,.441),frost,14)
+snowball((0,0,.524),(.63,.622,.582),snow,3)
+snowball((0,0,1.222),(.48,.463,.441),snow,8)
 for i in range(3):
     ball((0,-.445+.032*abs(i-1),1.066+i*.175),.052,navy,7)
 for side in (-1,1):
     bar((side*.37,0,1.23),(side*.958,0,1.62),.063,.062,dark)
     bar((side*.78,0,1.51),(side*.827,0,1.735),.041,.042,dark)
 part='snowman_head'
-ball((0,0,1.835),(.422,.42,.43),snow,14)
+snowball((0,0,1.835),(.422,.42,.43),snow,5,.35)
 disc((0,0,1.551),.402,.154,red,14)
 box((-.25,-.441,1.34),(.146,.061,.53),red,.019,rot('Y',.19))
 for a in (-1,1):

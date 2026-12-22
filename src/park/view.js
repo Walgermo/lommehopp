@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaMap, calderaReady } from '../gpu/caldera.js'
+import { snowGrain, snowSparkle } from '../gpu/snow-surface.js'
 import {
   Fn,
   attribute,
@@ -79,7 +80,7 @@ function snowLevel(x, s) {
   )
 }
 
-function pisteMaterial(packed, skier, landings) {
+function pisteMaterial(packed, skier, landings, tier) {
   const mat = new T.MeshPhongNodeMaterial()
   const p = vec2(positionLocal.x, positionLocal.z.negate())
   const d = tslAbs(p.x)
@@ -88,9 +89,8 @@ function pisteMaterial(packed, skier, landings) {
   const grain = valueNoiseD(p.mul(vec2(10, 6)))
   const crust = grain.x
   const dx = fwidth(p.x)
-  // Use the decoloured relief as crushed frost. Warp it by the existing
-  // drifts to keep the repeat out of the side-on camera.
-  const frost = texture(calderaMap('plaster'), p.mul(vec2(0.64, 0.42)).add(soft.mul(0.21)))
+  // The same grain as the mountain. The groomer and the skis pack it flat.
+  const snow = snowGrain(p).toVar()
   const comb = p.x.mul(88).add(crust.mul(0.22))
   const powder = smoothstep(2.25, 3.8, d.add(soft.mul(0.32)))
   const near = smoothstep(0.018, 0.06, dx).oneMinus()
@@ -144,15 +144,15 @@ function pisteMaterial(packed, skier, landings) {
     const shade = float(0.806)
       .add(soft.mul(0.12))
       .add(crust.mul(0.056))
-      .add(frost.a.sub(0.5).mul(0.28).mul(bed.oneMinus()))
       .add(
         grit
           .sub(0.5)
           .mul(0.16)
           .mul(fade(0.009, 0.046, px)),
       )
-    const col = mix(vec3(0.88, 0.948, 1), vec3(0.69, 0.81, 0.97), powder)
+    const col = mix(vec3(0.9, 0.95, 0.985), vec3(0.76, 0.85, 0.96), powder)
       .mul(shade)
+      .mul(mix(snow.z, float(1), bed.mul(0.7)))
       .toVar()
 
     // Count down to each takeoff in course coordinates, including the lip.
@@ -227,25 +227,24 @@ function pisteMaterial(packed, skier, landings) {
   // Reuse the analytic derivatives of the crust already used for albedo.
   // Powder catches broken grazing highlights. The packed bed stays smooth.
   const relief = near.mul(powder.mul(0.085).add(0.032)).mul(bed.mul(0.75).oneMinus())
-  const ice = frost.rg.sub(0.5).mul(relief.mul(52))
+  const ice = snow.xy.mul(powder.mul(0.4).add(0.5)).mul(bed.mul(0.7).oneMinus())
   mat.normalNode = normalize(
     normalViewGeometry
-      .add(cameraViewMatrix.element(0).xyz.mul(flank.sub(grain.y.mul(relief)).add(ice.x)))
-      .add(cameraViewMatrix.element(2).xyz.mul(grain.z.mul(relief).sub(ice.y).mul(0.6))),
+      .add(cameraViewMatrix.element(0).xyz.mul(flank.sub(grain.y.mul(relief)).sub(ice.x)))
+      .add(cameraViewMatrix.element(2).xyz.mul(grain.z.mul(relief).mul(0.6).add(ice.y))),
   )
   const polish = powder
     .oneMinus()
     .mul(0.23)
     .add(bed.mul(grooves.mul(0.23).add(0.35).add(dent.mul(0.18))))
     .sub(bank.mul(0.4))
-    .add(float(0.67).sub(frost.b).mul(near))
     .saturate()
   mat.shininessNode = polish.mul(65).add(9)
   mat.specularNode = vec3(polish.mul(0.017).add(0.008))
-  return mat
+  return snowSparkle(mat, tier, bed.mul(0.75).oneMinus())
 }
 
-export function piste(scene, history, effects) {
+export function piste(scene, history, effects, tier = 1) {
   const xs = [
     -145, -100, -70, -53, -42, -33, -26, -20, -16, -13, -11, -10, -9, -8, -7, -6, -5, -4, -3.5, -3, -2.75, -2,
     0, 2, 2.75, 3, 3.5, 4, 5, 6, 7, 10, 16, 26, 42, 70, 100, 145,
@@ -272,7 +271,7 @@ export function piste(scene, history, effects) {
   packed.minFilter = packed.magFilter = T.LinearFilter
   const track = uniform(new T.Vector2())
   const landings = lips.map(() => uniform(new T.Vector3()))
-  const mat = pisteMaterial(texture(packed), track, landings)
+  const mat = pisteMaterial(texture(packed), track, landings, tier)
   // Scale by the finished albedo so the paint and packed grooves stay
   // readable even inside a pool of amber light.
   effects?.apply(mat, 0.58, diffuseColor.rgb)
@@ -563,7 +562,7 @@ function twinTips(ski, evening) {
 }
 
 export async function makeView(canvas, history = pisteHistory()) {
-  const finishes = calderaReady('basalt', 'plaster', 'linen', 'steel')
+  const finishes = calderaReady('snow', 'basalt', 'linen', 'steel')
   const mobile = isCompactView({
     coarse: matchMedia('(pointer:coarse)').matches,
     width: innerWidth,
@@ -623,7 +622,7 @@ export async function makeView(canvas, history = pisteHistory()) {
   const boughs = []
   const flakes = snowfall(scene, { snow: preset.snow, mobile, tier, reduced, wind: PARK_WIND })
   const { wave, effects } = park(scene, mobile || tier === 0, evening, boughs, tier, reduced)
-  const track = piste(scene, history, effects)
+  const track = piste(scene, history, effects, tier)
   await finishes
   window.addEventListener('pagehide', (event) => {
     if (!event.persisted) {
