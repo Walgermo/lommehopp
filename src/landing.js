@@ -92,7 +92,14 @@ export function landingMesh(scene, parts, nx, ny, terrain, mobile) {
         color.setXYZ(idx, terrain.ice(xx, y), terrain.powder(xx, y), mark)
       }
     }
+    // The shader adds the exact relief of the track (src/gpu/ski-track.js), so
+    // the vertex normals keep the undisturbed slope.
+    const groove = position.array.slice()
+    for (let k = 0; k < position.count; k++) {
+      position.setY(k, terrain.height(position.getX(k), -position.getZ(k)))
+    }
     computeVertexNormals(geometry)
+    position.array.set(groove)
     for (const j of [0, count]) {
       const [g, base] = row(j ? end : begin)
       for (let i = 0; i <= nx; i++) normal.copyAt(j * (nx + 1) + i, g.attributes.normal, base + i)

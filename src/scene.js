@@ -95,7 +95,7 @@ export async function makeScene(canvas, jump = false, mountain) {
     height: innerHeight,
     minSide: 570,
   })
-  const surfaces = calderaReady('plaster', 'basalt', 'linen')
+  const surfaces = calderaReady('snow', 'basalt', 'linen')
   // Canvas MSAA only helps ytelse's direct path. Higher tiers draw through
   // the lens target, which resolves its own MSAA.
   // Same resolution as graphics.js. A later switch down to ytelse keeps the
@@ -239,7 +239,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
   const alpine = isAlpineCourse(terrain)
   const dome = horizon(scene, mobile, skyUniforms, alpine),
-    { parts, nx, ny, contactPoint, bed, syncBed, stream } = piste(scene, mobile, terrain, skyUniforms),
+    { parts, nx, ny, contactPoint, bed, syncBed, stream, trackRows } = piste(scene, mobile, terrain, skyUniforms),
     caps = rockSnow(terrain),
     lighting = alpineLight(scene, terrain, {
       mobile,
@@ -273,7 +273,7 @@ export async function makeScene(canvas, jump = false, mountain) {
   lighting.apply(parts[0].material)
   lighting.rider(jumper.root)
   const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
-  const imprint = tracks(parts, nx, ny, terrain),
+  const imprint = tracks(parts, nx, ny, terrain, trackRows),
     spray = powderFX(
       scene,
       terrain,
