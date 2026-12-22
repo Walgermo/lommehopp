@@ -459,13 +459,7 @@ dialog {
   gap: .35em .7em;
 }
 .habitNext a { color: #fa3927; font-weight: 800; }
-.habitExtras {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .5rem;
-  margin: .35rem 0 .75rem;
-}
-.habitExtras button, #share {
+#share {
   font: 700 14px Barlow, sans-serif;
   padding: .45em .8em;
   border-radius: .45em;

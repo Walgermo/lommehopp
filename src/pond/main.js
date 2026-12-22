@@ -445,7 +445,7 @@ function finish() {
   }
   text('verdict', tr(record ? 'Ny personlig rekord' : r.success ? 'I mål!' : 'Plask!'))
   $('gateStats').open = false
-  for (const id of ['habitNext', 'share', 'habitDone', 'habitRemind', 'duelResult', 'habitBeat', 'ranking']) {
+  for (const id of ['habitNext', 'share', 'duelResult', 'habitBeat', 'ranking']) {
     const el = $(id)
     if (el && (local() || id === 'habitBeat' || id === 'ranking')) el.hidden = local()
   }

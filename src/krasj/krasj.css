@@ -411,12 +411,10 @@ body:has(#photo[open]) :is(#paused, header), body:has(#photo[open])::before { vi
 #results dt { font-size: 14px; color: #d9ecff; }
 #results dd { font: var(--sport); font-size: 27px; margin: 1px 0 0; }
 #results #again { margin-top: 10px; }
-.film, .habitExtras { display: flex; gap: 9px; margin-top: 9px; }
-.film > *, .habitExtras button { flex: 1; padding: 5px; font-size: 16px; }
+.film { display: flex; gap: 9px; margin-top: 9px; }
+.film > * { flex: 1; padding: 5px; font-size: 16px; }
 #results .film.closing { margin-top: 2px; }
-#results .film.closing button, #results .habitExtras button { background: none; box-shadow: none; }
-#results .habitExtras { border-top: 1px solid #c0d3e1; }
-#results .habitExtras button { color: #3b5974; font-size: 14px; }
+#results .film.closing button { background: none; box-shadow: none; }
 #results .habitNext { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; }
 #results .habitNext a { color: #145e94; }
 #shareStatus, #status { color: #006353; font-size: 14px; overflow-wrap: anywhere; }
@@ -571,7 +569,7 @@ body:not([data-phase=replay]) #scrub { display: none; }
 #lineList small { display: block; text-align: right; color: #88430d; }
 #pierDuel { font-weight: 700; color: #0c5e80; }
 #lineResult { color: #88430d; font-weight: 700; }
-body[data-practice] :is(#resultBest,#saved,#duelResult,#share,#habitNext,.habitExtras,#shareReplay) { display: none; }
+body[data-practice] :is(#resultBest,#saved,#duelResult,#share,#habitNext,#shareReplay) { display: none; }
 #shot {
   position: absolute;
   top: calc(var(--top) + 56px);

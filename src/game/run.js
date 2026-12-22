@@ -7,7 +7,6 @@ import { recordSnowFrame } from '../edge-spray.js'
 import { EDGE } from '../jump.js'
 import { collision } from '../fall.js'
 import { controls } from '../physics.js'
-import { markDoneForToday } from '../habit.js'
 import * as sound from '../audio.js'
 import { session } from './session.js'
 import { $, all } from './dom.js'
@@ -239,14 +238,6 @@ export function bindRun() {
   session.played = false
   $('drop').onclick = requestStart
   $('again').onclick = reset
-  $('habitDone').onclick = () => {
-    markDoneForToday()
-    $('habitNext').hidden = true
-    $('habitDone').hidden = true
-    $('habitRemind').hidden = true
-    $('resultLabel').textContent = tr('Ferdig for i dag')
-    game.refreshHabitPin()
-  }
   $('retry').onclick = reset
   $('replay').onclick = () => drop(true)
   $('fallReplay').onclick = () => {
