@@ -2,7 +2,7 @@ import { displayDetail, focusDetail } from './focus-detail.js'
 import * as T from 'three/webgpu'
 import { Fn, If, float, mix, select, texture, uniform, uv, vec4 } from 'three/tsl'
 import { BOKEH_TAPS, BOKEH_TAPS_LIVE, makeBokeh } from './bokeh.js'
-import { blurLimit, miniatureCoC, miniatureDefocus } from './miniature.js'
+import { blurLimit, miniatureCoC, miniatureDefocus, pullRoute, routeBlur } from './miniature.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
 import { filmDistance, makeViewZTarget, unpackViewZ, viewZSamples, withTargetScope } from './view-z-mrt.js'
 import { cutoutMode, setCutoutCoverage } from './cutout.js'
@@ -82,6 +82,7 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
   const subject = uniform(new T.Vector2())
   const depth = uniform(1)
   const aperture = uniform(0)
+  const ahead = uniform(0)
   const detail = uniform(1)
   const far = uniform(5700)
   const bloomMix = uniform(0)
@@ -95,13 +96,15 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
   // Focus (1 = sharp) from the packed distance; sky / background is far.
   const sharpness = (st) => {
     const z = unpackViewZ(distance.sample(st))
-    return float(1).sub(miniatureDefocus(select(z.greaterThan(0.001), z, far), depth, focusMargin))
+    const d = select(z.greaterThan(0.001), z, far).toVar()
+    const blur = miniatureDefocus(d, depth, focusMargin)
+    return float(1).sub(select(d.greaterThan(depth), blur.mul(routeBlur(d.sub(depth), ahead)), blur))
   }
   // Gathered near and far blur (src/gpu/bokeh.js), before the after-DOF layer.
   const bokeh = makeBokeh(renderer, {
     scene: (st) => colour.sample(st).rgb,
     distance: (st) => filmDistance(distance.sample(st), far),
-    coc: (d, st) => miniatureCoC(d, depth, aperture, resolution, st.sub(subject), { margin: focusMargin }),
+    coc: (d, st) => miniatureCoC(d, depth, aperture, resolution, st.sub(subject), { margin: focusMargin, ahead }),
     taps: BOKEH_TAPS[tier],
     name: 'miniatureBokeh',
   })
@@ -156,13 +159,16 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
   const clock = () => (typeof performance === 'undefined' ? 0 : performance.now() / 1000)
   const meterParams = { ...look.meter }
 
-  function draw(camera, pivot, macro, picture) {
+  // `route`: units beyond the toy the player must read; 0 for a plain lens.
+  function draw(camera, pivot, macro, picture, route = 0) {
     camera.updateMatrixWorld()
     focus.copy(pivot).applyMatrix4(camera.matrixWorldInverse)
     depth.value = Math.max(camera.near, -focus.z)
     focus.applyMatrix4(camera.projectionMatrix)
     subject.value.set(focus.x * 0.5 + 0.5, 0.5 - focus.y * 0.5)
     aperture.value = macro
+    const now = clock()
+    ahead.value = pullRoute(ahead.value, route, last < 0 ? 0 : now - last)
     far.value = camera.far
     renderer.getDrawingBufferSize(resolution.value)
     const { x, y } = resolution.value
@@ -185,11 +191,10 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
     aoProjection.copy(camera.projectionMatrix)
     aoFrame = Boolean(ao)
     if (meter) {
-      const now = clock()
       const dt = now - last
       meter.update(meterParams, last < 0 || dt <= 0 ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 3.4))
-      last = now
     }
+    last = now
     bloomMix.value = bloom ? look.bloom : 0
     bloom?.render()
     // As in src/lens.js: only the wider iris of a close shot needs every sample.

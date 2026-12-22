@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import { createRenderHost } from '../core/render-host.js'
 import { withReveal } from '../gpu/prewarm.js'
+import { routeAhead } from '../gpu/miniature.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-policy.js'
 import { readCamera, skiView } from '../ski-camera.js'
@@ -460,7 +461,8 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     else world.update(s, time, x, y, riders, index, state.spill)
     models.update(visible, slides, time, r.id, split ? 'left' : ownId(), state.looks, first)
     water.update(riders, time, renderer, cam)
-    const moving = !state.coverage && !cut && !reduced.matches && !wet && !preview && !clip && mode === 'race'
+    const racing = !state.coverage && !wet && !preview && !clip && mode === 'race'
+    const moving = racing && !cut && !reduced.matches
     const surface = moving && !split && s < course.length ? course.surface(x, s) : null
     const focal = launch ? visible[riders.indexOf(r)] : r
     if (first) cam.getWorldDirection(subject).multiplyScalar(9).add(cam.position)
@@ -487,6 +489,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
         : wet || preview || clip ? 0.019
         // Close the iris a little at speed, so gates and shortcuts stay readable.
         : 0.018 * (1 - 0.25 * fast),
+      ahead: racing && !first && !rival && !scout && !r.fall ? routeAhead(r.v) : 0,
       splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
     })
     let used = 0

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { BOKEH_TAPS, bokehBudget, bokehTile, makeBokeh } from '../src/gpu/bokeh.js'
-import { blurLimit, MAX_BLUR } from '../src/gpu/miniature.js'
+import { blurLimit, MAX_BLUR, pullRoute, routeAhead } from '../src/gpu/miniature.js'
 import { float, vec3 } from 'three/tsl'
 
 test('one dilated tile covers the largest foreground blur', () => {
@@ -19,6 +19,24 @@ test('the blur follows the picture height and stops at a real macro aperture', (
   // A portrait phone scales by its narrow side.
   assert.ok(blurLimit(0.015, 390, 844) < blurLimit(0.015, 1500, 844))
   assert.equal(blurLimit(0, 1920, 1080), 0)
+})
+
+test('the player can read the course nearly two seconds ahead at any speed', () => {
+  assert.equal(routeAhead(0), 18)
+  assert.ok(routeAhead(25) / 25 > 1.8)
+  assert.equal(routeAhead(200), 75)
+})
+
+test('the focus pull takes the same time at any frame rate, and a held clock cuts', () => {
+  assert.equal(pullRoute(60, 0, 0), 0)
+  assert.equal(pullRoute(60, 0, 1), 0)
+  const after = (hz) => {
+    let ahead = 60
+    for (let i = 0; i < hz / 2; i++) ahead = pullRoute(ahead, 0, 1 / hz)
+    return ahead
+  }
+  assert.ok(Math.abs(after(60) - after(120)) < 1e-9)
+  assert.ok(after(60) < 5)
 })
 
 test('budget: five passes and three half-resolution layers', () => {

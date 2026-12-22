@@ -767,6 +767,8 @@ export async function makeView(canvas, history = pisteHistory()) {
     sun.position.copy(sun.target.position).addScaledVector(direction, 45)
     atmosphere.capture(renderer, scene, cam)
     atmosphere.aimSun(cam, uniforms.solar.value, uniforms.night.value, uniforms.weather.value.x)
+    // Seen from the side, the next lip lies only a little deeper than the rider.
+    const route = phase === 'run' && !photo && !crash ? 9 : 0
     lens.draw(cam, pivot.position, photo ? 0.024 : 0.019, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })
@@ -777,6 +779,6 @@ export async function makeView(canvas, history = pisteHistory()) {
       } finally {
         renderer.autoClear = prevAutoClear
       }
-    })
+    }, route)
   }
 }

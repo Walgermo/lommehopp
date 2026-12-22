@@ -23,6 +23,7 @@ import { createGameRenderer } from './gpu/renderer.js'
 import { attachGpuTimestamps } from './gpu/pass-timing.js'
 import { frameBudget } from './gpu/frame-budget.js'
 import { prewarm } from './gpu/prewarm.js'
+import { routeAhead } from './gpu/miniature.js'
 import { shadowPolicy } from './gpu/shadow-policy.js'
 import {
   alpinePixelRatio,
@@ -992,6 +993,8 @@ export async function makeScene(canvas, jump = false, mountain) {
       : ready || demo ? 0.019
       // Close the iris a little at speed, so the line ahead stays readable.
       : (alpine ? 0.015 : 0.017) * (1 - 0.25 * fast * (1 - cut)) + 0.005 * cut
+    // Hold the course in focus only while the player steers from behind.
+    o.ahead = mode === 'run' && !replay && !first && !shot && !crash && !tumble ? routeAhead(velocity) : 0
     o.splash =
       snowcam && won
         ? Math.min(1, post * 12) * Math.exp(-1.85 * post)

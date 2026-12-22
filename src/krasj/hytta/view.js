@@ -9,6 +9,7 @@ import { metal, extreme, portable, profileUrl } from './profile.js'
 import * as T from 'three/webgpu'
 import { applyRendererPicture } from '../../gpu/picture.js'
 import { compactLens } from '../../gpu/compact-lens.js'
+import { routeAhead } from '../../gpu/miniature.js'
 import { createRenderHost } from '../../core/render-host.js'
 import { compactTierIndex, isCompactView } from '../../gpu/view-policy.js'
 import { skyPreset, tiers } from '../../graphics.js'
@@ -329,10 +330,12 @@ export async function makeView(canvas, programme) {
     dome.userData.seconds.value = time
     const roof = nightSky(r, time)
     const subject = cut >= 0 ? tv.screen : show.weight > 0.5 ? show.focus : pivot
+    // The room is the target: hold it in focus until the first thing breaks.
+    const route = phase === 'run' && cut < 0 && !r.events?.length ? routeAhead(r.v) : 0
     lens.draw(camera, subject, roof ? 0.001 : 0.022 - 0.019 * show.weight, (frame) => {
       renderer.setRenderTarget(frame)
       renderer.render(scene, camera)
-    })
+    }, route)
   }
   // Build effect pipelines behind the loading label (src/gpu/prewarm.js).
   const warm = (draws) => host.prewarm([scene], draws)
