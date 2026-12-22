@@ -79,7 +79,9 @@ test('every lens read of view-Z unpacks the MSAA-resolved mean distance', async 
   const film = (lens.match(/filmDistance\(u\.viewZ\.sample\(/g) ?? []).length
   // Coverage reads (alpha-to-coverage sky floor) take the alpha, not a distance.
   const coverage = (lens.match(/viewZCoverage\(u\.viewZ\.sample\(/g) ?? []).length
-  assert.equal(unpacked + coverage + film, reads)
+  // A read shared by the colour and the distance is unpacked on the next line.
+  const shared = lens.match(/const packed = u\.viewZ\.sample\(\w+\)\.toVar\(\)\n[^\n]*(unpackViewZ|filmDistance)\(packed\b/g) ?? []
+  assert.equal(unpacked + coverage + film + shared.length, reads)
   assert.ok(coverage <= 1)
   // Hytta draws its dome in the scene pass, not through withSkyDome().
   const hytta = readFileSync(new URL('../src/krasj/hytta/view.js', import.meta.url), 'utf8')
