@@ -61,6 +61,22 @@ test('pond and Rush project the bank reflection below its source on both backend
               scene.fog = new T.FogExp2(0xc1d3e8, 0.00146)
               const water = createWater(scene, course, new T.Vector3(-0.84, 0.48, -0.62).normalize())
               water.update([], 0.2, renderer, camera)
+              const { markSkyDome } = await import('/src/gpu/atmosphere-pass.js')
+              const dome = markSkyDome(
+                new T.Mesh(
+                  new T.SphereGeometry(2000, 24, 12),
+                  new T.MeshBasicMaterial({ side: T.BackSide, depthTest: false, depthWrite: false, fog: false }),
+                ),
+              )
+              scene.add(dome)
+              window.rushSky = ([x, y, colour]) => {
+                camera.position.set(x, y, z - 20)
+                camera.lookAt(0, 0, z)
+                dome.material.color.setHex(colour)
+                water.update([], 0.2, renderer, camera)
+                if (dome.material.depthTest || dome.material.side !== T.BackSide) throw Error('sky state leaked')
+                renderer.render(scene, camera)
+              }
               window.seaFromStart = () => {
                 camera.position.set(0, 394, 0)
                 camera.lookAt(0, 0, -1700)
@@ -157,6 +173,30 @@ test('pond and Rush project the bank reflection below its source on both backend
           assert.deepEqual(errors, [])
         }
         if (mode === 'rush') {
+          // Only the mirror can see this dome. Freeze waves and switch the
+          // sky from black to blue. The red box must block that change.
+          for (const [x, y] of [[-3, 2], [0, 3], [3, 5]]) {
+            const sample = async (colour) => {
+              await page.evaluate((args) => window.rushSky(args), [x, y, colour])
+              return PNG.sync.read(await page.screenshot()).data
+            }
+            const dark = await sample(0)
+            const blue = await sample(0x0000ff)
+            let open = 0
+            let marker = 0
+            let blocked = 0
+            for (let i = 320 * width * 4; i < dark.length; i += 4) {
+              const gain = blue[i + 2] - dark[i + 2]
+              if (gain > 20) open++
+              if (dark[i] > dark[i + 1] + 25) {
+                marker++
+                if (Math.abs(gain) <= 1) blocked++
+              }
+            }
+            t.diagnostic(JSON.stringify({ x, y, open, marker, blocked }))
+            assert.ok(open > 10000, 'sky missing from open water')
+            assert.ok(marker > 1000 && blocked > 0.95 * marker, 'sky leaking through the reflected box')
+          }
           await page.evaluate(() => window.seaFromStart())
           // At 1.7 km the course fog alone would leave under 1% contrast.
           // Check one scanline to exclude the vertical distance gradient.
