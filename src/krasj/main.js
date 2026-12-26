@@ -10,7 +10,7 @@ import { crashRate } from './cinematic.js'
 import { interpolator } from './interpolation.js'
 import { OBJECTS } from './layout.js'
 import { HZ } from './physics.js'
-import { freshRun, advance, replay, encodeRun, decodeRun, watchRun, practiceFrom } from './run.js'
+import { freshRun, advance, replay, encodeRun, decodeRun, watchRun, practiceStarter } from './run.js'
 import { createHud } from './hud.js'
 import { newGoal, observe, risk, checkpoint } from './mastery.js'
 import { bindLines } from './mastery-ui.js'
@@ -188,7 +188,8 @@ function practice(pin) {
   if (!retry) return
   audio.unlock()
   document.activeElement.blur()
-  const restored = practiceFrom(pin?.inputs ?? inputs, retry.tick)
+  retry.restart ??= practiceStarter(pin?.inputs ?? inputs, retry.tick)
+  const restored = retry.restart()
   inputs = restored.inputs
   run = restored.run
   time = run.tick / HZ

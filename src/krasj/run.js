@@ -105,6 +105,15 @@ export function practiceFrom(history, tick) {
   return { run: player(inputs, false)(tick), inputs }
 }
 
+// Build the unranked starting state only on the first practice click.
+// Each attempt can change controls, break objects and extend the trail
+// without touching the saved approach or a different checkpoint.
+export function practiceStarter(history, tick) {
+  const saved = practiceFrom(history, tick)
+  saved.inputs = saved.inputs.map((row) => row.slice())
+  return () => copyFrame(saved)
+}
+
 export function watchRun(inputs, legacy = false) {
   return player(inputs, legacy)(legacy ? original.MAX_TICKS : MAX_TICKS)
 }
