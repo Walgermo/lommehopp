@@ -126,7 +126,7 @@ export async function makeView(canvas) {
   const shore = createShoreSurface(createShoreField(), uniforms.toySky.value)
   const arena = createArena(scene, { ...options, shore })
   arena.light.rider(rider.root)
-  const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys, shore })
+  const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys, arch: arena.arch, shore })
   // The overlay preserves the skier's depth. Spray needs the moving surface
   // there, while the single-pass tier already writes water depth.
   const spray = createSpray(scene, {
