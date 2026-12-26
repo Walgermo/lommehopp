@@ -61,3 +61,13 @@ export function miniatureCoC(depth, focusDepth, aperture, resolution, offset, { 
   const far = ahead ? radius.mul(routeBlur(depth.sub(focusDepth), ahead)) : radius
   return select(depth.lessThan(focusDepth), radius.negate(), far)
 }
+
+// Thin lens focused at axial distance u. At infinity the blur disc
+// diameter is f² / (N (u − f)). Convert its radius into the miniature
+// pass's aperture units before applying its tilt and route adjustments.
+// https://graphics.stanford.edu/courses/cs448a-10/optics2-12jan10-opt.pdf
+export function thinLensAperture(verticalFov, focusMm, fNumber, sensorHeightMm = 24) {
+  const focal = sensorHeightMm / (2 * Math.tan(verticalFov * Math.PI / 360))
+  const diameter = focal * focal / (fNumber * Math.max(1, focusMm - focal))
+  return Math.min(MAX_BLUR, diameter / (2 * sensorHeightMm)) / GAIN
+}
