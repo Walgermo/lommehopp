@@ -10,6 +10,7 @@ import {
   vec3,
   vec4,
   uniform,
+  texture,
   attribute,
   varying,
   modelViewMatrix,
@@ -25,7 +26,8 @@ import {
 import { billboardGeometry, billboardVertex, particleCenter } from '../gpu/billboards.js'
 import { sprayFootprint, spraySection, waterBead } from '../gpu/water-contact.js'
 import { valueNoise, valueNoiseD } from '../gpu/noise.js'
-import { DT, HZ, FINISH, height, slope } from './physics.js'
+import { pondWaveGrid } from '../gpu/wave-field.js'
+import { DT, HZ, ENTRY, EXIT, HALF_WIDTH, FINISH, height, slope } from './physics.js'
 import { transparentFocus } from '../gpu/transparent-focus.js'
 
 const { sin: msin, cos: mcos, min: mmin, max: mmax, PI } = Math
@@ -44,9 +46,22 @@ export function sprayPalette(hemi, sun) {
   return { mist, rim, glint, pool }
 }
 
+// Spray vertices are already in world space. Match the displaced surface's
+// half-texel inset, downhill sign and packed height on both wave backends.
+function waterClearance(field, tier) {
+  const { dx, ds, cols, rows, entry } = pondWaveGrid(tier)
+  const wave = texture(field.map)
+  return (p) => {
+    const st = p.xz.mul(vec2(dx / cols, -ds / rows)).add(vec2(0.5, (0.5 - entry * ds) / rows))
+    const level = wave.sample(st).level(0).r.mul(255).sub(128).div(320)
+    const wet = p.z.lessThan(-ENTRY).and(p.z.greaterThan(-EXIT)).and(p.x.abs().lessThan(HALF_WIDTH))
+    return select(wet, p.y.sub(level), float(1))
+  }
+}
+
 // One billboard per bead. Three r187 skips sizeNode on Points primitives on
 // both backends, so position, footprint and opacity share one vertex path.
-function particles(root, count, light) {
+function particles(root, count, light, clearance) {
   const capacity = count * HZ
   const buffer = (size) =>
     new T.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(T.DynamicDrawUsage)
@@ -79,9 +94,14 @@ function particles(root, count, light) {
     p.y.subAssign(g.mul(age.sub(travel)).div(drag))
     const v = modelViewMatrix.mul(vec4(p, 1))
     const depth = max(0.01, v.z.negate())
-    const opacity = float(1).sub(smoothstep(0.38, 1, t)).mul(smoothstep(0.75, 1.8, depth))
-    const dead = t.lessThan(0).or(t.greaterThanEqual(1)).or(opacity.lessThan(0.001))
+    let opacity = float(1).sub(smoothstep(0.38, 1, t)).mul(smoothstep(0.75, 1.8, depth))
     const d = birthAttr.z.mul(select(fog, float(1).add(t.mul(2.7)), float(1)))
+    if (clearance) {
+      // Fraction of a spherical drop above the local waterline.
+      const radius = max(0.001, d.mul(0.5))
+      opacity = opacity.mul(smoothstep(radius.negate(), radius, clearance(p)))
+    }
+    const dead = t.lessThan(0).or(t.greaterThanEqual(1)).or(opacity.lessThan(0.001))
     const vel = speedAttr.mul(float(1).sub(drag.mul(travel))).toVar()
     vel.y.subAssign(g.mul(travel))
     const cam = modelViewMatrix.mul(vec4(vel, 0)).xyz
@@ -163,7 +183,7 @@ function edgeLip(s, side) {
   return 1 + 0.13 * msin(3.83 * s + side) + 0.075 * mcos(8.1 * s - side)
 }
 
-function sheet(root, low, light) {
+function sheet(root, low, light, clearance) {
   const rows = low ? 5 : 9
   const geo = new T.PlaneGeometry(1, 1, 2 * span, rows)
   const pos = geo.attributes.position.setUsage(T.DynamicDrawUsage)
@@ -172,6 +192,7 @@ function sheet(root, low, light) {
 
   const filmAttr = attribute('film', 'vec3')
   const waterV = varying(vec3(), 'sheetWater')
+  const distance = clearance && varying(float(), 'sheetClearance')
 
   const mat = new T.NodeMaterial()
   mat.transparent = true
@@ -182,6 +203,7 @@ function sheet(root, low, light) {
 
   mat.positionNode = Fn(() => {
     waterV.assign(filmAttr)
+    if (clearance) distance.assign(clearance(positionLocal))
     return positionLocal
   })()
 
@@ -209,7 +231,10 @@ function sheet(root, low, light) {
       Discard()
     })
     const torn = max(holes, crest.mul(smoothstep(0.21, 0.56, lace)))
-    const a = water.z.mul(torn).mul(float(0.46).add(glint.mul(0.54)))
+    let a = water.z.mul(torn).mul(float(0.46).add(glint.mul(0.54)))
+    // Interpolate distance across the falling sheet, then soften contact
+    // over 3.2 mm so the tip of each triangle can rejoin the wake.
+    if (distance) a = a.mul(smoothstep(-0.02, 0.02, distance))
     If(a.lessThan(0.02), () => {
       Discard()
     })
@@ -293,7 +318,7 @@ function confetti(root, low) {
   }
 }
 
-export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
+export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow, field }) {
   // The water pass excludes this entire layer from the planar mirror and
   // opaque captures. Keep snowfall visible even when spray resets to idle.
   const overlay = new T.Group()
@@ -306,8 +331,9 @@ export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
   const count = low ? 20 : tier === 2 ? 56 : 42
   const palette = sprayPalette(hemi, sun)
   const light = Object.fromEntries(Object.entries(palette).map(([name, color]) => [name, vec3(...color.toArray())]))
-  const cloud = particles(root, count, light)
-  const drawSheet = sheet(root, low, light)
+  const clearance = field && waterClearance(field, tier)
+  const cloud = particles(root, count, light, clearance)
+  const drawSheet = sheet(root, low, light, clearance)
   const celebrate = confetti(root, low)
   const history = Array.from({ length: span + 1 }, () => ({}))
   let seed
