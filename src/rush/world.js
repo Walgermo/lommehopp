@@ -8,6 +8,9 @@ import {
   uniform,
   texture,
   fract,
+  sin,
+  cos,
+  fwidth,
   mod,
   select,
   float,
@@ -158,6 +161,22 @@ function paintCourse(albedo, p, mark, marked, glades, crust, grit, footprint) {
   })
 }
 
+// The tiller leaves shallow ribs on packed snow. World coordinates keep
+// the comb continuous where the moving track mesh meets the fixed slope.
+// Fade before the grooves get narrower than two pixels, even on oblique turns.
+const corduroy = Fn(([p, surface]) => {
+  const across = p.x.add(sin(p.y.mul(0.052)).mul(0.46))
+  const comb = across.mul(5)
+  const packed = smoothstep(0.06, 0.66, max(surface.r, max(surface.g, surface.b))).oneMinus()
+  const edge = smoothstep(18, 26, abs(across)).oneMinus()
+  const visible = smoothstep(0.18, 0.48, fwidth(comb)).oneMinus()
+  const phase = comb.mul(2 * Math.PI)
+  // One wider, softer joint between adjacent passes of the machine.
+  const joint = smoothstep(0.012, 0.046, abs(fract(across.mul(0.25)).sub(0.5))).oneMinus()
+  const relief = packed.mul(edge).mul(visible)
+  return vec2(sin(phase).mul(0.21), cos(phase).mul(-0.085).sub(joint.mul(0.16))).mul(relief)
+})
+
 // Keep the surface stationary in world space as strips change resolution.
 // Vertex colour carries ice, soft snow and bedrock coverage respectively.
 function snow(bed, tier, { sections, glades }) {
@@ -212,6 +231,7 @@ function snow(bed, tier, { sections, glades }) {
     const micro = snowWindGradient(p, vColor.r, vColor.g, footprint)
     const weight = float(1).sub(smoothstep(0.25, 0.74, vColor.b).mul(0.85))
     const gradient = micro.xy.mul(weight).toVar()
+    const rib = corduroy(p, vColor.rgb).x.toVar()
     const influence = trackWeight(p)
     If(influence.greaterThan(0).and(abs(p.x).lessThan(67)), () => {
       const uv = snowUV(p)
@@ -220,8 +240,10 @@ function snow(bed, tier, { sections, glades }) {
       const gx = heightAt(uv.add(dx)).sub(heightAt(uv.sub(dx))).mul(bed.sx / 2)
       const gz = heightAt(uv.sub(ds)).sub(heightAt(uv.add(ds))).mul(bed.ss / 2)
       gradient.addAssign(vec2(gx, gz).mul(influence))
+      // A ski or tumbling rider crushes the comb along the cut.
+      rib.mulAssign(smoothstep(0.03, 0.21, max(abs(gx), abs(gz)).mul(influence)).oneMinus())
     })
-    return terrainNormalView(gradient.x, gradient.y)
+    return terrainNormalView(gradient.x.add(rib), gradient.y)
   })()
   mat.colorNode = Fn(() => {
     const p = point.xz
@@ -247,6 +269,7 @@ function snow(bed, tier, { sections, glades }) {
     // Crevice AO on rock/snow transition.
     const crevice = smoothstep(0.15, 0.55, rock.mul(float(1).sub(ice))).mul(float(0.22).add(float(0.2).mul(grit)))
     const albedo = mix(mix(snowCol, glass, ice), cliff, rock).mul(float(1).sub(crevice)).toVar()
+    const ribs = corduroy(p, vColor.rgb).y.toVar()
     // Remove the underlying strip only where the fine mesh can actually displace.
     If(vColor.b.greaterThanEqual(0).and(patchEdge(p).greaterThan(0.22)), () => {
       Discard()
@@ -257,11 +280,12 @@ function snow(bed, tier, { sections, glades }) {
       const level = heightAt(snowUV(p))
       // Packed snow is a shade darker and bluer than the bed, never painted.
       const cut = clamp(level.mul(-19), 0, 0.72).mul(influence)
+      ribs.mulAssign(smoothstep(0.001, 0.012, abs(level).mul(influence)).oneMinus())
       albedo.assign(mix(albedo, albedo.mul(vec3(0.6, 0.72, 0.86)), cut))
       albedo.mulAssign(float(1).add(clamp(level.mul(5.6), 0, 0.2).mul(influence)))
     })
     const micro = snowWindGradient(p, vColor.r, vColor.g, footprint)
-    return albedo.mul(shade).mul(mix(float(1), micro.z, float(1).sub(rock)))
+    return albedo.mul(shade.add(ribs)).mul(mix(float(1), micro.z, float(1).sub(rock)))
   })()
   mat.emissiveNode = Fn(() => {
     const p = point.xz
