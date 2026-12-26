@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
-import { length, smoothstep, uv } from 'three/tsl'
+import { attribute, length, smoothstep, uv } from 'three/tsl'
+import { keepSightline } from '../forest.js'
 import { assets } from '../core/assets.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { glazing } from './glazing.js'
@@ -60,6 +61,9 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
   joinery(material, tier > 0)
   joinery(debris, tier > 0)
   if (silhouette) debris.depthNode = silhouette.depthNode
+  // Screen-door coverage keeps the opaque depth pass and the full shadow.
+  // The direct tier lacks the lens resolve that integrates this pattern.
+  if (tier > 0) keepSightline(material, attribute('propCoverage', 'float'))
   const pane = new T.MeshPhongNodeMaterial({
     vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false,
     side: T.DoubleSide, shininess: 88, specular: 0xadbcc4,
@@ -137,6 +141,10 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
       if (g !== glazing) fitGrain(kind, g)
     }
     const body = batch(kind, mergeGeometries(parts))
+    if (tier > 0) {
+      const coverage = new T.InstancedBufferAttribute(new Float32Array(body.instanceMatrix.count).fill(1), 1)
+      body.geometry.setAttribute('propCoverage', coverage.setUsage(T.DynamicDrawUsage))
+    }
     const pieces = parts.map((g, i) => {
       const origin = g.boundingBox.getCenter(new T.Vector3())
       const half = g.boundingBox.getSize(new T.Vector3()).multiplyScalar(0.5)
@@ -200,12 +208,36 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
       const hit = broken[o.id]
       if (!hit) {
         if (o.s < min(r.s, -camera.z) - 3) continue
-        // Cut away only if an intact prop is between the skier and lens.
-        // A tall adjacent window should never hide the actual collision.
         const t = ((o.x - r.x) * dx + (o.s - r.s) * ds) * invD
-        if (t > 0 && t < 1.25 && abs(o.x - r.x - t * dx) < o.w * 0.5 + 0.51 &&
-            abs(o.s - r.s - t * ds) < o.d * 0.5 + 0.52 &&
-            o.base + o.h > r.y + 0.45 + (camera.y - r.y - 0.45) * t) continue
+        let opacity = 1
+        if (t > 0 && t < 1.25) {
+          // Signed clearance from the padded sightline. Keep the existing
+          // pane and frame cut together at the window boundary.
+          const gap = max(
+            abs(o.x - r.x - t * dx) - o.w * 0.5 - 0.51,
+            abs(o.s - r.s - t * ds) - o.d * 0.5 - 0.52,
+            r.y + 0.45 + (camera.y - r.y - 0.45) * t - o.base - o.h,
+          )
+          if (glass || !tier) {
+            if (gap < 0) continue
+          } else {
+            // On a crash orbit the lens can skim a hat even if the ray
+            // to the rider clears it. Allow one unit below the eye for
+            // the downward view. Ease back to solid at both ends of t.
+            const lens = max(
+              abs(o.x - camera.x) - o.w * 0.5,
+              abs(o.s + camera.z) - o.d * 0.5,
+              camera.y - o.base - o.h - 1,
+            )
+            const fade = min((gap + 0.25) / 0.75, lens / 2.15)
+            opacity = Math.fround(ease(max(0, fade, 1 - 5 * t, 5 * (t - 1.05))))
+          }
+        }
+        const coverage = body.geometry.attributes.propCoverage
+        if (coverage && coverage.getX(body.count) !== opacity) {
+          coverage.setX(body.count, opacity)
+          coverage.needsUpdate = true
+        }
         body.setMatrixAt(body.count++, transform)
         if (glass) glass.setMatrixAt(glass.count++, transform)
         else shadows.setMatrixAt(shadows.count++, shadow)

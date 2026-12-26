@@ -74,6 +74,48 @@ test('Krasj breakaways match authored collider bounds and replay at identical tr
   assert.deepEqual(at(0), start)
 })
 
+test('A missed snowman clears the sled crash continuously and rewinds in the same instance slot', async () => {
+  // Hold right and accelerate for 0.25 s, then release right. The first
+  // sled breaks at tick 143. The chase swings past the untouched hat.
+  const scene = new T.Scene()
+  const draw = assembleProps(scene, { tier: 1, mobile: false, reduced: { matches: false } }, await kitScene())
+  const body = scene.getObjectByName('krasj-snowman')
+  const coverage = body.geometry.attributes.propCoverage
+  const loose = scene.getObjectByName('krasj-snowman-fragment-0')
+  assert.ok(body.material.maskNode && body.material.maskShadowNode)
+  assert.ok(!loose.geometry.attributes.propCoverage && !loose.material.maskNode)
+  function sample(tick, eye) {
+    const r = createRun()
+    while (r.tick < tick) step(r, r.tick < 30 ? 9 : 1)
+    assert.equal(r.broken[0], false)
+    draw(r, tick / HZ, { position: new T.Vector3(...eye) })
+    assert.ok(body.count >= 2)
+    assert.ok(coverage.getX(1) > 0.5, 'the other snowman stays visible')
+    return coverage.getX(0)
+  }
+  const approach = () => sample(90, [2.753, 4.805, -1.882])
+  const middle = () => sample(149, [1.379, -0.871, -14.208])
+  assert.equal(approach(), 1)
+  assert.equal(sample(146, [2.339, 0.3, -12.92]), 1)
+  const half = middle()
+  assert.ok(half > 0.3 && half < 0.7)
+  assert.equal(sample(152, [0.121, -2.429, -15.864]), 0)
+  assert.equal(middle(), half)
+  assert.equal(approach(), 1)
+
+  // Freeze the skier and slide the camera across the old side cut.
+  const o = OBJECTS[0]
+  const r = { ...createRun(), s: o.s + 4, x: o.x + o.w / 2 + 0.51, y: o.base }
+  function cross(offset) {
+    draw(r, 0, { position: new T.Vector3(r.x + offset / 16000, o.base + 2, 4 - o.s) })
+    return coverage.getX(0)
+  }
+  const [left, at, right, back, start] = [-1, 0, 1, 0, -1].map(cross)
+  assert.ok(left < at && at < right && right - left < 0.001)
+  assert.equal(back, at)
+  assert.equal(start, left)
+})
+
 test('Steam follows the two cups on each intact café table, including replay seeks', () => {
   const scene = new T.Scene()
   const reduced = { matches: false }
@@ -160,6 +202,8 @@ test('A scored ricochet moves the authored breakaway to its destination at the r
   const scene = new T.Scene()
   const reduced = { matches: false }
   const update = assembleProps(scene, { tier: 0, mobile: true, reduced }, await kitScene())
+  const snowman = scene.getObjectByName('krasj-snowman')
+  assert.ok(!snowman.geometry.attributes.propCoverage && !snowman.material.maskNode)
   const origin = new T.Vector3()
   const matrix = new T.Matrix4()
   for (const [kind, first] of [
