@@ -191,3 +191,48 @@ test('touchdown sends paired fans along the snow plane within the landing budget
   assert.ok(land({ shock: 0.35 }).fans.length < flat.fans.length)
   assert.ok(land({ deep: 0.2 }).fans.length < flat.fans.length)
 })
+
+test('a flat ski sheds a low wake while the loaded ski throws powder outside the turn', () => {
+  const scene = new T.Scene()
+  const spray = powderFX(
+    scene,
+    { alpine: true, slope: () => [0, 0] },
+    false,
+    uniform(0),
+    new T.SpotLight(),
+    uniform(new T.Vector3()),
+    uniform(1),
+    { reset() {} },
+  )
+  const cloud = scene.children.find((o) => o.geometry.attributes.birth).geometry
+  function wake(lean) {
+    spray.update([], { tick: 0 }, 0, 720)
+    const frames = Array.from({ length: 24 }, (_, i) => ({
+      tick: i + 1, x: 0, s: i / 6, y: 0, v: 20, vx: 0, vy: 0, yaw: 0,
+      lean, hard: 0, deep: 0.8, sink: 0.04, load: 1, brushes: [],
+    }))
+    spray.update(frames, frames.at(-1), 0, 720)
+    const { birth, launch } = cloud.attributes
+    let left = 0, right = 0, n = 0, lift = 0
+    for (let i = 0; i < cloud.instanceCount; i++) {
+      if (birth.getW(i) < 0.14) continue
+      const vx = launch.getX(i)
+      if (vx > 0) right += vx
+      else left -= vx
+      lift += launch.getY(i)
+      n++
+    }
+    assert.ok(n > 0)
+    return { left, right, rise: lift / n, spread: (left + right) / n }
+  }
+  const flat = wake(0)
+  const rightTurn = wake(1)
+  const leftTurn = wake(-1)
+  assert.ok(rightTurn.left > 2 * rightTurn.right)
+  assert.ok(leftTurn.right > 2 * leftTurn.left)
+  for (const turn of [leftTurn, rightTurn]) {
+    assert.ok(turn.rise > flat.rise * 1.5)
+    assert.ok(turn.spread > flat.spread * 1.5)
+  }
+  assert.deepEqual(wake(0), flat)
+})

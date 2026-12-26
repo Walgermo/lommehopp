@@ -58,3 +58,18 @@ export const powderVeil = Fn(([phase, light]) => {
   const scatter = mix(vec3(0.69, 0.81, 0.98), vec3(1.21, 1.15, 1.06), lit)
   return vec4(scatter.add(vec3(1, 0.95, 0.86).mul(light.z).mul(rim).mul(0.44)), cover)
 })
+
+// A porous sheet of snow drifting away from the ski edge.
+export const skiMist = Fn(([phase, light]) => {
+  const q = particleUV().mul(2).sub(1)
+  const p = vec3(q.mul(3.2), phase)
+  const field = (coord) => texture3D(powderField(), coord.mul(1 / 32)).level(0).r.sub(0.5)
+  const fold = field(p)
+  const grain = field(p.mul(3.7).add(fold.mul(1.6)))
+  const density = fold.mul(1.55).add(grain.mul(1.48))
+  const r2 = dot(q, q)
+  const cover = smoothstep(0.08, 0.92, r2).oneMinus().mul(density.add(0.52).saturate())
+  const lit = dot(q, light.xy).mul(0.72).add(grain.mul(1.25)).sub(fold.mul(0.45)).add(0.40).saturate()
+  const scatter = mix(vec3(0.39, 0.51, 0.68), vec3(1.44, 1.4, 1.35), lit)
+  return vec4(scatter.add(light.z.mul(0.15)), cover)
+})
