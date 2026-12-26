@@ -63,6 +63,7 @@ import {
   landingPitch,
   landingClearance,
   landingMotion,
+  jumpGlide,
   jumpSettle,
   landingFlex,
   rattle,
@@ -558,9 +559,22 @@ export async function makeScene(canvas, jump = false, mountain) {
       }
       if (jump && won && !reduced.matches && elapsed < 0.84)
         motion = jumpSettle(motion, elapsed, styleMarks(hit).landing, hit.error)
+      let bodyAir = ready && !launch ? 0 : clamp(air * 1.6)
+      if (jump && r.took && air && !reduced.matches && !crash) {
+        // Air clearance jumps at the edge of the table. Use time since
+        // release for the body instead, then open up to spot the landing.
+        const seconds = r.airSteps / 120
+        const release = ease(seconds / 0.15)
+        bodyAir *= release
+        reach *= release
+        if (motion) {
+          motion.glide = jumpGlide(seconds, air, approach)
+          reach *= 1 - motion.glide
+        }
+      }
       jumper.pose(
         lean - (r.snowRoll || 0) * 1.75 + (loose?.body ?? 0),
-        ready && !launch ? 0 : clamp(air * 1.6),
+        bodyAir,
         hard ? tick / 120 : time,
         impact,
         stroke,
