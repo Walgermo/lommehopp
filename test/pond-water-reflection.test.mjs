@@ -8,6 +8,7 @@ import {
   pondWaterPicturePath,
   buildWaterMaterial,
 } from '../src/pond/water.js'
+import { createRun } from '../src/pond/physics.js'
 import { mirrorsDisabled } from '../src/gpu/planar-mirror.js'
 import { markSkyDome } from '../src/gpu/atmosphere-pass.js'
 import { uniform, texture } from 'three/tsl'
@@ -157,12 +158,27 @@ test('sky and pond passes submit visible spray only once per view and restore hi
     // At water level the overlay still draws, but needs no reflection capture.
     draws.length = 0
     camera.position.y = 0
-    water.update({ x: 0, s: 60, tick: 1, phase: 'splash', entryAt: 1, crashAt: 1, crash: 'dive' }, 2)
+    const skim = { ...createRun(), s: 54, tick: 1, phase: 'water', entryAt: 1 }
+    water.update(skim, 2)
+    water.drawPicture(renderer)
+    assert.deepEqual(passes(rider), ['solids'])
+    assert.equal(draws.find(({ pass }) => pass === 'water').waterDepth, true)
+    assert.ok(passes(bank).includes('spray'))
+    assert.ok(passes(pace).includes('spray'))
+    assert.deepEqual(passes(mist), ['spray'])
+    draws.length = 0
+    water.update({ ...skim, s: 60, tick: 2, phase: 'splash', crashAt: 2, crash: 'dive' }, 3)
     water.drawPicture(renderer)
     assert.deepEqual(passes(rider), ['solids'])
     assert.equal(draws.find(({ pass }) => pass === 'water').waterDepth, true)
     assert.equal(scene.getObjectByName('pondWater').material.depthTest, true)
+    // Seeking back up the hill must restore the depthless approach.
+    draws.length = 0
     camera.position.y = 8
+    water.update({ x: 0, s: 42, tick: 0, phase: 'snow' }, 1)
+    water.drawPicture(renderer)
+    assert.ok(passes(rider).includes('spray'))
+    assert.equal(draws.find(({ pass }) => pass === 'water').waterDepth, false)
     water.dispose()
   }
 })
