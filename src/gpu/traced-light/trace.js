@@ -20,10 +20,19 @@ export const SUN_TAN = 0.0047
  * measured against the disc's radius, gives a penumbra that is sharp near
  * the caster and soft far from it.
  */
-export function traceSun(chart, x, y, s, dir, { sunTan = SUN_TAN, reach = 160, bias = 0.02 } = {}) {
-  const [dx, dy, ds] = dir
+export function traceSun(
+  chart,
+  x,
+  y,
+  s,
+  dir,
+  { sunTan = SUN_TAN, reach = 160, bias = 0.02 } = {},
+  flat = hypot(dir[0], dir[2]),
+) {
+  const dx = dir[0],
+    dy = dir[1],
+    ds = dir[2]
   if (dy <= 0) return 0
-  const flat = hypot(dx, ds)
   // Above the highest solid nothing can block.
   const end = min(reach, flat > 1e-6 ? (chart.high - y) / (dy / flat) / flat : 0)
   let open = 1
@@ -42,7 +51,7 @@ export function traceSun(chart, x, y, s, dir, { sunTan = SUN_TAN, reach = 160, b
 }
 
 /** Elevation of the horizon above the horizontal, looking along azimuth (ax, as) from (x, y, s). */
-export function horizon(chart, x, y, s, ax, as, { reach = 48, bias = 0.02 } = {}) {
+export function horizon(chart, x, y, s, ax, as, { reach = 48, bias = 0.02 } = {}, hit = { angle: 0, t: 0 }) {
   let best = -Infinity,
     hitT = 0
   // Steps grow with distance: near occluders matter most.
@@ -56,7 +65,9 @@ export function horizon(chart, x, y, s, ax, as, { reach = 48, bias = 0.02 } = {}
       hitT = t
     }
   }
-  return best === -Infinity ? { angle: 0, t: 0 } : { angle: atan2(best, 1), t: hitT }
+  hit.angle = best === -Infinity ? 0 : atan2(best, 1)
+  hit.t = hitT
+  return hit
 }
 
 /**
@@ -72,11 +83,14 @@ export function horizon(chart, x, y, s, ax, as, { reach = 48, bias = 0.02 } = {}
  */
 export function traceSky(chart, x, y, s, { rays = 16, reach = 48, turn = 0.5, slope = null, visit } = {}) {
   let sky = 0
+  // A fan only needs the latest hit. Never share scratch data across jobs.
+  const h = { angle: 0, t: 0 }
+  const options = { reach }
   for (let i = 0; i < rays; i++) {
     const a = ((i + turn) / rays) * 2 * PI,
       ax = cos(a),
       as = sin(a)
-    const h = horizon(chart, x, y, s, ax, as, { reach })
+    horizon(chart, x, y, s, ax, as, options, h)
     const rise = slope ? slope[0] * ax + slope[1] * as : 0
     const own = rise > 0 ? (rise * rise) / (1 + rise * rise) : 0
     const hidden = max(0, (h.angle > 0 ? sin(h.angle) ** 2 : 0) - own)
@@ -94,12 +108,12 @@ export function chartSlope(chart, layer, x, s, e = chart.texel * 2) {
   ]
 }
 
-function chartNormal(chart, layer, x, s) {
+function sunFacing(chart, layer, x, s, dir) {
   const e = chart.texel
   const gx = (sampleChart(chart, layer, x + e, s) - sampleChart(chart, layer, x - e, s)) / (2 * e)
   const gs = (sampleChart(chart, layer, x, s + e) - sampleChart(chart, layer, x, s - e)) / (2 * e)
   const l = hypot(gx, 1, gs)
-  return [-gx / l, 1 / l, -gs / l]
+  return max(0, (-gx / l) * dir[0] + (1 / l) * dir[1] + (-gs / l) * dir[2])
 }
 
 /**
@@ -137,7 +151,11 @@ export function* lightChartSteps(
   const ground = chart.stand ?? chart.ground
   const sun = new Float32Array(width * depth)
   data ??= new Uint8Array(width * depth * 4)
-  for (let j = 0; j < depth; j++) {
+  // Keep the generator's yields at the same row boundaries, but let V8
+  // optimize the hot loops as ordinary functions. All texels share a sun.
+  const flat = hypot(sunDir[0], sunDir[2])
+  const options = { sunTan, reach: sunReach }
+  function sunRow(j) {
     for (let i = 0; i < width; i++)
       sun[j * width + i] = traceSun(
         chart,
@@ -145,11 +163,12 @@ export function* lightChartSteps(
         ground[j * width + i],
         minS + j * texel,
         sunDir,
-        {
-          sunTan,
-          reach: sunReach,
-        },
+        options,
+        flat,
       )
+  }
+  for (let j = 0; j < depth; j++) {
+    sunRow(j)
     yield
   }
   const lit = { ...chart, sun }
@@ -160,7 +179,7 @@ export function* lightChartSteps(
   const cw = Math.ceil((width - 1) / stride) + 1,
     cd = Math.ceil((depth - 1) / stride) + 1
   const coarse = [new Float32Array(cw * cd), new Float32Array(cw * cd)]
-  for (let j = 0; j < cd; j++) {
+  function skyRow(j) {
     for (let i = 0; i < cw; i++) {
       const x = minX + min(width - 1, i * stride) * texel,
         z = minS + min(depth - 1, j * stride) * texel
@@ -171,13 +190,15 @@ export function* lightChartSteps(
         turn: (((i & 3) * 4 + (j & 3) * 7) % 16) / 16 + 1 / 32,
         slope: chartSlope(chart, ground, x, z),
         visit(hx, hs, weight) {
-          const n = chartNormal(chart, chart.top, hx, hs)
-          const facing = max(0, n[0] * sunDir[0] + n[1] * sunDir[1] + n[2] * sunDir[2])
+          const facing = sunFacing(chart, chart.top, hx, hs, sunDir)
           bounce += weight * facing * sampleChart(lit, sun, hx, hs)
         },
       })
       coarse[1][j * cw + i] = min(1, bounce)
     }
+  }
+  for (let j = 0; j < cd; j++) {
+    skyRow(j)
     yield
   }
   const smooth = coarse.map((layer) => tent(tent(layer, cw, cd), cw, cd))
@@ -186,7 +207,7 @@ export function* lightChartSteps(
   for (let k = 0; k < ground.length; k++) top = max(top, ground[k])
   const low = chart.low,
     span = max(1, top - low)
-  for (let j = 0; j < depth; j++) {
+  function packRow(j) {
     for (let i = 0; i < width; i++) {
       const k = j * width + i,
         x = minX + i * texel,
@@ -196,6 +217,9 @@ export function* lightChartSteps(
       data[k * 4 + 2] = Math.round(255 * sampleChart(grid, smooth[1], x, z) ** (1 / BOUNCE_GAMMA))
       data[k * 4 + 3] = Math.round((255 * (ground[k] - low)) / span)
     }
+  }
+  for (let j = 0; j < depth; j++) {
+    packRow(j)
     if (j % 16 === 15) yield
   }
   return { data, width, depth, minX, minS, texel, low, span }
