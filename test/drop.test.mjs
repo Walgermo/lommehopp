@@ -148,3 +148,25 @@ test('only the distant transverse lift filters its silhouette, keeping the physi
     assert.equal(rope.material.depthWrite, false)
   }
 })
+
+test('the downhill return rope follows each bend without widening the physical wire', () => {
+  for (const [span, length] of [[13.8, 840], [44, 1050]]) {
+    const { structure } = cableway(new Scene(), (x, s) => 7 * Math.sin(s / 41) - 0.35 * s, span, length)
+    const [start, line] = structure.children.filter((m) => m.geometry.type === 'TubeGeometry')
+    assert.equal(start.material.transparent, false)
+    assert.equal(line.geometry.parameters.radius, 0.029)
+    assert.equal(line.material.transparent, true)
+    assert.equal(line.material.depthWrite, false)
+    assert.ok(line.material.opacityNode && line.material.castShadowPositionNode)
+    assert.ok(line.castShadow)
+    const { normal, ropeAxis } = line.geometry.attributes
+    assert.equal(ropeAxis.count, normal.count)
+    for (let i = 0; i < normal.count; i++) {
+      const axis = line.geometry.tangents[Math.floor(i / (line.geometry.parameters.radialSegments + 1))]
+      assert.ok(Math.abs(axis.y - ropeAxis.getY(i)) < 1e-6)
+      assert.ok(Math.abs(axis.z - ropeAxis.getZ(i)) < 1e-6)
+      assert.ok(Math.abs(axis.x - ropeAxis.getX(i)) < 1e-6)
+      assert.ok(Math.abs(axis.y * normal.getY(i) + axis.z * normal.getZ(i)) < 1e-5)
+    }
+  }
+})
