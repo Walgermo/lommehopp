@@ -59,7 +59,7 @@ test('Refresh parks only this profile and room, never a shared invite or intenti
   assert.equal(restore(), undefined)
   const resumed = connect({}, { ...callbacks, seat })
   sockets[1].onopen()
-  assert.deepEqual(sockets[1].last, { type: 'join', room: 'ABCDEF', token: 'first', resume: true })
+  assert.deepEqual(sockets[1].last, { type: 'join', room: 'ABCDEF', token: 'first', resume: true, sameLobby: true })
   sockets[1].receive({ type: 'welcome', room: 'ABCDEF', token: 'second' })
   resumed.stop()
   assert.deepEqual(sockets[1].last, { type: 'leave' })
@@ -112,4 +112,33 @@ test('Local steering responds within one frame while waiting for an authoritativ
   assert.equal(pad.predict(fallen, 1 / 60), fallen)
   window.dispatchEvent(new Event('blur'))
   assert.equal(pad.read().steer, 0)
+})
+
+test('Repeated lobbies preserve fresh updates and cannot cross a disconnect or phase change', t => {
+  const { sockets, link, callbacks } = session(t)
+  const frames = []
+  callbacks.update = frame => frames.push(frame)
+  const first = sockets[0]
+  assert.equal(first.last.sameLobby, true)
+  const lobby = { type: 'state', mode: 'rush', phase: 'lobby', players: [{ ready: true }] }
+  first.receive(lobby)
+  frames[0].players[0].ready = false
+  first.receive({ type: 'same' })
+  assert.equal(frames[1].players[0].ready, true)
+  first.receive({ ...lobby, phase: 'countdown' })
+  first.receive({ type: 'same' })
+  assert.equal(frames.length, 3)
+  first.receive(lobby)
+  first.onclose({ code: 1006 })
+  t.mock.timers.tick(200)
+  const resumed = sockets[1]
+  resumed.onopen()
+  assert.equal(resumed.last.sameLobby, true)
+  resumed.receive({ type: 'welcome', room: 'ABCDEF', token: 'second' })
+  resumed.receive({ type: 'same' })
+  assert.equal(frames.length, 4)
+  resumed.receive(lobby)
+  resumed.receive({ type: 'same' })
+  assert.equal(frames.length, 6)
+  link.stop()
 })
