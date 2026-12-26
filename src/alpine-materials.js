@@ -77,6 +77,8 @@ import {
 } from './gpu/snow-surface.js'
 import { grooveShadow, skiTrack } from './gpu/ski-track.js'
 import { SnowLightingModel, useLightingModel } from './gpu/surface-lighting.js'
+import { lightning, lightningEnabled, stormSnow, stormUniform } from './gpu/lightning.js'
+import { pageSearch } from './graphics.js'
 import { aurora } from './gpu/aurora.js'
 import { calderaMap } from './gpu/caldera.js'
 import { terrainNormalView } from './gpu/terrain-normal.js'
@@ -90,6 +92,7 @@ import { venue } from './jump-hills.js'
  */
 
 function skyDomeFragment(sky, seconds) {
+  const storm = lightningEnabled(pageSearch()) ? stormUniform(seconds) : null
   // sky.scatterMap is already a TSL texture() node from makeSky.
   const scatterMap = sky.scatterMap
   return Fn(() => {
@@ -172,6 +175,12 @@ function skyDomeFragment(sky, seconds) {
           .mul(float(1).sub(discW))
           .mul(float(1).sub(wisps.mul(0.35))),
       )
+      if (storm) {
+        // Keep the bolt out of other weather when the player changes the preset.
+        If(weather.x.greaterThan(0.8).and(weather.z.lessThan(0.5)), () => {
+          c.assign(lightning(d, px, c, f, storm))
+        })
+      }
     }).Else(() => {
       c.assign(vec3(0.0018, 0.004, 0.014).add(vec3(0.024, 0.073, 0.194).mul(float(1).sub(exp(energy.mul(-0.61))))))
       c.addAssign(vec3(0.008, 0.023, 0.042).mul(exp(max(0, d.y).mul(-8))))
@@ -222,6 +231,7 @@ function horizonWeather(col, weather, fog) {
 }
 
 function summitFragment(sky, seconds, layer) {
+  const storm = lightningEnabled(pageSearch()) ? stormUniform(seconds) : null
   const basalt = texture(calderaMap('basalt'))
   return Fn(() => {
     const p = positionLocal
@@ -285,6 +295,11 @@ function summitFragment(sky, seconds, layer) {
     const air = airColor(view, sky.daylight, sky.night)
     const valley = mix(air, vec3(0.39, 0.46, 0.75), morning.mul(inversion).mul(0.68))
     col.assign(mix(col, valley, min(0.93, fog.add(inversion.mul(0.43)))))
+    if (storm) {
+      If(sky.night.lessThan(0.5).and(sky.weather.x.greaterThan(0.8)).and(sky.weather.z.lessThan(0.5)), () => {
+        col.addAssign(stormSnow(normalize(positionWorld.sub(cameraPosition)), storm, snow))
+      })
+    }
     return vec4(horizonWeather(col, sky.weather, fog), 1)
   })()
 }
