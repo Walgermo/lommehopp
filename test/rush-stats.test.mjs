@@ -74,3 +74,67 @@ test('Temporary storage errors do not cause an immediate retry per viewer', asyn
   assert.deepEqual(await stats.read(), { today: 0, week: 0 })
   assert.equal(calls, 2)
 })
+
+test('Starts share the waiting write, never a write already in flight', async () => {
+  const gate = Promise.withResolvers()
+  let stored, calls = 0
+  const stats = raceStats({
+    read: () => stored,
+    async update(_, add) {
+      const next = add(structuredClone(stored))
+      if (++calls === 1) await gate.promise
+      stored = next
+    },
+  }, () => Date.parse('2026-12-19T12:00:00Z'))
+  const first = stats.start(['a'])
+  await Promise.resolve()
+  const waiting = Array.from({ length: 32 }, (_, i) => stats.start(['a', 'b' + i]))
+  assert.equal(calls, 1)
+  gate.resolve()
+  await Promise.all([first, ...waiting])
+  assert.equal(calls, 2)
+  assert.deepEqual(await stats.read(), { today: 33, week: 33 })
+})
+
+test('A dropped batch rejects every caller and a rematch can count all players', async () => {
+  let stored, calls = 0
+  const stats = raceStats({
+    read: () => stored,
+    async update(_, add) {
+      const next = add(stored)
+      if (++calls === 1) throw Error('connection dropped')
+      stored = next
+    },
+  }, () => Date.parse('2026-12-19T12:00:00Z'))
+  const failed = ['a', 'b'].map(id => assert.rejects(stats.start([id]), /dropped/))
+  await Promise.all(failed)
+  assert.equal(calls, 1)
+  assert.deepEqual(await stats.read(), { today: 0, week: 0 })
+  await Promise.all([stats.start(['a']), stats.start(['b'])])
+  assert.equal(calls, 2)
+  assert.deepEqual(await stats.read(), { today: 2, week: 2 })
+})
+
+test('Queued starts preserve Oslo day order and reset at Monday midnight', async () => {
+  let now = Date.parse('2026-12-19T22:59:59Z')
+  let stored
+  const writes = []
+  const stats = raceStats({
+    read: () => stored,
+    update(_, add) {
+      stored = add(stored)
+      writes.push(Object.values(stored.players).sort())
+    },
+  }, () => now)
+  const saturday = stats.start(['a'])
+  now += 2000
+  const sunday = [stats.start(['b']), stats.start(['c'])]
+  now += 86400000
+  await Promise.all([saturday, ...sunday, stats.start(['d'])])
+  assert.deepEqual(writes, [
+    ['2026-12-19'],
+    ['2026-12-19', '2026-12-20', '2026-12-20'],
+    ['2026-12-21'],
+  ])
+  assert.deepEqual(await stats.read(), { today: 1, week: 1 })
+})

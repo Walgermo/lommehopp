@@ -5,7 +5,7 @@ import { dates } from './dates.mjs'
 // suffice for both distinct counts. No room codes, emails or player names.
 export function raceStats(vault, clock) {
   const key = 'rush-participants-v1'
-  let local, cached, countedDay
+  let local, cached, countedDay, queued
   const counted = new Set()
   let pending = Promise.resolve()
   function read() {
@@ -28,9 +28,18 @@ export function raceStats(vault, clock) {
   function start(ids) {
     const { day, week } = dates(clock())
     const tags = ids.map(id => createHash('sha256').update(week + '/' + id).digest('hex').slice(0, 24))
-    // Serialize starts on this worker. Only remember durable updates, so a
-    // failed write can be retried by a rematch, even on the same day.
-    const write = pending.then(() => record(day, week, tags))
+    // Rooms can start on the same tick or while storage is busy. Only
+    // extend the waiting tail, never a transaction already in progress.
+    if (queued?.day === day && queued.tags.length + tags.length <= 4096) {
+      queued.tags.push(...tags)
+      return queued.write
+    }
+    const write = pending.then(() => {
+      if (queued?.write === write) queued = null
+      return record(day, week, tags)
+    })
+    queued = { day, tags, write }
+    // A failed batch rejects all its callers but leaves later starts free to retry.
     pending = write.catch(() => {})
     return write
   }
