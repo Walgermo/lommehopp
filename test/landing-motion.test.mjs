@@ -5,7 +5,7 @@ import { physicsRig } from '../src/rig.js'
 import { fallPose } from '../src/fall.js'
 import { createJump, jumpField, stepJump, styleMarks } from '../src/jump.js'
 import { createRun, slope, step, HZ } from '../src/park/physics.js'
-import { jumpSettle, landingFlex, landingMotion, landingStroke, skiLift, takeoffFlex } from '../src/ski-motion.js'
+import { jumpGlide, jumpSettle, landingFlex, landingMotion, landingStroke, skiLift, takeoffFlex } from '../src/ski-motion.js'
 
 test('camera, helmet, shoulders and knees anticipate real low, clean, switch and missed landings in order', () => {
   for (const mode of ['low', 'clean', 'switch', 'miss']) {
@@ -116,5 +116,56 @@ test('jump marks drive a held finish or a pitch correction with both boots locke
       assert.deepEqual(pose(hit, 0), rest)
       assert.deepEqual(pose(hit, 0.24), finish)
     }
+  }
+})
+
+test('flight settles progressively and gives the last airborne tick back to the landing pose', () => {
+  for (const trim of [0, -0.37, 1]) {
+    const run = createJump()
+    let previous = 0
+    let peak = 0
+    while (run.status === 'running') {
+      const input = run.took
+        ? Math.abs(run.angle) < Math.abs(trim) ? Math.sign(trim) : 0
+        : run.s >= 25.16 && run.trigger === null ? 2 : 0
+      stepJump(run, input)
+      if (!run.took || !run.air) continue
+      const [dx, ds] = jumpField.slope(run.x, run.s)
+      const approach = landingMotion(run.air, ds * run.v + dx * run.vx - run.vy).camera
+      const glide = jumpGlide(run.airSteps / 120, run.air, approach)
+      if (!run.airSteps) assert.equal(glide, 0)
+      assert.ok(Math.abs(glide - previous) < 0.06)
+      peak = Math.max(peak, glide)
+      previous = glide
+    }
+    assert.equal(peak, 1)
+    assert.equal(previous, 0)
+    assert.equal(run.status, trim === 1 ? 'crash' : 'finished')
+  }
+  assert.equal(jumpGlide(2, 0, 0), 0)
+})
+
+test('the glide fits each mould to the ski without moving either boot or changing a replay seek', () => {
+  for (const [name, mould] of Object.entries(data)) {
+    const rig = physicsRig(mould)
+    function sample(glide) {
+      rig.pose(0, 1, 3, 0, 0, 0, { ...landingMotion(5, 0), glide })
+      return fallPose(rig)
+    }
+    const upright = sample(0)
+    const halfway = sample(0.5)
+    const flight = sample(1)
+    const angle = (p) => Math.atan2(p.head.y - p.ankleL.y, p.ankleL.z - p.head.z) * 180 / Math.PI
+    assert.ok(angle(upright) > angle(halfway) && angle(halfway) > angle(flight), name)
+    assert.ok(angle(flight) >= 28 && angle(flight) < 31, name)
+    for (const side of ['L', 'R']) {
+      for (const anchor of ['ankle', 'tip', 'heel', 'mount']) {
+        const id = anchor + side
+        assert.ok(flight[id].distanceTo(upright[id]) < 1e-6, name)
+      }
+      assert.ok(flight['wrist' + side].y > 0.25, name)
+    }
+    assert.deepEqual(sample(0.5), halfway)
+    assert.deepEqual(sample(0), upright)
   }
 })

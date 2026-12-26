@@ -67,6 +67,13 @@ export function landingMotion(air, closing, age = Infinity, weight = 1, turn = 0
   }
 }
 
+// Give the ski a moment to clear the table, then settle into flight by
+// half a simulated second. Anticipate touchdown with the existing approach
+// cue. The height gate also covers a shallow, nearly parallel descent.
+export function jumpGlide(seconds, air, approach) {
+  return smooth((seconds - 0.05) / 0.45) * smooth(air) * (1 - approach)
+}
+
 // The boots share a single fixed binding, so the skier balances with the
 // arms. A clean landing earns a held, symmetrical finish. A missed pitch
 // gets a shorter counter-swing towards the unloaded end of the board.
