@@ -21,7 +21,7 @@ import {
   mat3,
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV, softDisc } from '../gpu/billboards.js'
-import { powderLight, powderVeil } from '../gpu/powder-veil.js'
+import { powderLight, skiMist } from '../gpu/powder-veil.js'
 import { grindEnergy } from './workbench.js'
 import { edgeLoad } from './edge-load.js'
 import { contacts } from './snow-bed.js'
@@ -74,8 +74,12 @@ export function snowCloud(capacity, size, opacity, material) {
     material.fragmentNode = Fn(() => {
       const color = vec3(tint.r, tint.g, tint.b)
       if (size <= 0.5) return vec4(color, softDisc().mul(opacity))
-      const veil = powderVeil(phase, light)
-      return vec4(color.mul(veil.rgb), veil.a.mul(opacity))
+      // Keep the thrown powder granular but thin it towards the rim.
+      // A bright grain at the edge should never outline the billboard.
+      const veil = skiMist(phase, light)
+      const falloff = softDisc()
+      const density = mix(veil.a, falloff, 0.28).mul(falloff)
+      return vec4(color.mul(veil.rgb), density.mul(opacity))
     })()
   }
   const cloud = new T.Mesh(geometry, material)
@@ -180,7 +184,7 @@ export function createSnow(root, course) {
   sparks.name = 'railSparks'
   const flare = new T.InstancedBufferAttribute(new Float32Array(sparks.geometry.attributes.particleCenter.count * 4), 4)
   sparks.geometry.setAttribute('flare', flare.setUsage(T.DynamicDrawUsage))
-  const mist = layer(0.72, 12 * 96, 0.24)
+  const mist = layer(0.84, 12 * 96, 0.27)
   const specks = layer(0.064, 12 * 160, 0.79)
   const drifts = layer(2.45, 40 * 30, 0.29)
   const wisps = layer(0.28, 96, 0.52)
