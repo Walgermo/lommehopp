@@ -30,33 +30,49 @@ function street(scene, low, evening, lamps, light) {
   const xs = shoulder.map(x => -x).reverse()
   for (let i = -30; i <= 30; i += low ? 1 : 0.75) xs.push(i)
   xs.push(...shoulder)
-  const positions = [], indices = [], tracks = [], pools = [], rows = []
+  const rows = []
   function stepSize(s) {
     if (s < -8 || s >= LENGTH + 8) return 4
     return !low && ((s >= 70 && s <= 142) || (s >= 165 && s <= 184) || (s >= 220 && s <= 258)) ? 0.5 : 1
   }
-  for (let s = -100; s <= LENGTH + 22; s += stepSize(s)) {
+  for (let s = -100; s <= LENGTH + 22; s += stepSize(s)) rows.push(s)
+  // Count rows first so the street can be written directly into its upload buffers.
+  const count = rows.length * xs.length
+  const positions = new T.BufferAttribute(new Float32Array(count * 3), 3)
+  const tracks = new T.BufferAttribute(new Float32Array(count * 4), 4)
+  const pools = evening ? new Float32Array(count) : null
+  const Index = count >= 65536 ? Uint32Array : Uint16Array
+  const indices = new Index((rows.length - 1) * (xs.length - 1) * 6)
+  let i = 0, k = 0
+  for (const s of rows) {
     const { left, right } = bounds(s)
     const a = routeX(s, -1), b = routeX(s, 1)
-    const near = evening ? lamps.filter(l => Math.abs(s - l.s) < 6) : null
-    rows.push(s)
+    const near = pools ? lamps.filter(l => Math.abs(s - l.s) < 6) : []
     for (const x of xs) {
-      const i = positions.length / 3, j = i - xs.length
-      positions.push(x, height(s, x), -s)
-      tracks.push(x - a, x - b, Math.min(x - left, right - x), creek(s, x))
-      if (evening) {
+      positions.setXYZ(i, x, height(s, x), -s)
+      tracks.setXYZW(i, x - a, x - b, Math.min(x - left, right - x), creek(s, x))
+      if (pools) {
         let strength = 0
         for (const l of near) strength = Math.max(strength, 1 - ((l.x - x) ** 2 + (l.s - s) ** 2) / 32)
-        pools.push(strength ** 2)
+        pools[i] = strength ** 2
       }
-      if (x !== xs[0] && j > 0) indices.push(j - 1, j, i, j - 1, i, i - 1)
+      const j = i - xs.length
+      if (x !== xs[0] && j > 0) {
+        indices[k++] = j - 1
+        indices[k++] = j
+        indices[k++] = i
+        indices[k++] = j - 1
+        indices[k++] = i
+        indices[k++] = i - 1
+      }
+      i++
     }
   }
   const geometry = new T.BufferGeometry()
-  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('piste', new T.Float32BufferAttribute(tracks, 4))
-  if (evening) geometry.setAttribute('pools', new T.Float32BufferAttribute(pools, 1))
-  geometry.setIndex(indices)
+  geometry.setAttribute('position', positions)
+  geometry.setAttribute('piste', tracks)
+  if (pools) geometry.setAttribute('pools', new T.BufferAttribute(pools, 1))
+  geometry.setIndex(new T.BufferAttribute(indices, 1))
   geometry.computeVertexNormals()
 
   const mat = new T.MeshPhongNodeMaterial()
