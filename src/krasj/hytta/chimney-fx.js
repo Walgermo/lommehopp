@@ -161,6 +161,30 @@ export function chimneyFX({ scene, camera, rider, reduced, mobile, tier }) {
       for (let i = 0; i < clouds; i++) {
         const { a, q, p, s, u } = motes[i]
         const wisp = roof && i < 4
+        if (wisp && !reduced) {
+          // Stagger the four puffs along one rising column. The older smoke
+          // catches the crosswind, rolls over and thins out above the flue.
+          const life = age + 0.24 + i * 0.19
+          if (life <= 0 || life >= 1.42) continue
+          const lift = life / (1 + life)
+          const wind = life * lift
+          const turn = life * 8.1 + i * 0.48
+          const curl = sin(turn) * lift
+          const width = 0.23 + 0.78 * lift
+          soot.draw(
+            x + 1.64 * wind + 0.22 * curl,
+            y + 1.65 * lift - 0.16 * lift * cos(turn),
+            z - 0.08 - 0.19 * lift,
+            width,
+            width * (1.22 + 0.78 * lift),
+            -2.28 * lift + 0.4 * curl,
+            a * 3 + life * 1.64,
+            heat * 0.34 * (1 - ease(life, 0.16, 0.68)),
+            0.74 + lift,
+            wisps * ease(life, 0, 0.15) * (1 - ease(life, 0.24, 1.42)) * 0.58,
+          )
+          continue
+        }
         const life = age + (wisp ? 0.66 : 0.11) - p * (wisp ? 0.23 : 0.22)
         if (life < 0) continue
         const lift = life / (1 + life)
