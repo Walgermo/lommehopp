@@ -29,6 +29,32 @@ photograph of real snow, with visible 1–2 mm grains and clumps of about a cent
 
 The records wrap after 2048 rows (about 800 units), more than any camera sees.
 
+### Ski alignment across the slope
+
+In Fjellside and Frikjøring the simulation stores bank relative to the
+world X gradient. Ski [edge angle](https://pmc.ncbi.nlm.nih.gov/articles/PMC7739813/)
+is measured against the local snow plane. A ski yawed across a downhill
+slope would otherwise cut its uphill boot into the snow even at zero edge
+load. The visual pose uses the existing [tangent plane](https://www-math.mit.edu/~poonen/notes02.pdf#page=72)
+at the binding. With downhill distance `s = -z`, project its gradient onto
+the ski's lateral heading to get `across = hx cos(yaw) - hs sin(yaw)`.
+In the rig's YXZ order, the neutral roll is `atan(across cos(pitch))`
+when the pitch follows the fall along the ski. Subtract `atan(hx)` before
+adding this to the recorded roll to keep the existing edge bias and lag.
+
+The plane is an approximation over uneven and compacted snow. The 0.38 rad
+cap matches the rig's full lean. The fade to zero at 1.1 units (88 mm)
+approximates a half-ski of clearance. At a crash or finish, ease the bank
+out over 0.12 seconds on the fall or runout clock. These limits are
+presentation choices. The model rotates after the signed fall pose and snow
+contacts have been sampled. Scoring, solver, replay data and track mesh
+are unchanged.
+
+To reproduce, select Frikjøring 123456, sol, Nært and hold right from
+`s = 28`. At tick 774 inspect both boots, the lacquer edge and the cast
+shadow. Reverse the turn to check the other edge. At this scale one unit
+is 80 mm. Test the coarse terrain as well as the desktop mesh.
+
 ## Loose snow
 
 `src/snow-clump.js` is the shared crumb. Light passes through it, so its far side stays pale. The spray's small grains are lumpy, sun-lit billboards.

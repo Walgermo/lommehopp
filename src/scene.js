@@ -56,6 +56,7 @@ import {
   landingStroke,
   powderPlunge,
   skiLoad,
+  traverseRoll,
   landingPitch,
   landingClearance,
   landingMotion,
@@ -611,6 +612,11 @@ export async function makeScene(canvas, jump = false, mountain) {
       bed.step(by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + post))
     }
     jumper.snowContact(r, tick / 120 + extra, height, r.shock, true, tumble?.snow)
+    // Capture the signed fall pose and all snow contacts before changing
+    // the model. Keep the bank through impact, including a frozen hit shot.
+    const release = hard ? fallen : crash || won ? extra : 0
+    const traverse = jump || ready || launch ? 0 : traverseRoll(yaw, skiPitch, air, slopeX, slopeS, release)
+    if (traverse) jumper.root.rotation.z += traverse
     spray.drawCrumbs()
     // Wait until touchdown to refine the mesh under a long airborne fall.
     if (tumble) {
