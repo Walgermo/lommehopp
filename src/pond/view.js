@@ -20,7 +20,7 @@ import { storage } from '../storage.js'
 import { EXIT, FINISH, HZ, MAX_TICKS, courseRun, height, slope } from './physics.js'
 import { pondFilm } from '../rider-contact.js'
 import { landingStroke } from '../ski-motion.js'
-import { framePondCamera } from './camera.js'
+import { framePondCamera, pondAperture } from './camera.js'
 import { clearTerrain, longLens } from '../long-lens.js'
 import { createArena } from './arena.js'
 import { createShoreField } from './shore-field.js'
@@ -212,7 +212,8 @@ export async function makeView(canvas) {
     sun.shadow.needsUpdate = true
     focus.set(0, 0.58, 0).applyQuaternion(rider.root.quaternion).add(rider.root.position)
     const route = mode === 'play' && !photo && !r.crash ? routeAhead(r.v) : 0
-    lens.draw(camera, focus, photo ? 0.024 : 0.017, (frame) => water.drawPicture(renderer, frame), route)
+    const aperture = tier ? pondAperture(camera, focus, mode, photo, r.crash) : 0
+    lens.draw(camera, focus, aperture, (frame) => water.drawPicture(renderer, frame), route)
     endPassFrame()
   }
   function reset() {
