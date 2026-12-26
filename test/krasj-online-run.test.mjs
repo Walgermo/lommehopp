@@ -112,6 +112,7 @@ test('Rejoining mid-race or at results reproduces the full server score, break o
 })
 
 test('Krasj reconnects only to its own room with a private, mode-specific seat', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100000 })
   const old = globalThis.WebSocket
   t.after(() => {
     globalThis.WebSocket = old
@@ -139,24 +140,51 @@ test('Krasj reconnects only to its own room with a private, mode-specific seat',
       this.readyState = 3
     }
   }
-  const opts = { profileId: 'Ada', update() {}, welcome() {}, retry() {}, error: t.mock.fn() }
+  const opts = { profileId: 'Ada', update: t.mock.fn(), welcome() {}, retry: t.mock.fn(), error: t.mock.fn() }
   const join = { type: 'join-krasj', mode: 'krasj', room: 'new' }
   const link = connectRoom(join, opts)
   sockets[0].onopen()
   sockets[0].onmessage({
     data: JSON.stringify({ type: 'welcome', mode: 'krasj', room: 'ABC123', token: 'first' }),
   })
+  assert.equal(sockets[0].last.sameResults, true)
+  sockets[0].onmessage({ data: '{"type":"state","mode":"krasj","phase":"results"}' })
+  for (let i = 0; i < 6; i++) {
+    t.mock.timers.tick(500)
+    sockets[0].onmessage({ data: '{"type":"same"}' })
+  }
+  assert.equal(opts.update.mock.callCount(), 1)
+  assert.equal(opts.retry.mock.callCount(), 0)
+  // A delayed heartbeat after the next round cannot mask a disconnect.
+  sockets[0].onmessage({ data: '{"type":"state","mode":"krasj","phase":"countdown"}' })
+  t.mock.timers.tick(1500)
+  sockets[0].onmessage({ data: '{"type":"same"}' })
+  t.mock.timers.tick(700)
+  assert.equal(opts.retry.mock.callCount(), 1)
+  t.mock.timers.tick(200)
+  const resumed = sockets.at(-1)
+  resumed.onopen()
+  assert.equal(resumed.last.resume, true)
+  assert.equal(resumed.last.sameResults, true)
+  resumed.onmessage({
+    data: JSON.stringify({ type: 'welcome', mode: 'krasj', room: 'ABC123', token: 'second' }),
+  })
+  t.mock.timers.tick(1500)
+  resumed.onmessage({ data: '{"type":"same"}' })
+  t.mock.timers.tick(700)
+  assert.equal(opts.retry.mock.callCount(), 2)
+  assert.equal(opts.update.mock.callCount(), 2)
   link.park()
   assert.equal(takeSeat('ABC123', 'Ada', 'reload'), undefined)
   const seat = takeSeat('ABC123', 'Ada', 'reload', 'krasj')
-  assert.equal(seat.token, 'first')
+  assert.equal(seat.token, 'second')
   const restored = connectRoom(join, { ...opts, seat })
-  sockets[1].onopen()
-  assert.deepEqual(sockets[1].last, { ...join, room: 'ABC123', resume: true, token: 'first' })
-  sockets[1].onmessage({
+  sockets[2].onopen()
+  assert.deepEqual(sockets[2].last, { ...join, sameResults: true, room: 'ABC123', resume: true, token: 'second' })
+  sockets[2].onmessage({
     data: JSON.stringify({ type: 'welcome', mode: 'rush', room: 'ABC123', token: 'invalid' }),
   })
   assert.equal(opts.error.mock.callCount(), 1)
-  assert.equal(sockets[1].readyState, 3)
+  assert.equal(sockets[2].readyState, 3)
   restored.stop()
 })

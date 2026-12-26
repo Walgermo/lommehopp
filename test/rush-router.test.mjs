@@ -61,7 +61,7 @@ async function fixture(t) {
       }
     }
     const send = data => peer.send(JSON.stringify(data))
-    const join = mode === 'krasj' ? { type: 'join-krasj', mode } : { type: 'join' }
+    const join = mode === 'krasj' ? { type: 'join-krasj', mode, sameResults: true } : { type: 'join' }
     send(name ? { ...join, room, token, resume: !!token } : { type: 'stats' })
     let reply = await next()
     if (reply.type === 'profile') {

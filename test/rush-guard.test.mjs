@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { WebSocket } from 'ws'
 import { attachRush } from '../rooms.mjs'
 import { rushGuard } from '../rush-guard.mjs'
+import { rushRouter } from '../rush-router.mjs'
 
 const request = (remoteAddress, ip) => ({
   socket: { remoteAddress }, headers: { 'x-vercel-forwarded-for': ip, 'x-forwarded-for': ip },
@@ -14,15 +15,17 @@ const input = { type: 'input', steer: 1, tilt: 0, jump: true }
 
 function session(guard) {
   const entry = guard.allow(request('127.0.0.1'))
+  const sent = []
   const socket = Object.assign(new EventEmitter(), {
     readyState: 1, bufferedAmount: 0,
     close(code) { this.code = code; this.readyState = 3; this.emit('close') },
     terminate() { this.close(1006) },
-    pause() {}, resume() {}, send() {},
+    pause() {}, resume() {}, send(raw) { sent.push(JSON.parse(raw)) },
   })
   const seen = []
-  guard.attach(socket, entry).on('message', raw => seen.push(JSON.parse(raw)))
-  return { seen, socket, send: msg => socket.emit('message', JSON.stringify(msg), false) }
+  const peer = guard.attach(socket, entry)
+  peer.on('message', raw => seen.push(JSON.parse(raw)))
+  return { peer, sent, seen, socket, send: msg => socket.emit('message', JSON.stringify(msg), false) }
 }
 
 test('Only Vercel uses a single trusted forwarded IP, grouping IPv6 privacy addresses', () => {
@@ -113,4 +116,64 @@ test('An optional input sequence survives the guard; anything else in its place 
   for (const seq of [0, -1, 1.5, '8', 2 ** 60, null]) send({ ...input, seq })
   assert.deepEqual(seen.slice(1), [{ ...input, seq: 7 }, ...Array(6).fill(input)])
   assert.equal(socket.code, undefined)
+})
+
+const podium = { type: 'state', mode: 'krasj', phase: 'results', inputs: [[0, 1]] }
+const compactJoin = { type: 'join-krasj', room: 'ABC123', sameResults: true }
+
+test('Krasj repeats are bounded, opt-in only and reset across phases', () => {
+  let time = 0
+  const guard = rushGuard(() => time)
+  for (const msg of [join, { ...join, sameResults: true }, { ...compactJoin, sameResults: 'true' }]) {
+    const legacy = session(guard)
+    legacy.send(msg)
+    for (let i = 0; i < 2; i++) legacy.peer.send(JSON.stringify(podium))
+    assert.deepEqual(legacy.sent, [podium, podium])
+  }
+  const { send, seen, peer, sent } = session(guard)
+  send(compactJoin)
+  assert.equal(seen[0].sameResults, undefined)
+  for (; time <= 10000; time += 500) peer.send(JSON.stringify(podium))
+  assert.deepEqual(sent, [podium, ...Array(19).fill({ type: 'same' }), podium])
+  const race = { ...podium, phase: 'race' }
+  for (const packet of [race, race, podium]) peer.send(JSON.stringify(packet))
+  assert.deepEqual(sent.slice(-3), [race, race, podium])
+})
+
+test('A slow browser or dropped relay packet cannot advance the last sent podium', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let time = 0, receive, from
+  const router = rushRouter(
+    { update: () => ({ owner: 'other-worker', until: 12000 }) },
+    async (_, listener) => {
+      receive = listener
+      return { publish(batch) { from = batch[0].from }, close() {} }
+    },
+    'test-key', () => time,
+  )
+  t.after(() => router.stop())
+  const { peer, send, seen, socket, sent } = session(rushGuard(() => time))
+  send(compactJoin)
+  await router.route(peer, seen[0], {})
+  t.mock.timers.tick(1)
+  assert.ok(from)
+  const deliver = frame => receive([{ to: [from], out: JSON.stringify(frame) }])
+  deliver(podium)
+  time += 500
+  deliver(podium)
+  time += 1000 // one relay update lost
+  deliver(podium)
+  assert.deepEqual(sent, [podium, { type: 'same' }, podium])
+
+  const changed = { ...podium, inputs: [[0, 2]] }
+  socket.bufferedAmount = 65536
+  time += 100
+  deliver(changed)
+  assert.equal(sent.length, 3)
+  socket.bufferedAmount = 0
+  time += 500
+  deliver(changed)
+  time += 500
+  deliver(changed)
+  assert.deepEqual(sent.slice(3), [changed, { type: 'same' }])
 })
