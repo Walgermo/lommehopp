@@ -244,7 +244,9 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       const vol = (side < 0 ? f.throwL : f.throwR) ?? f.sink * 0.45
       const energy = power * (0.44 + min(0.78, vol * 57)) * (1 - 0.32 * f.hard) + hit * 0.89
       const sheet = side * f.lean < 0 ? carve : 0
-      const dust = rand() < 0.162 + skid * 0.105 + 0.14 * sheet
+      // A flat base presses most fines into the bed. Loose, loaded
+      // edges and impacts entrain a larger fraction in the wake.
+      const dust = rand() < 0.096 + skid * 0.12 + 0.13 * sheet + 0.09 * hit
       const scatter = (0.32 + rand() ** 2 * 3.38) * (1 + skid * 0.28 + sheet * 0.72)
       const plume = dust ? loose * curl * (0.38 + sheet) : 0
       const eject = side * (scatter * (dust ? 0.64 : 0.88) + hit * 1.25 + 1.95 * plume) * energy
@@ -262,10 +264,12 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       const dx = ax * along + cross * az,
         ds = az * along - cross * ax
       const follow = crash ? 0.1 : rand() * 0.42 + (dust ? 0.1 : 0.28)
-      const lift = (0.28 + rand() ** 2 * (dust ? 1.45 : 2.15) + sheet * 0.57 + 1.46 * plume) * energy
-      const slopeLift = clamp((sx * az - ss * ax) * eject, -1.5, 1.5) * max(sheet, hit)
+      const lift = (0.22 + rand() ** 2 * (dust ? 1.36 : 1.78) + sheet * 0.57 + 1.46 * plume) * energy
+      // Project the lateral launch onto the local bed even at low lean.
+      // Otherwise the uphill edge buries its grains on a traverse.
+      const slopeLift = clamp((sx * az - ss * ax) * eject, -2.5, 2.5) * (crash ? hit : 1)
       const dv = (rand() - 0.5) * hit * 5
-      const size = dust ? 0.24 + rand() * 0.32 : 0.012 + rand() ** 2 * (0.03 + energy * 0.01)
+      const size = dust ? 0.17 + rand() ** 2 * 0.31 : 0.009 + rand() ** 3 * (0.031 + energy * 0.009)
       emit(
         f.x + dx,
         f.y + 0.04 + sx * dx + ss * ds,
@@ -275,7 +279,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         -f.v * follow + eject * ax - dv * az,
         time,
         (dust ? 0.5 : 0.26) + rand() * 0.43 + hit * 0.29 + (dust ? 0.21 * sheet : 0),
-        dust ? size * (1 + 0.43 * sheet + 0.20 * plume) : min(0.13, size * (1 + 0.5 * loose)),
+        dust ? size * (1 + 0.31 * sheet + 0.16 * plume) : min(0.13, size * (1 + 0.5 * loose)),
         rand(),
         n,
       )
@@ -505,7 +509,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     if (weather.value.z > 0) {
       driftCentre.value.set(r.x, r.y + 1, -r.s - 2)
       observerVelocity.value.set(r.vx, r.vy, -r.v)
-      shutter.value = 0.006
+      shutter.value = 0.0035
     }
     spindrift.visible = !flurry.visible
     windClock.value = weatherTime

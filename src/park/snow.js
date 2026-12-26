@@ -78,7 +78,10 @@ export function grain(p, r, burst, u, v, w, b) {
   p.x = side * lateral
   p.y = y
   p.z = -s
-  p.radius = (0.009 + 0.038 * b * b) * min(1, pressure + 0.22) * (1 - age / life)
+  // A few large chips stay close to the bed. Most of the high arc
+  // consists of grains small enough to catch light without hiding the ski.
+  const chip = b ** 3 * (1 - 0.56 * v * v)
+  p.radius = (0.007 + 0.035 * chip) * min(1, pressure + 0.22) * (1 - age / life)
   p.age = age
   p.mist = pressure * (1 - age / life)
   return true

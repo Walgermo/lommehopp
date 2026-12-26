@@ -236,3 +236,31 @@ test('a flat ski sheds a low wake while the loaded ski throws powder outside the
   }
   assert.deepEqual(wake(0), flat)
 })
+
+test('an unloaded traverse sheds snow relative to the slope on both edges', () => {
+  function lift(grade) {
+    const scene = new T.Scene()
+    const spray = powderFX(
+      scene,
+      { slope: () => [grade, 0] },
+      false,
+      uniform(0),
+      new T.SpotLight(),
+      uniform(new T.Vector3()),
+      uniform(1),
+      { reset() {} },
+    )
+    const frame = {
+      tick: 1, x: 0, s: 1, y: 0, v: 15, vx: 0, vy: 0, yaw: 0,
+      lean: 0, hard: 0, deep: 0, sink: 0.01, load: 1, brushes: [],
+    }
+    spray.update([frame], frame, 0, 720)
+    const geo = scene.children.find((o) => o.geometry.attributes.birth).geometry
+    const { launch } = geo.attributes
+    return Array.from({ length: geo.instanceCount }, (_, i) => launch.getY(i) - grade * launch.getX(i))
+  }
+  const flat = lift(0)
+  const traverse = lift(0.3)
+  assert.ok(flat.length && flat.length === traverse.length)
+  for (const [i, y] of traverse.entries()) assert.ok(Math.abs(y - flat[i]) < 1e-6)
+})

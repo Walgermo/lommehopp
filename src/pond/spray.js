@@ -369,7 +369,9 @@ export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
     const floor = height(h.s),
       grade = slope(h.s)
     for (let j = 0; j < n; j++) {
-      const side = (j + (beads ? tick : 0)) % 2 ? 1 : -1
+      // On mobile there are only four snow samples. Alternate the first
+      // one so the sole mist particle does not always leave the left edge.
+      const side = (j + (snow || beads ? tick : 0)) % 2 ? 1 : -1
       const force = side === 1 ? h.right : h.left
       if (j < beads) {
         const behind = 0.84 + 0.16 * rand()

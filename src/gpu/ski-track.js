@@ -14,6 +14,8 @@ import {
   abs,
   clamp,
   cos,
+  dFdx,
+  dFdy,
   dot,
   exp,
   float,
@@ -60,6 +62,10 @@ export function skiTrack(rows) {
     Fn(() => {
       // Mipmapped reads need uniform control flow, so take this one up front.
       const lumps = clumps(point.mul(0.62).add(vec2(0.37, 0.71))).toVar()
+      // Resolve the steel edges across the track. Downhill foreshortening
+      // can cover many rows in a pixel while the ski still spans 20 pixels.
+      const dx = dFdx(point).toVar()
+      const dy = dFdy(point).toVar()
       const relief = vec4(0).toVar()
       const profile = vec4(0, 1, 0, 0).toVar()
       const frame = vec4(1, 0, 1, 0).toVar()
@@ -88,6 +94,7 @@ export function skiTrack(rows) {
         const across = vec2(1, heading)
           .div(sqrt(heading.mul(heading).add(1)))
           .toVar()
+        const pixel = max(abs(dot(dx, across)), abs(dot(dy, across))).toVar()
         const u = point.x.sub(centre).mul(across.x).toVar()
         const half = mix(p0.z, p1.z, t).toVar()
         const reach = abs(u).sub(half).toVar()
@@ -118,11 +125,11 @@ export function skiTrack(rows) {
           const skid = kind.z.toVar()
 
           // Fresh snow breaks off in lumps, a firm bed is cut clean.
-          const ragged = lumps.w.sub(0.5).mul(clamp(depth.mul(0.9).add(0.006), 0, 0.06))
+          const ragged = lumps.w.sub(0.5).mul(clamp(depth.mul(1.6).add(0.006), 0, 0.105))
           const e = reach.add(ragged).toVar()
           const wall = depth.mul(0.34).add(0.012).toVar()
           // Never sharper than a pixel, so distant walls do not crawl.
-          const soft = max(wall, footprint.mul(0.75)).toVar()
+          const soft = max(wall, pixel.mul(0.85)).toVar()
           const q = clamp(e.div(soft).mul(0.5).add(0.5), 0, 1).toVar()
           const inside = float(1)
             .sub(q.mul(q).mul(float(3).sub(q.mul(2))))
@@ -167,9 +174,17 @@ export function skiTrack(rows) {
           // The two loaded steel edges leave deeper channels than the
           // bridge of snow between them. Broaden the pressure curve and
           // fade its normal as it approaches a pixel in the chase camera.
-          const resolved = smoothstep(0.028, 0.095, footprint).oneMinus()
-          const pressure = clamp(depth.mul(16), 0, 1).mul(resolved).toVar()
-          const channel = reach.add(0.056).div(max(0.038, footprint)).toVar()
+          const resolved = smoothstep(0.026, 0.105, pixel).oneMinus()
+          // Soft snow holds a broken spine between the two pressure bands.
+          // A skid shears this relief away, leaving the wider scraped bed.
+          const ridge = smoothstep(0.035, 0.132, abs(u)).oneMinus()
+            .mul(kind.y)
+            .mul(skid.oneMinus())
+            .mul(resolved)
+            .mul(waver.mul(0.44).add(0.56))
+            .toVar()
+          const pressure = clamp(depth.mul(24), 0, 1).mul(resolved).mul(skid.mul(0.65).oneMinus()).toVar()
+          const channel = reach.add(0.068).div(max(0.042, pixel)).toVar()
           const groove = exp(channel.mul(channel).negate()).mul(pressure).mul(inside).toVar()
           const grooveSlope = channel.mul(groove).mul(0.96)
 
@@ -190,6 +205,7 @@ export function skiTrack(rows) {
 
           const packed = inside
             .mul(live)
+            .mul(ridge.mul(0.65).oneMinus())
             .mul(clamp(depth.mul(70).add(hard.mul(0.3)).add(0.08), 0, 1))
             .toVar()
           const gradient = across
@@ -204,7 +220,7 @@ export function skiTrack(rows) {
           const right = max(half.sub(u), 0)
           const walls = height.div(height.add(left).add(0.012)).add(height.div(height.add(right).add(0.012)))
           // Occlusion at the bottom of each groove survives diffuse skies.
-          const shade = walls.mul(0.55).mul(inside).add(groove.mul(0.36))
+          const shade = walls.mul(0.42).mul(inside).mul(ridge.oneMinus()).add(groove.mul(0.57))
           frame.assign(vec4(across, float(1).sub(min(shade, 1)), packed.mul(mix(0.35, 1, hard))))
           profile.assign(vec4(u, half, height, inside))
         })
