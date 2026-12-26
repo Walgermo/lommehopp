@@ -18,6 +18,7 @@ import { session } from './session.js'
 import { $ } from './dom.js'
 import { jump, free, endless, mountain, LENGTH, sport, discipline } from './discipline.js'
 import { game } from './context.js'
+import { idleGate } from './idle-gate.js'
 import { photo, drawPaused, pause } from './pause.js'
 import { pressed, steer, clear } from './controls.js'
 import { change, advance, coast } from './run.js'
@@ -103,7 +104,14 @@ export function throttle(now) {
     return Infinity
   return session.mode === 'ready' && !pressed.size && !session.drag ? 32 : 0
 }
-export function update(dt) {
+const skipGate = idleGate()
+export function update(dt, now) {
+  const gate = session.mode === 'ready' && game.welcome.hidden && !game.picker.open
+  // Wind and steering stay on the input clock, even when the picture holds.
+  if (gate) sound.gateWind(jump, free, session.start)
+  const d = session.mode === 'ready' ? steer() : 0
+  if (skipGate(now, session, gate && game.quietMotion.matches, pressed.size || d)) return false
+
   if (session.mode !== 'result' && (!game.touch.matches || session.mode === 'run')) game.scene.adapt(dt)
   launch = undefined
   broadcast = undefined
@@ -134,9 +142,7 @@ export function update(dt) {
     count.textContent = ''
   }
   if (session.mode === 'ready') {
-    if (game.welcome.hidden && !game.picker.open) sound.gateWind(jump, free, session.start)
     session.pullback = Math.max(0, session.pullback - dt)
-    const d = steer()
     if (jump) {
       repeatWait = d ? repeatWait + dt : 0
       if (repeatWait > 0.29) {
