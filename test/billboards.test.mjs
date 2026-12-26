@@ -4,8 +4,7 @@ import * as T from 'three/webgpu'
 import { uniform } from 'three/tsl'
 import { powder } from '../src/park/powder.js'
 import { createRun, step } from '../src/park/physics.js'
-import { powderSpeed } from '../src/powder-work.js'
-import { SKI_EDGE } from '../src/track-rows.js'
+import { powderSpeed, runningWidth, skierKg, snowDensity } from '../src/powder-work.js'
 import { powderFX } from '../src/spray.js'
 
 test('park mist uses one UV quad per live particle and clears when returning to the start', () => {
@@ -277,7 +276,7 @@ test('alpine snow stays inside the plough work budget on a banked slope', () => 
     hard: 0, deep: 0.8, sink: 0.04, load: 1, brushes: [],
     throwL: 0.04, throwR: 0.01, resistance: 0.03,
   }
-  const limit = (frame) => powderSpeed(frame, frame.resistance, 2 * SKI_EDGE)
+  const limit = (frame) => powderSpeed(frame, frame.resistance)
   assert.equal(limit({ ...f, load: 4 }), 2 * limit(f))
   assert.equal(limit({ ...f, sink: 0.16, throwL: 0.16, throwR: 0.04 }), limit(f) / 2)
   assert.equal(limit({ ...f, v: 1, vy: 0 }), 1)
@@ -294,4 +293,22 @@ test('alpine snow stays inside the plough work budget on a banked slope', () => 
     assert.ok(Math.abs(y * f.vy + s * f.v - speed2) < 1e-4)
     assert.ok(y > 0.25 * x - 0.5 * s)
   }
+})
+
+test('scale model preserves the skier to swept snow mass ratio and density response', () => {
+  assert.ok(Math.abs(skierKg - 0.04887) < 0.00001)
+  assert.ok(Math.abs(runningWidth * 0.08 - 0.00932) < 0.00001)
+  const f = { v: 25, vy: 0, vx: 0, sink: 0.04, load: 1, throwL: 0.03, throwR: 0.02, deep: 1, hard: 0 }
+  assert.equal(snowDensity(f), 68)
+  assert.equal(snowDensity({ ...f, deep: 0 }), 100)
+  assert.equal(snowDensity({ ...f, hard: 1 }), 300)
+  const fresh = powderSpeed(f, 0.03)
+  const firm = powderSpeed({ ...f, hard: 1 }, 0.03)
+  assert.ok(Math.abs((fresh / firm) ** 2 - 300 / 68) < 1e-6)
+  // At full scale the same dimensionless energy budget gives the same
+  // launch speed in simulation units (Froude similarity).
+  const unit = 0.08 * 1.77 / 0.15
+  const snowKg = 68 * 0.110 * (f.throwL + f.throwR) * unit ** 2
+  const energy = 80.3 * 9.81 * 0.03 * unit * (f.throwL + f.throwR) / (2 * f.sink)
+  assert.ok(Math.abs(0.5 * snowKg * fresh ** 2 * unit - energy) < 1e-6)
 })

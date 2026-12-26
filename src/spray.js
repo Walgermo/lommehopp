@@ -1,5 +1,4 @@
-import { powderSpeed } from './powder-work.js'
-import { SKI_EDGE } from './track-rows.js'
+import { powderSpeed, runningWidth, snowDensity } from './powder-work.js'
 import { powderImpact } from './ski-motion.js'
 import { slideAt } from './finish.js'
 import { styleMarks } from './jump.js'
@@ -80,14 +79,16 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     offset.y.subAssign(float(9.81).mul(age.sub(reach)).div(resistance))
     // Integrate the same travelling gust as the falling flakes. Heavy
     // chips retain their momentum while suspended powder follows the air.
+    const fan = step(0, birthAttr.z).oneMinus()
+    const drift = dust.mul(fan.oneMinus())
     const swirl = age.mul(7).add(birthAttr.z.mul(32))
     const wind = windTravel(clock, particleCenter.xz).sub(windTravel(birthAttr.x, particleCenter.xz))
     offset.xz.addAssign(
-      dust.mul(age).mul(vec2(tslSin(swirl), tslCos(swirl)).mul(0.18)).add(wind.mul(dust).mul(0.67)),
+      drift.mul(age).mul(vec2(tslSin(swirl), tslCos(swirl)).mul(0.18)).add(wind.mul(dust).mul(0.67)),
     )
     const side = sign(launchAttr.x)
     const angle = age.mul(float(6.3).add(birthAttr.z.mul(3))).add(1.2)
-    const radius = dust.mul(tslMin(0.27, age.mul(0.35))).mul(exp(age.mul(-0.66)))
+    const radius = drift.mul(tslMin(0.27, age.mul(0.35))).mul(exp(age.mul(-0.66)))
     offset.xy.addAssign(radius.mul(vec2(side.mul(float(1).add(tslCos(angle))), float(0.65).add(tslSin(angle)))))
     const p = particleCenter.add(offset)
     const heightAbovePlane = dot(offset, planeAttr)
@@ -98,10 +99,18 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     // Impact mist opens faster than the regular wake. Reserve
     // seeds above one for this burst so it shares the existing draw.
     const impact = step(1.5, birthAttr.z)
-    const bloom = mix(1, smoothstep(0.008, 0.089, age.mul(impact.mul(4).add(1))), dust)
+    // The edge fan is visible as soon as it clears one running width.
+    const opening = smoothstep(0, runningWidth, length(launchAttr).mul(reach))
+    const wake = smoothstep(0.008, 0.089, age.mul(impact.mul(4).add(1)))
+    const bloom = mix(1, mix(wake, opening, fan), dust)
+    // Once a parcel expands, the same mass covers a larger projected
+    // area. Fade its optical thickness with the inverse area.
+    const growth = mix(1.9, 1.1, tslMax(impact, fan))
+    const expansion = float(1).add(t.mul(growth).mul(fan))
     const alpha = float(1)
       .sub(smoothstep(0.10, 0.93, t))
       .mul(bloom)
+      .div(tslMax(1, expansion.mul(expansion)))
       .mul(smoothstep(0.8, 2, dist))
       .mul(smoothstep(-0.14, 0.015, heightAbovePlane.add(0.035)))
     const dead = t.greaterThanEqual(1).or(age.lessThan(0)).or(birthAttr.w.equal(0)).or(alpha.lessThan(0.001))
@@ -116,10 +125,10 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     })
     // Negative seeds mark the dense part of a carve. Sky fill lights the
     // shaded base while the lifted crest clears the cloud into sunlight.
-    const shade = step(0, birthAttr.z).oneMinus().mul(smoothstep(0.03, 0.79, heightAbovePlane).oneMinus())
-    tint.mulAssign(mix(vec3(1), vec3(0.44, 0.57, 0.74), shade))
+    const shade = fan.mul(smoothstep(0.02, 1.75, heightAbovePlane).oneMinus())
+    tint.mulAssign(mix(vec3(1), vec3(0.47, 0.58, 0.70), shade))
     radiance.assign(tint)
-    const diameter = birthAttr.w.mul(bloom.add(dust.mul(mix(1.9, 1.1, impact)).mul(t)))
+    const diameter = birthAttr.w.mul(bloom.add(dust.mul(growth).mul(t)))
     const size = tslClamp(diameter.mul(pixel).mul(0.5).mul(cameraProjectionMatrix[1].y).div(dist), 1, 190)
     // Let the trajectories describe the spray. Stretching individual
     // patches in screen space produces repeated streaks on the slope.
@@ -214,17 +223,20 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     // without contact data retain their original spray.
     const bed =
       terrain.alpine && !hit && !skid && !crash && f.resistance != null && f.throwL != null && f.throwR != null
-    let transfer = 0, parcel = 0
+    let transfer = 0, parcel = 0, cloudSize = 0
     if (bed) {
       normal.set(-sx, 1, -ss).normalize()
       tangent.set(f.vx, f.vy, f.v).projectOnPlane(normal)
-      const limit = powderSpeed(f, previous?.resistance ?? f.resistance, 2 * SKI_EDGE)
+      const limit = powderSpeed(f, previous?.resistance ?? f.resistance)
       if (!limit || !tangent.lengthSq()) return
       transfer = min(1, limit / tangent.length())
       across.crossVectors(normal, tangent).normalize()
       // Give each sample an equal share of the swept volume. The mobile
       // renderer has fewer samples, each representing a larger parcel.
-      parcel = Math.cbrt(2 * SKI_EDGE * (f.throwL + f.throwR) * tangent.length() / (HZ * count))
+      parcel = Math.cbrt(runningWidth * (f.throwL + f.throwR) * tangent.length() / (HZ * count))
+      // Equivalent sphere for a parcel dispersed into air. The assumed
+      // suspended concentration controls optical coverage, never velocity.
+      cloudSize = parcel * Math.cbrt(6 * snowDensity(f) / (Math.PI * 0.045))
     }
     const curl = bed ? 0 : 0.77 + 0.23 * sin(time * 17 + f.x * 0.84)
     const split = f.throwL + f.throwR > 0 ? f.throwL / (f.throwL + f.throwR) : 0.5
@@ -286,9 +298,8 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         const w = rand() * (nose + mid + heel)
         along = ((w < nose ? 0.68 : w < nose + mid ? 0 : -0.68) + rand() * 0.43 - 0.215) * cos(f.pitch)
       }
-      // The loaded tail frees the fines as the sheared bed clears the ski.
       along -= pitchBias * 0.46
-      if (bed && dust && cut) along += (-0.72 * cos(f.pitch || 0) - along) * cut * 0.84
+      if (bed && dust) along -= cut * (along + 0.6 * cos(f.pitch || 0)) * spread
       const cross = side * (0.154 + 0.047 * rand())
       const dx = ax * along + cross * az,
         ds = az * along - cross * ax
@@ -300,7 +311,9 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       // at the 0.14 diameter threshold even on a very shallow cut.
       let diameter
       if (bed) {
-        diameter = dust ? max(0.14, parcel * (4 + 6 * size ** 2)) : min(0.13, parcel * (0.15 + size ** 3))
+        diameter = dust
+          ? max(0.14, cloudSize * (0.6 + size * 0.8) * (0.32 + 0.68 * sheet))
+          : min(0.13, parcel * (0.15 + size ** 3))
       } else {
         diameter = dust
           ? (0.17 + size ** 2 * 0.31) * (1 + 0.31 * sheet + 0.16 * plume)
@@ -311,9 +324,11 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         // Inelastic contact with an inclined moving face gives u·v = |u|².
         // Sample the retained work fraction, then divide the cross section
         // between a shallow runout and the steeper lip at the edge.
-        const carry = transfer * transfer * release
+        // Sort fine and coarse parcels toward the high and low ends of
+        // the same work budget. Neither can exceed the speed limit.
+        const carry = transfer * transfer * (dust ? 1 - release ** 2 : release ** 2)
         const transverse = Math.sqrt(tangent.lengthSq() * carry * (1 - carry))
-        const run = vol + SKI_EDGE * (dust ? spread * spread : spread)
+        const run = dust ? 0.5 * vol + runningWidth * spread ** 2 : vol + runningWidth * spread
         const scale = transverse / Math.hypot(run, vol)
         const outward = side * run * scale
         const up = vol * scale
