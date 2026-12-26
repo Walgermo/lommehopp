@@ -56,6 +56,7 @@ import {
   landingStroke,
   powderPlunge,
   skiLoad,
+  traverseRoll,
   landingPitch,
   landingClearance,
   landingMotion,
@@ -461,10 +462,11 @@ export async function makeScene(canvas, jump = false, mountain) {
         ? null
         : rattle(tick / 120 + extra, r.v, r.sink)
     jumper.root.position.set(launch ? boardingX(x, launch) : x, skiY + (loose?.lift ?? 0), -s)
+    const traverse = jump || ready || launch || crash || won ? 0 : traverseRoll(yaw, skiPitch, air, slopeX, slopeS)
     jumper.root.rotation.set(
       skiPitch + (loose?.pitch ?? 0),
       -yaw + fall * 0.5,
-      roll + (r.snowRoll || 0) * 0.31 + fall * topple + (loose?.roll ?? 0),
+      roll + traverse + (r.snowRoll || 0) * 0.31 + fall * topple + (loose?.roll ?? 0),
       'YXZ',
     )
     // Share the contact search with the camera. A skipped draw or replay
