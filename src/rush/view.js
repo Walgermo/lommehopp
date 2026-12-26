@@ -73,7 +73,9 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
   const crossing = crossingLift(scene, villageLift, glass)
   const subject = new T.Vector3()
   const chest = new T.Vector3()
-  const back = { reach: 1, clear: clearTerrain((x, s) => max(course.height(x, min(s, course.length)), course.iceY)) }
+  // Follow the drop beyond the pier. Extending its lip over the ice
+  // magnifies a false obstruction eightfold at the first clearance probe.
+  const back = { reach: 1, clear: clearTerrain((x, s) => max(course.height(x, s), course.iceY)) }
   const lens = makeLens(renderer, mobile, { height: (x, s) => course.height(x, s) }, true)
   const crashView = crashShot(),
     blow = still(),
