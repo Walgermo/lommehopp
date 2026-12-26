@@ -78,9 +78,25 @@ export function holdFrame(dt, now) {
   }
   session.elapsed += dt
 }
-// Leave the physics loop at full cadence. Limit GPU work only while idle on
-// touch devices (time of skipped frames is dropped: shell option carry).
-export function throttle() {
+// Keep polling input and menus every frame. The reduced-motion home screen
+// has no showcase. Let the first frames settle, then refresh only once a
+// second for late-loading assets. Resize and lighting changes redraw at once.
+let welcomeSince
+export function throttle(now) {
+  if (
+    session.mode === 'ready' &&
+    game.atPickerHome &&
+    !game.welcome.hidden &&
+    game.quietMotion.matches &&
+    !session.resized &&
+    !pressed.size &&
+    !session.drag
+  ) {
+    welcomeSince ??= now
+    if (now - welcomeSince >= 750) return 1000
+  } else welcomeSince = undefined
+
+  // Touch idle frames drop skipped time (shell option carry).
   if (!game.touch.matches || session.resized || (session.mode !== 'ready' && session.mode !== 'result'))
     return 0
   if (document.querySelector('dialog[open]:not(#results):not(#graphics)') && !session.runningOut)

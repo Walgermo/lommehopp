@@ -62,6 +62,22 @@ try {
     release()
     await p.waitForSelector('#loading', { state: 'hidden' })
     assert.equal(assets.size, 0)
+    if (mode === 0 && !process.env.GAME_URL) {
+      // The reduced-motion welcome should settle while input keeps polling.
+      await p.waitForTimeout(1100)
+      const skipped = await p.evaluate(async () => {
+        let last = window.__GAME__.perf.render.calls
+        let idle = 0
+        for (let i = 0; i < 12; i++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+          const calls = window.__GAME__.perf.render.calls
+          if (calls === last) idle++
+          last = calls
+        }
+        return idle
+      })
+      assert.ok(skipped >= 6, 'Reduced-motion welcome kept redrawing')
+    }
     if (mobile) await p.tap('#welcome')
     else await p.keyboard.press('Enter')
     const cards = p.locator('#modePicker [data-preview]:not([hidden])')
