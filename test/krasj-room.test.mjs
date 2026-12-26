@@ -20,7 +20,7 @@ async function fixture(t) {
     server.close()
   })
   const url = 'ws://127.0.0.1:' + server.address().port + '/ws/rush'
-  async function join(name, room = 'new', token, type = 'join-krasj') {
+  async function join(name, room = 'new', token, type = 'join-krasj', sameResults) {
     const peer = new WebSocket(url)
     await once(peer, 'open')
     const messages = on(peer, 'message', { signal: AbortSignal.timeout(15000), close: ['close'] })
@@ -33,7 +33,7 @@ async function fixture(t) {
         if (match(msg)) return msg
       }
     }
-    send({ type, room, token, resume: !!token })
+    send({ type, room, token, resume: !!token, sameResults })
     let reply = await next()
     if (reply.type === 'profile') {
       send({ type: 'profile', ticket: await issuer.issue({ id: name, name }, reply.challenge) })
@@ -320,4 +320,27 @@ test('A cup survives a cancelled countdown and resets after the last rival leave
   assert.equal(host.cupPoints, 0)
   room.receive(host, { type: 'cup', enabled: false }, 44004)
   assert.equal(room.leg, 0)
+})
+
+test('Only opted-in sockets get short podium repeats, never on a change or resume', async (t) => {
+  const { join, advance } = await fixture(t)
+  const host = await join('Ada')
+  const guest = await join('Bo', host.room, undefined, 'join-krasj', true)
+  host.send(start)
+  await host.next(countdown)
+  advance(3000)
+  await guest.next(race)
+  advance(40000)
+  const first = await guest.next(result)
+  const legacy = await host.next(result)
+  advance(500)
+  assert.deepEqual(await guest.next(), { type: 'same' })
+  assert.deepEqual(await host.next(), legacy)
+  guest.send(ready)
+  const changed = await guest.next()
+  assert.equal(changed.phase, 'results')
+  assert.notDeepEqual(changed.players, first.players)
+  guest.peer.terminate()
+  const resumed = await join('Bo', host.room, guest.token, 'join-krasj', true)
+  assert.deepEqual(await resumed.next(), changed)
 })

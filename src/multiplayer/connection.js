@@ -41,6 +41,7 @@ export function connectRoom(join, { welcome, update, retry, error, authorize, au
       token: seat.token,
       resume: true,
     }
+  if (mode === 'krasj') join = { ...join, sameResults: true }
   let ws,
     attempt = 0,
     until = seat?.until,
@@ -116,11 +117,19 @@ export function connectRoom(join, { welcome, update, retry, error, authorize, au
       timer = setTimeout(open, Math.min(attempt * 200, 1000, left))
     }
     deadline = setTimeout(disconnect, until ? Math.min(2200, until - Date.now()) : attempt ? 1400 : 8000)
+    let hasResults = false
     ws.onclose = disconnect
     ws.onopen = () => ws.send(JSON.stringify(join))
     ws.onmessage = (e) => {
       if (closed) return
       const m = JSON.parse(e.data)
+      // An unchanged podium is still a heartbeat. Never accept one as
+      // a replacement for the first full snapshot after reconnecting.
+      if (m.type === 'same' && hasResults) {
+        clearTimeout(deadline)
+        deadline = setTimeout(disconnect, 2200)
+        return
+      }
       if (m.type === 'missing') return disconnect({ missing: true })
       if (m.type === 'error') return fail(m.message)
       if (!['profile', 'welcome', 'state'].includes(m.type)) return auxiliary?.(m)
@@ -149,7 +158,10 @@ export function connectRoom(join, { welcome, update, retry, error, authorize, au
         join = { ...join, room: m.room, token: m.token, resume: true }
         welcome(m)
       }
-      if (m.type === 'state' && joined) update(m)
+      if (m.type === 'state' && joined) {
+        hasResults = mode === 'krasj' && m.phase === 'results'
+        update(m)
+      }
     }
   }
   open()

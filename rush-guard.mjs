@@ -111,10 +111,10 @@ export function rushGuard(now, vercel = process.env.VERCEL === '1' &&
       else socket.alive = true
     })
     socket.on('error', () => socket.terminate())
-    const peer = new EventEmitter()
+    const peer = Object.assign(new EventEmitter(), { send: socket.send.bind(socket) })
     for (const prop of ['readyState', 'bufferedAmount'])
       Object.defineProperty(peer, prop, { get: () => socket[prop] })
-    for (const method of ['pause', 'resume', 'close', 'terminate', 'send'])
+    for (const method of ['pause', 'resume', 'close', 'terminate'])
       peer[method] = socket[method].bind(socket)
     let first = true, proof = false, mode
     const budget = bucket(60, 15)
@@ -145,6 +145,17 @@ export function rushGuard(now, vercel = process.env.VERCEL === '1' &&
         if (type !== 'join' || typeof room !== 'string' ||
           (room !== 'public' && room !== 'new' && !/^[a-z0-9]{6}$/i.test(room)))
           return socket.close(1008)
+        if (mode === 'krasj' && msg.sameResults === true) {
+          // Compare only frames actually sent on this ordered socket. A relay
+          // drop, skipped send under backpressure or resume must not hide a change.
+          // A different serialization order simply falls back to full frames.
+          let previous
+          peer.send = frame => {
+            if (frame === previous) return socket.send('{"type":"same"}')
+            socket.send(frame)
+            previous = frame.startsWith('{"type":"state","mode":"krasj","phase":"results"') ? frame : undefined
+          }
+        }
         if (resume) {
           if (resume !== true || typeof token !== 'string' || room === 'new' || room === 'public')
             return socket.close(1008)
