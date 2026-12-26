@@ -54,3 +54,57 @@ test('The track ends at the shovel, and a restart clears it', () => {
   draw({ ...createRun(0), tick: 0 }, [], 0)
   assert.ok(rows.data.every((v) => v === 0))
 })
+
+function landing({ hard = 0, deep = 0.7, shock = 1, flight = 12, jump = false } = {}) {
+  const rows = trackRows(ny)
+  const draw = tracks([], 162, ny, { ...raceTerrain, jump }, rows)
+  const frames = Array.from({ length: 75 }, (_, i) =>
+    Object.freeze({
+      tick: i + 1,
+      s: 8 + i * 0.2,
+      x: 0,
+      pitch: 0,
+      yaw: 0,
+      v: 24,
+      air: i < 10 ? 1 : 0,
+      flight: i < 10 ? flight : 0,
+      snowContact: i === 10 ? 'landing' : null,
+      sink: i < 10 ? 0 : 0.03,
+      throwL: 0.018,
+      throwR: 0.012,
+      hard,
+      deep,
+      shock,
+    }),
+  )
+  const seek = (i) => draw(frames[i], frames, 0)
+  seek(frames.length - 1)
+  const load = (s) => {
+    const start = (ROWS + Math.round(s / rows.spacing)) * 4
+    return rows.data.slice(start, start + 4)
+  }
+  return { rows, seek, load }
+}
+
+test('Powder landing presses a deeper bed between two berms, then releases it on replay', () => {
+  const { load, rows, seek } = landing()
+  const [depth, , left, right] = load(11.6)
+  assert.ok(depth > 0.16 && depth < 0.22)
+  assert.ok(left > right && right > 0.06)
+  assert.ok(load(10.4)[0] < depth && load(14)[0] < depth && load(14)[0] > load(17)[0])
+  assert.equal(load(21)[0], Math.fround(0.03))
+  const snapshot = rows.data.slice()
+  seek(5)
+  assert.equal(record(rows, 29), null)
+  seek(17)
+  seek(74)
+  assert.deepEqual(rows.data, snapshot)
+})
+
+test('Loose snow yields to impact while ice, firm landings and chatter retain the original cut', () => {
+  const depth = (options) => landing(options).load(11.6)[0]
+  assert.ok(depth({ shock: 0.4 }) < depth({ shock: 1 }))
+  assert.ok(depth({ deep: 0.15 }) < depth({ deep: 0.7 }))
+  for (const options of [{ hard: 1 }, { deep: 0 }, { shock: 0 }, { flight: 0.2 }, { jump: true }])
+    assert.equal(depth(options), Math.fround(0.03))
+})

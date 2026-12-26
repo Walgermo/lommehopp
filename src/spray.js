@@ -1,3 +1,4 @@
+import { powderImpact } from './ski-motion.js'
 import { slideAt } from './finish.js'
 import { styleMarks } from './jump.js'
 import { powderLight, powderVeil } from './gpu/powder-veil.js'
@@ -17,6 +18,8 @@ import {
   mat3,
   modelViewMatrix,
   cameraPosition,
+  positionGeometry,
+  viewportSize,
   mix,
   max as tslMax,
   min as tslMin,
@@ -80,7 +83,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     const swirl = age.mul(7).add(birthAttr.z.mul(32))
     const wind = windTravel(clock, particleCenter.xz).sub(windTravel(birthAttr.x, particleCenter.xz))
     offset.xz.addAssign(
-      dust.mul(age).mul(vec2(tslSin(swirl), tslCos(swirl)).mul(0.26)).add(wind.mul(dust).mul(0.68)),
+      dust.mul(age).mul(vec2(tslSin(swirl), tslCos(swirl)).mul(0.26)).add(wind.mul(dust).mul(1.22)),
     )
     const side = sign(launchAttr.x)
     const angle = age.mul(float(6.3).add(birthAttr.z.mul(3))).add(1.2)
@@ -92,7 +95,10 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     const dist = tslMax(0.1, mv.z.negate())
     // Chunks appear at the edge immediately. Fine powder blooms a little
     // later, as the tail moves clear of the two expanding fans.
-    const bloom = mix(1, smoothstep(0.02, 0.155, age), dust)
+    // The compact sheet displaced on impact forms in four ticks. Reserve
+    // seeds above one for this burst so it shares the existing draw.
+    const impact = step(1.5, birthAttr.z)
+    const bloom = mix(1, smoothstep(0.02, 0.155, age.mul(impact.mul(4).add(1))), dust)
     const alpha = float(1)
       .sub(smoothstep(0.23, 1, t))
       .mul(bloom)
@@ -109,10 +115,24 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       tint.mulAssign(light.particleRadiance(p, normalize(p.sub(cameraPosition))))
     })
     radiance.assign(tint)
-    sunV.assign(powderLight(p, daylight))
-    const diameter = birthAttr.w.mul(bloom.add(dust.mul(2.4).mul(t)))
+    const sun = powderLight(p, daylight)
+    const diameter = birthAttr.w.mul(bloom.add(dust.mul(mix(2.4, 1.2, impact)).mul(t)))
     const size = tslClamp(diameter.mul(pixel).mul(0.5).mul(cameraProjectionMatrix[1].y).div(dist), 1, 190)
-    return select(dead, vec4(2, 2, 2, 1), billboardVertex(p, size))
+    // Stretch the fans along their apparent flight. Opposite scale
+    // factors keep the footprint of each quad, including on a phone.
+    const launch = modelViewMatrix.mul(vec4(launchAttr, 0))
+    const travel = launch.xy.add(mv.xy.mul(launch.z.div(dist))).toVar()
+    const speed = length(travel).toVar()
+    const dir = select(speed.lessThan(0.01), vec2(1, 0), travel.div(tslMax(speed, 0.01)))
+    // UV y points down. Rotate the projected sun into this same frame.
+    sunV.assign(vec3(dot(sun.xy, vec2(dir.x, dir.y.negate())), dot(sun.xy, dir.yx), sun.z))
+    const stretch = smoothstep(0.4, 7, speed).mul(mix(1.35, 0.61, dust)).add(1)
+    const uv = positionGeometry.xy
+    const along = dir.mul(uv.x.mul(stretch))
+    const across = vec2(dir.y.negate(), dir.x).mul(uv.y.div(stretch))
+    const clip = cameraProjectionMatrix.mul(mv)
+    const shift = along.add(across).mul(size.mul(2)).div(viewportSize)
+    return select(dead, vec4(2, 2, 2, 1), vec4(clip.xy.add(shift.mul(clip.w)), clip.zw))
   })()
   const q = particleUV().mul(2).sub(1)
   const seed = moteV.x.mul(53)
@@ -125,7 +145,11 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       // blue turned the thin cloud into a stain on sunlit snow.
       const grey = dot(veil.rgb, vec3(0.3, 0.59, 0.11))
       c.assign(mix(veil.rgb, vec3(grey), 0.7).mul(vec3(0.99, 0.985, 1)))
-      opacity.assign(veil.a.mul(0.2))
+      // A blue-grey self-shadow in each dense core separates
+      // windblown powder from the unbroken white slope behind it.
+      const core = smoothstep(0.08, 0.55, veil.a)
+      c.mulAssign(mix(vec3(1.44, 1.36, 1.22), vec3(0.42, 0.56, 0.75), core))
+      opacity.assign(veil.a.mul(0.54))
     }).Else(() => {
       // A crumb of frozen grains: a lumpy outline that tumbles, lit as a
       // rough ball by the same sun as the bed. Blue sky fills its far side.
@@ -138,7 +162,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       opacity.assign(float(1).sub(smoothstep(0.6, 1, r)))
       const lift = tslMax(0, float(1).sub(r.mul(r))).sqrt()
       const lit = smoothstep(-0.55, 0.85, dot(q, sunV.xy).mul(1.1).add(lift.mul(0.42)).add(bumps.mul(0.2)))
-      c.assign(mix(vec3(0.79, 0.86, 0.95), vec3(1.02, 1, 0.97), lit))
+      c.assign(mix(vec3(0.42, 0.57, 0.74), vec3(1.20, 1.15, 1.09), lit))
       // A single crystal face catches the sun now and then as it turns.
       const facet = smoothstep(0.975, 1, tslSin(spin.mul(1.7).add(sunV.x.mul(3))))
       const flash = facet.mul(lift).mul(weather.x.oneMinus()).mul(night.oneMinus())
@@ -165,7 +189,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     if (geo.instanceCount < capacity) geo.instanceCount++
     written++
   }
-  function contact(f, id, time, landing = 0, crash = false) {
+  function contact(f, id, time, landing = 0, crash = false, flight = 0) {
     if (f.air > 0.004 && !crash) return
     const rand = rng(Math.imul(id + 34, 81221) >>> 0)
     if (crash && f.air > 0.004) return
@@ -196,16 +220,55 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
           (1 - f.hard) *
           (0.38 + 0.62 * f.deep)
         : 0
+    // A fast edge sheds loose powder in sheets. Neighbouring grains
+    // leave in the same eddy, even when replay starts mid-turn.
+    const loose = slide * clamp(f.sink * 31)
+    const curl = 0.77 + 0.23 * sin(time * 17 + f.x * 0.84)
     const split = f.throwL + f.throwR > 0 ? f.throwL / (f.throwL + f.throwR) : 0.5
     const ratio = split + ((f.lean > 0 ? 1 : 0) - split) * 0.68 * carve
-    for (let j = 0; j < count; j++) {
+    // A pair of low fans follows the bed before the slower wake blooms.
+    // Spend part of the existing landing budget, keeping ice, rails, hill
+    // jumping and falls on their own contact paths.
+    const pressure = landing && !crash ? powderImpact(f, flight) : 0
+    const pairs = Math.floor(pressure * (mobile ? 20 : 36))
+    for (let j = 0; j < pairs; j++) {
+      const along = (rand() - 0.5) * 1.65
+      const follow = 0.25 + rand() * 0.42
+      const speedOut = (4 + rand() * 8) * (0.58 + pressure * 0.42)
+      const lift = 0.7 + rand() * (0.8 + pressure * 1.6)
+      const size = (0.45 + rand() * 0.49) * (0.66 + pressure * 0.34)
+      const life = 0.23 + rand() * 0.16
+      const seed = 2 + rand()
+      for (let side = -1; side <= 1; side += 2) {
+        const bias = 1 - side * clamp(f.lean, -1, 1) * 0.42
+        const dx = ax * along + side * 0.18 * az
+        const ds = az * along - side * 0.18 * ax
+        const vx = f.vx * follow + side * speedOut * bias * az
+        const vs = f.v * follow - side * speedOut * bias * ax
+        emit(
+          f.x + dx,
+          f.y + 0.05 + sx * dx + ss * ds,
+          -f.s - ds,
+          vx,
+          sx * vx + ss * vs + lift * bias,
+          -vs,
+          time,
+          life,
+          size * bias,
+          seed,
+          n,
+        )
+      }
+    }
+    for (let j = pairs * 2; j < count; j++) {
       const side = rand() < ratio ? -1 : 1
       const vol = (side < 0 ? f.throwL : f.throwR) ?? f.sink * 0.45
       const energy = power * (0.44 + min(0.78, vol * 57)) * (1 - 0.32 * f.hard) + hit * 0.89
       const sheet = side * f.lean < 0 ? carve : 0
       const dust = rand() < 0.162 + skid * 0.105 + 0.14 * sheet
       const scatter = (0.32 + rand() ** 2 * 3.38) * (1 + skid * 0.28 + sheet * 0.72)
-      const eject = side * (scatter + (dust ? 0.78 * slide : 0) + hit * 1.5) * energy
+      const plume = dust ? loose * curl : 0
+      const eject = side * (scatter + (dust ? 0.78 * slide : 0) + hit * 1.5 + 2.25 * plume) * energy
       let along = hit ? (rand() - 0.52) * 1.65 : -0.21 - rand() * 0.65
       if (f.bed) {
         const i = side < 0 ? 0 : 1
@@ -220,7 +283,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       const dx = ax * along + cross * az,
         ds = az * along - cross * ax
       const follow = crash ? 0.1 : rand() * 0.42 + (dust ? 0.1 : 0.28)
-      const lift = (0.45 + rand() ** 2 * 3.31 + sheet * (dust ? 1.45 : 0.48)) * energy
+      const lift = (0.45 + rand() ** 2 * 3.31 + sheet * (dust ? 1.45 : 0.48) + 2.35 * plume) * energy
       const slopeLift = clamp((sx * az - ss * ax) * eject, -1.5, 1.5) * max(sheet, hit)
       const dv = (rand() - 0.5) * hit * 5
       const size = dust ? 0.2 + rand() * 0.39 : 0.006 + rand() ** 4 * (0.03 + energy * 0.012)
@@ -233,7 +296,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         -f.v * follow + eject * ax - dv * az,
         time,
         (dust ? 0.5 : 0.26) + rand() * 0.43 + hit * 0.29 + (dust ? 0.21 * sheet : 0),
-        size * (dust ? 1 + 0.43 * sheet : 1),
+        dust ? size * (1 + 0.43 * sheet + 0.20 * plume) : min(0.13, size * (1 + 0.5 * loose)),
         rand(),
         n,
       )
@@ -496,7 +559,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         )
         if (burst) rockBurst(burst, f.tick / HZ)
       }
-      contact(f, i, (i + 1) / HZ, land, crash)
+      contact(f, i, (i + 1) / HZ, land, crash, land ? frames[i - 1]?.flight : 0)
       if (crash && hit?.[2] === 'pine') branches(f, hit)
       for (const event of f.brushes) if (event.tick === f.tick) unload(event)
     }
