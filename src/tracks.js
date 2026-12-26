@@ -43,13 +43,14 @@ export function tracks(parts, nx, ny, terrain, rows) {
       skid: f.skid || 0,
     })
   }
+  // Both tiles at a seam consume these samples before the next row starts.
+  const normal = new Float32Array(width * 2),
+    tint = new Float32Array(width * 2)
   function prepare(f, x, s) {
     const axis = f.heading ?? f.yaw
     const a = row(id, x, axis, new Float32Array(width), ...slope(x, s))
     const cos = Math.max(0.66, Math.cos(axis)) / (1 + 4.25 * (f.spread || 0))
     a.base = new Float32Array(width)
-    a.normal = new Float32Array(width * 2)
-    a.tint = new Float32Array(width * 2)
     a.bindings = []
     a.scale = 1 / cos
     const depth = f.sink,
@@ -62,10 +63,10 @@ export function tracks(parts, nx, ny, terrain, rows) {
       a.bed[i] = -cut * Math.max(0, depth + (slip * u) / 0.38)
       a.base[i] = height(xx, s)
       const [sx, sy] = slope(xx, s)
-      a.normal[i * 2] = sx
-      a.normal[i * 2 + 1] = sy
-      a.tint[i * 2] = ice(xx, s)
-      a.tint[i * 2 + 1] = powder(xx, s)
+      normal[i * 2] = sx
+      normal[i * 2 + 1] = sy
+      tint[i * 2] = ice(xx, s)
+      tint[i * 2 + 1] = powder(xx, s)
     }
     for (const side of [-1, 1]) {
       const amount = (side < 0 ? f.throwL : f.throwR) ?? depth * 0.45
@@ -95,7 +96,7 @@ export function tracks(parts, nx, ny, terrain, rows) {
         attr.addUpdateRange(first * 3, (nx + 1) * 3)
         attr.needsUpdate = true
       }
-      a.bindings.push({ p, n, c, offset })
+      a.bindings.push({ p, offset })
       // Move the reserved centre columns to the loaded edge. Copy the
       // displaced outer samples from their original uniform grid positions.
       const step = 84 / (nx - extraColumns - 16)
@@ -111,7 +112,16 @@ export function tracks(parts, nx, ny, terrain, rows) {
           c.setXYZ(u, ice(xx, s), powder(xx, s), 0)
         }
       }
-      for (let i = 0; i < width; i++) p.setX(offset + i, x + ((i - span) * dx) / cos)
+      // Only the snow height evolves. The full row update above already
+      // includes the undisturbed slope and tint used by the snow shader.
+      for (let i = 0; i < width; i++) {
+        const sx = normal[i * 2],
+          ss = normal[i * 2 + 1],
+          len = Math.hypot(sx, 1, ss)
+        p.setX(offset + i, x + ((i - span) * dx) / cos)
+        n.setXYZ(offset + i, -sx / len, 1 / len, ss / len)
+        c.setXYZ(offset + i, tint[2 * i], tint[2 * i + 1], 0)
+      }
       // A sideways braking skid can be several times wider than a straight
       // imprint. Expand the transition before the outer vertices fold back.
       const marked = (geo.userData.trackRows ??= new Map())
@@ -146,7 +156,8 @@ export function tracks(parts, nx, ny, terrain, rows) {
   // or two, a cliff that stretches every surface detail on it. Slump it to an
   // angle loose snow can hold.
   const heap = new Float32Array(width),
-    slump = new Float32Array(width)
+    slump = new Float32Array(width),
+    levels = new Float32Array(width)
   function bank(a) {
     for (let i = 0; i < width; i++) {
       const h = a.solid[i] + a.m[i]
@@ -163,27 +174,17 @@ export function tracks(parts, nx, ny, terrain, rows) {
     // reads as a white wedge cutting through the deck in close photo angles.
     const skiHalf = SKI_EDGE * a.scale
     const mound = bank(a)
-    const levels = a.bed.map((v, i) => {
+    for (let i = 0; i < width; i++) {
+      const v = a.bed[i]
       const piled = v + mound[i]
       const across = Math.abs(i - span) * dx * a.scale
-      if (across >= skiHalf) return piled
-      return Math.min(piled, Math.min(0, v) + 0.001)
-    })
-    // Vertex normals keep the undisturbed slope. Rows 40 cm apart cannot shade
-    // a wall a few centimetres wide, so the shader adds the exact relief.
-    for (const { p, n, c, offset } of a.bindings) {
-      for (let i = 0; i < width; i++) {
-        const sx = a.normal[i * 2],
-          ss = a.normal[i * 2 + 1],
-          len = Math.hypot(sx, 1, ss)
+      levels[i] = across >= skiHalf ? piled : Math.min(piled, Math.min(0, v) + 0.001)
+    }
+    for (const { p, offset } of a.bindings) {
+      for (let i = 0; i < width; i++)
         p.setXYZ(offset + i, a.x + (i - span) * dx * a.scale, a.base[i] + levels[i], -a.id * ds)
-        n.setXYZ(offset + i, -sx / len, 1 / len, ss / len)
-        c.setXYZ(offset + i, a.tint[2 * i], a.tint[2 * i + 1], 0)
-      }
-      for (const attr of [p, n, c]) {
-        attr.addUpdateRange((offset - 2) * 3, (width + 4) * 3)
-        attr.needsUpdate = true
-      }
+      p.addUpdateRange((offset - 2) * 3, (width + 4) * 3)
+      p.needsUpdate = true
     }
   }
   function evolve() {
