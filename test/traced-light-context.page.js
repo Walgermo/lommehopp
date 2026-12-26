@@ -1,6 +1,7 @@
 // Browser half of test/traced-light-context.browser.mjs (served by Vite so the
 // bare three imports resolve to the same module instance as src/).
 import * as T from 'three/webgpu'
+import { stadiumLight } from '../src/gi/stadium-light.js'
 import { float } from 'three/tsl'
 import { addRenderContext } from '../src/gpu/render-context.js'
 import { ScreenAOContextNode } from '../src/gpu/screen-ao.js'
@@ -96,8 +97,51 @@ export async function run() {
     other[k] = { off, on: await shoot(m, ['sun', 'sky']) }
     remove()
   }
+  // A vertical Lambertian plate over level snow sees half the sky and
+  // half the ground. The RGB horizon term is deliberately saturated above.
+  // It must not be added again when the local ground integral replaces it.
+  const stadium = {}
+  for (const bounce of [false, true]) {
+    const snow = stadiumLight(() => 0, lights.sky, bounce, 0.85)
+    const remove = addRenderContext(renderer, (value) =>
+      keptLightContext(value, chart, { sun: lights.sun, snow, parts: { sun: false } }),
+    )
+    const plate = (color) => () => {
+      const mat = new T.MeshPhongNodeMaterial({ color })
+      mat.userData.stadium = true
+      return mat
+    }
+    const white = plate(0xffffff)
+    set({ bounce: 0.85 })
+    snow.update(new T.Vector3(0, 1, 0))
+    if (!bounce) stadium.sky = await shoot(white, ['sky'])
+    else {
+      stadium.full = await shoot(white, ['sky'])
+      stadium.black = await shoot(plate(0), ['sky'])
+      snow.update(new T.Vector3(1, 0, 0))
+      stadium.grazing = await shoot(white, ['sky'])
+      snow.update(new T.Vector3(0, 1, 0))
+      for (let i = 0; i < light.data.length; i += 4) light.data[i] = 0
+      chart.update(light)
+      stadium.blocked = await shoot(white, ['sky'])
+      // Cover a re-centred, partly covering and missing chart. A zero
+      // visibility border must not project an infinite strip of shadow.
+      for (const [key, minX] of [['outside', 2], ['edge', -3.5], ['inside', -32]]) {
+        chart.update({ ...light, minX })
+        stadium[key] = await shoot(white, ['sky'])
+      }
+      set({ weight: 0, bounce: 0.85 })
+      stadium.blank = await shoot(white, ['sky'])
+      lights.sky.intensity = 0
+      set({ bounce: 0.85 })
+      snow.update(new T.Vector3(0, 1, 0))
+      stadium.dark = await shoot(white, ['sky'])
+    }
+    remove()
+    snow.dispose()
+  }
   target.dispose()
   chart.dispose()
   renderer.dispose()
-  return { lit, other }
+  return { lit, other, stadium }
 }

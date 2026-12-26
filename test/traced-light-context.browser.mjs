@@ -34,5 +34,18 @@ test('Traced sun, sky and bounce reach lit opaque materials through the r188 con
     // multiBounceAO(0.25) at its albedo cap of 0.6.
     near(r.bounceAO, r.bounce * 0.46, k + ' bounce keeps the screen AO contact shade')
   }
+  const s = result.stadium
+  const sky = (128 / 255) * 0.5 / Math.PI
+  near(s.sky, sky, 'sky only')
+  near(s.full, sky * 1.85 + (64 / 255) * 0.85 * 0.5 / Math.PI, 'sky and ground counted once')
+  near(s.black, 0, 'black paint cannot emit snow light')
+  near(s.grazing, sky * 1.85, 'a grazing key contributes no bounce on level snow')
+  near(s.blocked, s.grazing, 'a blocked snow patch contributes no reflected sun')
+  const open = (1.85 + 0.85) * 0.5 / Math.PI
+  near(s.outside, open, 'a clamped texel cannot cast a shadow outside the chart')
+  near(s.blank, open, 'a new chart starts at open ground')
+  near(s.edge, (open + s.blocked) / 2, 'the snow and sky share the edge fade')
+  near(s.inside, s.blocked, 'moving the window back restores shade')
+  near(s.dark, 0, 'no baked sky leaks into darkness')
   for (const [k, r] of Object.entries(result.other)) near(r.on, r.off, k + ' is left alone')
 })

@@ -24,3 +24,20 @@ test('The entire distance label sits in front of its support and below the snow 
     }
   }
 })
+
+test('the jumper and marker board see the actual snow slope in world coordinates', async () => {
+  const { slopeMap } = await import('../src/gi/stadium-light.js')
+  const { grade, hill } = await import('../src/jump.js')
+  const { GI_CAPTURE_BOOKMARKS } = await import('../src/gi/capture-bookmarks.js')
+  for (const { eye, id } of GI_CAPTURE_BOOKMARKS)
+    assert.ok(eye[1] > hill(eye[0], -eye[2]), id + ' camera is above the snow')
+  const map = slopeMap(hill)
+  const { data, width } = map.image
+  for (const s of [6, 19, 32.5, 75]) {
+    const offset = ((s + 8) * 2 * width + 20) * 4
+    const normal = new T.Vector3().fromArray(data, offset).subScalar(128).normalize()
+    const expected = new T.Vector3(0, 1, grade(s)).normalize()
+    assert.ok(normal.distanceTo(expected) < 0.015, 'slope at s=' + s)
+  }
+  map.dispose()
+})

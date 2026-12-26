@@ -1,5 +1,5 @@
 /**
- * Fixed camera bookmarks for GI before/after frames (Slice 0 harness).
+ * Classic hill at setScene('active-play'), tick 315. Focus on target.
  * GPU capture stays serialized with sibling lighting benches — this is data only.
  */
 export const GI_CAPTURE_PRESETS = ['sol', 'skyet', 'natt']
@@ -11,32 +11,32 @@ export const GI_CAPTURE_BOOKMARKS = [
     id: 'stadium-underside',
     mode: 'hopp',
     title: 'Stadium wood underside / contact',
-    eye: [-0.4, 1.05, 2.2],
-    target: [0, 0.55, -1.2],
-    fov: 48,
+    eye: [-3.57, -19.04, -33.65],
+    target: [-4.38, -18.1, -32.65],
+    fov: 52,
   },
   {
     id: 'stadium-wall',
     mode: 'hopp',
-    title: 'Retaining strip wall colour bleed',
-    eye: [2.4, 1.35, -4.5],
-    target: [1.0, 0.7, -6],
-    fov: 42,
+    title: 'Shaded retaining strip',
+    eye: [-0.18, -3.78, -6],
+    target: [-1.02, -4.58, -6.9],
+    fov: 45,
   },
   {
     id: 'open-piste',
     mode: 'hopp',
     title: 'Open landing snow (control)',
-    eye: [0.2, 2.8, -18],
-    target: [0, 0.4, -28],
+    eye: [2, -19, -39],
+    target: [2, -26.8, -45],
     fov: 55,
   },
   {
     id: 'skier-mid',
     mode: 'hopp',
     title: 'Skier mid-inrun dynamic sample',
-    eye: [1.6, 1.9, 4.5],
-    target: [0, 0.9, -2],
+    eye: [1.55, -11.33, -17.32],
+    target: [0, -12.22, -19.05],
     fov: 40,
   },
 ]
