@@ -1,10 +1,13 @@
-// Regression for the sudden ridge across the fjord in Frikjøring.
+// Regression for distant snow ridges appearing one whole strip at a time.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
-test('The mountain silhouette stays continuous across new and former strip boundaries', async (t) => {
+test('Frikjøring keeps the ridge continuous across strip boundaries', (t) => checkRidge(t, false))
+test('Hoppbakke keeps the ridge continuous just before takeoff', (t) => checkRidge(t, true))
+
+async function checkRidge(t, jump) {
   const server = await createServer({
     configFile: false,
     optimizeDeps: { noDiscovery: true },
@@ -23,17 +26,18 @@ test('The mountain silhouette stays continuous across new and former strip bound
     route.fulfill({ contentType: 'text/html', body: '<canvas></canvas>' }),
   )
   await page.goto(server.resolvedUrls.local[0] + 'probe?renderer=webgl&grafikk=ytelse')
-  const samples = await page.evaluate(async () => {
+  const samples = await page.evaluate(async (jump) => {
     let seed = 34
     Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
     const { makeScene } = await import('/src/scene.js')
     const { createDescent } = await import('/src/wild.js')
     const { startFree, stepFree } = await import('/src/freeride.js')
+    const { createJump, stepJump } = await import('/src/jump.js')
     const { METRE } = await import('/src/physics.js')
     const { recordSnowFrame } = await import('/src/edge-spray.js')
     const canvas = document.querySelector('canvas')
-    const mountain = createDescent(523131)
-    const world = await makeScene(canvas, false, mountain)
+    const mountain = jump ? undefined : createDescent(523131)
+    const world = await makeScene(canvas, jump, mountain)
     await world.ready
     world.environment('sol', 'ytelse')
     world.settings.blur = false
@@ -41,7 +45,7 @@ test('The mountain silhouette stays continuous across new and former strip bound
     const buffer = new OffscreenCanvas(width, height).getContext('2d', {
       willReadFrequently: true,
     })
-    const rider = startFree(0, mountain)
+    const rider = jump ? createJump(0) : startFree(0, mountain)
     const frames = []
     function sample(s) {
       const state = world.frame({ ...rider, s }, 'run', rider.tick / 60)
@@ -56,9 +60,11 @@ test('The mountain silhouette stays continuous across new and former strip bound
       for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) > 12) n++
       return n / (width * height)
     }
-    return [5, 5.4, 21, 26, 47, 68].map((s) => {
+    const crossings = jump ? [16.5, 26, 26.4, 47] : [5, 5.4, 21, 26, 47, 68]
+    return crossings.map((s) => {
       while (rider.s < s && rider.status === 'running') {
-        stepFree(rider, 0, mountain)
+        if (jump) stepJump(rider, 0)
+        else stepFree(rider, 0, mountain)
         frames.push(recordSnowFrame(rider, frames.at(-1), rider.tick / 60))
       }
       if (rider.s < s) throw Error('Could not reach ' + s)
@@ -68,16 +74,17 @@ test('The mountain silhouette stays continuous across new and former strip bound
       const a = sample(s - delta)
       const b = sample(s + delta)
       const c = sample(s - delta)
-      // Guard against a blank frame or a missing mountain. The water
-      // should stay darker than the snow on the near slope.
-      const red = (y) => a[4 * (y * width + 560)]
-      return { s, forward: changes(a, b), backward: changes(b, c), contrast: red(460) - red(200) }
+      // Guard against a blank frame. At 26 compare the bright sky above
+      // the jump hill or foreground snow above the darker fjord.
+      const red = (x, y) => a[4 * (y * width + x)]
+      const contrast = jump ? red(780, 56) - red(780, 200) : red(560, 460) - red(560, 200)
+      return { s, forward: changes(a, b), backward: changes(b, c), contrast }
     })
-  })
+  }, jump)
   assert.deepEqual(errors, [])
   t.diagnostic(JSON.stringify(samples))
   assert.ok(samples.find(({ s }) => s === 26).contrast > 30)
   for (const { forward, backward } of samples) {
     assert.ok(forward < 0.002 && backward < 0.002)
   }
-})
+}

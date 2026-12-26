@@ -401,9 +401,9 @@ export function piste(scene, mobile, terrain = meadow, skyUniforms) {
     ...pisteCourseFlags(terrain, gate),
   })
   const parts = []
-  function tile(line) {
+  function tile(line, strips = 1) {
     const geo = grid(nx, ny, (i, j) => {
-      const s = (line + j) * 42
+      const s = (line + j * strips) * 42
       const sampleX = column(Math.round(i * nx), nx, jump)
       const y = height(sampleX, s)
       return [
@@ -418,11 +418,17 @@ export function piste(scene, mobile, terrain = meadow, skyUniforms) {
     const mesh = new T.Mesh(geo, mat)
     mesh.receiveShadow = true
     scene.add(mesh)
-    parts[line + 1] = mesh
+    if (strips === 1) parts[line + 1] = mesh
   }
   const stream = terrain.endless ? terrainStream(scene, parts, mat, terrain, nx, ny) : () => {}
   if (terrain.endless) stream(0, 0)
-  else {
+  else if (jump) {
+    // The inrun, landing and runout use the regular track grid. Beyond
+    // s=168 only the low-frequency banks remain. Keep that distant ridge
+    // fixed through takeoff, outside the moving track and visibility rows.
+    for (let line = -1; line < 4; line++) tile(line)
+    tile(4, 3)
+  } else {
     for (let line = -1; line <= (terrain.free ? terrain.LENGTH / 42 + 1 : 11); line++) tile(line)
   }
   return { parts, nx, ny, contactPoint, bed, syncBed, stream, trackRows: rows }
