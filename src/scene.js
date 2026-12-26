@@ -68,7 +68,7 @@ import { collision, beginFall, fallHeight } from './fall.js'
 import { EDGE, HILL, styleMarks } from './jump.js'
 import { finishAzimuth } from './finish-camera.js'
 import { skateTime, slideAt, runoutTime } from './finish.js'
-import { clamp } from './physics.js'
+import { clamp, DT, SECOND } from './physics.js'
 import {
   attachSoloDressing,
   isAlpineCourse,
@@ -427,9 +427,12 @@ export async function makeScene(canvas, jump = false, mountain) {
     // Keep the deck above the deformed piste under the runners so groove
     // walls and eject berms cannot cut through the ski tops in photo mode.
     let skiY = ready ? ground + 0.008 : hard ? fallHeight(r) : y + 0.028 - r.sink * 0.48
-    const lift = gondola?.update(launch, x, ground, line)
-    if (launch) skiY = ground + 0.496 + lift
-    else if (chasing && air && !hard) skiY += dropTail(tick / 120)
+    if (launch && gondola) skiY = ground + 0.496 + gondola.update(launch, x, ground, line)
+    else {
+      if (!replay && !demo && (mode === 'run' || paused)) gondola?.depart(tick * DT * SECOND * 2, line)
+      else gondola?.update(null)
+      if (chasing && air && !hard) skiY += dropTail(tick / 120)
+    }
     let skiPitch = pitch * (launch?.tilt ?? 1)
     if (!ready && air === 0 && !hard && !(jump && !r.took)) {
       const ahead = cos(pitch) * 0.94

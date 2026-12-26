@@ -471,7 +471,10 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
         }
       })
     }
-    for (let i = cars; i < drops.length; i++) drops[i].update(null)
+    for (let i = cars; i < drops.length; i++) {
+      if (!launch && mode === 'race' && !clip) drops[i].depart(time, line)
+      else drops[i].update(null)
+    }
     Object.assign(views[index], {
       lastId: r.id,
       lastTime: time,

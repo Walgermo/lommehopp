@@ -24,12 +24,15 @@ export function dropTail(seconds) {
   return lead * Math.max(0, 1 - seconds / remaining) ** 2
 }
 
+const RUSH_SETTLE = 0.38
+const SUPPORTS_OPEN = -0.64
+
 // Render only. Rush uses the room clock. Solo hands the last 0.48 units
 // of clearance to the existing 120 Hz simulation at the start signal.
 export function dropFrame(elapsed, duration, reduced, solo = false) {
   const left = duration - elapsed
   const label = left > 2 ? '' : left > 1 ? '2' : left > 0 ? '1' : 'Kjør!'
-  const t = (solo ? 0 : 0.38) - left
+  const t = (solo ? 0 : RUSH_SETTLE) - left
   const brake = solo ? 0.72 : 1.08
   const fall = clamp(1 + t / 0.54, 0, 1)
   return {
@@ -45,7 +48,7 @@ export function dropFrame(elapsed, duration, reduced, solo = false) {
     tilt: smoothstep(fall, 0, 1),
     lift: solo ? 2.52 - (2.52 - lead) * fall * fall : 3 * (1 - fall * fall),
     shock: reduced || t < 0 ? 0 : Math.exp(-11 * t),
-    burst: reduced || solo || t <= 0 || t >= 0.38 ? 0 : 1 - t / 0.38,
+    burst: reduced || solo || t <= 0 || t >= RUSH_SETTLE ? 0 : 1 - t / RUSH_SETTLE,
   }
 }
 
@@ -297,31 +300,46 @@ export function createDrop(scene, glass) {
   const rig = new T.Group()
   rig.visible = false
   scene.add(rig)
-  let frame, spray
+  let frame, spray, release
   template ??= loadCar()
   function mount(asset) {
     frame = asset.clone()
     frame.traverse(glass.mount)
     rig.add(frame)
   }
+  function place(line, carX, t, reduced) {
+    const move = reduced ? 0 : -1.25 * smoothstep(t, -0.23, 0.65)
+    rig.position.set(carX, line.base + line.rise(carX + move) + 4.92, 0)
+    frame.position.x = move
+  }
   const ready = loadedCar ? mount(loadedCar) : template.then(mount)
   return {
     ready,
+    // Finish the same short traverse at the boarding lane. The rider can
+    // steer away immediately, and the race clock can freeze in photo mode.
+    depart(seconds, line) {
+      rig.visible = !!release && line.structure.visible
+      if (!rig.visible) return
+      place(line, rig.position.x, seconds + (release.solo ? 0 : RUSH_SETTLE), release.reduced)
+      frame.children[0].visible = frame.children[1].visible = false
+      if (spray) spray.puff.visible = false
+    },
     update(f, x, y, line) {
+      // Lobby previews and rolling starts must not leave a parked cabin.
+      release = frame && f?.t >= SUPPORTS_OPEN ? f : null
       rig.visible = !!frame && !!f
       if (!rig.visible) return f?.lift ?? 0
-      const move = f.reduced ? 0 : -1.25 * smoothstep(f.t, -0.23, 0.65)
       const carX = boardingX(x, f)
       const offset = line.base + line.rise(carX) - y
-      rig.position.set(carX, line.base + line.rise(carX + move) + 4.92, 0)
-      const open = smoothstep(f.t, -0.64, -0.45)
+      place(line, carX, f.t, f.reduced)
+      const open = smoothstep(f.t, SUPPORTS_OPEN, -0.45)
       const width = 0.35 + 0.4 * open
       frame.children[0].position.x = width
       frame.children[1].position.x = -width
       frame.scale.x = f.solo ? 1 : 0.84
       const retract = smoothstep(f.t, -0.53, -0.23)
       frame.children[0].scale.y = frame.children[1].scale.y = 1 - 0.98 * retract
-      frame.position.x = move
+      frame.children[0].visible = frame.children[1].visible = true
       if (!f.solo) {
         if (!spray) {
           spray = makePuff()
