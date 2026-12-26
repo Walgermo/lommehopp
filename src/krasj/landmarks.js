@@ -190,12 +190,14 @@ function kit(scene, evening, light, relief) {
   return { rider, part, cylinder, pennant, bulb, board, post, finish, batches }
 }
 
+const crossing = 116
+export const BRIDGE = { s: crossing, x: routeX(crossing, -1) }
+
 function bridge({ part, board, bulb, post, finish }) {
   // The deck spans both sides of the frozen cut. Keep the approach open
   // even if a skier is kicked up by the crate tower under the crossing.
-  const s = 116,
-    x = routeX(s, -1),
-    y = height(s, x) + 6.7
+  const { s, x } = BRIDGE
+  const y = height(s, x) + 6.7
   part(beam, x, y, s, 22.8, 0.49, 3.3, { tile: oakTile })
   part(snow, x, y + 0.3, s, 22.9, 0.24, 3.37)
   for (const side of sides) {

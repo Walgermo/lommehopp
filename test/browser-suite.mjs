@@ -24,6 +24,7 @@ export const suite = [
   { file: 'test/krasj-rivals.browser.mjs', shard: 1, skip: WEBGPU }, // 27 s
   { file: 'test/park-print.browser.mjs', shard: 1, skip: WEBGPU }, // 18 s
   { file: 'test/sky-fog-whiteout.browser.mjs', shard: 1, skip: WEBGPU }, // 15 s
+  { file: 'test/krasj-bridge.browser.mjs', shard: 1 },
   { file: 'test/krasj-cinematic.browser.mjs', shard: 1, skip: WEBGPU }, // 15 s
   { file: 'test/rush-terrain.browser.mjs', shard: 1, skip: WEBGPU }, // 9 s
   { file: 'test/freeride-follow.browser.mjs', shard: 1 }, // 8 s

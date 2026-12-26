@@ -19,7 +19,7 @@ import { height, crossSlope, routeX, HOUSES } from './layout.js'
 import { HZ, groundHeight, groundSlope } from './physics.js'
 import { OBJECTS } from './layout.js'
 import { hillside } from './hillside.js'
-import { landmarks } from './landmarks.js'
+import { BRIDGE, landmarks } from './landmarks.js'
 import { lodges } from './lodges.js'
 import { sightline } from './sightline.js'
 import { clearTerrain, longLens } from '../long-lens.js'
@@ -253,7 +253,12 @@ function revealChain(cam, target, r, room, canopy, portrait) {
   // so keep the lens behind the ski and the next turn in the upper frame.
   const open = ease(weight, 1, 3.3)
   if (!open) return
-  const outside = 1 - max(room, canopy)
+  // A chain under Bekkejuvet can lift the trailing lens through the deck.
+  // Keep the wider framing. Allow 14 units for the long lens to clear
+  // the crossing before restoring the extra rise and pullback.
+  const ds = r.s - BRIDGE.s
+  const bridge = ease(ds, -17, -3) * (1 - ease(ds, 14, 28)) * (1 - ease(abs(r.x - BRIDGE.x), 6, 12))
+  const outside = 1 - max(room, canopy, bridge)
   const eye = cam.position
   const reach = open * outside
   const side = clamp(x - r.x, -4, 4)
