@@ -35,7 +35,12 @@ export function toggleVoices() {
   if (!voices) hush()
   storage.setItem('voices', voices ? 'on' : 'off')
 }
-if (typeof location !== 'undefined' && /^https?:/.test(location.protocol)) {
+
+// Keep recordings out of the download queue while the saved sound setting is off.
+let samplesStarted = false
+function loadSamples() {
+  if (samplesStarted || typeof location === 'undefined' || !/^https?:/.test(location.protocol)) return
+  samplesStarted = true
   const decode = new OfflineAudioContext(1, 1, 44100)
   assets
     .audio('/fall/contacts.mp3', decode, { priority: 'low' })
@@ -82,6 +87,7 @@ let lastLanding = -1,
   previous,
   moving = false
 export let enabled = storage.getItem('sound') !== 'off'
+if (enabled) loadSamples()
 
 export function unlock(gesture = true) {
   if (!enabled || !window.AudioContext) return
@@ -140,8 +146,10 @@ export function unlock(gesture = true) {
 export function toggle(persist = true) {
   enabled = !enabled
   if (persist) storage.setItem('sound', enabled ? 'on' : 'off')
-  if (enabled) unlock()
-  else {
+  if (enabled) {
+    unlock()
+    loadSamples()
+  } else {
     muteScore()
     hush()
     ambience()

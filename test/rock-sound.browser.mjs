@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
-test('A rock glide stays audible below a crash with voices off and no samples loaded', async (t) => {
+async function soundPage(t) {
   const server = await createServer({
     configFile: false,
     optimizeDeps: { noDiscovery: true },
@@ -17,6 +17,34 @@ test('A rock glide stays audible below a crash with voices off and no samples lo
   await page.route('**/probe', (r) => r.fulfill({ contentType: 'text/html', body: '<body></body>' }))
   await page.route('**/*.mp3', (r) => r.abort())
   await page.goto(server.resolvedUrls.local[0] + 'probe')
+  return page
+}
+
+test('Saved mute defers recording loads until the first unmute', async (t) => {
+  const page = await soundPage(t)
+  const counts = await page.evaluate(async () => {
+    Object.assign(localStorage, { sound: 'off', music: 'off' })
+    const { assets } = await import('/src/core/assets.js')
+    const urls = []
+    const load = assets.audio
+    assets.audio = (...args) => {
+      urls.push(args[0])
+      return load(...args)
+    }
+    const audio = await import('/src/audio.js')
+    audio.unlock()
+    const muted = urls.length
+    audio.toggle()
+    const unmuted = urls.length
+    audio.toggle()
+    audio.toggle()
+    return [muted, unmuted, urls.length, new Set(urls).size]
+  })
+  assert.deepEqual(counts, [0, 8, 8, 8])
+})
+
+test('A rock glide stays audible below a crash with voices off and no samples loaded', async (t) => {
+  const page = await soundPage(t)
   const { glide, crash, tail, peak } = await page.evaluate(async () => {
     Object.assign(localStorage, { sound: 'on', voices: 'off', music: 'off' })
     const rate = 48000
