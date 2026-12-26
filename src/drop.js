@@ -1,6 +1,8 @@
+import { OWN_FOCUS, transparentFocus } from './gpu/transparent-focus.js'
 import { cabinX } from './crossing.js'
 import * as T from 'three/webgpu'
 import {
+  abs, cameraProjectionMatrix, cross, min, normalGeometry, normalize,
   Fn, attribute, cameraWorldMatrix, dot, float, max, modelViewMatrix, normalView,
   positionGeometry, positionViewDirection, smoothstep as ramp, texture, uniform, vec2, vec4, viewportSize,
   materialColor, varying,
@@ -174,6 +176,33 @@ function makePuff() {
   }
 }
 
+const CABLE_RADIUS = 0.04
+
+// A transverse haul rope can fall between pixel centres. Rasterize a
+// slightly wider support, then integrate the original silhouette over one
+// pixel. Keep the physical tube for the shadow map and the near station.
+function crossingRope() {
+  const mat = new T.MeshStandardNodeMaterial({
+    color: 0x394b60, roughness: 0.68, metalness: 0.25, transparent: true, depthWrite: false,
+  })
+  const radius = varying(float())
+  const offset = varying(float())
+  mat.positionNode = Fn(() => {
+    const centre = positionGeometry.sub(normalGeometry.mul(CABLE_RADIUS))
+    const view = modelViewMatrix.mul(vec4(centre, 1))
+    const px = viewportSize.y.mul(0.5).mul(cameraProjectionMatrix[1].y).div(max(0.1, view.z.negate()))
+    radius.assign(px.mul(CABLE_RADIUS))
+    // Six-sided tube, so allow for the shortest projected apothem.
+    const support = radius.add(0.5).div(Math.cos(Math.PI / 6))
+    const across = normalize(cross(view.xyz, modelViewMatrix[0].xyz))
+    offset.assign(dot(modelViewMatrix.mul(vec4(normalGeometry, 0)).xyz, across).mul(support))
+    return centre.add(normalGeometry.mul(support.div(px)))
+  })()
+  mat.opacityNode = tslClamp(radius.add(0.5).sub(abs(offset)), 0, min(1, radius.mul(2)))
+  mat.castShadowPositionNode = positionGeometry
+  return transparentFocus(mat, OWN_FOCUS)
+}
+
 // A fixed, slightly sagging crossbeam between two pylons outside the start
 // lanes. The footings follow the actual hillside, even on the banked start.
 export function cableway(scene, height, span, length, station = 0) {
@@ -208,7 +237,7 @@ export function cableway(scene, height, span, length, station = 0) {
     const x = span * (i / 8 - 1)
     return new T.Vector3(x, base + 7.82 + rise(x), 0)
   })
-  add(new T.TubeGeometry(new T.CatmullRomCurve3(points), 32, 0.04, 6), steel, 0, 0)
+  add(new T.TubeGeometry(new T.CatmullRomCurve3(points), 32, CABLE_RADIUS, 6), station ? crossingRope() : steel, 0, 0)
   if (!length) return { base, rise, structure }
   // Continue down the flank from the outside pylon towards the finish.
   // Keep the return line clear of the start lanes, including packed races.
