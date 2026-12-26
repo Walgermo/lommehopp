@@ -1,5 +1,7 @@
 import * as T from 'three/webgpu'
 import { applyKnock, knock, still } from '../crash-camera.js'
+import { thinLensAperture } from '../gpu/miniature.js'
+import { METRE } from '../physics.js'
 import { compactLens } from '../gpu/compact-lens.js'
 import { calderaMap, calderaReady } from '../gpu/caldera.js'
 import { snowGrain, snowSparkle } from '../gpu/snow-surface.js'
@@ -805,7 +807,15 @@ export async function makeView(canvas, history = pisteHistory()) {
     atmosphere.aimSun(cam, uniforms.solar.value, uniforms.night.value, uniforms.weather.value.x)
     // Seen from the side, the next lip lies only a little deeper than the rider.
     const route = phase === 'run' && !photo && !crash ? 9 : 0
-    lens.draw(cam, pivot.position, photo ? 0.024 : 0.019, (frame) => {
+    // The park's metre-scale simulation photographs a 1:12.5 miniature.
+    // Preserve the deliberate close-up aperture of the photo and replay cameras.
+    let aperture = photo ? 0.024 : 0.019
+    if (tier && !photo && !camera && (phase === 'run' || phase === 'ready')) {
+      const back = offset.set(0, 0, 1).applyQuaternion(cam.quaternion)
+      const focusMm = (back.dot(cam.position) - back.dot(pivot.position)) * METRE * 1000
+      aperture = thinLensAperture(cam.fov, focusMm, 4)
+    }
+    lens.draw(cam, pivot.position, aperture, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })
       const prevAutoClear = renderer.autoClear

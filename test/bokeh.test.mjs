@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { BOKEH_TAPS, bokehBudget, bokehTile, makeBokeh } from '../src/gpu/bokeh.js'
-import { blurLimit, MAX_BLUR, pullRoute, routeAhead } from '../src/gpu/miniature.js'
+import { blurLimit, MAX_BLUR, pullRoute, routeAhead, thinLensAperture } from '../src/gpu/miniature.js'
 import { float, vec3 } from 'three/tsl'
 
 test('one dilated tile covers the largest foreground blur', () => {
@@ -19,6 +19,19 @@ test('the blur follows the picture height and stops at a real macro aperture', (
   // A portrait phone scales by its narrow side.
   assert.ok(blurLimit(0.015, 390, 844) < blurLimit(0.015, 1500, 844))
   assert.equal(blurLimit(0, 1920, 1080), 0)
+})
+
+test('the park lens follows subject distance, viewing angle and f-number', () => {
+  // A 30 mm lens on a 24 mm high gate, focused at 630 mm. By similar
+  // triangles the infinity image is 7.5 mm × (31.5 − 30) / 30 = 0.375 mm.
+  const angle = 360 * Math.atan(12 / 30) / Math.PI
+  const radius = (fov, mm, stop) => blurLimit(thinLensAperture(fov, mm, stop), 1920, 1080)
+  const expected = 0.375 * 1080 / (2 * 24)
+  assert.ok(Math.abs(radius(angle, 630, 4) - expected) < 1e-9)
+  assert.ok(Math.abs(radius(angle, 1230, 4) - expected / 2) < 1e-9)
+  assert.ok(Math.abs(radius(angle, 630, 8) - expected / 2) < 1e-9)
+  assert.ok(radius(54, 630, 4) < expected)
+  assert.equal(radius(angle, 30, 4), MAX_BLUR * 1080)
 })
 
 test('the player can read the course nearly two seconds ahead at any speed', () => {
