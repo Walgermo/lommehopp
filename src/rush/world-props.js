@@ -138,6 +138,8 @@ export function populate(root, course, mobile, elevation, sky, lighting) {
   const distant = fir(true, true)
   const boulder = rock(mobile)
   const wall = new T.MeshLambertNodeMaterial()
+  lighting.gallery.apply(cladding)
+  lighting.gallery.apply(wall)
   const fine = new Set()
   const batches = new Map(),
     cloth = []

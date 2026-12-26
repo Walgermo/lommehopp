@@ -30,6 +30,7 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         const T = await import('/node_modules/three/build/three.webgpu.js')
         const { createCourse } = await import('/src/rush/course.js')
         const { slopes } = await import('/src/rush/world.js')
+        const { gallerySky } = await import('/src/rush/gallery-sky.js')
         const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl' })
         const { calderaReady } = await import('/src/gpu/caldera.js')
         await Promise.all([renderer.init(), calderaReady('snow', 'plaster', 'wetrock')])
@@ -41,7 +42,8 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         const terrain = slopes(scene, course, false, 1, null, { value: sky })
         const sun = new T.DirectionalLight(0xffefe0, 1.45)
         sun.position.set(-1, 1, 0.3)
-        scene.add(new T.AmbientLight(0xddeeff, 1.5), sun)
+        const ambient = new T.AmbientLight(0xddeeff, 1.5)
+        scene.add(ambient, sun)
         const target = new T.RenderTarget(384, 288)
         renderer.setRenderTarget(target)
         async function shot(x, s, span) {
@@ -108,11 +110,49 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         const snow = await skyResponse(0, 34)
         const roof = course.glades[1]
         const covered = await skyResponse(roof.x, roof.s)
+        // Sample the same patch with each source on its own. The roof
+        // visibility belongs to the sky. Sunlight has its own shadow map.
+        sky.image.data.fill(0, 0, 3)
+        sky.needsUpdate = true
+        async function meanRed(s, direct, indirect) {
+          sun.intensity = direct
+          ambient.intensity = indirect
+          renderer.updateFrame()
+          const pixels = await shot(roof.x, s, 2)
+          let sum = 0
+          for (let i = 0; i < pixels.length; i += 4) sum += pixels[i]
+          return (sum * 4) / pixels.length
+        }
+        const open = await meanRed(roof.s, 0, 1.5)
+        const direct = await meanRed(roof.s, 1.5, 0)
+        const gallery = gallerySky(course)
+        const receivers = new Set()
+        scene.traverse(({ material }) => {
+          if (material?.isMeshLambertNodeMaterial) receivers.add(material)
+        })
+        receivers.forEach(gallery.apply)
+        const sheltered = await meanRed(roof.s, 0, 1.5)
+        const key = await meanRed(roof.s, 1.5, 0)
+        // Cross both portals and the support boundary in both directions.
+        // Keep simulation, snow patch, camera height offset and lights fixed.
+        let jump = 0
+        for (const s of [roof.entry, roof.exit, roof.s - 32, roof.s + 32]) {
+          const samples = []
+          for (const step of [-1, 0, 1, 0, -1]) samples.push(await meanRed(s + step / 16000, 0, 1.5))
+          jump = Math.max(jump, Math.max(...samples) - Math.min(...samples))
+        }
+        gallery.dispose()
+        const restored = await meanRed(roof.s, 0, 1.5)
+        // With a black sky and both lights off, ice should emit no
+        // solar highlights. The old emitter left 1295 hot pixels here.
+        sun.intensity = ambient.intensity = 0
+        renderer.updateFrame()
+        const hot = await count(0, 220, 4, (red) => red >= 4)
         sky.dispose()
         terrain.dispose()
         target.dispose()
         renderer.dispose()
-        return { start, arrows, guides, shallowCut, cut, leak, blank, ice, snow, covered }
+        return { start, arrows, guides, shallowCut, cut, leak, blank, ice, snow, covered, open, sheltered, direct, key, hot, jump, restored }
       }, backend)
       assert.deepEqual(errors, [])
       assert.ok(result.start > 500 && result.arrows > 5000 && result.guides > 100, JSON.stringify(result))
@@ -123,6 +163,11 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
       assert.ok(result.ice > 10000, JSON.stringify(result))
       assert.equal(result.snow, 0)
       assert.equal(result.covered, 0)
+      assert.equal(result.hot, 0)
+      assert.ok(result.sheltered < result.open * 0.5 && result.sheltered > result.open * 0.3, JSON.stringify(result))
+      assert.equal(result.key, result.direct)
+      assert.equal(result.restored, result.open)
+      assert.ok(result.jump < 0.1, JSON.stringify(result))
     })
   }
 })

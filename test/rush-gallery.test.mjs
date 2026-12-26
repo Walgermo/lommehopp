@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { MeshLambertNodeMaterial, MeshStandardMaterial, MeshStandardNodeMaterial } from 'three/webgpu'
+import { context } from 'three/tsl'
+import { gallerySky } from '../src/rush/gallery-sky.js'
 import { cabinX, forestLift, nearestCar, villageLift } from '../src/crossing.js'
 import { roofLine, shelterAt } from '../src/rush/bridge.js'
 import { createCourse } from '../src/rush/course.js'
@@ -31,5 +34,35 @@ test('The passing sound follows the nearest rendered car across replay and cable
         assert.ok(Math.abs(nearestCar(line, x + 2, t) + 2) < 1e-8)
       }
     }
+  }
+})
+
+test('The gallery only binds opted-in opaque materials and releases pooled riders on a course vote', () => {
+  const rider = new MeshStandardNodeMaterial()
+  const bib = new MeshStandardMaterial()
+  const glass = new MeshStandardNodeMaterial({ transparent: true })
+  const existing = new MeshLambertNodeMaterial()
+  const local = context({})
+  existing.contextNode = local
+  let previous
+  for (const seed of [152, 143, 152]) {
+    const gallery = gallerySky(createCourse(seed))
+    gallery.apply(bib)
+    gallery.apply(glass)
+    gallery.apply(existing)
+    assert.equal(glass.contextNode, null)
+    assert.equal(existing.contextNode, local)
+    const version = rider.version
+    gallery.apply(rider)
+    gallery.apply(rider)
+    assert.equal(rider.version, version + 1)
+    assert.ok(rider.contextNode?.value.indirectDiffuse)
+    assert.equal(bib.contextNode, rider.contextNode)
+    assert.notEqual(rider.contextNode, previous)
+    previous = rider.contextNode
+    gallery.dispose()
+    assert.equal(rider.contextNode, null)
+    assert.equal(bib.contextNode, undefined)
+    assert.equal(rider.version, version + 2)
   }
 })
