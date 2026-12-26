@@ -75,9 +75,60 @@ test('pond droplets paint, expand on impact, and clear on reset', async (t) => {
         spray.reset()
         const cleared = await sample()
         spray.dispose()
+
+        // Freeze the spray at y=0, then pass a crest and a trough under it.
+        // Both the sheet and the drops must return on the exposed side.
+        const { createWaveFieldCPU, pondWaveGrid } = await import('/src/gpu/wave-field.js')
+        const grid = pondWaveGrid(1)
+        const field = createWaveFieldCPU(grid)
+        const contact = createSpray(scene, { tier: 1, field })
+        contact.update({ ...createRun(), tick: 1, entryAt: 1, s: 80 }, DT)
+        const drops = scene.getObjectByName('pondDroplets')
+        const sheet = drops.parent.children.find((o) => o.geometry?.attributes.film)
+        drops.geometry.instanceCount = 2
+        const { particleCenter, birth, speed } = drops.geometry.attributes
+        for (let i = 0; i < 2; i++) {
+          particleCenter.setXYZ(i, i ? 1 : -1, 0, -80)
+          speed.setXYZ(i, 0, 0, 0)
+          birth.setXYZW(i, DT, 1, 0.24, 0)
+        }
+        const { position, film, uv } = sheet.geometry.attributes
+        for (let i = 0; i < position.count; i++) {
+          position.setXYZ(i, 4 * uv.getX(i) - 2, 0, 2 * uv.getY(i) - 81)
+          film.setXYZ(i, uv.getX(i), uv.getY(i), 1)
+        }
+        camera.position.set(0, 4, -76)
+        camera.lookAt(0, 0, -80)
+        const halves = []
+        for (const sign of [1, -1]) {
+          for (let row = 0; row < grid.rows; row++) {
+            if (Math.abs(grid.entry + row / grid.ds - 80) > 2) continue
+            for (let col = 0; col < grid.cols; col++) {
+              const level = (col < grid.cols / 2 ? sign : -sign) * 0.2
+              field.map.image.data[4 * (row * grid.cols + col)] = 128 + 320 * level
+            }
+          }
+          field.map.needsUpdate = true
+          for (const layer of [drops, sheet]) {
+            drops.visible = layer === drops
+            sheet.visible = layer === sheet
+            renderer.setRenderTarget(target)
+            renderer.render(scene, camera)
+            renderer.setRenderTarget(null)
+            const bytes = await renderer.readRenderTargetPixelsAsync(target, 0, 0, 512, 256)
+            const lit = [0, 0]
+            for (let i = 0; i < bytes.length; i += 4) {
+              const x = ((i / 4) % 512) - 256
+              if (Math.abs(x) > 24 && bytes[i + 2] > 10) lit[x < 0 ? 0 : 1]++
+            }
+            halves.push(sign === 1 ? lit : lit.reverse())
+          }
+        }
+        contact.dispose()
+        field.map.dispose()
         target.dispose()
         renderer.dispose()
-        return { skim, splash, cleared }
+        return { skim, splash, cleared, halves }
       }, backend)
       if (!result) return t.skip('No native WebGPU adapter')
       assert.deepEqual(errors, [])
@@ -85,6 +136,11 @@ test('pond droplets paint, expand on impact, and clear on reset', async (t) => {
       assert.ok(result.skim.lit > 5_040, JSON.stringify(result))
       assert.ok(result.splash.lit > 5_040 && result.splash.height > result.skim.height, JSON.stringify(result))
       assert.equal(result.cleared.lit, 0)
+      t.diagnostic(JSON.stringify(result.halves))
+      for (const [covered, open] of result.halves) {
+        assert.equal(covered, 0)
+        assert.ok(open > 40)
+      }
     })
   }
 })

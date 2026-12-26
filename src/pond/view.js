@@ -126,8 +126,15 @@ export async function makeView(canvas) {
   const shore = createShoreSurface(createShoreField(), uniforms.toySky.value)
   const arena = createArena(scene, { ...options, shore })
   arena.light.rider(rider.root)
-  const spray = createSpray(scene, { ...options, hemi, snow: preset.snow })
   const water = createWater(scene, { ...options, updateBuoys: arena.updateBuoys, shore })
+  // The overlay preserves the skier's depth. Spray needs the moving surface
+  // there, while the single-pass tier already writes water depth.
+  const spray = createSpray(scene, {
+    ...options,
+    hemi,
+    snow: preset.snow,
+    field: water.useSsr ? water.field : null,
+  })
   await finishes
   // No compileAsync here: it built canvas-target pipelines the lens never
   // draws, which kept linking after the loading label. prewarm() below runs
