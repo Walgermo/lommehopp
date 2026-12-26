@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { sqliteVault } from '../vault.mjs'
 import { once } from 'node:events'
 import { award, profileStore } from '../profiles.mjs'
 import { colorsFor, dailyGoal } from '../src/goals.js'
@@ -256,4 +258,26 @@ test('An older verified profile only links a reserved leaderboard name with the 
   assert.match(conflict.error, /opprinnelige spillerkoden/)
   assert.equal((await post('profile', { action: 'read' })).status, 200)
   assert.equal((await restore()).status, 200)
+})
+
+test('local auth lookup indexes existing profiles and follows replacements and deletion', async (t) => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  const vault = sqliteVault(db)
+  const profiles = profileStore(vault)
+  vault.update('boards/a', () => ({ authId: 'abc' }))
+  await profiles.update('b', () => ({ authId: 'abc' }))
+  await profiles.update('a', () => ({ authId: 'abc', name: 'First' }))
+  await profiles.update('c', () => ({ authId: ['abc'] }))
+  const store = profileStore(sqliteVault(db))
+  assert.deepEqual(await store.byAuth('abc'), { owner: 'a', profile: { authId: 'abc', name: 'First' } })
+  assert.equal(await store.byAuth('ABC'), undefined)
+  assert.equal(await store.byAuth('["abc"]'), undefined)
+  await store.update('a', () => ({ authId: 'new' }))
+  assert.equal((await store.byAuth('abc')).owner, 'b')
+  assert.equal((await store.byAuth('new')).owner, 'a')
+  await store.update('b', () => null)
+  assert.equal(await store.byAuth('abc'), undefined)
+  await store.update('d', () => ({ authId: 'abc' }))
+  assert.equal((await profileStore(sqliteVault(db)).byAuth('abc')).owner, 'd')
 })
