@@ -13,6 +13,7 @@ import {
 } from 'three/tsl'
 import { calderaMap } from '../../gpu/caldera.js'
 import { freshPowder, snowCrust } from './powder.js'
+import { skiPrint } from './ski-print.js'
 import { chimneyPosition, ERUPT } from './chimney.js'
 import { rng } from '../../alpine.js'
 import { spruceCrown } from '../../forest.js'
@@ -611,7 +612,8 @@ function slope(part, random, wells, compact, map) {
   geo.setAttribute('color', new T.Float32BufferAttribute(color, 3))
   geo.setAttribute('spill', new T.Float32BufferAttribute(spill, 1))
   geo.computeVertexNormals()
-  const mesh = new T.Mesh(geo, freshPowder(map, compact))
+  const print = skiPrint()
+  const mesh = new T.Mesh(geo, freshPowder(map, compact, print.map))
   mesh.name = 'Hytta · fokksnø'
   mesh.receiveShadow = true
   // The distant snow shares the exact edge vertices and normals of the
@@ -632,7 +634,8 @@ function slope(part, random, wells, compact, map) {
   const distant = new T.Mesh(far, mesh.material)
   distant.receiveShadow = true
   mesh.add(distant)
-  function crop(behind) {
+  function crop(behind, run) {
+    print.update(run)
     let rows = ns
     while (rows > 0 && stations[rows - 1] < behind) rows--
     let coarse = 0
@@ -1030,13 +1033,13 @@ export function exterior({ scene, camera, mobile, tier }) {
   const floor = forestFloor(mesh.material)
   mesh.add(trees, powder.mesh, floor.mesh, flue, roof)
   scene.add(mesh)
-  return () => {
+  return (run) => {
     const rooftop = camera.position.y > 9 && camera.position.z < -13
     const back = !rooftop && camera.position.z <= -23 && facesEntry(camera)
     mesh.visible = rooftop || back || camera.position.z > -23
     if (!mesh.visible) return
     const behind = rooftop || back ? START - 13 : -camera.position.z - 8
-    powder.crop(behind)
+    powder.crop(behind, run)
     floor.crop(back ? LIP - 4 : -camera.position.z)
     let count = wells.length
     while (count > 0 && wells[count - 1].s < behind) count--
