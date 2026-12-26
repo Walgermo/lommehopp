@@ -47,12 +47,43 @@ export function tracks(parts, nx, ny, terrain, rows) {
   // Both tiles at a seam consume these samples before the next row starts.
   const normal = new Float32Array(width * 2),
     tint = new Float32Array(width * 2)
+  // Only retire rows after their final mesh write. Never retain tile buffers.
+  const spare = []
+  function recycle(a) {
+    a.bindings.length = 0
+    if (spare.length < 192) spare.push(a)
+  }
+  function acquire(x, axis, sx, ss) {
+    const a = spare.pop()
+    if (!a) {
+      const fresh = row(id, x, axis, new Float32Array(width), sx, ss)
+      fresh.base = new Float32Array(width)
+      fresh.bindings = []
+      return fresh
+    }
+    a.id = id
+    a.x = x
+    a.angle = axis
+    a.dxSlope = sx
+    a.dsSlope = ss
+    a.age = 0
+    // prepare overwrites every bed and base sample, including the edges.
+    a.m.fill(0)
+    a.u.fill(0)
+    a.v.fill(0)
+    a.solid.fill(0)
+    a.dm.fill(0)
+    a.du.fill(0)
+    a.dv.fill(0)
+    return a
+  }
+  function clearLive() {
+    while (live.length) recycle(live.pop())
+  }
   function prepare(f, x, s) {
     const axis = f.heading ?? f.yaw
-    const a = row(id, x, axis, new Float32Array(width), ...slope(x, s))
+    const a = acquire(x, axis, ...slope(x, s))
     const cos = Math.max(0.66, Math.cos(axis)) / (1 + 4.25 * (f.spread || 0))
-    a.base = new Float32Array(width)
-    a.bindings = []
     a.scale = 1 / cos
     const depth = f.sink,
       slip = f.edgeDepth || 0
@@ -191,7 +222,11 @@ export function tracks(parts, nx, ny, terrain, rows) {
   function evolve() {
     if (!live.length) return
     flow(live, ds)
-    while (live[0]?.age >= 36) draw(live.shift())
+    while (live[0]?.age >= 36) {
+      const a = live.shift()
+      draw(a)
+      recycle(a)
+    }
   }
   const touching = (f, x, s) =>
     (!terrain.jump || f.took || s < EDGE - 0.01) &&
@@ -269,7 +304,7 @@ export function tracks(parts, nx, ny, terrain, rows) {
     ) {
       clock = tick = 0
       last = null
-      live.length = 0
+      clearLive()
     }
     const now = r.tick + Math.floor(extra * 120)
     if (now < clock || r.tick < tick || (!r.tick && originals.size)) {
@@ -284,7 +319,7 @@ export function tracks(parts, nx, ny, terrain, rows) {
         })
       }
       originals.clear()
-      live.length = 0
+      clearLive()
       rows?.reset()
       tick = id = clock = 0
       last = null
@@ -293,7 +328,7 @@ export function tracks(parts, nx, ny, terrain, rows) {
     if (terrain.endless && r.tick - clock > 1100) {
       clock = r.tick - 1050
       last = null
-      live.length = 0
+      clearLive()
     }
     for (let t = clock + 1; t <= now; t++) {
       if (t <= r.tick) move(frames[t - 1])
