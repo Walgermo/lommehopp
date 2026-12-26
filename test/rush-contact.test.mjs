@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createCourse } from '../src/rush/course.js'
 import { createRace, stepRace } from '../src/rush/race.js'
-import { contacts, snowBed } from '../src/rush/snow-bed.js'
+import { contacts, powderImpact, snowBed } from '../src/rush/snow-bed.js'
 import { jointNames } from '../src/rush/joints.js'
 import { between } from '../src/rush/client.js'
 import { skiDepth, waterline } from '../src/rush/buoyancy.js'
@@ -28,6 +28,24 @@ test('Trykk på seks kontaktpunkter fordeler snø etter belastning, underlag og 
   assert.ok(Math.abs(left.throwR - right.throwL) < 1e-6)
   assert.ok(left.sink > ride('snow', -0.65).sink)
   assert.ok(left.resistance > ride('ice', -0.65).resistance)
+})
+
+test('En hard landing i pudder presser skiene dypere og skyver snø ut mot sidene', () => {
+  const course = { length: 1050, height: () => 0, surface: () => 'powder' }
+  const r = Object.freeze({ x: 0, s: 100, y: 0, yaw: 0, lean: 0, sink: 0.05, shock: 0.75 })
+  const impact = contacts(r, course)
+  const settled = contacts({ ...r, shock: 0 }, course)
+  assert.equal(impact.length, 2)
+  assert.deepEqual(contacts(r, course), impact)
+  assert.ok(powderImpact(r, course) > powderImpact({ ...r, shock: 0.3 }, course))
+  for (const [i, p] of impact.entries()) {
+    assert.equal(p.plunge, powderImpact(r, course))
+    assert.ok(p.depth > settled[i].depth && p.radius > settled[i].radius && p.volume > settled[i].volume)
+  }
+  assert.deepEqual(contacts(r, { ...course, surface: () => 'snow' }), settled)
+  assert.deepEqual(contacts({ ...r, air: 0.2 }, course), [])
+  for (const state of [{ air: 0.2 }, { y: 1 }, { onDeck: true }, { fall: 1 }, { grind: true }, { shock: 0.04 }])
+    assert.equal(powderImpact({ ...r, ...state }, course), 0)
 })
 
 test('Et fall etter svev lager spor først ved leddkontakt og frigjør kroppen ved retur', () => {

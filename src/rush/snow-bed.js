@@ -12,12 +12,23 @@ const radii = jointNames.map((name) =>
         : 0.115,
 )
 
+// Use the decaying contact impulse already present in replay and network
+// frames. Small terrain chatter should not bury the skis between jumps.
+export function powderImpact(r, course) {
+  if (!(r.shock > 0.08) || r.air || r.skim || r.grind || r.fall || r.onDeck || r.support?.deck) return 0
+  if (r.finish != null || r.dnf || r.s <= 0 || r.s >= course.length) return 0
+  if (course.surface(r.x, r.s) !== 'powder' || abs(r.y - course.height(r.x, r.s)) > 0.47) return 0
+  const force = min(1, (r.shock - 0.08) / 0.92)
+  return force * (2 - force)
+}
+
 // The same support samples feed the snow surface and the airborne plume.
 // The centre of a tumbling body can be airborne while its shoulder is loaded.
 export function contacts(r, course) {
   const samples = []
   if (!r.fall && (r.onDeck || r.support?.deck)) return samples
   if (r.finish != null || r.dnf || r.s <= 0 || r.s > course.length + 2) return samples
+  const impact = powderImpact(r, course)
   function add(id, x, s, radius, depth, volume, side) {
     if (s >= course.length || s < 0) return
     const type = course.surface(x, s)
@@ -27,15 +38,19 @@ export function contacts(r, course) {
     const deep = type === 'powder'
     const shock = r.shock || 0
     depth ??= r.fall ? (0.034 + 0.061 * shock + 0.026 * +deep) * min(1, radius * 6) : deep ? 0.058 : 0.017
+    const plunge = deep && side ? impact : 0
+    volume ??= depth * 0.57
+    depth += 0.15 * plunge
     if (depth <= 0) return
     samples.push({
       id,
       x,
       y,
       s,
-      radius,
+      radius: radius + 0.07 * plunge,
       depth,
-      volume: volume ?? depth * 0.57,
+      volume: volume + 0.08 * plunge,
+      plunge,
       side,
     })
   }
