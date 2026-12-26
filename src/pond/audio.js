@@ -5,7 +5,7 @@ import { storage } from '../storage.js'
 import { createSkiMix, filter } from '../ski-sound.js'
 import { makeApplause } from '../park/crowd.js'
 import { parkMusic } from '../park/music.js'
-import { GATES, SAFE, gatesFor, targetGate } from './physics.js'
+import { GATES, SAFE, forkBonus, gatesFor, targetGate } from './physics.js'
 import { assets } from '../core/assets.js'
 
 const { abs, hypot, min, max, random, sin, tanh } = Math
@@ -165,7 +165,7 @@ export function createAudio() {
     const root = [523, 659, 784, 880, 1047][chain]
     if (!replay) {
       const notes = result.center ? [root, root * 1.5] : [root]
-      if (target === line.bank) notes.push(root * 2)
+      if (forkBonus(r, index, target === line.bank, result.center)) notes.push(root * 2)
       chime(notes, pan, 0.024)
     }
     const level = 0.29 + chain * 0.095 + (result.center ? 0.18 : 0)

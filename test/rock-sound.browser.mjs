@@ -293,3 +293,47 @@ test('Rush tracks a late bonus, skim and film splash once, without replaying the
   })
   assert.deepEqual(counts, [1, 0, 1, 0, 0, 2, 0, 0])
 })
+
+test('Pond route bonus follows the requested colour and the event scoring rules', async (t) => {
+  const page = await monitor(t)
+  const counts = await page.evaluate(async () => {
+    const { createAudio } = await import('/src/pond/audio.js')
+    const { courseRun, gatesFor } = await import('/src/pond/physics.js')
+    const audio = createAudio()
+    audio.unlock()
+    function cross(format, bank) {
+      const r = courseRun('bay', format)
+      const gate = gatesFor(r.course)[1]
+      r.phase = 'water'
+      r.results.push({ hit: true, center: true, multiplier: 1 })
+      r.crossings.push(-2)
+      audio.reset(r)
+      r.x = bank ? gate.bank.x : gate.x
+      r.crossings.push(r.x)
+      r.results.push({ hit: true, center: true, multiplier: 1.5 })
+      return window.measure(() => audio.update(r, 'play'))
+    }
+    return [cross('YB', false), cross('YB', true), cross('BY', true), cross('sprint', true)]
+  })
+  assert.deepEqual(counts, [6, 5, 6, 5])
+})
+
+test('Krasj signals the first usable kick even when it charged outside the kick window', async (t) => {
+  const page = await monitor(t)
+  const counts = await page.evaluate(async () => {
+    const { createAudio } = await import('/src/krasj/audio.js')
+    const { createRun } = await import('/src/krasj/physics.js')
+    const audio = createAudio()
+    audio.unlock()
+    const r = createRun()
+    audio.update(r, 'run')
+    function advance(kick, impact = false) {
+      r.tick += 2
+      r.kick = kick
+      if (impact) r.impactAt = r.tick
+      return window.measure(() => audio.update(r, 'run'))
+    }
+    return [advance(0.95), advance(1), advance(1, true), advance(1)]
+  })
+  assert.deepEqual(counts, [0, 0, 2, 0])
+})

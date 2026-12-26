@@ -161,7 +161,7 @@ export function createAudio() {
     phase = 'ready',
     tick = -1,
     airborne = false,
-    charged = true,
+    kickReady = false,
     skid,
     lastLanding = -1,
     lastAward = -HZ
@@ -285,6 +285,8 @@ export function createAudio() {
       phase = next
       sync()
     }
+    // The meter can fill while the action button still says Jump.
+    const canKick = r.kick >= 1 && kickWindow(r)
     const cut = tick > r.tick || r.tick - tick > HZ / 4
     if (cut) hush()
     if (ctx && !silent() && (moving || ending)) {
@@ -338,7 +340,7 @@ export function createAudio() {
           strike(chime, 0.26, note, 0, 0.07)
           strike(chime, 0.24, note * 1.5, 0, 0.159)
           lastAward = award.tick
-        } else if (!replay && !charged && r.kick >= 1 && kickWindow(r) && voices.size < 16) {
+        } else if (!replay && !kickReady && canKick && voices.size < 16) {
           strike(ski.latch, 0.26, 1.19, 0, 0.042)
           strike(ski.metal, 0.16, 1.46, 0, 0.088)
         }
@@ -379,7 +381,7 @@ export function createAudio() {
     }
     tick = r.tick
     airborne = !!r.air
-    charged = r.kick >= 1
+    kickReady = canKick
   }
 
   let removeMenu
