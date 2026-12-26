@@ -7,6 +7,7 @@ import { createServer } from 'vite'
 test('park grooves follow ground contact and persist across attempts', async (t) => {
   const server = await createServer({
     configFile: false,
+    resolve: { preserveSymlinks: true },
     optimizeDeps: { noDiscovery: true },
     server: { host: '127.0.0.1', port: 0, hmr: false },
   })
@@ -41,16 +42,18 @@ test('park grooves follow ground contact and persist across attempts', async (t)
         const run = createRun()
         while (!run.done) step(run, 0)
 
-        // Aim straight down. Average a 9 cm square of the green channel
+        // Aim straight down. Average a 9 cm square (green for grooves)
         // to avoid single-grain differences between shader backends.
-        async function sample(state, s, x = 0) {
+        async function sample(state, s, x = 0, dye = false) {
           update(state)
-          camera.position.set(0, height(s) + 10, -s)
-          camera.lookAt(0, height(s), -s)
+          camera.position.set(x, height(s) + 10, -s)
+          camera.lookAt(x, height(s), -s)
           renderer.render(scene, camera)
-          const pixels = await renderer.readRenderTargetPixelsAsync(target, 128 + x * 64 - 3, 61, 6, 6)
+          const pixels = await renderer.readRenderTargetPixelsAsync(target, 125, 61, 6, 6)
           let sum = 0
-          for (let i = 1; i < pixels.length; i += 4) sum += pixels[i]
+          for (let i = 0; i < pixels.length; i += 4) {
+            sum += dye ? pixels[i] - pixels[i + 2] : pixels[i + 1]
+          }
           return sum / 36
         }
         const rows = []
@@ -58,7 +61,12 @@ test('park grooves follow ground contact and persist across attempts', async (t)
         const skid = { ...run, landings: run.landings.map((hit) => ({ ...hit, crash: true, skid: 2 })) }
         for (const [i, lip] of lips.entries()) {
           const s = run.landings[i].s + 0.5
+          // Compare chroma, since the cut walls are darker than the deck.
           rows.push({
+            lipRed: await sample(blank, lip, 0, true),
+            sideRed: await sample(blank, lip, 2.85, true),
+            lineBlue: await sample(blank, lip - 1, 2.27, true),
+            backBlue: await sample(blank, lip + 1, 2.27, true),
             fresh: await sample(blank, lip - 2),
             pressed: await sample(run, lip - 2),
             untouched: await sample(blank, lip + 4),
@@ -81,6 +89,8 @@ test('park grooves follow ground contact and persist across attempts', async (t)
         return rows
       }, backend)
       for (const s of samples) {
+        assert.ok(s.lipRed > 60 && s.sideRed < 0, JSON.stringify(s))
+        assert.ok(s.lineBlue < s.backBlue - 25, JSON.stringify(s))
         assert.ok(s.fresh > s.pressed + 8, 'fresh groove')
         assert.ok(s.fresh > s.prior + 8, 'packed history')
         assert.ok(s.unloaded > s.loaded + 8, 'landing compression')

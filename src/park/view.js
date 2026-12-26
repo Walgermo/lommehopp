@@ -179,11 +179,23 @@ function pisteMaterial(packed, skier, landings, tier) {
     const face = smoothstep(0.0, 0.65, approach.negate()).mul(fade(1.0, 2.6, approach.negate()))
     const shoulder = smoothstep(2.55, 3.04, d).mul(fade(3.9, 4.6, d))
     const cut = tslMax(face, shoulder).mul(fade(2.75, 4.65, d)).mul(fade(5, 14, tslAbs(approach)))
-    const layer = positionLocal.y.mul(21).add(soft.mul(3.4)).add(crust.mul(0.37))
-    const seam = smoothstep(0.55, 1, tslCos(layer)).mul(fade(0.04, 0.16, fwidth(positionLocal.y)))
-    const iceFace = mix(vec3(0.63, 0.78, 0.94), vec3(0.88, 0.94, 1), soft)
-      .mul(float(1).sub(seam.mul(0.14)))
-    col.mulAssign(mix(vec3(1), iceFace, cut))
+    // On a cut wall, plan-view grain stretches into vertical streaks.
+    // Sample across the wall and up it in metres. A diagonal coordinate
+    // wraps continuously from side to back without a hard projection seam.
+    const rise = positionLocal.y
+    const wall = vec2(p.x.add(s), rise)
+    const wallPx = tslMax(fwidth(wall.x), fwidth(rise)).toVar()
+    If(cut.greaterThan(0), () => {
+      const folds = valueNoise(wall.mul(vec2(0.78, 1.45)))
+      // Break up the existing ~30 cm layers with finer, rotated grain.
+      const chips = valueNoise(vec2(wall.x.mul(12).sub(rise.mul(9)), wall.x.mul(9).add(rise.mul(12))))
+      const layer = rise.mul(21).add(folds.mul(5)).add(chips.mul(0.72))
+      const seam = smoothstep(0.55, 1, tslCos(layer)).mul(fade(0.04, 0.16, wallPx))
+      const chipped = chips.sub(0.5).mul(fade(0.018, 0.06, wallPx))
+      const iceFace = mix(vec3(0.48, 0.64, 0.83), vec3(0.9, 0.95, 1), folds)
+        .mul(float(1).sub(seam.mul(0.19)).add(chipped.mul(0.32)))
+      col.mulAssign(mix(vec3(1), iceFace, cut))
+    })
 
     // Darken the sockets under the timing lights, including in diffuse
     // weather. Match both the start and finish as well as the three lips.
@@ -197,13 +209,18 @@ function pisteMaterial(packed, skier, landings, tier) {
     // Pigment collects in the troughs of the comb. Keep the painted lip
     // centred on the takeoff while loose crystals interrupt its edges.
     const tooth = crust.sub(0.5).mul(0.034).add(grit.sub(0.5).mul(0.018)).mul(near)
-    const side = fade(0.061, 0.098, tslAbs(d.sub(2.27)).add(tooth))
+    // A vertical projection would drag the dye down both cut walls.
+    // The groomed deck ends just outside the timing eyes. Break the
+    // sidelines at the lip, then resume at the foot of the cut.
+    const deck = fade(gateOffset, 2.55, d.add(tooth))
+    const back = smoothstep(0, 0.16, approach.negate()).mul(fade(2.6, 3.2, approach.negate()))
+    const side = fade(0.061, 0.098, tslAbs(d.sub(2.27)).add(tooth)).mul(back.oneMinus())
     const arrow = fade(0.22, 0.29, tslAbs(mod(approach.sub(d.mul(0.61)).add(0.9), 1.8).sub(0.9)))
       .mul(smoothstep(2.3, 3, approach))
       .mul(fade(9, 10, approach))
       .mul(smoothstep(0.78, 1, d))
       .mul(fade(1.85, 2, d))
-    const stripe = fade(0.12, 0.18, tslAbs(approach).add(tooth)).mul(powder.oneMinus())
+    const stripe = fade(0.12, 0.18, tslAbs(approach).add(tooth)).mul(deck)
     col.assign(mix(col, vec3(0.023, 0.23, 0.71), tslMax(side, arrow).mul(crust.mul(0.21).add(0.66))))
     col.assign(mix(col, vec3(0.97, 0.045, 0.014), stripe.mul(crust.mul(0.2).add(0.8))))
     If(tslAbs(s.sub(length)).lessThan(0.8).and(d.lessThan(2.3)), () => {
