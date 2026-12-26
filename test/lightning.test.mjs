@@ -12,5 +12,5 @@ test('a sky fork requires explicit opt-in and daytime overcast', () => {
 })
 
 test('build the static bolt for a park sky ray', () => {
-  assert.equal(lightning(vec3(-0.97, 0.2, 0.1), float(0.002), vec3(1)).isNode, true)
+  assert.equal(lightning(vec3(-0.97, 0.2, 0.1), float(0.002), vec3(1), float(0.5)).isNode, true)
 })

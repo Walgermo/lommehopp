@@ -166,7 +166,7 @@ function skyDomeFragment(sky, seconds) {
       if (storm) {
         // Keep the bolt out of other weather when the player changes the preset.
         If(weather.x.greaterThan(0.8).and(weather.z.lessThan(0.5)), () => {
-          c.assign(lightning(d, px, c))
+          c.assign(lightning(d, px, c, f))
         })
       }
     }).Else(() => {
