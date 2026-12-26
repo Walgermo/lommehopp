@@ -137,6 +137,24 @@ export function landingClearance(pitch, incline) {
   return Math.max(1.06 * offset, -1.33 * offset)
 }
 
+// The edge reaches the snow before the binding does. Match the grounded
+// pitch progressively over the last two end clearances. Keep the player's
+// residual trim and the actual pitch used by scoring and obstacle contacts.
+export function approachPitch(r, slopeX, slopeS) {
+  if (!(r.air > 0 && r.air < 1.8 && r.flight > 0.5) || r.rockTap) return 0
+  const closing = slopeX * r.vx + slopeS * r.v - r.vy
+  if (!(closing > 0)) return 0
+  const incline = Math.atan(slopeX * Math.sin(r.yaw) + slopeS * Math.cos(r.yaw))
+  const range = Math.min(1.8, 2 * landingClearance(r.pitch, incline))
+  if (r.air >= range) return 0
+  const blend = smooth(closing / 1.5) * smooth((r.flight - 0.5) / 1.5) * (1 - smooth(r.air / range))
+  // At contact physics retains 84% of the old pitch error. The grounded
+  // renderer retains 16% of that. Never let trim drive the low end deeper.
+  const error = incline - r.pitch
+  const correction = (1 - 0.84 * 0.16) * error + 0.19 * r.trim
+  return Number.isFinite(correction) && error * correction > 0 ? blend * correction : 0
+}
+
 // A 12 cm toy with a steel running surface has almost no mass to hold it down.
 // On packed snow it hops by fractions of a millimetre, far quicker than the
 // ride itself, and the stiff rivets let the body answer a moment later. Two
