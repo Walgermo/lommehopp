@@ -3,6 +3,7 @@
 import * as T from 'three/webgpu'
 import {
   abs,
+  context,
   dot,
   float,
   Fn,
@@ -14,7 +15,6 @@ import {
   uniform,
   vec4,
 } from 'three/tsl'
-import { addRenderContext } from '../gpu/render-context.js'
 import { roofLine } from './bridge.js'
 
 // A strip on an infinite plane parallel to a Lambertian receiver blocks
@@ -38,9 +38,9 @@ export function galleryRoof(g, height) {
   return { angle, eave, pitch, width, offset, length, roofY: eave(g.s) + 0.98 }
 }
 
-export function gallerySky(renderer, course) {
+export function gallerySky(course) {
   const g = course.glades.find((g) => g.covered)
-  if (!g) return () => {}
+  if (!g) return { apply() {}, dispose() {} }
   const { angle, pitch, width, offset, length, roofY } = galleryRoof(g, course.height)
   const centre = uniform(new T.Vector3(g.x, roofY, -g.s))
   const up = uniform(new T.Vector3(0, Math.cos(angle), Math.sin(angle)))
@@ -69,11 +69,28 @@ export function gallerySky(renderer, course) {
     // The directional light and lamp field are separate.
     return shade.mul(0.88)
   })()
-  return addRenderContext(renderer, (value) => {
-    const before = value.indirectDiffuse ?? vec4(0)
-    return {
-      ...value,
-      indirectDiffuse: vec4(before.rgb, before.a.oneMinus().mul(coverage.oneMinus()).oneMinus()),
+  // Scope the shader to snow, gallery materials and riders. In particular
+  // keep the water, forest, distant scenery and other render passes untouched.
+  const receivers = new Set()
+  const sky = context({ indirectDiffuse: vec4(0, 0, 0, coverage) })
+  function apply(material) {
+    // The printed bib is a regular GLTF material. Three copies its fields
+    // onto a node material at build time.
+    if (!material?.isNodeMaterial && !material?.isMeshStandardMaterial) return
+    if (material.transparent || material.contextNode) return
+    receivers.add(material)
+    material.contextNode = sky
+    material.needsUpdate = true
+  }
+  // Skier materials are pooled and outlive the mountain that supplied the roof.
+  function dispose() {
+    for (const material of receivers) {
+      if (material.contextNode !== sky) continue
+      if (material.isNodeMaterial) material.contextNode = null
+      else delete material.contextNode
+      material.needsUpdate = true
     }
-  })
+    receivers.clear()
+  }
+  return { apply, dispose }
 }

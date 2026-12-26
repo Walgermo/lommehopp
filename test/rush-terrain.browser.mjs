@@ -125,7 +125,12 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         }
         const open = await meanRed(roof.s, 0, 1.5)
         const direct = await meanRed(roof.s, 1.5, 0)
-        const remove = gallerySky(renderer, course)
+        const gallery = gallerySky(course)
+        const receivers = new Set()
+        scene.traverse(({ material }) => {
+          if (material?.isMeshLambertNodeMaterial) receivers.add(material)
+        })
+        receivers.forEach(gallery.apply)
         const sheltered = await meanRed(roof.s, 0, 1.5)
         const key = await meanRed(roof.s, 1.5, 0)
         // Cross both portals and the support boundary in both directions.
@@ -136,7 +141,7 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
           for (const step of [-1, 0, 1, 0, -1]) samples.push(await meanRed(s + step / 16000, 0, 1.5))
           jump = Math.max(jump, Math.max(...samples) - Math.min(...samples))
         }
-        remove()
+        gallery.dispose()
         const restored = await meanRed(roof.s, 0, 1.5)
         // With a black sky and both lights off, ice should emit no
         // solar highlights. The old emitter left 1295 hot pixels here.

@@ -435,6 +435,7 @@ export function createRiders(scene, course, sky, lighting, reduced) {
       // Standard racers carry vertex paint instead of the wardrobe's
       // colour node. Preserve their shared lacquer and sky reflection.
       if (material.isMeshStandardNodeMaterial) lighting.apply(material, 0.29)
+      lighting.gallery.apply(material)
       root.add(mesh)
     }
     if (color != null) mesh.setColorAt(mesh.count, paint.set(color))
@@ -489,7 +490,10 @@ export function createRiders(scene, course, sky, lighting, reduced) {
           root.add(dressed.root)
         }
         const changed = dressed.wear(look)
-        if (acquired || changed) lighting.rider(dressed.root)
+        if (acquired || changed) {
+          lighting.rider(dressed.root)
+          dressed.root.traverse(({ material }) => lighting.gallery.apply(material))
+        }
       }
       const surface = r.s > 0 && r.s < course.length && !r.grind && !r.onDeck && course.surface(r.x, r.s)
       const snowy = surface === 'snow' || surface === 'powder'

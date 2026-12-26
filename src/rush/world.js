@@ -487,6 +487,7 @@ export function slopes(root, course, mobile, tier, lighting, sky) {
     const bed = snowBed(course)
     bed.material = snow(bed, tier, course, sky)
     lighting?.apply(bed.material, 0.86, diffuseColor.rgb)
+    lighting?.gallery.apply(bed.material)
     bed.patch = closeSnow(root, bed.material, geo, cols, start, mobile, bed.origin)
     beds.push(bed)
     return bed
@@ -555,7 +556,6 @@ export function createWorld(scene, course, renderer, tier, reduced) {
   const previousFog = scene.fog
   scene.add(root)
   const forecast = raceForecast(course)
-  const removeGallery = gallerySky(renderer, course)
   const flakes = snowfall(root, { ...forecast, mobile, tier, reduced, floor: 0 })
   const snowy = forecast.snow
   scene.fog = new T.FogExp2(snowy ? 0xc4d6e7 : 0xc1d3e8, snowy ? 0.00212 : 0.00146)
@@ -589,7 +589,7 @@ export function createWorld(scene, course, renderer, tier, reduced) {
   // Water is rendered separately to meet the ski jump and receive splashes.
   backdrop.position.set(0, 394, -1000)
   backdrop.children.find((mesh) => mesh.material?.mirrored || mesh.material?.uniforms?.mirrored).visible = false
-  const lighting = mountainLight(root, course, mobile, tier, reduced)
+  const lighting = { ...mountainLight(root, course, mobile, tier, reduced), gallery: gallerySky(course) }
   const terrain = slopes(root, course, mobile, tier, lighting, uniforms.toySky)
   const props = populate(root, course, mobile, terrain.elevation, uniforms.toySky, lighting)
   const picnic = new T.Group()
@@ -637,7 +637,7 @@ export function createWorld(scene, course, renderer, tier, reduced) {
     dispose() {
       scene.remove(root)
       releaseSkyDomes(root)
-      removeGallery()
+      lighting.gallery.dispose()
       flakes?.dispose()
       lighting.dispose()
       scene.fog = previousFog
