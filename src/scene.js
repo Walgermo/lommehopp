@@ -804,18 +804,21 @@ export async function makeScene(canvas, jump = false, mountain) {
     else if (!jump && !tumble && !crash && !portrait) target.y += (1 - cut) * (0.64 + 0.93 * f)
     camera.lookAt(target)
     // Only the race chase needs the extra sky framing.
-    if (!freeride && !jump && mode === 'run' && !crash && !tumble && cut < 0.2) {
+    let launchPitch = 0
+    const releasing = mode === 'countdown' && launch && settings.camera !== 'first' && !reduced.matches
+    if (!freeride && !jump && (mode === 'run' || releasing) && !crash && !tumble && cut < 0.2) {
       let lift = (portrait ? 0.08 : 0.128) * (1 - cut)
       // On a steep release the sky tilt can push the binding below the
       // frame. Ease the pitch down before the ski reaches the bottom edge.
-      if (followShot && !launch && !demo && !photo && !first) {
+      if (followShot && (!launch || releasing) && !demo && !photo && !first) {
         const slope = Math.atan2(eye.y - skiY, Math.hypot(eye.x - x, eye.z + s))
         const aim = Math.atan2(eye.y - target.y, Math.hypot(eye.x - target.x, eye.z - target.z))
         const margin = Math.atan(0.58 * Math.tan(camera.fov * Math.PI / 360))
         const excess = slope - aim + lift - margin
         lift -= excess * ease(excess / 0.07) * (1 - ease(cut / 0.2))
       }
-      camera.rotateX(lift)
+      if (releasing) launchPitch = lift
+      else camera.rotateX(lift)
     }
     if (!reduced.matches)
       camera.rotateZ(((close ? 0.059 : 0.024) * bank + 0.05 * carveOffset) * f * (1 - cut) * (1 - directed))
@@ -950,6 +953,8 @@ export async function makeScene(canvas, jump = false, mountain) {
       camera.position.lerp(eye, blend)
       target.lerp(scratchB.set(carX, station + (reduced.matches ? 3.95 : 4.55), -s), blend)
       camera.lookAt(target)
+      // lookAt resets the pitch. Ease in the same margin-limited chase tilt before release.
+      if (launchPitch) camera.rotateX(launchPitch * (1 - blend))
       camera.fov += ((portrait ? 58 : 52) - camera.fov) * blend
       camera.updateProjectionMatrix()
     }
