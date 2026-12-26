@@ -1,3 +1,5 @@
+import { menuSounds } from '../../menu-sound.js'
+import { foley, touchdown } from '../../foley.js'
 import { TV, OFF_AT, STATIC_AT, signoffPhase } from './signoff.js'
 import { scoreSound } from '../score-sound.js'
 import { createSkiMix, filter } from '../../ski-sound.js'
@@ -14,51 +16,18 @@ const unit = (v) => min(1, max(0, v))
 // Bake each fracture and its debris into one mono voice. Pitch and travel
 // depend on the hit, so a whole stack coming down still costs one panner.
 function sounds(ctx, ski) {
-  const bank = {}
-  const rate = 24000
-  const air = ski.air.getChannelData(0)
-  let data
-  function start(name, duration) {
-    const buf = ctx.createBuffer(1, Math.ceil(duration * rate), rate)
-    data = buf.getChannelData(0)
-    bank[name] = buf
-  }
-  function layer(at, buffer, level, pitch = 1) {
-    const src = buffer.getChannelData(0)
-    const step = (pitch * buffer.sampleRate) / rate
-    for (let i = Math.round(at * rate), j = 0; i < data.length && j < src.length; i++, j += step)
-      data[i] += src[Math.floor(j)] * level
-  }
-  function noise(at, level, decay, cutoff, attack = 0) {
-    const fall = Math.exp(-1 / (decay * rate))
-    const begin = Math.round(rate * at)
-    let grain = 0
-    for (let i = begin; i < data.length && level > 0.0001; i++) {
-      grain += cutoff * (air[i % air.length] - grain)
-      data[i] += grain * level * (attack ? unit((i - begin) / (rate * attack)) : 1)
-      level *= fall
-    }
-  }
-  function tone(at, hz, level, decay, bend = 0) {
-    const angle = (2 * Math.PI * hz) / rate
-    const fall = Math.exp(-1 / (decay * rate))
-    for (let i = Math.round(rate * at), j = 0; i < data.length && level > 0.0001; i++, j++) {
-      data[i] += level * sin(j * angle * (1 + (bend * j) / rate))
-      level *= fall
-    }
-  }
-
+  const { bank, start, layer, noise, tone, finish } = foley(ctx)
   // A low impact common to large props, distinct from the brittle attack.
   start('thump', 0.41)
-  layer(0, ski.rubber, 0.81)
-  tone(0.005, 91, 0.48, 0.065, -0.97)
+  layer(0, ski.rubber, 0.74)
+  tone(0.005, 112, 0.39, 0.058, -3.94)
   noise(0, 0.95, 0.038, 0.26)
 
   start('wood', 0.63)
   layer(0, bank.thump, 0.72)
   layer(0.004, ski.wood, 0.78)
   for (let i = 0; i < 12; i++) {
-    const at = 0.0027 * i * i
+    const at = 0.0023 * i * i + 0.0017 * i
     noise(at, 0.78 - i * 0.049, i < 3 ? 0.008 : 0.004, 0.86)
     layer(at, ski.wood, 0.38 - 0.02 * i, 1.59 + 0.63 * sin(17 * i))
   }
@@ -81,9 +50,9 @@ function sounds(ctx, ski) {
     const count = glass ? 57 : 17
     for (let i = 0; i < count; i++) {
       const at = 0.58 * (i / count) ** 2 * (1 + 0.14 * sin(9 * i))
-      const hz = (glass ? 2700 : 1280) * (1.2 + 0.56 * sin(73 * i) + 0.2 * sin(11 * i))
-      const gain = (glass ? 0.107 : 0.186) * (1 - at)
-      tone(at, hz, gain, 0.036)
+      const hz = (glass ? 2130 : 1090) * (1.2 + 0.56 * sin(73 * i) + 0.2 * sin(11 * i))
+      const gain = (glass ? 0.086 : 0.148) * (1 - at)
+      tone(at, hz, gain, glass ? 0.025 : 0.044, -0.13)
       tone(at, hz * 1.72, gain * 0.62, 0.018)
       noise(at, gain * 2, 0.005, 0.86)
       if (!glass) tone(at + 0.075 + at * 0.1, hz, gain * 0.48, 0.019)
@@ -97,7 +66,7 @@ function sounds(ctx, ski) {
   for (const at of [0.121, 0.23, 0.312, 0.375, 0.418, 0.444]) layer(at, ski.metal, 0.65 - at, 1.31 - at * 0.7)
 
   start('food', 0.51)
-  layer(0, ski.rubber, 0.81)
+  layer(0, ski.rubber, 0.74)
   noise(0.005, 0.97, 0.037, 0.59)
   for (let i = 1; i <= 14; i++) {
     const at = 0.0016 * i * i
@@ -135,12 +104,12 @@ function sounds(ctx, ski) {
 
   // Band-limited snow, then a relay clack and the collapsing CRT whine.
   start('snowTV', OFF_AT - STATIC_AT)
-  noise(0, 0.68, 2.2, 0.83, 0.006)
+  noise(0, 0.51, 2.2, 0.43, 0.009, 285)
   tone(0, 100, 0.085, 0.62)
   start('switchTV', 0.33)
   layer(0, ski.latch, 0.53, 0.79)
   tone(0, 153, 0.36, 0.055, -2)
-  tone(0.013, 2830, 0.12, 0.055, -1.8)
+  tone(0.013, 2140, 0.083, 0.061, -5.6)
   tone(0.079, 712, 0.09, 0.06, -0.96)
 
   // Hard screen crack, brief electrical sputter, then the console drops.
@@ -182,6 +151,16 @@ function sounds(ctx, ski) {
     noise(i * 0.078, 0.25, 0.012, 0.84)
   }
 
+  // Cutlery bounces on its handle before the tine comes to rest.
+  for (const kind of ['fork', 'knife']) {
+    start(kind, 0.57)
+    const hz = kind === 'fork' ? 1427 : 886
+    for (const t of [0, 0.083, 0.139, 0.172, 0.191]) {
+      layer(t, ski.latch, 0.61 - 2.3 * t, 1.28)
+      tone(t, hz, 0.25 - t, 0.064)
+      tone(t, hz * 2.31, 0.09 - t * 0.4, 0.032)
+    }
+  }
   start('fabric', 0.53)
   layer(0, bank.thump, 0.77)
   noise(0.009, 1.15, 0.076, 0.27, 0.023)
@@ -227,7 +206,7 @@ function sounds(ctx, ski) {
   // The ski flexes off the lip, then the snow hiss drops away in flight.
   start('jump', 0.34)
   layer(0, ski.latch, 0.38, 0.86)
-  layer(0, ski.rubber, 0.7, 1.28)
+  layer(0, ski.contacts.release, 0.83, 1.24)
   noise(0.007, 1.35, 0.055, 0.41, 0.012)
   // A short low punch underneath the brittle material-specific sounds.
   start('crunch', 0.48)
@@ -278,11 +257,11 @@ function sounds(ctx, ski) {
   noise(0.02, 0.62, 0.21, 0.42, 0.06)
   start('fwWhistle', 1.5)
   layer(0, bank.thump, 0.5, 1.5)
-  tone(0.02, 2350, 0.22, 1.1, -0.42)
-  tone(0.02, 4700, 0.06, 0.6, -0.42)
+  tone(0.02, 1770, 0.115, 0.64, -1.8)
+  tone(0.02, 3540, 0.034, 0.48, -1.8)
   noise(0.02, 0.35, 0.9, 0.55, 0.1)
   start('fwBang', 2.2)
-  noise(0, 2.4, 0.028, 0.96)
+  noise(0, 1.86, 0.032, 0.61)
   noise(0, 1.6, 0.11, 0.22)
   tone(0, 52, 0.95, 0.24, -0.3)
   tone(0.004, 96, 0.5, 0.12, -0.6)
@@ -297,17 +276,18 @@ function sounds(ctx, ski) {
   start('fwCrackle', 1.4)
   for (let i = 0; i < 70; i++) {
     const at = 1.25 * ((i / 70) ** 0.8 + 0.006 * sin(i * 91))
-    noise(at, 0.9 + 0.5 * sin(i * 37), 0.0024, 0.97)
+    noise(at, 0.75 + 0.36 * sin(i * 37), 0.0024, 0.97)
     if (i % 5 === 0) noise(at, 0.3, 0.02, 0.3)
   }
   start('fwFountain', 4.4)
-  noise(0, 0.5, 6, 0.75, 0.25)
+  noise(0, 0.39, 6, 0.41, 0.21, 380)
   for (let i = 0; i < 90; i++) noise(0.15 + i * 0.045 + 0.02 * sin(i * 7), 0.32, 0.003, 0.95)
 
+  finish()
   bank.reward = ski.modes(0.58, [
-    [587.33, 0.65, 0.085],
-    [1174.66, 0.27, 0.067],
-    [2719, 0.22, 0.027],
+    [587.33, 0.52, 0.135],
+    [1178, 0.23, 0.056],
+    [2367, 0.104, 0.016],
   ])
   return bank
 }
@@ -386,6 +366,7 @@ export function createAudio(programme) {
     score.connect(master)
     soundtrack = music(ctx, score)
     ski = createSkiMix(ctx, bus, comp)
+    removeMenu = menuSounds(ctx, bus, ski, () => silent())
     counter = scoreSound(ski, cue)
     bank = sounds(ctx, ski)
     wind = ski.bed(ski.air, 0.74)
@@ -408,9 +389,9 @@ export function createAudio(programme) {
     const embers = ctx.createBufferSource()
     embers.buffer = ski.snow
     embers.loop = true
-    embers.playbackRate.value = 0.61
+    embers.playbackRate.value = 0.48
     embers
-      .connect(filter(ctx, 'lowpass', 2600, -1))
+      .connect(filter(ctx, 'lowpass', 1870, -1))
       .connect(hearth)
       .connect(fire)
     embers.start()
@@ -485,7 +466,8 @@ export function createAudio(programme) {
     const sound = bank[kind] || bank[material] || bank.wood
     const size = unit((max(w, h, d) - 0.4) / 2)
     const rate = bell ? 1 : 1.12 - size * 0.31 + 0.135 * sin(e.id * 73)
-    const force = 0.56 + 0.33 * unit(hypot(e.v, e.vx, e.vy) / 15)
+    const speed = unit(hypot(e.v, e.vx, e.vy) / 17)
+    const force = (0.32 + 0.54 * speed) * (0.8 + 0.28 * size)
     emit(
       e,
       sound,
@@ -560,7 +542,13 @@ export function createAudio(programme) {
     }
     if (r.landAt > tick && t - landed > 0.11) {
       landed = t
-      cue(r.s >= 18 ? ski.wood : ski.rubber, 0.46 + 0.42 * r.shock, pitch * 0.86)
+      touchdown(ski, (b, g, rate, _pan, delay) => cue(b, g, rate, delay), {
+        force: 0.25 + 0.75 * r.shock,
+        speed: r.v,
+        load: 1 + 3 * r.shock,
+        pitch,
+        deck: r.s >= 18,
+      })
     }
     if (r.chimneyAt) {
       // Crossings in simulation time keep the launch and apex in sync
@@ -602,6 +590,7 @@ export function createAudio(programme) {
     // leading impact the bass accent, leaving the rest to the spatial pool.
     if (hard && r.tick - crunchAt > HZ * 0.24) {
       cue(bank.crunch, 0.64, pitch)
+      if (r.wallAt > tick) cue(ski.wood, 0.4, pitch * 0.84, 0.012)
       duckUntil = t + 0.24
       crunchAt = r.tick
     } else if (chain && r.tick - chainAt > HZ * 0.37 && r.tick - crunchAt > HZ * 0.12) {
@@ -692,12 +681,14 @@ export function createAudio(programme) {
         const speed = hypot(r.v, r.vx, r.vy)
         const rush = unit((speed - 7) / 18)
         const lean = Math.tanh(r.vx / 7)
+        const onFloor = r.s >= 18 && !r.chimneyAt
+        ski.floor(onFloor && !r.air ? hypot(r.v, r.vx) : 0, lean, pitch, r.s)
         ski.motion(
           landed,
           speed,
-          1 - 0.46 * inside,
+          onFloor || r.chimneyAt ? 0 : 1,
           0,
-          0.74 * inside,
+          0,
           lean,
           pitch,
           r.s,
@@ -719,7 +710,7 @@ export function createAudio(programme) {
             -0.37 * lean,
           )
         }
-        hearth.gain.setTargetAtTime(inside * 0.67, t, 0.08)
+        hearth.gain.setTargetAtTime(inside * (0.53 + 0.1 * sin(t * 4.13) + 0.08 * sin(t * 7.53)), t, 0.08)
       } else if (ending || (r.done && moving)) {
         for (const bed of ski.beds) bed(0)
         hearth.gain.setTargetAtTime(r.chimneyAt ? 0 : 0.34, t, 0.1)
@@ -740,7 +731,9 @@ export function createAudio(programme) {
     s = r.s
   }
 
+  let removeMenu
   function dispose() {
+    removeMenu?.()
     if (disposed) return
     disposed = true
     document.removeEventListener('visibilitychange', sync)

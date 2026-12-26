@@ -1,3 +1,5 @@
+import { menuSounds } from './menu-sound.js'
+import { touchdown, oneShots } from './foley.js'
 import { createSkiMix, filter, skiPressure } from './ski-sound.js'
 import { storage } from './storage.js'
 import { scoreBus, duckScore, muteScore } from './music.js'
@@ -23,7 +25,13 @@ export function avalanche(mix, slow) {
 }
 const clips = {}
 export let voices = storage.getItem('voices') !== 'off'
+const shots = oneShots()
 export function hush() {
+  shots.clear()
+  vocal = null
+  lastMove = lastLanding = lastThump = lastRoll = lastDetent = -1
+}
+function hushVoice() {
   if (!vocal) return
   const { src, gain } = vocal
   gain.gain.setTargetAtTime(0, ctx.currentTime, 0.009)
@@ -32,7 +40,7 @@ export function hush() {
 }
 export function toggleVoices() {
   voices = !voices
-  if (!voices) hush()
+  if (!voices) hushVoice()
   storage.setItem('voices', voices ? 'on' : 'off')
 }
 
@@ -77,6 +85,7 @@ function fieldHit(offset, duration, level, pitch, pan) {
   g.gain.setValueAtTime(0, t)
   g.gain.linearRampToValueAtTime(level, t + 0.006)
   g.gain.setTargetAtTime(0.0001, t + duration * 0.32, duration * 0.148)
+  shots.track(src, g)
   src.start(t, offset)
   src.stop(t + duration)
 }
@@ -117,23 +126,18 @@ export function unlock(gesture = true) {
     .connect(ctx.destination)
 
   ski = createSkiMix(ctx, bus, comp)
+  menuSounds(ctx, bus, ski, () => !enabled)
   rockImpact = makeRockImpact(ski)
   ;({ air, snow, beds, rubber, wood, latch, metal } = ski)
   const { modes, bed } = ski
-  bell = modes(0.8, [
-    [685, 0.19, 0.15],
-    [1025, 0.22, 0.102],
-    [1440, 0.18, 0.094],
-    [2134, 0.21, 0.106],
-    [3426, 0.1, 0.054],
+  bell = modes(1.1, [
+    [496, 0.29, 0.21],
+    [798, 0.19, 0.14],
+    [809, 0.11, 0.15],
+    [1311, 0.13, 0.11],
+    [2491, 0.08, 0.042],
   ])
-  // Soft mallet on tuned metal. The longer fundamental outlives the attack.
-  chime = modes(1.4, [
-    [523.25, 0.53, 0.26],
-    [1047, 0.16, 0.14],
-    [1566, 0.06, 0.052],
-    [2248, 0.035, 0.022],
-  ])
+  chime = ski.chime
   bed(air, 1.24) // near trees
   mixSlide = snowMixer(ctx, bus, air, snow, () => ski.snowLoop)
   bed(snow, 1.62) // dragging body after separation
@@ -161,6 +165,7 @@ export function toggle(persist = true) {
 // A strike can excite a damped object or a band of the noise bed. Keep
 // parameter changes sample-timed so a second contact never cuts off the first.
 function strike(buf, level, rate, pan, delay = 0, hz = 0, seconds = 0.2) {
+  if (level <= 0) return
   const t = ctx.currentTime + delay
   const src = ctx.createBufferSource(),
     gain = ctx.createGain(),
@@ -169,6 +174,7 @@ function strike(buf, level, rate, pan, delay = 0, hz = 0, seconds = 0.2) {
   src.playbackRate.value = rate
   p.pan.value = clamp(pan, -0.95, 0.95)
   gain.connect(p).connect(bus)
+  shots.track(src, gain)
   if (!hz) {
     gain.gain.value = level
     src.connect(gain)
@@ -220,9 +226,10 @@ export function tone(hz, seconds = 0.17, delay = 0) {
     strike(wood, 0.27, 1.28, -0.15)
     strike(latch, 0.31, 0.96, 0.12, 0.013)
     strike(metal, 0.19, 1.15, 0.21, 0.043)
-    strike(air, 0.49, 1, -0.21, 0.015, 3600, 0.074)
+    strike(ski.contacts.release, 0.36, 1.16, -0.21, 0.02)
   } else if (hz === 640) {
-    strike(latch, 0.23, 1.13, 0.04)
+    strike(latch, 0.19, 1.1, 0.04)
+    strike(wood, 0.14, 1.27, -0.04, 0.018)
   } else if (hz === 523) {
     strike(air, 0.48, 0.8, -0.55, delay, 1120, seconds)
     strike(bell, 0.28, 0.91, 0.49, delay + 0.092)
@@ -234,7 +241,13 @@ export function tone(hz, seconds = 0.17, delay = 0) {
 // Use different contours so the podium is identifiable without reading a rank.
 export function reward(event) {
   if (!enabled || !ctx || document.hidden) return
+  if (event === 'fall') {
+    strike(wood, 0.16, 1.03, -0.07)
+    strike(rubber, 0.19, 0.91, 0.08, 0.094)
+    return
+  }
   const notes = {
+    record: [0, 7, 12, 16],
     line: [-5, 0],
     score: [0, 4, 7],
     3: [-5, 2, 7],
@@ -251,6 +264,35 @@ export function reward(event) {
   if (event === 1) strike(chime, 0.078, 1, 0, 4 * gap)
 }
 
+// The downhill input can be buffered. Confirm only the actual spring
+// release or the accepted hill trigger, never the button press itself.
+let lastMove = -1,
+  lastDetent = -1
+export function gateStep(position) {
+  if (!enabled || !ctx || document.hidden || ctx.currentTime - lastDetent < 0.074) return
+  lastDetent = ctx.currentTime
+  strike(latch, 0.13, 0.88 + 0.018 * position, position * 0.03)
+}
+export function takeoffInput(r) {
+  if (!enabled || !ctx || document.hidden) return
+  strike(ski.contacts.flex, 0.26 + 0.12 * clamp(r.load || 0), 1.29, (r.lean || 0) * 0.18)
+  strike(latch, 0.15, 1.21, 0, 0.009)
+}
+export function moveAward(r) {
+  if (!enabled || !ctx || document.hidden) return
+  const fork = r.exitTick === r.tick
+  if (!fork && (r.lastMove !== r.tick || !r.award || ctx.currentTime - lastMove < 0.16)) return
+  lastMove = ctx.currentTime
+  const pan = clamp(r.lean || 0, -1, 1) * 0.26
+  const rate = [0.84, 1, 1.125, 1.25, 1.5][clamp(r.chain - 1, 0, 4)]
+  if (fork) {
+    strike(chime, 0.115, 1.25, pan, 0.064)
+    strike(chime, 0.135, 1.875, pan, 0.145)
+  } else {
+    strike(chime, r.repeated ? 0.061 : 0.103, rate, pan, 0.067)
+  }
+}
+
 // A brief shear of packed snow, the plate relaxing and a widening rush of
 // air. Cue on the lip crossing, even when no takeoff button was pressed.
 export function releaseSki(r) {
@@ -260,7 +302,7 @@ export function releaseSki(r) {
   const load = speed * (0.62 + 0.38 * lift)
   const pitch = 0.73 + 0.28 * speed
   fieldHit(3.34, 0.18, 1.24 * load, 1.21 * pitch, -0.08)
-  strike(snow, (field ? 0.37 : 0.77) * load, pitch, 0.09, 0, 3850, 0.13)
+  strike(ski.contacts.release, (field ? 0.51 : 0.79) * load, pitch, 0.09)
   // The rubber-mounted plate damps the high harmonics almost immediately.
   strike(rubber, 0.15 * load, pitch * 1.26, 0, 0.009)
   strike(air, 0.67 * speed, pitch, -0.23, 0.018, 1160, 0.26)
@@ -270,38 +312,50 @@ export function releaseSki(r) {
 export function rockGlide(force, lean) {
   if (!enabled || !ctx) return
   const pan = lean * 0.35
-  strike(snow, 0.24 + force * 0.21, 1.36, pan, 0, 3100, 0.14)
+  strike(ski.contacts.crust, 0.1 + force * 0.12, 1.36, pan)
   strike(rockImpact, 0.11 + force * 0.17, 1.38 - 0.16 * force, pan)
 }
 
 export function land(r, slow = false) {
   if (!enabled || !ctx || ctx.currentTime - lastLanding < 0.085) return
   const force = clamp(max((r.impact || 0) / 11, r.shock || 0))
-  if (force < 0.095) return
+  if (force < 0.045) return
   lastLanding = ctx.currentTime
-  const e = 0.13 + 0.87 * force,
-    pan = (r.lean || 0) * 0.35
-  const ice = r.jump && r.took ? 0 : r.hard || 0
-  const pitch = (slow ? 0.76 : 1) * (0.945 + 0.11 * random())
-  const deep = r.deep || 0
-  // Plate contact, a short hiss along the running surface, then loose grains.
-  // Keep an ordinary landing much lighter than a separated body hitting snow.
-  const launch = r.s < 1
-  const load = e * (launch ? 0.54 : 0.92)
-  strike(rubber, .31 * load, pitch * (.78 + .19 * ice), pan)
-  piece(7 + ((++take * 3) % 7), 0.54 * load, pitch * (1.14 + 0.14 * ice), pan, 5700 - 2200 * deep)
-  fieldHit(1.32, 0.51, 1.15 * load, pitch, pan)
-  fieldHit(3.34, 0.56, 0.47 * load, pitch * 0.92, -pan)
-  if (ice > 0.15) piece(14 + (take % 2), 0.32 * load * ice, pitch, pan, 9400, 0.012)
-  strike(metal, (0.04 + 0.09 * ice) * load, pitch, pan, 0.009)
-  strike(snow, 0.36 * load, pitch, -0.44 + pan, 0.015, 2230, 0.32)
-  strike(snow, 0.28 * load, pitch * 0.89, 0.48 + pan, 0.04, 1530, 0.37)
+  const pitch = slow ? 0.76 : 1
+  const speed = hypot(r.v, r.vx ?? 0, r.vy)
+  const hard = r.jump && r.took ? 0 : r.hard || 0
+  const deep = max(r.deep || 0, clamp((r.sink || 0) * 8))
+  const deck = !!r.support?.deck
+  touchdown(ski, strike, {
+    force: r.s < 1 ? force * 0.52 : force,
+    speed,
+    load: r.load,
+    deep,
+    hard,
+    lean: r.lean,
+    pitch,
+    deck,
+    throwL: r.throwL,
+    throwR: r.throwR,
+  })
+  if (deck) return
+  // Just the contact grain from the atlas. Keep the low thump and powder
+  // independent of network timing and MP3 availability.
+  take++
+  piece(
+    hard > 0.6 ? 14 + (take % 2) : 7 + ((take * 3) % 7),
+    force * 0.32,
+    pitch * (1.13 + hard * 0.11),
+    (r.lean || 0) * 0.3,
+    5100 + 3500 * hard - 2700 * deep,
+  )
 }
 
 export function branch({ force, side, broken }) {
   if (!enabled || !ctx) return
   const pan = side * 0.67
-  strike(snow, 1.7 * force, 1.15, pan, 0.037, 3470, 0.33)
+  strike(ski.contacts.plume0, 0.39 * force, 1.32, pan, 0.037)
+  strike(ski.contacts.crust, (broken ? 0.63 : 0.22) * force, 1.28, pan, 0.012)
   strike(air, 0.62 * force, 1.23, pan, 0.01, 4900, 0.11)
   if (broken) {
     strike(wood, 0.48 * force, 1.92, pan, 0.024)
@@ -316,7 +370,8 @@ export function hit(r, contact) {
   const { voice, level, force, pan, surface, separate } = impact
   const e = force * (ctx.currentTime - lastLanding < 0.09 ? 0.48 : 1)
   if (surface === 'pine') {
-    strike(wood, 0.59 * e, 1.07, pan)
+    strike(wood, 0.64 * e, 1.16 - 0.37 * force, pan)
+    strike(ski.contacts.plume1, 0.35 * e, 0.85, pan, 0.072)
     strike(air, 0.72 * e, 1, pan, 0.005, 560, 0.14)
     strike(wood, 0.29 * e, 1.69, pan, 0.034)
   } else if (surface === 'rock') {
@@ -338,9 +393,9 @@ export function hit(r, contact) {
     lastThump = ctx.currentTime
   }
   if (voices && clips[voice]) {
-    hush()
+    hushVoice()
     // A single reaction per fall. Retain the same take in replay.
-    vocal = strike(clips[voice], [0.49, 0.62, 0.42][level], [1.12, 1.16, 1.2][level], pan * 0.62, 0.044)
+    vocal = strike(clips[voice], [0.41, 0.49, 0.36][level], [1.08, 1.05, 1.02][level], pan * 0.62, 0.044)
   }
 }
 // Atlas slots 0–3 real falls, 4–6 rolling, 7–13 compact snow, 14–15 brittle crust.
@@ -362,13 +417,14 @@ function piece(index, level, rate, pan, cutoff, delay = 0) {
     .connect(gain)
     .connect(stereo)
     .connect(bus)
+  shots.track(src, gain)
   src.start(t, index, 0.92)
 }
-function snowHit(e, pan, metal, hard, deep, speed) {
-  if (!clips.contacts) {
-    fieldHit(1.3, 0.48, 1.5 * e, 0.88, pan)
-    return
-  }
+function snowHit(e, pan, metal, hard = 0, deep = 0, speed = 0) {
+  if (e <= 0) return
+  strike(metal ? ski.metal : ski.contacts.pack, (metal ? 0.52 : 0.86) * e, 1.07 - e * 0.24, pan)
+  strike(ski.contacts.plume1, e * (0.34 + 0.23 * deep) * (1 - hard), 1.12 - deep * 0.34, -pan, 0.024)
+  if (!clips.contacts) return
   const rate = (metal ? 1.26 : 1.07) + 0.1 * hard - 0.16 * deep - 0.14 * e + 0.035 * sin(++take * 4)
   const hz = 6200 + 7400 * hard - 3500 * deep
   const scrape = clamp(speed / 9)
@@ -400,11 +456,11 @@ export function gateWind(jump, free, x, menu = false) {
   const time = ctx.currentTime
   if (time < nextGust) return
   nextGust = time + 0.12
-  const gust = (menu ? 0.28 : 1) * (0.77 + 0.19 * sin(time * 0.89) + 0.10 * sin(time * 2.3 + x * 0.09))
+  const gust = (menu ? 0.28 : 1) * (0.77 + 0.19 * sin(time * 0.89) + 0.1 * sin(time * 2.3 + x * 0.09))
   const pan = 0.46 * sin(time * 0.42) + 0.13 * sin(time * 1.31)
   const strength = free ? 1.25 : jump ? 0.76 : 1
-  beds[9](0.22 * strength * gust, 290 + 124 * gust, 0.63 + 0.15 * gust, pan, 0.32)
-  beds[10]((free ? 0.032 : 0.052) * gust, 1040 + 430 * gust, 0.74 + 0.13 * gust, -pan, 0.29)
+  beds[9](0.22 * strength * gust, 215 + 153 * gust, 0.63 + 0.15 * gust, pan, 0.32)
+  beds[10]((free ? 0.032 : 0.052) * gust, 890 + 630 * gust, 0.74 + 0.13 * gust, -pan, 0.29)
   moving = true
 }
 export function workshopBus() {
@@ -448,10 +504,12 @@ export function ambience(r, slow = false, mountain) {
     airborne,
     undefined,
     r.jump ? 0.54 : (mountain?.exposure ?? exposure)(r.s, r.x),
+    0,
+    r,
   )
   ski.lift(r.jump || mountain ? null : forestLift, r.x, r.s, r.tick / 120)
   if (!r.jump && previous === false && r.air > 0 && speed > 6) {
-    strike(snow, 0.32, pitch, r.lean * 0.6, 0, 3100 * pitch, 0.19)
+    strike(ski.contacts.release, 0.48 * clamp(speed / 22), pitch, r.lean * 0.41)
   }
   previous = airborne
   let level = 0,
@@ -466,7 +524,7 @@ export function ambience(r, slow = false, mountain) {
       if (near > level) {
         level = near
         pan = Math.sign(dx) * 0.81
-        hz = 550 + 180 * Math.tanh(along * 0.56)
+        hz = 610 + 290 * clamp(speed / 26) * Math.tanh(along * 0.56)
       }
     }
   const ridge = !mountain && !r.jump
@@ -512,7 +570,7 @@ export function coast(r, fall, post) {
       false,
       r.side * r.skid * 0.48,
     )
-    beds[8](1.68 * r.skid, 850 + 1260 * r.skid, 0.72, r.side * 0.55)
+    beds[8](1.38 * r.skid, 850 + 1260 * r.skid, 0.72, r.side * 0.55)
     return
   }
   const win = r.status === 'finished'
@@ -529,7 +587,7 @@ export function coast(r, fall, post) {
     beds[8](rubGain * 0.28, 430 + 25 * rub, 0.6, -0.62 * pan)
     if (rubGain > 0.05 && ctx.currentTime - lastRoll > 0.48) {
       lastRoll = ctx.currentTime
-      piece(4 + (++roll % 3), 0.34 * rubGain, 0.84 + 0.14 * rubGain, -0.62 * pan, 2600 + 180 * rub)
+      piece(4 + (++roll % 3), 0.26 * rubGain, 0.84 + 0.14 * rubGain, -0.62 * pan, 2600 + 180 * rub)
     }
   }
   motion(

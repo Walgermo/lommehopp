@@ -19,6 +19,7 @@ export function jumpReplay(frames) {
     return {
       frame: frames[Math.floor(cursor)],
       release: before < edge && cursor >= edge,
+      landing: before < end && cursor >= end,
       post: coast,
       shot: cursor >= end - 37 ? 'snowcam' : 'jumpcam',
     }

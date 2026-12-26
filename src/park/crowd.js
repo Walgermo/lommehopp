@@ -42,13 +42,13 @@ export function makeApplause(ctx) {
   const rate = 24000
   const claps = Array.from({ length: 8 }, () => {
     const samples = new Float32Array(rate * 0.115)
-    const center = 900 + Math.random() * 1050
+    const center = 710 + Math.random() * 1160
     const c = 2 * Math.cos((2 * Math.PI * center) / rate) * 0.879
     for (const [start, amp, decay] of [
       [0, 0.8, 0.008],
-      [0.003, 1, 0.007],
-      [0.006, 0.6, 0.011],
-      [0.022, 0.2, 0.02],
+      [0.002 + Math.random() * 0.003, 0.94, 0.008],
+      [0.008, 0.53, 0.014],
+      [0.027, 0.24, 0.018],
     ]) {
       let low = 0,
         last = 0,
@@ -59,7 +59,7 @@ export function makeApplause(ctx) {
         const hiss = 2 * Math.random() - 1
         low += 0.47 * (hiss - low)
         const next = low + c * last - 0.879 ** 2 * prev
-        samples[i] += (0.36 * (next - prev) + 0.18 * (hiss - low)) * gain
+        samples[i] += (0.36 * (next - prev) + 0.11 * (hiss - low)) * gain
         prev = last
         last = next
         gain *= fall
@@ -81,11 +81,12 @@ export function makeApplause(ctx) {
         const distance = fan.offset - position - velocity * t
         const pan = 0.5 + 0.4 * Math.tanh(distance / 8)
         const volume =
-          ((0.26 + 0.32 * Math.random()) * (1 - (0.55 * beat) / count)) /
-          (1 + (distance / 8.5) ** 2)
+          ((0.26 + 0.32 * Math.random()) * (1 - (0.55 * beat) / count)) / (1 + (distance / 8.5) ** 2)
         const clap = claps[(i + beat) % claps.length]
+        const dull = 0.48 * Math.min(1, Math.abs(distance) / 14)
         for (let j = 0; j < clap.length; j++) {
-          const sample = volume * clap[j]
+          // High frequencies disappear first as the listener draws away.
+          const sample = volume * (clap[j] + dull * ((clap[j - 1] || 0) - clap[j]))
           left[offset + j] += sample * (1 - pan)
           right[offset + j] += sample * pan
         }

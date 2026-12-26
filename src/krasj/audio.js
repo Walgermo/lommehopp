@@ -1,3 +1,5 @@
+import { menuSounds } from '../menu-sound.js'
+import { foley, touchdown } from '../foley.js'
 import { scoreSound } from './score-sound.js'
 import { storage } from '../storage.js'
 import { createSkiMix, filter } from '../ski-sound.js'
@@ -5,7 +7,7 @@ import { parkMusic } from '../park/music.js'
 import { HOUSES } from './layout.js'
 import * as legacy from './legacy/layout.js'
 import { creek } from './terrain.js'
-import { HZ } from './physics.js'
+import { HZ, kickWindow } from './physics.js'
 import { assets } from '../core/assets.js'
 
 const { abs, min, max, sin, tanh, hypot } = Math
@@ -14,48 +16,15 @@ const { abs, min, max, sin, tanh, hypot } = Math
 // Mix the fracture, body and scattering pieces once at unlock. Reuse the
 // ski mix's noise and material resonances across hits, runs and replays.
 function breakSounds(ctx, ski) {
-  const sounds = {}
-  const rate = 24000
-  const grit = ski.air.getChannelData(0)
-  let samples
-  function start(kind, duration) {
-    const buffer = ctx.createBuffer(1, Math.ceil(duration * rate), rate)
-    samples = buffer.getChannelData(0)
-    sounds[kind] = buffer
-  }
-  function knock(at, source, level, pitch = 1) {
-    const src = source.getChannelData(0)
-    const step = (pitch * source.sampleRate) / rate
-    for (let i = Math.round(at * rate), j = 0; i < samples.length && j < src.length; i++, j += step) {
-      samples[i] += level * src[Math.floor(j)]
-    }
-  }
-  function burst(at, level, decay, cutoff, attack = 0) {
-    const offset = Math.round(at * rate)
-    const fall = Math.exp(-1 / (decay * rate))
-    let grain = 0
-    for (let i = 0; i < samples.length - offset && level > 0.0001; i++) {
-      grain += cutoff * (grit[i + offset] - grain)
-      samples[i + offset] += level * grain * (attack ? min(1, i / (attack * rate)) : 1)
-      level *= fall
-    }
-  }
-  function ring(at, hz, level, decay, bend = 0) {
-    const offset = Math.round(at * rate)
-    const fall = Math.exp(-1 / (decay * rate))
-    const angle = (Math.PI * 2 * hz) / rate
-    for (let i = 0; i < samples.length - offset && level > 0.0001; i++) {
-      samples[i + offset] += level * sin(i * angle * (1 + (i * bend) / rate))
-      level *= fall
-    }
-  }
+  const { start, layer: knock, noise: burst, tone: ring, finish } = foley(ctx)
   function timber(pitch) {
-    knock(0, ski.wood, 0.85, pitch)
+    knock(0, ski.wood, 0.78, pitch)
+    ring(0.002, 320 * pitch, 0.21, 0.028, -4.1)
     knock(0.008, ski.rubber, 0.55, pitch * 0.96)
-    burst(0.004, 0.61, 0.044, 0.41)
+    burst(0.003, 0.52, 0.039, 0.31, 0.003, 270)
     burst(0, 0.63, 0.012, 0.8)
     for (let i = 0; i < 7; i++) {
-      const t = 0.006 + (0.004 + 0.0012 * sin(i * 7.9)) * i * i
+      const t = 0.006 + (0.0051 + 0.0015 * sin(i * 7.9)) * i * i
       burst(t, 0.63 - i * 0.057, 0.004, 0.67)
       knock(t, ski.wood, 0.21, pitch * (1.39 + sin(i * 83) * 0.42))
     }
@@ -83,12 +52,12 @@ function breakSounds(ctx, ski) {
     start(glass ? 'glass' : 'table', 0.86)
     if (!glass) timber(0.77)
     else knock(0, ski.rubber, 0.83)
-    burst(0.002, 0.73, 0.047, 0.82)
+    burst(0.002, 0.61, 0.043, 0.63)
     for (let i = 1; i <= (glass ? 55 : 14); i++) {
       const t = (glass ? 0.00018 * i * i : 0.027 + 0.002 * i * i) * (1 + 0.17 * sin(13 * i))
-      const hz = (glass ? 1700 : 750) * (1.52 + 0.55 * sin(73 * i) + 0.29 * sin(55 * i))
-      const gain = (glass ? 0.098 : 0.16) * (1 - t)
-      ring(t, hz, gain, 0.034)
+      const hz = (glass ? 1490 : 690) * (1.52 + 0.55 * sin(73 * i) + 0.29 * sin(55 * i))
+      const gain = (glass ? 0.077 : 0.149) * (1 - t)
+      ring(t, hz, gain, glass ? 0.024 : 0.048, -0.19)
       ring(t, hz * 1.55, gain * 0.66, 0.017)
       burst(t, gain * 1.6, 0.006, 1)
       if (!glass) ring(t + 0.09, hz, 0.46 * gain, 0.027)
@@ -154,11 +123,6 @@ function breakSounds(ctx, ski) {
   start('slide', 0.43)
   knock(0, ski.rubber, 0.93, 0.72)
   burst(0.02, 1.6, 0.091, 0.25, 0.035)
-  start('ice', 0.4)
-  burst(0, 0.71, 0.019, 0.85)
-  ring(0, 691, 0.22, 0.052, -1.8)
-  ring(0, 1280, 0.18, 0.043, -1.95)
-
   start('snowman', 0.57)
   knock(0, ski.rubber, 0.88, 0.84)
   burst(0, 1.1, 0.074, 0.25)
@@ -179,13 +143,13 @@ function breakSounds(ctx, ski) {
   ring(0, 2477, 0.065, 0.17)
   ring(0, 3373, 0.07, 0.11)
   start('jump', 0.33)
-  knock(0, ski.latch, 0.76, 1.24)
+  knock(0, ski.contacts.release, 0.93, 1.23)
   burst(0, 0.93, 0.057, 0.26, 0.016)
   start('kick', 0.46)
   burst(0, 0.91, 0.085, 0.38, 0.045)
-  ring(0, 176, 0.34, 0.05, 5)
+  ring(0, 213, 0.32, 0.049, -4.7)
   knock(0.046, ski.rubber, 1, 1.12)
-  return sounds
+  return finish()
 }
 
 export function createAudio() {
@@ -197,6 +161,8 @@ export function createAudio() {
     phase = 'ready',
     tick = -1,
     airborne = false,
+    kickReady = false,
+    skid,
     lastLanding = -1,
     lastAward = -HZ
   const voices = new Set()
@@ -224,14 +190,11 @@ export function createAudio() {
     master.connect(ceiling).connect(ctx.destination)
     music = parkMusic(ctx, master)
     ski = createSkiMix(ctx, bus, comp)
+    removeMenu = menuSounds(ctx, bus, ski, () => silent())
     counter = scoreSound(ski, (buffer, gain, note, delay) => strike(buffer, gain, note, 0, delay))
     place = ski.bed(ski.air, 3.4)
     sounds = breakSounds(ctx, ski)
-    chime = ski.modes(0.67, [
-      [523, 0.73, 0.092],
-      [1045, 0.34, 0.083],
-      [2211, 0.22, 0.032],
-    ])
+    chime = ski.chime
     assets
       .audio('/voss.mp3', ctx, { signal: loading.signal, priority: 'low' })
       .then((buf) => {
@@ -302,12 +265,12 @@ export function createAudio() {
     if (!r.legacy && r.s > 310) {
       const swell = 0.72 + 0.28 * sin((r.tick * 3.5) / HZ)
       const surf = min(1, (r.s - 310) / 32) * (0.55 + 0.45 * tanh(r.x / 9))
-      place(0.24 * surf * swell, (240 + 145 * swell) * pitch, pitch, 0.61 - surf * 0.43)
+      place(0.29 * surf * swell, (263 + 214 * swell) * pitch, pitch, 0.61 - surf * 0.43)
     } else if (!r.legacy && abs(r.s - 220) < 25) {
       const dx = 2 + (reduced.matches ? 0 : 6 * sin((0.63 * r.tick) / HZ)) - r.x
       const proximity = max(0, 1 - hypot(dx, r.s - 220) / 25)
       const rollers = (0.5 + 0.5 * sin((r.tick * 44) / HZ)) ** 4
-      place(proximity ** 2 * (0.24 + 0.61 * rollers), (380 + rollers * 92) * pitch, pitch, dx / 12)
+      place(proximity ** 2 * (0.24 + 0.61 * rollers), (334 + rollers * 128 - dx * 5) * pitch, pitch, dx / 12)
     } else place(0)
   }
 
@@ -322,21 +285,34 @@ export function createAudio() {
       phase = next
       sync()
     }
+    // The meter can fill while the action button still says Jump.
+    const canKick = r.kick >= 1 && kickWindow(r)
     const cut = tick > r.tick || r.tick - tick > HZ / 4
     if (cut) hush()
     if (ctx && !silent() && (moving || ending)) {
       const pitch = Math.min(replay ? 0.81 : 1, Math.sqrt(max(0.36, speed)))
       const ice = r.legacy ? 0 : creek(r.s, r.x)
+      const houses = r.legacy ? legacy.HOUSES : HOUSES
+      const inside = houses.some((h) => r.s >= h.s && r.s < h.s + h.d && abs(r.x - h.x) < h.w / 2)
       if (!cut && tick < r.tick) {
         if (r.jumpAt > tick && r.jumpAt <= r.tick)
           strike(sounds.jump, 0.58, pitch * (1 + 0.09 * sin(r.jumpAt)))
         if (r.kickAt > tick && r.kickAt <= r.tick) strike(sounds.kick, 0.91, pitch)
         if (airborne && !r.air) {
-          strike(ice > 0.5 ? sounds.ice : ski.rubber, 0.54, pitch)
+          touchdown(ski, strike, {
+            force: 0.18 + 0.82 * (r.shock || 0),
+            speed: hypot(r.v, r.vx),
+            hard: ice,
+            deck: inside,
+            lean: r.lean,
+            pitch,
+          })
           lastLanding = ctx.currentTime
         }
         // Events accumulate in tick order. Seek only within this draw's window.
-        let award, scored = false, chain = false
+        let award,
+          scored = false,
+          chain = false
         for (let i = r.events.length - 1; i >= 0; i--) {
           const event = r.events[i]
           if (event.tick <= tick) break
@@ -346,8 +322,10 @@ export function createAudio() {
           const kind = r.legacy ? legacy.OBJECTS[event.id].kind : event.kind
           if (event.secondary && voices.size >= 12 && kind !== 'bell') continue
           const pan = tanh((event.x - r.x) / 4 + event.vx * 0.021) * 0.77
-          const level = min(1, 0.54 + abs(event.v) * 0.018) * (event.secondary ? 0.48 : 0.92)
-          const rate = kind === 'bell' ? 1 : 1 + sin(73 * event.id) * 0.13
+          const speed = min(1, hypot(event.v, event.vx) / 25)
+          const distance = hypot(event.x - r.x, event.s - r.s)
+          const level = ((0.29 + 0.71 * speed) * (event.secondary ? 0.51 : 0.87)) / hypot(1, distance / 10)
+          const rate = kind === 'bell' ? 1 : 0.94 + 0.12 * speed + sin(73 * event.id) * 0.11
           const graze = event.reaction === 'graze'
           strike(sounds[kind], level * (graze ? 0.62 : 1), rate * pitch, pan)
           if (!event.secondary && (graze || event.reaction === 'snag' || event.reaction === 'slide')) {
@@ -362,19 +340,32 @@ export function createAudio() {
           strike(chime, 0.26, note, 0, 0.07)
           strike(chime, 0.24, note * 1.5, 0, 0.159)
           lastAward = award.tick
+        } else if (!replay && !kickReady && canKick && voices.size < 16) {
+          strike(ski.latch, 0.26, 1.19, 0, 0.042)
+          strike(ski.metal, 0.16, 1.46, 0, 0.088)
         }
       }
       if (moving && !r.done) {
-        const houses = r.legacy ? legacy.HOUSES : HOUSES
-        const inside = houses.some((h) => r.s >= h.s && r.s < h.s + h.d && abs(r.x - h.x) < h.w / 2)
+        const speed = hypot(r.v, r.vx)
+        ski.floor(inside && !r.air ? speed : 0, r.lean, pitch, r.s)
+        if (r.brakeTicks && !r.air && !inside && !r.tumbling) {
+          skid ??= ski.bed(ski.snow, 1.3)
+          const braking = min(1, speed / 17) * min(1, r.brakeTicks / 14)
+          skid(
+            1.05 * braking,
+            (1270 + 1740 * ice + 610 * braking) * pitch,
+            (0.75 + 0.51 * braking) * pitch,
+            -r.lean * 0.53,
+          )
+        } else skid?.(0)
         const bridge = !r.legacy && abs(r.x + 17) < 7 ? max(0, 1 - abs(r.s - 116) / 8) : 0
         surroundings(r, pitch)
         ski.motion(
           lastLanding,
           hypot(r.v, r.vx, r.vy),
-          inside ? 0.58 : 1,
+          inside ? 0 : 1,
           0,
-          inside ? 0.55 : ice,
+          ice,
           r.lean,
           pitch,
           r.s,
@@ -390,9 +381,12 @@ export function createAudio() {
     }
     tick = r.tick
     airborne = !!r.air
+    kickReady = canKick
   }
 
+  let removeMenu
   function dispose() {
+    removeMenu?.()
     disposed = true
     loading.abort()
     document.removeEventListener('visibilitychange', sync)

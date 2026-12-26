@@ -1,3 +1,5 @@
+import { menuSounds } from '../menu-sound.js'
+import { touchdown } from '../foley.js'
 import { createSkiMix, filter } from '../ski-sound.js'
 import { parkMusic } from './music.js'
 import { intensity, makeApplause, stands } from './crowd.js'
@@ -16,6 +18,8 @@ export function makeAudio() {
     camera,
     pitch = 1,
     airborne,
+    grabbed,
+    aligned,
     inWindow,
     landed,
     lastFlip,
@@ -59,6 +63,7 @@ export function makeAudio() {
       soundtrack = parkMusic(ctx, master)
       applause = makeApplause(ctx)
       ski = createSkiMix(ctx, bus, comp)
+      menuSounds(ctx, bus, ski, () => muted || phase === 'pause')
       rush = ski.bed(ski.air, 1.4)
       // Use the same on-snow recording as Frikjøring. The granular bed
       // remains available while loading and when the recording is offline.
@@ -68,13 +73,7 @@ export function makeAudio() {
           if (buf) ski.attachRecording(buf)
         })
         .catch(() => {})
-      // Damp the upper partials first, leaving a small glassy ring.
-      bell = ski.modes(0.94, [
-        [523, 0.72, 0.13],
-        [1051, 0.22, 0.056],
-        [1557, 0.1, 0.045],
-        [2790, 0.13, 0.017],
-      ])
+      bell = ski.chime
     }
     if (ctx.state !== 'running') ctx.resume().catch(() => {})
     perspective()
@@ -157,28 +156,31 @@ export function makeAudio() {
     const force = clamp(speed / 1.15)
     const whistle = pitch * (spin ? 1.23 : 1) * (0.87 + force * 0.15 + random() * 0.08)
     // Low pressure pulse, narrow steel edge whistle, then the turbulent wake.
-    strike(ski.air, 0.82 * force, 1, 0, pan, [525 * whistle, 110, 0.36, 0.085, 0.74, -pan])
-    strike(ski.air, 0.24 * force, 1, 0.023, pan, [2420 * whistle, 810, 0.23, 0.055, 5.1, -pan])
+    strike(ski.air, 0.82 * force, 1, 0, pan, [634 * whistle, 129, 0.36, 0.085, 0.74, -pan])
+    strike(ski.air, 0.19 * force, 1, 0.018, pan, [2160 * whistle, 620, 0.27, 0.061, 3.8, -pan])
     strike(ski.air, 0.29 * force, 1, 0.054, pan * 0.4, [1590 * whistle, 320, 0.32, 0.058, 0.82, -pan])
   }
 
   function land(r, replay) {
     const result = r.results.at(-1)
     impact = ctx.currentTime
+    const rough = result.quality === 'Ustø'
+    const closing = r.landings?.at(-1)?.impact ?? approach
+    const force = clamp((result.crash ? 0.69 : rough ? 0.38 : 0.17) + closing / 17)
+    touchdown(ski, (b, g, rate, pan, t) => strike(b, g, rate, t, pan), {
+      force,
+      speed: hypot(r.v, r.vy),
+      load: 1 + force * 4,
+      hard: 0.18,
+      lean: sin(r.yaw),
+    })
     if (result.crash) {
-      strike(ski.rubber, 0.76, 0.87)
       strike(ski.air, 0.8, 1, 0.01, 0.25, [2310, 190, 0.74])
       strike(ski.metal, 0.3, 1.12, 0.057, -0.33)
       strike(ski.wood, 0.4, 0.87, 0.21, 0.34)
       strike(ski.rubber, 0.38, 1.12, 0.39, -0.12)
       return
     }
-    const force = 0.6 + 0.6 * clamp(approach / 14)
-    const rough = result.quality === 'Ustø'
-    strike(ski.rubber, 0.55 * force, 1.32 - force * 0.22)
-    strike(ski.metal, (rough ? 0.32 : 0.16) * force, 0.91 + random() * 0.12, 0.009)
-    strike(ski.snow, 2.6 * force, 1.12, 0.015, 0, [3700, 750, 0.47])
-    strike(ski.air, 0.35 * force, 1, 0.018, 0, [2280, 410, 0.42])
     if (rough) strike(ski.latch, 0.26, 0.88, 0.088, 0.24)
     if (!result.points) return
     const { quality, multiplier } = result
@@ -217,7 +219,7 @@ export function makeAudio() {
         if (spin) pass(lastSpin, r.spins, r.spinRate, true)
         else pass(lastFlip, r.flips, r.flipRate, false)
       }
-      rush(0.085 + dive * 0.17, (350 + dive * 740) * pitch, pitch, -sin(r.yaw) * 0.35, 0.038)
+      rush(0.069 + dive * 0.21, (289 + dive * 910) * pitch, pitch, -sin(r.yaw) * 0.35, 0.038)
     } else {
       rush(r.crash ? 0.4 : 0.25 * ramp, (480 + 1850 * ramp) * pitch, pitch, 0)
     }
@@ -234,6 +236,8 @@ export function makeAudio() {
     if (run !== r || cut) {
       run = r
       airborne = r.air > 0
+      grabbed = !!r.grabbed
+      aligned = !!r.ready
       inWindow = false
       landed = r.results.length
       lastFlip = r.flips
@@ -252,7 +256,7 @@ export function makeAudio() {
         if (replay && (changedCamera || cut) && ctx.currentTime - lastCut > 0.38) {
           lastCut = ctx.currentTime
           const side = camera === 'action' ? 0.72 : -0.72
-          strike(ski.air, 0.74, 1, 0, side, [1750, 180, 0.38, 0.055, 0.84, -side])
+          strike(ski.air, 0.56, 1, 0, side, [1470, 270, 0.31, 0.055, 0.84, -side])
           if (cut) strike(ski.rubber, 0.58, 0.82, 0.06)
         }
         if (!replay && phase === 'ready') {
@@ -263,16 +267,24 @@ export function makeAudio() {
         const cue = motion(r, flying, cut)
         if (!replay && cue && !inWindow) strike(ski.latch, 0.35, 1.25)
         inWindow = cue
+        if (flying && r.grabbed && !grabbed) {
+          strike(ski.air, 0.35, 1, 0, -0.28, [1640, 510, 0.15])
+          strike(ski.contacts.flex, 0.24, 1.35, 0.014, -0.18)
+        }
+        if (flying && r.ready && !aligned && !replay) strike(bell, 0.09, 1.5, 0.024)
         if (flying && !airborne) {
           const power = r.pop ? 1 : 0.64
           strike(ski.latch, 0.4 * power, 0.91, 0, -0.16)
           strike(ski.metal, 0.34 * power, 0.85 + random() * 0.1, 0.016, 0.12)
-          strike(ski.snow, 2.2 * power, 1, 0, -0.12, [4100, 900, 0.3])
+          strike(ski.contacts.release, 0.84 * power, 1.08, 0, -0.12)
           strike(ski.air, 0.68 * power, 1, 0.005, -0.26, [1230, 215, 0.48, 0.052, 0.74, 0.16])
         }
       }
       lastFlip = r.flips
       lastSpin = r.spins
+      // Alignment can flicker with steering. Announce it once per flight.
+      aligned = flying && (aligned || r.ready)
+      grabbed = flying && r.grabbed
       airborne = flying
       landed = r.results.length
     }

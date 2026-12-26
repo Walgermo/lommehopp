@@ -95,7 +95,7 @@ function control(key, bit) {
   for (const value of held.values()) mask |= value
   for (const b of buttons) b.classList.toggle('held', !!(mask & +b.dataset.bit))
 }
-function change(next) {
+function change(next, soundMode = next) {
   held.clear()
   control()
   phase = document.body.dataset.phase = next
@@ -105,7 +105,7 @@ function change(next) {
   if (local()) $('leaders').hidden = true
   if (next === 'result') $('resultAudio').append($('audioControls'))
   else $('exitReplay').before($('audioControls'))
-  audio.update(r, phase)
+  audio.update(r, soundMode)
   shell.retime()
   if (next === 'play') hud()
   if (next !== 'pause') view.draw(r, time, phase)
@@ -552,7 +552,7 @@ function practiceFeedback() {
       correction,
   )
   view.draw(r, time, 'play')
-  change('pause')
+  change('pause', 'feedback')
   $('practiceResult').showModal()
 }
 
@@ -568,6 +568,7 @@ $('reviewGate').onclick = () => {
     replayControl()
     stepWithTrail(r, previousMask)
   }
+  audio.seek(r)
   reviewEnd = focusGate.tick + HZ / 2
   time = r.tick / HZ
   shell.retime()

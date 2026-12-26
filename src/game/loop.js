@@ -27,7 +27,7 @@ import { currentShot } from './replay.js'
 import { finish } from './results.js'
 
 export function completeScore() {
-  sound.reward('score')
+  sound.reward(session.personal ? 'record' : session.r.status === 'crash' ? 'fall' : 'score')
   session.completeAt = session.elapsed + 0.66
 }
 export let repeatWait, lastIdle
@@ -167,9 +167,15 @@ export function update(dt, now) {
 }
 export function tick() {
   const onTable = jump && !session.r.took
+  const waiting = onTable && session.r.trigger === null
+  const hopping = session.r.hopLaunch
   pose.before(session.r)
   const frame = advance()
   if (session.r.rockTap?.tick === session.r.tick) sound.rockGlide(session.r.rockTap.force, session.r.lean)
+  if (!session.replay) {
+    if ((waiting && frame.trigger !== null) || (!hopping && frame.hopLaunch)) sound.takeoffInput(frame)
+    if (free && (frame.lastMove === frame.tick || frame.exitTick === frame.tick)) sound.moveAward(frame)
+  }
   if (onTable && session.r.took) sound.releaseSki(session.r)
   for (const e of session.r.brushes) if (e.tick === session.r.tick) sound.branch(e)
   // Detect touchdown in the 120 Hz loop. Several steps can be batched
@@ -247,6 +253,7 @@ export function late(dt, now) {
     } else if (session.endReplay && !game.quietMotion.matches) {
       broadcast = session.endReplay(dt)
       if (broadcast?.release) sound.releaseSki(broadcast.frame)
+      if (broadcast?.landing) sound.land(broadcast.frame, true)
       if (!broadcast) {
         session.endReplay = null
         delete $('view').dataset.shot
@@ -348,7 +355,10 @@ export function createLoop() {
         session.resized = true
       },
       pause(why) {
-        if (why === 'hidden' && (session.runningOut || session.mode === 'ready')) sound.ambience()
+        if (why === 'hidden') {
+          sound.hush()
+          if (session.runningOut || session.mode === 'ready') sound.ambience()
+        }
         if (why !== 'lost') clear()
         pause()
       },

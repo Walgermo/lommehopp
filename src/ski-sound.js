@@ -1,3 +1,4 @@
+import { skiContacts } from './foley.js'
 // Shared ski soundscape. All looping sources belong to a single listener,
 // regardless of how many other riders are visible.
 import { nearestCar } from './crossing.js'
@@ -5,7 +6,7 @@ const { abs, max, min, random, sin, sqrt } = Math
 const clamp = (a, lo = 0, hi = 1) => min(hi, max(lo, a))
 
 export function skiPressure(r) {
-  return r.air > 0 ? 0 : min(1.26, sqrt(r.load ?? 1) + (r.shock ?? 0) * 0.21)
+  return r.air > 0 ? 0 : min(1.26, sqrt(max(0, r.load ?? 1)) + (r.shock ?? 0) * 0.21)
 }
 
 export function filter(ctx, type, hz, q) {
@@ -31,12 +32,12 @@ export function createSkiMix(ctx, bus, comp) {
         pressure = 0
       for (let i = 0; i < values.length; i++) {
         if (granular) {
-          if (random() < 0.00068 * scale) pressure = 0.25 + random() * 0.75
-          if (random() < 0.009 * scale) grain = (0.15 + pressure) * random()
+          if (random() < 0.00091 * scale) pressure = 0.25 + random() * 0.75
+          if (random() < 0.012 * scale) grain = (0.15 + pressure) * random()
           pressure *= 1 - 0.0017 * scale
           grain *= decay
         }
-        values[i] = (2 * random() - 1) * (granular ? 0.035 + grain : 1)
+        values[i] = (2 * random() - 1) * (granular ? 0.047 + grain * 0.87 : 1)
       }
     }
     return b
@@ -52,7 +53,7 @@ export function createSkiMix(ctx, bus, comp) {
       const decay = Math.exp(-1 / (tau * ctx.sampleRate))
       let gain = level
       for (let i = 0; i < data.length && gain > 0.0001; i++) {
-        data[i] += gain * sin(i * period)
+        data[i] += gain * sin(i * period) * min(1, i / (0.0016 * ctx.sampleRate), (data.length - 1 - i) / 160)
         gain *= decay
       }
     }
@@ -69,7 +70,10 @@ export function createSkiMix(ctx, bus, comp) {
     gain.gain.value = 0
     src.connect(eq).connect(p).connect(gain).connect(bus)
     src.start(0, random() * buf.duration)
+    let silent = true
     beds.push((volume, hz, speed, pan, tau = volume ? 0.036 : 0.016) => {
+      if (!volume && silent) return
+      silent = !volume
       const t = ctx.currentTime
       gain.gain.setTargetAtTime(volume, t, tau)
       if (!volume) return
@@ -99,12 +103,13 @@ export function createSkiMix(ctx, bus, comp) {
   }
   function startTone() {
     const rate = ctx.sampleRate
-    const startBeep = ctx.createBuffer(1, Math.round(0.28 * rate), rate)
+    const startBeep = ctx.createBuffer(1, Math.round(0.225 * rate), rate)
     const samples = startBeep.getChannelData(0)
     for (let i = 0; i < samples.length; i++) {
-      const phase = (2 * Math.PI * 1000 * i) / rate
+      const phase = (2 * Math.PI * 940 * i) / rate
       const envelope = min(1, i / (0.004 * rate), (samples.length - 1 - i) / (0.012 * rate))
-      samples[i] = envelope * (sin(phase) + 0.09 * sin(3 * phase))
+      samples[i] =
+        envelope * (0.86 + 0.14 * Math.exp(-i / (rate * 0.029))) * (sin(phase) + 0.12 * sin(2 * phase))
     }
     return startBeep
   }
@@ -121,69 +126,79 @@ export function createSkiMix(ctx, bus, comp) {
     pan = lean * 0.55,
     open = 0.5,
     shelter = 0,
+    snowState = null,
   ) {
-    const v = clamp(speed / 28, 0, 1.28),
-      edge = abs(lean),
-      slide = floating ? 0 : sqrt(v) * pressure
     room(shelter)
-    const rate = (0.48 + 0.82 * v) * pitch
-    const gust = 0.93 + 0.12 * sin(s * 0.12) + 0.061 * sin(s * 0.32)
-    const breath = clamp((ctx.currentTime - lastLanding) * 5, 0.46, 1)
-    const wind = (floating ? 1.08 : 1) * (1 - 0.8 * shelter) * v ** 1.67 * gust * breath * (0.68 + 0.57 * open)
-    const scatter = (1 - 0.86 * hard) * slide * breath
-    const real = ride ? 0.39 : 0.75
-    const blanket = clamp(deep * 1.3)
+    const v = clamp(speed / 28, 0, 1.24)
+    const edge = clamp(abs(lean))
+    const slide = floating ? 0 : v ** 0.72 * clamp(pressure, 0, 1.65)
+    const ice = clamp(hard)
+    const powder = clamp(deep * 1.25) * (1 - ice)
+    const rate = (0.53 + 0.71 * v) * pitch
+    // Let the strike speak before the steady friction returns. The
+    // wind persists during flight while both skis unload immediately.
+    const recover = clamp((ctx.currentTime - lastLanding) * 4.6, 0.31, 1)
+    const gust = 0.89 + 0.12 * sin(s * 0.12) + 0.069 * sin(s * 0.32)
+    const wind = (floating ? 1.27 : 1) * (1 - 0.8 * shelter) * v ** 1.8 * gust * (0.62 + 0.61 * open)
+    const angle = 0.25 * sin(s * 0.081) - 0.24 * lean
+    beds[0](wind * 0.44, (148 + v * 202) * pitch, rate, angle, 0.088)
+    beds[1](wind * (floating ? 0.126 : 0.082), (590 + v * 868) * pitch * gust, rate, -angle, 0.061)
+
+    const grain = 0.87 + 0.13 * sin(1.65 * s) + 0.09 * sin(6.31 * s)
+    const contact = slide * recover
+    const base = (ride ? 0.56 : 1) * contact
+    const release = floating ? 0.011 : 0.029
     ride?.(
-      slide * (0.65 + 0.46 * edge + 0.19 * hard) * breath,
-      (5800 + 4300 * hard - 3900 * blanket) * pitch,
-      (0.62 + 0.55 * v + 0.08 * edge) * pitch,
-      pan * 0.76,
-      floating ? 0.014 : 0.028,
+      contact * (0.54 + 0.21 * edge) * (1 - 0.38 * ice),
+      (5100 + 2200 * ice - 3260 * powder) * pitch,
+      (0.57 + 0.59 * v + 0.08 * edge) * pitch,
+      pan * 0.66,
+      release,
     )
-    const angle = 0.22 * sin(s * 0.081) - 0.19 * lean
-    const grit = 0.9 + 0.094 * sin(1.65 * s) + 0.08 * sin(7.31 * s)
-    beds[0](wind * 0.5, (185 + v * 193) * pitch, rate, angle, 0.073)
-    beds[1](wind * 0.075, (580 + v * 675) * pitch * gust, rate, -angle * 0.81, 0.059)
-    beds[2](scatter * real * (1.45 + 2.1 * deep), (360 + 350 * v) * pitch, rate * 0.82, pan * 0.71)
+    // Underfoot rumble, base hiss, then a slower plume thrown outwards.
+    beds[2](
+      base * (1.12 + 1.34 * powder) * (1 - 0.78 * ice),
+      (344 + 296 * v - 140 * powder) * pitch,
+      rate * 0.81,
+      pan * 0.68,
+      release,
+    )
     beds[3](
-      slide * real * (1 - 0.34 * blanket) * (0.18 + 0.198 * edge + 0.072 * deep) * breath * grit,
-      (550 + 920 * v + 430 * hard) * pitch,
+      base * (0.15 + 0.16 * edge) * (1 - 0.24 * powder) * grain,
+      (680 + 1010 * v + 590 * ice) * pitch,
       rate,
       pan * 0.65,
+      release,
     )
+    const left = snowState?.throwL || 0,
+      right = snowState?.throwR || 0
+    const side = left + right > 0.001 ? (0.79 * (right - left)) / (right + left) : -pan * 1.3
     beds[4](
-      scatter * real * (0.78 + 1.07 * edge - 0.35 * blanket),
-      (2440 + 1350 * v) * pitch,
-      rate * 1.13,
-      pan,
+      base * (1 - ice) * (0.38 + 1.06 * edge + 0.33 * powder + 0.45 * clamp(12 * (left + right))),
+      (2040 + 1150 * v - 1430 * powder) * pitch,
+      rate * 1.07,
+      side,
+      floating ? 0.058 : 0.043,
     )
-    beds[5](
-      slide * (0.021 + hard * 0.21 + 0.16 * edge) * grit * breath,
-      (1470 + 1120 * v + 790 * edge) * pitch * grit,
-      rate,
-      pan,
-    )
-    beds[6](
-      slide * (0.086 + 0.61 * hard + 0.81 * edge) * breath,
-      (3510 + 1190 * v + 270 * edge) * pitch,
-      rate * 0.83,
-      pan,
-    )
+    const bite = contact * (0.07 + edge ** 1.6 + ice) * (1 - 0.89 * powder)
+    beds[5](bite * 0.17 * grain, (1230 + 970 * v + 510 * edge) * pitch * grain, rate, pan, release)
+    beds[6](bite * 0.65, (2690 + 1120 * v + 350 * ice) * pitch, rate * 0.91, pan, release)
   }
 
-  const reflection = filter(ctx, 'lowpass', 2630, -0.4)
+  const reflection = filter(ctx, 'lowpass', 2190, -0.4)
   const wet = ctx.createGain()
   bus.connect(reflection).connect(wet)
   let cover = 0
   function room(value) {
     if (value === cover) return
     cover = value
-    wet.gain.setTargetAtTime(1 + 1.7 * cover, ctx.currentTime, 0.045)
+    reflection.frequency.setTargetAtTime(2190 + 1950 * cover, ctx.currentTime, 0.08)
+    wet.gain.setTargetAtTime(1 + 1.35 * cover, ctx.currentTime, 0.045)
   }
   for (const [seconds, side, level] of [
-    [0.026, -0.67, 0.092],
-    [0.043, 0.72, 0.073],
-    [0.124, -0.25, 0.041],
+    [0.017, -0.58, 0.082],
+    [0.037, 0.69, 0.061],
+    [0.106, -0.25, 0.037],
   ]) {
     const delay = ctx.createDelay(0.2),
       pan = ctx.createStereoPanner(),
@@ -201,37 +216,47 @@ export function createSkiMix(ctx, bus, comp) {
   bed(snow, 0.78) // compaction
   bed(air, 0.78) // ski base
   bed(snow, 1.3) // loose crystals
-  bed(air, 5.4) // steel on hardpack
-  bed(snow, 9.1) // edge chatter
+  bed(air, 3.7) // steel on hardpack
+  bed(snow, 5.2) // edge chatter
 
-  const rubber = modes(0.32, [
-    [83, 0.58, 0.05],
-    [127, 0.32, 0.038],
-    [204, 0.23, 0.023],
-    [492, 0.2, 0.011],
+  const rubber = modes(0.28, [
+    [97, 0.51, 0.042],
+    [151, 0.38, 0.031],
+    [242, 0.25, 0.021],
+    [433, 0.15, 0.012],
   ])
-  const wood = modes(0.24, [
-    [151, 0.5, 0.05],
-    [429, 0.34, 0.033],
-    [605, 0.21, 0.018],
-    [1140, 0.12, 0.016],
+  const wood = modes(0.29, [
+    [176, 0.45, 0.052],
+    [342, 0.29, 0.037],
+    [541, 0.25, 0.026],
+    [996, 0.16, 0.014],
+    [1683, 0.11, 0.006],
   ])
-  const latch = modes(0.12, [
-    [568, 0.38, 0.022],
-    [1530, 0.27, 0.013],
-    [2492, 0.2, 0.014],
-    [4091, 0.22, 0.006],
+  const latch = modes(0.11, [
+    [417, 0.36, 0.019],
+    [901, 0.35, 0.012],
+    [1738, 0.23, 0.01],
+    [3253, 0.14, 0.004],
   ])
-  const metal = modes(0.42, [
-    [213, 0.32, 0.041],
-    [615, 0.23, 0.048],
-    [1289, 0.21, 0.064],
-    [2215, 0.14, 0.033],
-    [3921, 0.07, 0.029],
+  const metal = modes(0.48, [
+    [248, 0.28, 0.045],
+    [703, 0.23, 0.072],
+    [719, 0.09, 0.047],
+    [1421, 0.17, 0.041],
+    [2351, 0.11, 0.03],
+    [3717, 0.08, 0.012],
+  ])
+  const chime = modes(0.86, [
+    [523, 0.59, 0.159],
+    [1049, 0.21, 0.087],
+    [1482, 0.1, 0.036],
+    [2098, 0.066, 0.021],
+    [2871, 0.04, 0.008],
   ])
   // Rolling sheaves. Distance shapes the envelope and the passing car
   // pans across the helmet. Keep the music outside this acoustic path.
-  let roller, passing = false
+  let roller,
+    passing = false
   function lift(line, x, s, seconds) {
     if (!line || abs(line.s - s) >= 25) {
       if (passing) roller(0)
@@ -240,13 +265,26 @@ export function createSkiMix(ctx, bus, comp) {
     }
     const dx = nearestCar(line, x, seconds)
     const d = Math.hypot(dx, line.s - s)
-    const level = clamp(1 - d / 25) ** 2 * clamp((line.spacing * .5 - abs(dx)) / 6)
-    const pulse = (.5 + .5 * sin(seconds * 43)) ** 4
+    const level = clamp(1 - d / 25) ** 2 * clamp((line.spacing * 0.5 - abs(dx)) / 6)
+    const pulse = (0.5 + 0.5 * sin(seconds * 38)) ** 5 + 0.18 * sin(13 * seconds)
     roller ??= bed(air, 4.2)
     passing = true
-    roller(level * (.25 + .36 * pulse), 403 + 67 * pulse - dx * 3, .86 - .005 * dx, dx / 12)
+    roller(level * (0.25 + 0.36 * pulse), 337 + 112 * pulse - dx * 3, 0.86 - 0.005 * dx, dx / 12)
+  }
+  // Cabin boards resonate below the ski hiss. Keep this channel lazy so
+  // outdoor modes pay nothing and the same bed can follow successive rooms.
+  let boards
+  function floor(speed, lean, pitch, s) {
+    if (!speed) return boards?.(0)
+    boards ??= bed(air, 2.3)
+    const v = clamp(speed / 21)
+    const grain = 1 + 0.17 * sin(s * 4.5) + 0.11 * sin(s * 8.3)
+    boards(0.64 * sqrt(v) * grain, (287 + 460 * v) * pitch, (0.62 + 0.76 * v) * pitch, lean * 0.41)
   }
   return {
+    floor,
+    contacts: skiContacts(ctx),
+    chime,
     lift,
     room,
     rubber,

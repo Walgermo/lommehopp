@@ -1,7 +1,7 @@
-// Short, overlapping bands of filtered noise with no pitched oscillators.
+// Short bands of filtered noise and damped handle resonances.
 export function samples(rate) {
   const bank = {}
-  let seed = 18517
+  let seed = 89101
   const noise = () => (seed = (seed * 16807) % 2147483647) / 1073741824 - 1
   const coeff = (hz) => 1 - Math.exp((-2 * Math.PI * hz) / rate)
   // Each layer: offset, rise and decay in ms, low/high edges in Hz, level.
@@ -10,9 +10,9 @@ export function samples(rate) {
     const length = Math.ceil(ms * Math.max(...layers.map(([start, rise, decay]) => start + rise + 6 * decay)))
     const out = new Float32Array(length)
     for (const [start, rise, decay, lo, hi, level] of layers) {
-      const a = coeff(hi),
-        b = coeff(lo),
-        c = coeff(75)
+      const a = coeff(hi * 0.83),
+        b = coeff(lo * 0.91),
+        c = coeff(110)
       const offset = Math.round(ms * start)
       const n = Math.min(length - offset, Math.ceil(ms * (rise + 6 * decay)))
       const layer = new Float32Array(n)
@@ -30,15 +30,32 @@ export function samples(rate) {
         grain += c * (noise() - grain)
         if (i > ms * rise) envelope *= release
         const attack = Math.min(1, i / (ms * rise))
-        const v = (lp2 - hp) * (1 + 3 * grain) * attack * envelope * Math.min(1, (n - i - 1) / (ms * 4))
+        const v = (lp2 - hp) * (1 + 2.1 * grain) * attack * envelope * Math.min(1, (n - i - 1) / (ms * 4))
         layer[i] = v
         max = Math.max(max, Math.abs(v))
       }
       for (let i = 0; i < n; i++) out[offset + i] += layer[i] * (level / max)
     }
+    // A broad body resonance for solid parts. Keep the fabric and felt
+    // dry, with a second softer rub underneath the main gesture.
+    const body = { wood: 391, ratchet: 805, clip: 633, shelf: 214, switch: 859, snap: 472 }[name]
+    if (body) {
+      const offset = Math.round(ms * ({ shelf: 52, snap: 34, switch: 23 }[name] || 1))
+      const step = (2 * Math.PI * body) / rate
+      const fall = Math.exp(-body / (rate * 8))
+      for (let i = offset, g = 0.34; i < length; i++, g *= fall) {
+        const phase = step * (i - offset)
+        out[i] += g * (Math.sin(phase) + 0.36 * Math.sin(phase * 2.73))
+      }
+    } else {
+      const offset = Math.round(ms * 13)
+      for (let i = length - 1; i >= offset; i--)
+        out[i] += 0.23 * out[i - offset] * Math.min(1, (length - i) / offset)
+    }
     let max = 0
     for (const v of out) max = Math.max(max, Math.abs(v))
-    for (let i = 0; i < length; i++) out[i] *= peak / max
+    for (let i = 0; i < length; i++)
+      out[i] *= ((peak * 0.86) / max) * Math.min(1, (length - 1 - i) / (ms * 3))
     bank[name] = out
   }
   // Felt pad, fingertip on wood, quiet ratchet and a rubberized clip.
