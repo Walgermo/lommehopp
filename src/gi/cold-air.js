@@ -27,7 +27,7 @@ import { valueNoise } from '../gpu/noise.js'
 // clip the ribbons against the rider, posts and passing debris.
 export function coldAir(
   scene,
-  { light, evening, reduced, wind, banks, lamps, height, slopeHeight = height, spacing = 0.5 },
+  { light, evening, reduced, wind, banks, lamps, height, slopeHeight = height, spacing = 0.5, softGround = false },
 ) {
   const dusk = uniform(evening ? 1 : 0)
   const shine = lamps.length ? halos(scene, lamps, dusk) : null
@@ -102,6 +102,10 @@ export function coldAir(
   const cold = mix(vec3(0.91, 0.98, 1), vec3(0.24, 0.43, 0.78), dusk)
   material.colorNode = mix(cold, light.mistTint ?? vec3(1, 0.65, 0.29), smoothstep(0.04, 0.4, light.flux))
   material.opacityNode = haze.mul(range).mul(air.y).mul(air.x.oneMinus()).mul(light.flux.mul(1.35).add(0.51))
+  // When the ground intersects a bank, only part of the fog lies
+  // between the camera and the snow. Taper the optically thin
+  // contribution over the bottom third of each ribbon.
+  if (softGround) material.opacityNode = material.opacityNode.mul(smoothstep(0.05, 0.38, air.x))
   const mesh = new T.Mesh(g, material)
   mesh.name = 'Spindrift'
   mesh.renderOrder = 2

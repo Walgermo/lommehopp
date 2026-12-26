@@ -36,6 +36,7 @@ export function mist(scene, { light, evening, tier, mobile, reduced, sky }) {
     evening,
     reduced,
     banks,
+    softGround: true,
     lamps,
     height: (x, s) => groundHeight(s, x),
     slopeHeight: (x, s) => height(s, x),
