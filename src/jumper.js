@@ -32,9 +32,7 @@ import {
   sin,
   step,
   and,
-  normalView,
-  transformDirection,
-  cameraViewMatrix,
+  normalWorld,
 } from 'three/tsl'
 import { hash12, valueNoise, fb3 } from './gpu/noise.js'
 import { assets } from './core/assets.js'
@@ -228,7 +226,8 @@ function finish(color, deck, optics) {
     const metal = max(step(0.5, vPbr.y), max(vPbr.z.negate(), 0))
     const nick = groove.mul(metal)
     const skin = max(vPbr.z, 0)
-    const upness = clamp(transformDirection(normalView, cameraViewMatrix).y, 0, 1)
+    // Gravity stays in world space when the chase camera banks or orbits.
+    const upness = clamp(normalWorld.y, 0, 1)
     const load = smoothstep(0.25, 0.91, relief.mul(0.76).add(grit.mul(0.24)))
       .mul(max(crust, frostLoad))
       .mul(float(0.31).add(upness.mul(0.87)).add(metal.mul(0.32)))
