@@ -53,6 +53,7 @@ import { packFall } from './rider-contact.js'
 import {
   compression,
   landingStroke,
+  powderPlunge,
   skiLoad,
   landingPitch,
   landingClearance,
@@ -475,6 +476,9 @@ export async function makeScene(canvas, jump = false, mountain) {
         break
       }
     }
+    // Keep the chase and shadow cameras on the surface. Only the model
+    // follows the binding down into the freshly compacted snow.
+    let focus = focusAt.copy(jumper.root.position)
     let approach = 0
     if (!tumble) {
       let stroke = 0
@@ -485,9 +489,14 @@ export async function makeScene(canvas, jump = false, mountain) {
         // The arms peak three ticks after the knees. Keep edge pressure
         // through a landing and release it gradually in the jump runout.
         if (hit) {
+          const plunge = jump || won || !r.sink ? 0 : powderPlunge(hit, elapsed, frames[hit.tick - 2]?.flight)
+          jumper.root.position.y -= plunge
+          // The bed keeps giving as the initial shock wears off. Hold the
+          // bent knees a little longer, without exceeding the rig's range.
+          const hold = reduced.matches ? 0 : plunge * 3
           const edge = won ? 0 : 0.21 * Math.abs(lean)
-          stroke = clamp(edge + landingStroke(hit.shock, elapsed))
-          reach = clamp(edge + landingStroke(hit.shock, elapsed - 0.025))
+          stroke = clamp(edge + landingStroke(hit.shock, elapsed) + hold)
+          reach = clamp(edge + landingStroke(hit.shock, elapsed - 0.025) + hold * 0.5)
         } else stroke = reach = compression(r)
       }
       // Sweep back as the ski unloads, then reach forward into the
@@ -547,7 +556,6 @@ export async function makeScene(canvas, jump = false, mountain) {
         last: 0,
       }
     }
-    let focus = focusAt.copy(jumper.root.position)
     let chestCancelled = false
     if (tumble) {
       const p = tumble.physics
