@@ -180,18 +180,38 @@ export function stadium(scene, lighting) {
   const x = -5.3,
     s = 13.8,
     y = hill(x, s) - 0.58
-  for (let i = -7; i <= 7; i++) {
-    const a = i / 7
-    beam(x + 0.228 * i, y + 1.72, s - 0.63 * a * a, 0.239, 3.48, 0.145, -0.095, red)
-    if (i % 3 === 0)
-      beam(x + 0.228 * i, y + 1.79, s - 0.63 * a * a - 0.077, 0.077, 3.02, 0.111, -0.095, 0xa6190a)
+  // Bend the entire sheet and its trim on the same grid. The outer
+  // edges used to separate where the step between slats exceeded their
+  // thickness. Form the ribs against the surface before tipping the scoop.
+  const half = 1.716
+  function scoop(g, color) {
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i)
+      const h = p.getY(i)
+      const corner = Math.max(0, Math.abs(u) - 1.42)
+      p.setY(i, h - (h > 3 ? 3 * corner ** 2 : 0))
+      p.setZ(i, p.getZ(i) + 0.63 * (u / half) ** 2)
+    }
+    g.computeVertexNormals()
+    add(stock(g, color).rotateX(-0.095).translate(x, y, -s + 0.17), color)
   }
-  beam(x, y + 0.09, s - 0.38, 3.48, 0.19, 0.65, 0, 0xbec5c8)
+  scoop(new T.BoxGeometry(2 * half, 3.48, 0.086, 24).translate(0, 1.74, 0), red)
+  scoop(new T.BoxGeometry(2 * half, 0.09, 0.16, 24).translate(0, 3.445, 0), 0x9b1b13)
+  scoop(new T.BoxGeometry(2 * half, 0.19, 0.14, 24).translate(0, 0.09, 0), 0xbec5c8)
+  for (const offset of [-1.3, -0.65, 0, 0.65, 1.3]) {
+    const rib = new T.CylinderGeometry(0.069, 0.042, 3.04, 8)
+    scoop(rib.translate(offset, 1.76, 0.03), 0xa6190a)
+  }
   pin(x, y + 3.39, s - 0.08, 0.327, 2.45, 0x9b1b13)
   pin(x, y + 7.64, s - 0.08, 0.183, 6.42, handle)
   for (const side of [-1, 1]) pin(x + side * 0.38, y + 11.29, s - 0.08, 0.119, 1.21, red, -side * 0.5)
   pin(x, y + 11.8, s - 0.08, 0.171, 1.55, red, Math.PI / 2)
-  for (const offset of [-0.38, 0.38]) pin(x + offset, y + 3, s - 0.27, 0.061, 0.11, white)
+  scoop(new T.BoxGeometry(1.09, 0.35, 0.13, 8).translate(0, 3, 0.08), 0x9b1b13)
+  for (const offset of [-0.407, 0.407]) {
+    const bolt = new T.CylinderGeometry(0.061, 0.061, 0.25, 12)
+    scoop(bolt.rotateX(Math.PI / 2).translate(offset, 3, 0.06), white)
+  }
   // colorNode already samples vertexColor(); avoid NodeMaterial's extra multiply.
   const kit = new T.MeshPhongNodeMaterial({ side: T.DoubleSide, shininess: 36 })
   // One 12 cm length of walnut per tile. The mip chain removes fine

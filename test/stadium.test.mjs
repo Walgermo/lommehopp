@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three/webgpu'
-import { EDGE, profile } from '../src/jump.js'
+import { EDGE, hill, profile } from '../src/jump.js'
 import { stadium } from '../src/stadium.js'
 
-test('The entire distance label sits in front of its support and below the snow cap', (t) => {
+function buildStadium(t) {
   const ctx = { fillRect() {}, save() {}, translate() {}, rotate() {}, fillText() {}, restore() {} }
   const canvas = { getContext: () => ctx }
   globalThis.document = { createElement: () => canvas }
@@ -12,6 +12,27 @@ test('The entire distance label sits in front of its support and below the snow 
   const scene = new T.Scene()
   stadium(scene)
   scene.updateMatrixWorld()
+  return { scene, canvas }
+}
+
+test('The shovel blocks oblique sightlines through both outer ribs', (t) => {
+  const { scene } = buildStadium(t)
+  // Aim across the outer folds, 16 cm up the scoop. The old seams
+  // looked solid head on but opened onto bright snow at chase angles.
+  const ray = new T.Raycaster()
+  ray.far = 0.4
+  for (const side of [-1, 1]) {
+    ray.ray.direction.set(side, 0, -1).normalize()
+    for (const dx of [-0.01, 0, 0.01]) {
+      ray.ray.origin.set(-5.3 + side * (1.482 + dx), hill(-5.3, 13.8) + 1.42, -13.8 + 0.52)
+      ray.ray.origin.addScaledVector(ray.ray.direction, -0.2)
+      assert.ok(ray.intersectObjects(scene.children).length, 'gap on side ' + side)
+    }
+  }
+})
+
+test('The entire distance label sits in front of its support and below the snow cap', (t) => {
+  const { scene, canvas } = buildStadium(t)
   const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, 0, -1), 0, 2)
   for (let j = 1; j <= 8; j++) {
     const s = EDGE + 6.25 * j
@@ -27,7 +48,7 @@ test('The entire distance label sits in front of its support and below the snow 
 
 test('the jumper and marker board see the actual snow slope in world coordinates', async () => {
   const { slopeMap } = await import('../src/gi/stadium-light.js')
-  const { grade, hill } = await import('../src/jump.js')
+  const { grade } = await import('../src/jump.js')
   const { GI_CAPTURE_BOOKMARKS } = await import('../src/gi/capture-bookmarks.js')
   for (const { eye, id } of GI_CAPTURE_BOOKMARKS)
     assert.ok(eye[1] > hill(eye[0], -eye[2]), id + ' camera is above the snow')
