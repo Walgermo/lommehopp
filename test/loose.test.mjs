@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { contact, looseObjects, scatter } from '../src/loose.js'
+import { contact, looseObjects, pebbleFlight, scatter } from '../src/loose.js'
 import { createCourse } from '../src/rush/course.js'
 import { createRace, stepRace } from '../src/rush/race.js'
 
@@ -81,4 +81,17 @@ test('Banks leave the racing line, shortcuts and shore open and drag loaded skis
     return race.riders[0].v
   }
   assert.ok(downhill(1) < downhill(0) * 0.8)
+})
+
+test('Pebbles travel ballistically between the existing contacts on a tilted bed', () => {
+  const bed = (x, s) => x * 0.12 - s * 0.45
+  for (const side of [-1, 1]) {
+    const at = (t) => pebbleFlight(t, side, 0.75, 2, 10, bed)
+    for (const t of [0, 0.44, 0.68, 1]) assert.deepEqual(at(t), scatter(t, side, 0.75))
+    for (const [t, duration] of [[0.22, 0.44], [0.56, 0.24]]) {
+      const p = at(t)
+      assert.ok(Math.abs(p.lift - 9.81 * duration ** 2 / 8) < 1e-10)
+      assert.ok(Math.abs(at(t - 0.01).dx + at(t + 0.01).dx - 2 * p.dx) < 1e-10)
+    }
+  }
 })

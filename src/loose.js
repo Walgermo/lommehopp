@@ -109,3 +109,22 @@ export function scatter(t, side, power, piece = 0) {
     spin: side * u * (3.8 + piece * 1.61),
   }
 }
+
+// Passive pebbles keep the authored impact times and resting places.
+// Join consecutive contacts by a ballistic arc (8 cm per unit, Froude
+// time scaling). Clamp to the snow where local bumps cross the chord.
+export function pebbleFlight(t, side, power, x, s, height) {
+  if (t <= 0 || t >= 0.68) return scatter(t, side, power)
+  const start = t < 0.44 ? 0 : 0.44
+  const end = t < 0.44 ? 0.44 : 0.68
+  const a = scatter(start, side, power)
+  const b = scatter(end, side, power)
+  const u = (t - start) / (end - start)
+  const dx = a.dx + (b.dx - a.dx) * u
+  const ds = a.ds + (b.ds - a.ds) * u
+  const y0 = height(x + a.dx, s + a.ds)
+  const y1 = height(x + b.dx, s + b.ds)
+  const y = y0 + (y1 - y0) * u + 4.905 * (t - start) * (end - t)
+  const lift = Math.max(0, y - height(x + dx, s + ds))
+  return { dx, ds, lift, spin: a.spin + (b.spin - a.spin) * u }
+}
