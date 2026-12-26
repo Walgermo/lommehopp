@@ -301,34 +301,71 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     [0.93, 0.09],
   ]
   const [samples, bands] = mobile ? [410, 27] : [770, 51]
+  // All three summit layers follow the same sightlines. Compute the wrap
+  // once per column, and write each grid directly into its final buffers.
+  const columns = Array.from({ length: samples + 1 }, (_, i) => {
+    // The park's wide chase lens can see behind the normal side view.
+    // Keep the original peaks and sample density there, then wrap the
+    // outer slopes around the eye, meeting at the same ridge at ±π.
+    const angle = (i / samples - 0.5) * 3.6
+    const wrap = panorama ? clamp((abs(angle) - 1) / 0.8) ** 2 : 0
+    const a = angle + Math.sign(angle) * (Math.PI - 1.8) * wrap
+    const ridge = abs(a) > 1.8 ? Math.sign(a) * (Math.PI - abs(a)) * 1.8 / (Math.PI - 1.8) : a
+    return { a, ridge, x: sin(a), z: -cos(a) }
+  })
+  const weights = Array.from({ length: 6 }, (_, k) => 0.52 ** k)
+  const count = columns.length * (bands + 1)
+  const IndexArray = count > 65535 ? Uint32Array : Uint16Array
+  const indices = new IndexArray(6 * samples * bands)
+  let index = 0
+  for (let row = 1; row <= bands; row++) {
+    for (let i = 1; i <= samples; i++) {
+      const vertex = row * columns.length + i
+      const above = vertex - columns.length
+      indices[index++] = above - 1
+      indices[index++] = above
+      indices[index++] = vertex
+      indices[index++] = above - 1
+      indices[index++] = vertex
+      indices[index++] = vertex - 1
+    }
+  }
   for (let layer = 0; layer < 3; layer++) {
-    const geo = grid(samples, bands, (i, j) => {
-      // The park's wide chase lens can see behind the normal side view.
-      // Keep the original peaks and sample density there, then wrap the
-      // outer slopes around the eye, meeting at the same ridge at ±π.
-      const angle = (i - 0.5) * 3.6
-      const wrap = panorama ? clamp((abs(angle) - 1) / 0.8) ** 2 : 0
-      const a = angle + Math.sign(angle) * (Math.PI - 1.8) * wrap
-      const ridge = abs(a) > 1.8 ? Math.sign(a) * (Math.PI - abs(a)) * 1.8 / (Math.PI - 1.8) : a
-      const u = ridge + 0.08 * sin(ridge * 11 + 2 * layer) * j
-      let profile = -0.05
-      for (const [ang, high] of peaks) profile = max(profile, high - abs(ang - u + layer * 0.115) * 0.82)
-      if (layer === 1) profile = 0.14 * min(1, abs(a + 0.18) * 1.55) - 0.135 + 0.035 * cos(13 * u)
-      if (layer === 2) profile = 0.24 * min(1, abs(a + 0.15) * 1.1) - 0.225 + 0.034 * sin(u * 8)
-      let rough = 0,
-        xx = u * 11 + layer * 67,
-        zz = j * 3.6
-      for (let k = 0; k < 6; k++) {
-        rough += (0.42 - abs(n(xx, zz) - 0.5) * 1.55) * 0.058 * 0.52 ** k
-        const q = xx
-        xx = xx * 1.93 + zz * 0.63
-        zz = zz * 1.93 - q * 0.63
+    const dist = [3440, 1940, 1020][layer]
+    const positions = new Float32Array(3 * count)
+    for (let i = 0; i <= samples; i++) {
+      const { a, ridge, x, z } = columns[i]
+      const bend = 0.08 * sin(ridge * 11 + 2 * layer)
+      for (let row = 0; row <= bands; row++) {
+        const j = row / bands
+        const u = ridge + bend * j
+        let profile = -0.05
+        if (layer === 0) {
+          for (const [ang, high] of peaks) profile = max(profile, high - abs(ang - u) * 0.82)
+        }
+        if (layer === 1) profile = 0.14 * min(1, abs(a + 0.18) * 1.55) - 0.135 + 0.035 * cos(13 * u)
+        if (layer === 2) profile = 0.24 * min(1, abs(a + 0.15) * 1.1) - 0.225 + 0.034 * sin(u * 8)
+        let rough = 0,
+          xx = u * 11 + layer * 67,
+          zz = j * 3.6
+        for (let k = 0; k < 6; k++) {
+          rough += (0.42 - abs(n(xx, zz) - 0.5) * 1.55) * 0.058 * weights[k]
+          const q = xx
+          xx = xx * 1.93 + zz * 0.63
+          zz = zz * 1.93 - q * 0.63
+        }
+        const y = dist * (profile + rough - j * 0.4)
+        const radius = dist * (1 - j * 0.55 + 0.035 * sin(13 * u + layer))
+        const vertex = row * columns.length + i
+        positions[3 * vertex] = x * radius
+        positions[3 * vertex + 1] = y
+        positions[3 * vertex + 2] = z * radius
       }
-      const dist = [3440, 1940, 1020][layer]
-      const y = dist * (profile + rough - j * 0.4)
-      const radius = dist * (1 - j * 0.55 + 0.035 * sin(13 * u + layer))
-      return [sin(a) * radius, y, -cos(a) * radius]
-    })
+    }
+    const geo = new T.BufferGeometry()
+    geo.setAttribute('position', new T.BufferAttribute(positions, 3))
+    geo.setIndex(new T.BufferAttribute(layer === 0 ? indices : indices.slice(), 1))
+    geo.computeVertexNormals()
     const layerU = uniform(layer)
     const summit = new T.Mesh(geo, makeSummitMaterial(skyUniforms, seconds, layerU))
     summit.name = `summitAtmosphereMesh${layer}`
