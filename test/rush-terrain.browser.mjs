@@ -36,7 +36,9 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         if (backend === 'webgpu' && !renderer.backend.isWebGPUBackend) throw Error('Expected native WebGPU')
         const scene = new T.Scene()
         const course = createCourse(152)
-        const terrain = slopes(scene, course, false, 1)
+        const sky = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+        sky.needsUpdate = true
+        const terrain = slopes(scene, course, false, 1, null, { value: sky })
         const sun = new T.DirectionalLight(0xffefe0, 1.45)
         sun.position.set(-1, 1, 0.3)
         scene.add(new T.AmbientLight(0xddeeff, 1.5), sun)
@@ -82,16 +84,38 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
           if (Math.abs(split[i] - base[i]) > 8 || Math.abs(reset[i] - base[i]) > 8) leak++
           if (track[i] + track[i + 1] + track[i + 2] < 10) blank++
         }
+        // The sky contributes to exposed ice only. Compare the same
+        // surface with a black and a white environment.
+        async function skyResponse(x, s) {
+          terrain.show(s, 0, x, [], 0)
+          sky.image.data.fill(0, 0, 3)
+          sky.needsUpdate = true
+          const dark = await shot(x, s, 4)
+          sky.image.data.fill(255)
+          sky.needsUpdate = true
+          const bright = await shot(x, s, 4)
+          let n = 0
+          for (let i = 0; i < dark.length; i += 4) if (bright[i] - dark[i] >= 3) n++
+          return n
+        }
+        const ice = await skyResponse(0, 220)
+        const snow = await skyResponse(0, 34)
+        const roof = course.glades[1]
+        const covered = await skyResponse(roof.x, roof.s)
+        sky.dispose()
         terrain.dispose()
         target.dispose()
         renderer.dispose()
-        return { start, arrows, guides, cut, leak, blank }
+        return { start, arrows, guides, cut, leak, blank, ice, snow, covered }
       }, backend)
       assert.deepEqual(errors, [])
       assert.ok(result.start > 500 && result.arrows > 5000 && result.guides > 100, JSON.stringify(result))
       assert.ok(result.cut > 1000, JSON.stringify(result))
       assert.equal(result.leak, 0)
       assert.equal(result.blank, 0)
+      assert.ok(result.ice > 10000, JSON.stringify(result))
+      assert.equal(result.snow, 0)
+      assert.equal(result.covered, 0)
     })
   }
 })

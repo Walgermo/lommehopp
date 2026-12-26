@@ -5,6 +5,7 @@ import {
   Discard,
   If,
   vec4,
+  property,
   uniform,
   texture,
   fract,
@@ -49,12 +50,15 @@ import { applySolarPenumbra, balanceSunSky } from '../gpu/architectural-light.js
 import { snowWindGradient, snowClumps, snowGlitter, snowBankLight } from '../gpu/snow-surface.js'
 import { terrainNormalView } from '../gpu/terrain-normal.js'
 import { calderaMap } from '../gpu/caldera.js'
-import { specularGGX } from '../gpu/optics.js'
+import { skyReflectionUV } from '../toy-reflection.js'
+import { ETA_AIR, fresnelDielectric, specularGGX } from '../gpu/optics.js'
 import { snowfall } from '../gi/snowfall.js'
 import { raceForecast } from './forecast.js'
 import { courseLighting } from '../gi/course-light.js'
 
 const light = new T.Vector3(-0.84, 0.48, -0.62).normalize()
+const ICE_IOR = 1.311
+const ICE_F0 = ((ICE_IOR - ETA_AIR) / (ICE_IOR + ETA_AIR)) ** 2
 
 function mountainLight(root, course, mobile, tier, reduced) {
   const sources = [], blockers = [], mist = []
@@ -98,11 +102,12 @@ function mountainLight(root, course, mobile, tier, reduced) {
 }
 
 // Both strips and the moving subdivision sample paint in the same world coordinates.
-function paintCourse(albedo, p, mark, marked, glades, crust, grit, footprint) {
+function paintCourse(albedo, p, mark, marked, glades, crust, grit, footprint, glaze, cover) {
   const s = p.y.negate()
   const fade = float(0.66).add(crust.mul(0.24)).add(grit.mul(0.1))
   const dye = (colour, mask) => {
     albedo.assign(mix(albedo, colour, mask))
+    glaze.mulAssign(mask.oneMinus())
   }
 
   If(abs(s).lessThan(3).and(abs(p.x).lessThan(22)), () => {
@@ -152,7 +157,6 @@ function paintCourse(albedo, p, mark, marked, glades, crust, grit, footprint) {
   // Boards visible beneath the covered shortcut's ice.
   const across = abs(p.x.sub(glades[1].z))
   const along = s.sub(glades[1].w)
-  const cover = float(1).sub(smoothstep(4.8, 5.8, across)).mul(float(1).sub(smoothstep(11.9, 13, abs(along.sub(12)))))
   If(cover.greaterThan(0), () => {
     const seam = float(1).sub(smoothstep(0.015, footprint.add(0.052), abs(fract(along.mul(0.5).add(0.5)).sub(0.5))))
     const grain = valueNoise(p.mul(vec2(0.61, 13)))
@@ -179,7 +183,7 @@ const corduroy = Fn(([p, surface]) => {
 
 // Keep the surface stationary in world space as strips change resolution.
 // Vertex colour carries ice, soft snow and bedrock coverage respectively.
-function snow(bed, tier, { sections, glades }) {
+function snow(bed, tier, { sections, glades }, sky) {
   const mat = new T.MeshLambertNodeMaterial()
   const point = varying(vec3(), 'snowPoint')
   const raceMark = varying(vec4(), 'raceMark')
@@ -245,6 +249,10 @@ function snow(bed, tier, { sections, glades }) {
     })
     return terrainNormalView(gradient.x.add(rib), gradient.y)
   })()
+  // Air → ice at 550 nm (Warren & Brandt 2008). Exchange diffuse light
+  // for reflected sky on exposed ice. Keep route dye above the film.
+  const glaze = property('vec3')
+  const skyMap = tier && sky && texture(sky.value)
   mat.colorNode = Fn(() => {
     const p = point.xz
     const broad = fb3(p.mul(vec2(0.19, 0.34)))
@@ -263,7 +271,9 @@ function snow(bed, tier, { sections, glades }) {
       .add(float(0.39).mul(grit.sub(0.5)).mul(dust))
     // Cool powder base — warm Rush sun + pink albedo washed the track salmon.
     const snowCol = mix(vec3(0.86, 0.935, 1), vec3(0.66, 0.8, 1), bank)
-    const glass = mix(vec3(0.38, 0.63, 0.83), vec3(0.7, 0.88, 0.99), float(0.43).mul(broad).add(float(0.37).mul(crust)))
+    // Bare glacier ice is a proxy for the scoured channel. Mid-noise
+    // linear luminance after shade is ~0.39 versus ~0.72 on snow.
+    const glass = mix(vec3(0.115, 0.39, 0.56), vec3(0.53, 0.76, 0.9), float(0.43).mul(broad).add(float(0.37).mul(crust)))
     const cliff = mix(vec3(0.05, 0.08, 0.13), vec3(0.38, 0.48, 0.57), broad)
     const rock = smoothstep(0.25, 0.74, vColor.b.add(float(0.42).mul(broad.sub(0.5))))
     // Crevice AO on rock/snow transition.
@@ -274,7 +284,22 @@ function snow(bed, tier, { sections, glades }) {
     If(vColor.b.greaterThanEqual(0).and(patchEdge(p).greaterThan(0.22)), () => {
       Discard()
     })
-    paintCourse(albedo, p, raceMark, marked, forks, crust, grit, footprint)
+    glaze.assign(vec3(0))
+    const roof = forks[1]
+    const cover = smoothstep(4.8, 5.8, abs(p.x.sub(roof.z))).oneMinus()
+      .mul(smoothstep(11.9, 13, abs(p.y.add(roof.w).add(12))).oneMinus())
+    if (skyMap) {
+      const exposed = ice.mul(cover.oneMinus())
+      If(exposed.greaterThan(0), () => {
+        const V = normalize(cameraPosition.sub(point))
+        const ray = V.negate().reflect(normalWorld)
+        const fraction = fresnelDielectric(dot(normalWorld, V), ETA_AIR, ICE_IOR).mul(exposed)
+        albedo.mulAssign(fraction.oneMinus())
+        // Slightly soften the 128² probe to approximate abraded ice.
+        glaze.assign(skyMap.sample(skyReflectionUV(ray)).level(1.5).rgb.mul(fraction))
+      })
+    }
+    paintCourse(albedo, p, raceMark, marked, forks, crust, grit, footprint, glaze, cover)
     const influence = trackWeight(p)
     If(influence.greaterThan(0).and(abs(p.x).lessThan(67)), () => {
       const level = heightAt(snowUV(p))
@@ -307,14 +332,14 @@ function snow(bed, tier, { sections, glades }) {
       .mul(clamp(float(0.5).sub(dot(V, sunDir).mul(0.5)), 0, 1))
       .mul(sunlit)
       .mul(float(1).sub(rock))
-    const iceSpec = specularGGX(N, V, sunDir, mix(float(0.18), float(0.04), ice), float(0.045))
+    const iceSpec = specularGGX(N, V, sunDir, mix(float(0.18), float(0.04), ice), float(ICE_F0))
       .mul(vec3(0.85, 0.93, 1))
       .mul(ice)
       .mul(sunlit)
     // Soft highlight compression (same rolloff as snowScatterLight) then sparse scale.
     const light = glitter.add(rim).add(wrap).add(iceSpec).add(vec3(0.042, 0.125, 0.22).mul(bankLight))
     const high = max(light.sub(0.55), vec3(0))
-    return min(light, vec3(0.55)).add(float(1).sub(exp(high.div(-0.28))).mul(0.22)).mul(0.22)
+    return min(light, vec3(0.55)).add(float(1).sub(exp(high.div(-0.28))).mul(0.22)).mul(0.22).add(glaze)
   })()
   return mat
 }
@@ -371,7 +396,7 @@ function shoreline(xs, end, positions, docks) {
   return mesh
 }
 
-export function slopes(root, course, mobile, tier, lighting) {
+export function slopes(root, course, mobile, tier, lighting, sky) {
   const strips = []
   // Extend the ridges into broad coastal shoulders beyond the playable area.
   function elevation(x, s) {
@@ -438,7 +463,7 @@ export function slopes(root, course, mobile, tier, lighting) {
   const beds = []
   function addBed() {
     const bed = snowBed(course)
-    bed.material = snow(bed, tier, course)
+    bed.material = snow(bed, tier, course, sky)
     lighting?.apply(bed.material, 0.86, diffuseColor.rgb)
     bed.patch = closeSnow(root, bed.material, geo, cols, start, mobile, bed.origin)
     beds.push(bed)
@@ -542,7 +567,7 @@ export function createWorld(scene, course, renderer, tier, reduced) {
   backdrop.position.set(0, 394, -1000)
   backdrop.children.find((mesh) => mesh.material?.mirrored || mesh.material?.uniforms?.mirrored).visible = false
   const lighting = mountainLight(root, course, mobile, tier, reduced)
-  const terrain = slopes(root, course, mobile, tier, lighting)
+  const terrain = slopes(root, course, mobile, tier, lighting, uniforms.toySky)
   const props = populate(root, course, mobile, terrain.elevation, uniforms.toySky, lighting)
   const picnic = new T.Group()
   root.add(picnic)
