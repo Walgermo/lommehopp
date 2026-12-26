@@ -39,7 +39,8 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         const course = createCourse(152)
         const sky = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
         sky.needsUpdate = true
-        const terrain = slopes(scene, course, false, 1, null, { value: sky })
+        const keyLight = new T.DirectionalLight(0xffffff, 5.42)
+        const terrain = slopes(scene, course, false, 1, null, { value: sky }, keyLight)
         const sun = new T.DirectionalLight(0xffefe0, 1.45)
         sun.position.set(-1, 1, 0.3)
         const ambient = new T.AmbientLight(0xddeeff, 1.5)
@@ -148,16 +149,66 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         sun.intensity = ambient.intensity = 0
         renderer.updateFrame()
         const hot = await count(0, 220, 4, (red) => red >= 4)
+        // At s=440 the picnic shelf blocks sunlight at x=0. The same
+        // strip is exposed at x=6. Keep the ordinary moving caster layer.
+        renderer.shadowMap.enabled = true
+        renderer.shadowMap.type = T.PCFShadowMap
+        scene.remove(sun)
+        scene.add(keyLight, keyLight.target)
+        const axis = new T.Vector3(-0.84, 0.48, -0.62).normalize()
+        keyLight.target.position.set(0, course.height(0, 440), -440)
+        keyLight.position.copy(keyLight.target.position).addScaledVector(axis, 126)
+        keyLight.castShadow = true
+        const shadow = keyLight.shadow
+        Object.assign(shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 3, far: 245 })
+        shadow.camera.updateProjectionMatrix()
+        shadow.mapSize.setScalar(1024)
+        shadow.normalBias = 0.023
+        shadow.bias = -0.00023
+        terrain.show(440, 0, 0, [], 0)
+        async function patch(x) {
+          renderer.updateFrame()
+          const pixels = await shot(x, 440, 0.7)
+          let sum = 0
+          for (let i = 0; i < pixels.length; i += 4) sum += pixels[i]
+          return (sum * 4) / pixels.length
+        }
+        const bank = await patch(0)
+        const clear = await patch(6)
+        const box = new T.Mesh(new T.BoxGeometry(2, 2, 2), new T.MeshBasicNodeMaterial())
+        box.castShadow = true
+        box.position.set(6, course.height(6, 440), -440).addScaledVector(axis, 4)
+        scene.add(box)
+        const blocked = await patch(6)
+        const layers = shadow.camera.layers.mask
+        shadow.camera.layers.set(0)
+        const unblocked = await patch(0)
+        shadow.camera.layers.mask = layers
+        const back = await patch(0)
+        keyLight.intensity = 0
+        ambient.intensity = 1.5
+        const indirect = await patch(0)
+        shadow.camera.layers.set(0)
+        const control = await patch(0)
+        box.geometry.dispose()
+        box.material.dispose()
+        shadow.dispose()
         sky.dispose()
         terrain.dispose()
         target.dispose()
         renderer.dispose()
-        return { start, arrows, guides, shallowCut, cut, leak, blank, ice, snow, covered, open, sheltered, direct, key, hot, jump, restored }
+        return { cliff: { bank, clear, blocked, unblocked, back, indirect, control }, start, arrows, guides, shallowCut, cut, leak, blank, ice, snow, covered, open, sheltered, direct, key, hot, jump, restored }
       }, backend)
       assert.deepEqual(errors, [])
       assert.ok(result.start > 500 && result.arrows > 5000 && result.guides > 100, JSON.stringify(result))
       assert.ok(result.shallowCut > 1000, JSON.stringify(result))
       assert.ok(result.cut > 1000, JSON.stringify(result))
+      const { bank, clear, blocked, unblocked, back, indirect, control } = result.cliff
+      t.diagnostic(JSON.stringify(result.cliff))
+      assert.ok(clear > 5 && unblocked > 5 && indirect > 5)
+      assert.equal(indirect, control)
+      assert.ok(bank < unblocked * 0.2 && blocked < clear * 0.2)
+      assert.ok(Math.abs(back - bank) < 0.1)
       assert.equal(result.leak, 0)
       assert.equal(result.blank, 0)
       assert.ok(result.ice > 10000, JSON.stringify(result))

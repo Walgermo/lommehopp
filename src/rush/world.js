@@ -417,7 +417,34 @@ function shoreline(xs, end, positions, docks) {
   return mesh
 }
 
-export function slopes(root, course, mobile, tier, lighting, sky) {
+// A ray from above the hill toward the sun enters the solid through
+// a triangle facing away from the light. The sun direction is fixed,
+// so select those faces once, independently of the visible strip LOD.
+function castTerrain(root, sun, pos, indices) {
+  const a = new T.Vector3(),
+    ab = new T.Vector3(),
+    ac = new T.Vector3()
+  const faces = []
+  for (let i = 0; i < indices.length; i += 3) {
+    a.fromBufferAttribute(pos, indices[i])
+    ab.fromBufferAttribute(pos, indices[i + 1]).sub(a)
+    ac.fromBufferAttribute(pos, indices[i + 2]).sub(a)
+    if (ab.cross(ac).dot(light) < 0) faces.push(indices[i], indices[i + 1], indices[i + 2])
+  }
+  if (!faces.length) return
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', pos)
+  geometry.setIndex(faces)
+  const cliff = new T.Mesh(geometry, new T.MeshBasicNodeMaterial({ side: T.DoubleSide }))
+  // Retain the normal layer for the moving skier, trees and structures.
+  const terrainLayer = 1
+  cliff.layers.set(terrainLayer)
+  sun.shadow.camera.layers.enable(terrainLayer)
+  cliff.castShadow = true
+  root.add(cliff)
+}
+
+export function slopes(root, course, mobile, tier, lighting, sky, sun) {
   const strips = []
   // Extend the ridges into broad coastal shoulders beyond the playable area.
   function elevation(x, s) {
@@ -479,6 +506,7 @@ export function slopes(root, course, mobile, tier, lighting, sky) {
   for (let j = 0; j < end - start; j++) for (let i = 0; i < cols - 1; i++) face(j * cols + i, 1, 1, indices)
   geo.setIndex(indices)
   geo.computeVertexNormals()
+  if (sun) castTerrain(root, sun, pos, indices)
   // Each viewport needs its own moving footprint texture and fine mesh.
   // Switching between distant skiers must not clear tracks or rebuild the grid.
   const beds = []
@@ -589,7 +617,7 @@ export function createWorld(scene, course, renderer, tier, reduced) {
   backdrop.position.set(0, 394, -1000)
   backdrop.children.find((mesh) => mesh.material?.mirrored || mesh.material?.uniforms?.mirrored).visible = false
   const lighting = { ...mountainLight(root, course, mobile, tier, reduced), gallery: gallerySky(course) }
-  const terrain = slopes(root, course, mobile, tier, lighting, uniforms.toySky)
+  const terrain = slopes(root, course, mobile, tier, lighting, uniforms.toySky, sun)
   const props = populate(root, course, mobile, terrain.elevation, uniforms.toySky, lighting)
   const picnic = new T.Group()
   root.add(picnic)
