@@ -110,12 +110,28 @@ export function protection(boards, now, adminHash, season = '') {
   const mountainIndex = prefix + 'mountains'
   const boardKey = (kind) => prefix + 'boards/' + kind
   const { vault } = boards
-  let secret
+  let secret, secretLoad
+  async function loadSecret() {
+    return (await vault.read('signing-key')) || (await vault.update('signing-key', (key) => key || token()))
+  }
+  async function signingKey() {
+    // Share only the existing per-instance key load, never identities or signatures.
+    const at = now()
+    // A stalled read must not hold later arrivals indefinitely.
+    if (!secretLoad || at < secretLoad.at || at - secretLoad.at >= 250) {
+      secretLoad = { at, promise: loadSecret() }
+    }
+    const pending = secretLoad
+    try {
+      const loaded = await pending.promise
+      if (secretLoad === pending) secret = loaded
+      return secret || loaded
+    } finally {
+      if (secretLoad === pending) secretLoad = undefined
+    }
+  }
   async function sign(text) {
-    if (!secret)
-      secret =
-        (await vault.read('signing-key')) || (await vault.update('signing-key', (key) => key || token()))
-    return createHmac('sha256', secret).update(text).digest('hex')
+    return createHmac('sha256', secret || (await signingKey())).update(text).digest('hex')
   }
   // Reissue access to the two independent identities after email verification.
   // Bind it to this profile incarnation so deletion can't grant access to a
