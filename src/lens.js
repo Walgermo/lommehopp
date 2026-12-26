@@ -1,3 +1,4 @@
+import { METRE } from './physics.js'
 import { displayDetail, focusDetail } from './gpu/focus-detail.js'
 import * as T from 'three/webgpu'
 import {
@@ -37,7 +38,7 @@ import {
   lessThan,
   greaterThan,
 } from 'three/tsl'
-import { blurLimit, FOCUS_MARGIN, miniatureCoC, pullRoute } from './gpu/miniature.js'
+import { blurLimit, FOCUS_MARGIN, miniatureCoC, pullRoute, thinLensAperture } from './gpu/miniature.js'
 import { BOKEH_TAPS, BOKEH_TAPS_LIVE, makeBokeh } from './gpu/bokeh.js'
 import { worldToFilm } from './gpu/lens-projection.js'
 import { makeEdgeSpray } from './edge-spray.js'
@@ -764,6 +765,12 @@ export function makeLens(renderer, mobile, terrain, freeride = false) {
     u.aspect.value = camera.aspect
     u.focal.value = camera.projectionMatrix.elements[5] * 0.5
     u.aperture.value = tier || options.paused ? macro : 0
+    // The chase dolly changes both focal length and subject distance.
+    // Limit blur to f/4 on the miniature, yielding to the authored finish cut.
+    if (tier && options.chaseFocus) {
+      const limit = thinLensAperture(camera.fov, u.focusDepth.value * METRE * 1000, 4)
+      u.aperture.value = T.MathUtils.lerp(macro, Math.min(macro, limit), options.chaseFocus)
+    }
     u.quality.value = tier
     u.fjordFilm.value = !!options.fjordFilm
     u.splash.value = splash
