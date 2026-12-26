@@ -58,3 +58,20 @@ test('the splash throws the brighter rim towards the loaded edge and scales with
 test('skipped draws preserve the splash even after the input trail expires', () => {
   assert.deepEqual(impact(-0.29, 18, 20), impact(-0.29, 18))
 })
+
+test('mobile snow mist alternates edges even when drawing several ticks together', () => {
+  const scene = new T.Scene()
+  const spray = createSpray(scene, { tier: 0, mobile: true })
+  const run = createRun()
+  for (let i = 0; i < 12; i++) stepWithTrail(run, 0)
+  spray.update(run, run.tick * DT)
+  const geo = scene.getObjectByName('pondDroplets').geometry
+  const { birth, particleCenter } = geo.attributes
+  const sides = []
+  for (let i = 0; i < geo.instanceCount; i++) {
+    if (birth.getW(i) === 2) sides.push(Math.sign(particleCenter.getX(i)))
+  }
+  assert.equal(sides.length, run.tick)
+  assert.ok(sides.every((side, i) => Math.abs(side) === 1 && side !== sides[i - 1]))
+  spray.dispose()
+})

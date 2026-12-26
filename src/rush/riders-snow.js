@@ -21,7 +21,7 @@ import {
   mat3,
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV, softDisc } from '../gpu/billboards.js'
-import { powderLight, powderVeil } from '../gpu/powder-veil.js'
+import { powderLight, skiMist } from '../gpu/powder-veil.js'
 import { grindEnergy } from './workbench.js'
 import { edgeLoad } from './edge-load.js'
 import { contacts } from './snow-bed.js'
@@ -74,8 +74,12 @@ export function snowCloud(capacity, size, opacity, material) {
     material.fragmentNode = Fn(() => {
       const color = vec3(tint.r, tint.g, tint.b)
       if (size <= 0.5) return vec4(color, softDisc().mul(opacity))
-      const veil = powderVeil(phase, light)
-      return vec4(color.mul(veil.rgb), veil.a.mul(opacity))
+      // Keep the thrown powder granular but thin it towards the rim.
+      // A bright grain at the edge should never outline the billboard.
+      const veil = skiMist(phase, light)
+      const falloff = softDisc()
+      const density = mix(veil.a, falloff, 0.28).mul(falloff)
+      return vec4(color.mul(veil.rgb), density.mul(opacity))
     })()
   }
   const cloud = new T.Mesh(geometry, material)
@@ -180,9 +184,9 @@ export function createSnow(root, course) {
   sparks.name = 'railSparks'
   const flare = new T.InstancedBufferAttribute(new Float32Array(sparks.geometry.attributes.particleCenter.count * 4), 4)
   sparks.geometry.setAttribute('flare', flare.setUsage(T.DynamicDrawUsage))
-  const mist = layer(0.93, 12 * 96, 0.38)
-  const specks = layer(0.11, 12 * 160, 0.89)
-  const drifts = layer(3.8, 40 * 30, 0.6)
+  const mist = layer(0.84, 12 * 96, 0.27)
+  const specks = layer(0.064, 12 * 160, 0.79)
+  const drifts = layer(2.45, 40 * 30, 0.29)
   const wisps = layer(0.28, 96, 0.52)
   wisps.name = 'slipstream'
   const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -300,6 +304,7 @@ export function createSnow(root, course) {
           }
         }
         const powder = p.side ? b.plume * min(1, 28 * p.volume + 4 * p.depth) : 0
+        const burst = reduced?.matches ? 0 : (p.plunge || 0)
         const load = min(1.42, (0.14 + 22 * p.volume + 3 * p.depth + 0.63 * powder) * b.pace + 0.78 * b.shock)
         if (load < 0.06) continue
         const count = min(p.side ? 5 : 3, 1 + Math.floor(3.2 * load))
@@ -308,15 +313,18 @@ export function createSnow(root, course) {
           const life = age + (prev ? u * (b.time - a.time) : 0)
           const k = sin(b.time * 317 + i * 8.3 + p.id * 0.83)
           const side = p.side || (k < 0 ? -1 : 1)
-          const lift = 0.048 + life * (load * (3.05 + k + 0.85 * powder) - 4.905 * life)
+          const lift = 0.048 + life * (load * (3.05 + k + 0.85 * powder + 1.4 * burst) - 4.905 * life)
           if (lift <= 0) continue
-          const lateral = life * (side * load * (3.4 + k + b.spread) + b.vx * 0.22)
+          const lateral = life * (side * load * (3.4 + k + b.spread + 3.2 * burst) + b.vx * 0.22)
           const x = p.x + (prev ? (prev.x - p.x) * u : 0) + lateral
           const y = p.y + (prev ? (prev.y - p.y) * u : 0) + lift
           const z = -p.s + (prev ? (p.s - prev.s) * u : 0) - life * b.pace * (2.2 + k)
-          if (load > 0.22 || i === 0) point(mist, x, y, z)
-          point(specks, x + life * 0.84 * k, y + lift * 0.44, z + 0.19 * k)
-          if (load > 0.5) point(specks, x + life * cos(b.time * 173 + i), y - lift * 0.24, z - 0.15 * k)
+          // Suspended fines lose lateral speed sooner than the chips.
+          // Let the two paths separate gradually after the edge releases.
+          const carry = 1 / (1 + 2.4 * life)
+          if (load > 0.22 || i === 0) point(mist, x - lateral * (1 - carry), y, z)
+          point(specks, x + life * 0.84 * k, y - lift * 0.16, z + 0.19 * k)
+          if (load > 0.5) point(specks, x + life * cos(b.time * 173 + i), y - lift * 0.46, z - 0.15 * k)
         }
       }
     }

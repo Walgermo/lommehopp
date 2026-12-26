@@ -105,7 +105,8 @@ test('Settling a seam row updates only positions and preserves both copies throu
   assert.ok(versions.every((version) => version > 0))
   assert.notDeepEqual(seam(left, 'normal'), original)
   draw(frames[3], frames, 0)
-  assert.notDeepEqual(seam(left, 'position'), initial)
+  const moving = seam(left, 'position')
+  assert.notDeepEqual(moving, initial)
   assert.deepEqual(
     surface.map((attr) => attr.version),
     versions,
@@ -115,4 +116,14 @@ test('Settling a seam row updates only positions and preserves both copies throu
   assert.deepEqual(seam(left, 'position'), initial)
   draw({ tick: 0 }, frames, 0)
   assert.deepEqual(seam(left, 'normal'), original)
+
+  // Rewind while the row is still moving, change the load, then let it settle.
+  const heavy = frames.map((f) => ({ ...f, throwL: 0.09, sink: 0.08 }))
+  draw(heavy[3], heavy, 0)
+  assert.notDeepEqual(seam(left, 'position'), moving)
+  draw(heavy[3], heavy, 1.3)
+  draw({ tick: 0 }, frames, 0)
+  draw(frames[3], frames, 0)
+  assert.deepEqual(seam(left, 'position'), moving)
+  assert.deepEqual(seam(right, 'position'), moving)
 })

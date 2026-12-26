@@ -76,3 +76,191 @@ test('spray ring rewinds and flurry quality changes only the live instance count
   assert.equal(snow.geometry.instanceCount, max)
   assert.equal(snow.visible, false)
 })
+
+test('loose powder lifts off the edge deterministically without adding particles', () => {
+  for (const mobile of [true, false]) {
+    const scene = new T.Scene()
+    const spray = powderFX(
+      scene,
+      { slope: () => [0, 0] },
+      mobile,
+      uniform(0),
+      new T.SpotLight(),
+      uniform(new T.Vector3()),
+      uniform(1),
+      { reset() {} },
+    )
+    const cloud = scene.children.find((o) => o.geometry.attributes.birth).geometry
+    function burst(sink, x = 0) {
+      spray.update([], { tick: 0 }, 0, 720)
+      const frames = Array.from({ length: 15 }, (_, i) => ({
+        tick: i + 1,
+        x,
+        y: 0,
+        s: i / 6,
+        v: 20,
+        vx: 0,
+        vy: 0,
+        lean: 0,
+        hard: 0,
+        yaw: 0,
+        sink,
+        brushes: [],
+      }))
+      spray.update(frames, frames.at(-1), 0, 720)
+      const { birth, launch } = cloud.attributes
+      const dust = []
+      for (let i = 0; i < cloud.instanceCount; i++) {
+        if (birth.getW(i) >= 0.14) dust.push([Math.abs(launch.getX(i)), launch.getY(i)])
+      }
+      return { count: cloud.instanceCount, dust }
+    }
+    const packed = burst(0)
+    const powder = burst(0.06)
+    assert.deepEqual(burst(0.06), powder)
+    // Sheltered and exposed lines differ only when there is loose snow.
+    assert.deepEqual(burst(0, 4), packed)
+    assert.notDeepEqual(burst(0.06, 4).dust, powder.dust)
+    assert.equal(powder.count, packed.count)
+    assert.equal(powder.dust.length, packed.dust.length)
+    assert.ok(powder.dust.length > 0)
+    for (const [i, [x, y]] of powder.dust.entries()) {
+      assert.ok(x > packed.dust[i][0] && y > packed.dust[i][1])
+    }
+  }
+})
+
+test('touchdown sends paired fans along the snow plane within the landing budget', () => {
+  const scene = new T.Scene()
+  const spray = powderFX(
+    scene,
+    { slope: () => [0.15, -0.6] },
+    false,
+    uniform(0),
+    new T.SpotLight(),
+    uniform(new T.Vector3()),
+    uniform(1),
+    { reset() {} },
+  )
+  const cloud = scene.children.find((o) => o.geometry.attributes.birth).geometry
+  function land(overrides = {}, flight = 8) {
+    spray.update([], { tick: 0 }, 0, 720)
+    const frame = {
+      tick: 2,
+      x: 0,
+      y: 0,
+      s: 0,
+      v: 18,
+      vx: 0,
+      vy: -10.8,
+      yaw: 0,
+      lean: 0,
+      deep: 1,
+      hard: 0,
+      sink: 0.06,
+      shock: 1,
+      snowContact: 'landing',
+      brushes: [],
+      ...overrides,
+    }
+    spray.update([{ air: 1, flight, brushes: [] }, frame], frame, 0, 720)
+    const { birth, launch } = cloud.attributes
+    const fans = []
+    for (let i = 0; i < cloud.instanceCount; i++) {
+      if (birth.getZ(i) < 1.5) continue
+      const vx = launch.getX(i)
+      const lift = launch.getY(i) - 0.15 * vx - 0.6 * launch.getZ(i)
+      assert.ok(lift > 0 && lift < 5)
+      assert.ok(birth.getY(i) < 0.4)
+      fans.push(vx)
+    }
+    return { fans, count: cloud.instanceCount }
+  }
+  const flat = land()
+  assert.deepEqual(land(), flat)
+  assert.ok(flat.fans.length > 0)
+  for (let i = 0; i < flat.fans.length; i += 2) {
+    assert.equal(flat.fans[i], -flat.fans[i + 1])
+  }
+  const edged = land({ lean: 0.8 })
+  assert.ok(-edged.fans[0] > edged.fans[1])
+  assert.equal(land({ deep: 0 }).count, flat.count)
+  assert.equal(land({ deep: 0 }).fans.length, 0)
+  assert.equal(land({ hard: 1 }).fans.length, 0)
+  assert.equal(land({}, 0.3).fans.length, 0)
+  assert.ok(land({ shock: 0.35 }).fans.length < flat.fans.length)
+  assert.ok(land({ deep: 0.2 }).fans.length < flat.fans.length)
+})
+
+test('a flat ski sheds a low wake while the loaded ski throws powder outside the turn', () => {
+  const scene = new T.Scene()
+  const spray = powderFX(
+    scene,
+    { alpine: true, slope: () => [0, 0] },
+    false,
+    uniform(0),
+    new T.SpotLight(),
+    uniform(new T.Vector3()),
+    uniform(1),
+    { reset() {} },
+  )
+  const cloud = scene.children.find((o) => o.geometry.attributes.birth).geometry
+  function wake(lean) {
+    spray.update([], { tick: 0 }, 0, 720)
+    const frames = Array.from({ length: 24 }, (_, i) => ({
+      tick: i + 1, x: 0, s: i / 6, y: 0, v: 20, vx: 0, vy: 0, yaw: 0,
+      lean, hard: 0, deep: 0.8, sink: 0.04, load: 1, brushes: [],
+    }))
+    spray.update(frames, frames.at(-1), 0, 720)
+    const { birth, launch } = cloud.attributes
+    let left = 0, right = 0, n = 0, lift = 0
+    for (let i = 0; i < cloud.instanceCount; i++) {
+      if (birth.getW(i) < 0.14) continue
+      const vx = launch.getX(i)
+      if (vx > 0) right += vx
+      else left -= vx
+      lift += launch.getY(i)
+      n++
+    }
+    assert.ok(n > 0)
+    return { left, right, rise: lift / n, spread: (left + right) / n }
+  }
+  const flat = wake(0)
+  const rightTurn = wake(1)
+  const leftTurn = wake(-1)
+  assert.ok(rightTurn.left > 2 * rightTurn.right)
+  assert.ok(leftTurn.right > 2 * leftTurn.left)
+  for (const turn of [leftTurn, rightTurn]) {
+    assert.ok(turn.rise > flat.rise * 1.5)
+    assert.ok(turn.spread > flat.spread * 1.5)
+  }
+  assert.deepEqual(wake(0), flat)
+})
+
+test('an unloaded traverse sheds snow relative to the slope on both edges', () => {
+  function lift(grade) {
+    const scene = new T.Scene()
+    const spray = powderFX(
+      scene,
+      { slope: () => [grade, 0] },
+      false,
+      uniform(0),
+      new T.SpotLight(),
+      uniform(new T.Vector3()),
+      uniform(1),
+      { reset() {} },
+    )
+    const frame = {
+      tick: 1, x: 0, s: 1, y: 0, v: 15, vx: 0, vy: 0, yaw: 0,
+      lean: 0, hard: 0, deep: 0, sink: 0.01, load: 1, brushes: [],
+    }
+    spray.update([frame], frame, 0, 720)
+    const geo = scene.children.find((o) => o.geometry.attributes.birth).geometry
+    const { launch } = geo.attributes
+    return Array.from({ length: geo.instanceCount }, (_, i) => launch.getY(i) - grade * launch.getX(i))
+  }
+  const flat = lift(0)
+  const traverse = lift(0.3)
+  assert.ok(flat.length && flat.length === traverse.length)
+  for (const [i, y] of traverse.entries()) assert.ok(Math.abs(y - flat[i]) < 1e-6)
+})

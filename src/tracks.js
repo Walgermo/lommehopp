@@ -1,7 +1,8 @@
 import { stitch, extraColumns } from './strip.js'
 import { EDGE } from './jump.js'
 import { slideAt } from './finish.js'
-import { clamp } from './physics.js'
+import { clamp, DT } from './physics.js'
+import { powderPlunge } from './ski-motion.js'
 import { span, width, dx, flow, eject, row } from './flow.js'
 import { SKI_EDGE } from './track-rows.js'
 
@@ -46,12 +47,43 @@ export function tracks(parts, nx, ny, terrain, rows) {
   // Both tiles at a seam consume these samples before the next row starts.
   const normal = new Float32Array(width * 2),
     tint = new Float32Array(width * 2)
+  // Only retire rows after their final mesh write. Never retain tile buffers.
+  const spare = []
+  function recycle(a) {
+    a.bindings.length = 0
+    if (spare.length < 192) spare.push(a)
+  }
+  function acquire(x, axis, sx, ss) {
+    const a = spare.pop()
+    if (!a) {
+      const fresh = row(id, x, axis, new Float32Array(width), sx, ss)
+      fresh.base = new Float32Array(width)
+      fresh.bindings = []
+      return fresh
+    }
+    a.id = id
+    a.x = x
+    a.angle = axis
+    a.dxSlope = sx
+    a.dsSlope = ss
+    a.age = 0
+    // prepare overwrites every bed and base sample, including the edges.
+    a.m.fill(0)
+    a.u.fill(0)
+    a.v.fill(0)
+    a.solid.fill(0)
+    a.dm.fill(0)
+    a.du.fill(0)
+    a.dv.fill(0)
+    return a
+  }
+  function clearLive() {
+    while (live.length) recycle(live.pop())
+  }
   function prepare(f, x, s) {
     const axis = f.heading ?? f.yaw
-    const a = row(id, x, axis, new Float32Array(width), ...slope(x, s))
+    const a = acquire(x, axis, ...slope(x, s))
     const cos = Math.max(0.66, Math.cos(axis)) / (1 + 4.25 * (f.spread || 0))
-    a.base = new Float32Array(width)
-    a.bindings = []
     a.scale = 1 / cos
     const depth = f.sink,
       slip = f.edgeDepth || 0
@@ -190,20 +222,48 @@ export function tracks(parts, nx, ny, terrain, rows) {
   function evolve() {
     if (!live.length) return
     flow(live, ds)
-    while (live[0]?.age >= 36) draw(live.shift())
+    while (live[0]?.age >= 36) {
+      const a = live.shift()
+      draw(a)
+      recycle(a)
+    }
   }
   const touching = (f, x, s) =>
     (!terrain.jump || f.took || s < EDGE - 0.01) &&
     f.air === 0 &&
     f.sink > 0.0001 &&
     (terrain.endless || Math.abs(x) < 33)
+  let hit = null,
+    flight = 0
   function move(f) {
+    if (!last || f.air || f.heading != null) hit = null
+    else if (!terrain.jump && f.snowContact === 'landing' && last.flight > 0.5) {
+      hit = f
+      flight = last.flight
+    }
     // Cut just behind the shovel so the tips float on undisturbed snow and the
     // groove is fully formed under the boots and tails (avoids a hard triangle
     // starting mid-ski when the photo camera looks from behind).
     if (f.air === 0 && f.sink > 0) {
       const lead = 1.18 * Math.cos(f.pitch) * (1 - (f.spread || 0))
-      f = { ...f, x: f.x + Math.sin(f.yaw) * lead, s: f.s + Math.cos(f.yaw) * lead }
+      const reach = Math.cos(f.yaw) * lead
+      f = { ...f, x: f.x + Math.sin(f.yaw) * lead, s: f.s + reach }
+      if (hit) {
+        // A row is written only once, by the shovel. Sample the load when
+        // the binding will reach it. The first sweep spans the whole shovel,
+        // from contact to peak load, so give it the average depression.
+        const elapsed = (f.tick - hit.tick) * DT
+        const delay = Math.min(0.068, reach / Math.max(1, f.v))
+        const crush = powderPlunge(hit, elapsed + delay, flight) * (elapsed === 0 ? 0.5 : 1)
+        if (!crush) hit = null
+        else {
+          // Half the extra depth compacts in place. Split the loose half
+          // between the berms without changing the simulated edge bias.
+          f.throwL = (f.throwL ?? f.sink * 0.45) + crush * 0.5
+          f.throwR = (f.throwR ?? f.sink * 0.45) + crush * 0.5
+          f.sink += crush
+        }
+      }
     }
     if (last && f.s >= last.s) {
       while (id * ds <= f.s) {
@@ -244,7 +304,7 @@ export function tracks(parts, nx, ny, terrain, rows) {
     ) {
       clock = tick = 0
       last = null
-      live.length = 0
+      clearLive()
     }
     const now = r.tick + Math.floor(extra * 120)
     if (now < clock || r.tick < tick || (!r.tick && originals.size)) {
@@ -259,7 +319,7 @@ export function tracks(parts, nx, ny, terrain, rows) {
         })
       }
       originals.clear()
-      live.length = 0
+      clearLive()
       rows?.reset()
       tick = id = clock = 0
       last = null
@@ -268,7 +328,7 @@ export function tracks(parts, nx, ny, terrain, rows) {
     if (terrain.endless && r.tick - clock > 1100) {
       clock = r.tick - 1050
       last = null
-      live.length = 0
+      clearLive()
     }
     for (let t = clock + 1; t <= now; t++) {
       if (t <= r.tick) move(frames[t - 1])

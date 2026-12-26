@@ -195,8 +195,14 @@ for side in (-1,1):
     bar((side*.78,0,1.51),(side*.827,0,1.735),.041,.042,dark)
 part='snowman_head'
 snowball((0,0,1.835),(.422,.42,.43),snow,5,.35)
-disc((0,0,1.551),.402,.154,red,14)
+# Folded scarf with a contrasting selvedge and loose tassels.
+lathe((0,0,1.551),[(-.084,.393,berry),(-.061,.416,red),(-.034,.421,red),
+    (-.031,.422,cream),(-.009,.422,cream),(-.006,.421,red),(.064,.415,red),(.083,.39,berry)],16)
 box((-.25,-.441,1.34),(.146,.061,.53),red,.019,rot('Y',.19))
+for h in (-.196,-.143):
+    box((-.25+sin(.19)*h,-.474,1.34+cos(.19)*h),(.148,.01,.026),cream,0,rot('Y',.19))
+for i in range(-2,3):
+    box((-.307+.029*i,-.447,1.049),(.019,.032,.088-.012*abs(i)),cream if i%2 else berry,0,rot('Y',.19+i*.09))
 for a in (-1,1):
     ball((.15*a,-.389,1.94),.05,ink,8)
     ball((.234*a,-.357,1.816),(.061,.03,.04),'ff9682',8)
@@ -206,6 +212,10 @@ lathe((0,-.391,1.825),[(0,.091,'e85c0c'),(.352,.009,amber)],9,front)
 part='snowman_hat'
 lathe((0,0,2.145),[(0,.457,ink),(.067,.46,navy),(.068,.338,navy),(.11,.336,red),(.2,.326,red),(.205,.327,navy),(.45,.285,navy),(.475,.265,blue)],14)
 ball((.214,-.255,2.295),.071,gold,7)
+# Snow caught on the upper brim and the crown.
+lathe((0,0,2.61),[(0,.27,frost),(.028,.261,snow),(.044,.207,snow)],14)
+for a in (-1,1):
+    ball((a*.345,-.155,2.214),(.085,.092,.047),snow,7)
 
 # Painted slalom skis with bevelled shovels.
 part='rack_frame'
@@ -264,12 +274,34 @@ box((0,0,3.49),(3.36,.29,.26),red,.043)
 box((0,0,3.654),(3.385,.295,.111),snow,.033)
 part='bell_crown'
 disc((0,0,3.228),.202,.46,brass)
-lathe((0,0,0),[(.813,1.116,dark),(.771,1.166,brass),(.849,1.191,gold),(.933,1.155,amber),
-    (1.05,.978,brass),(1.505,.713,gold),(2.396,.642,amber),(2.65,.58,gold),(2.915,.34,gold),(2.99,.137,brass)],20)
+# Raised casting ribs, rolled lip and a band of enamel lozenges.
+bronze,shine='97461d','ffe999'
+lathe((0,0,0),[(.813,1.116,dark),(.827,1.157,bronze),(.858,1.191,shine),
+    (.901,1.191,gold),(.93,1.157,brass),(.974,1.1,bronze),(1.05,.978,amber),
+    (1.18,.896,shine),(1.23,.865,gold),(1.344,.814,brass),(1.505,.713,amber),
+    (1.715,.692,gold),(2.161,.661,shine),(2.396,.642,brass),(2.65,.58,gold),
+    (2.915,.34,gold),(2.99,.137,brass)],32)
 for h,radius in [(1.211,.918),(2.514,.642)]:
-    disc((0,0,h),radius,.068,cream,20)
-for i in range(4):
-    box((0,-.742,1.804),(.102,.058,.609 if i%2 else .79),cream,0,rot('Y',pi*i/4))
+    lathe((0,0,h),[(-.097,radius-.008,bronze),(-.081,radius+.015,shine),
+        (-.057,radius,brass),(-.049,radius,ink),(.049,radius,navy),
+        (.055,radius,gold),(.072,radius+.015,shine),(.086,radius-.009,brass)],32)
+    for i in range(24):
+        a=2*pi*i/24
+        # Four points projected onto the enamel, no extra material or draw.
+        mesh([((radius+.004)*sin(a+u),-(radius+.004)*cos(a+u),h+v)
+              for u,v in [(0,-.046),(.076,0),(0,.046),(-.076,0)]],[(0,1,2,3)],cream)
+# Pinstriped snowflake badge on the face of the casting.
+disc((0,-.698,1.898),.354,.072,bronze,24,front)
+disc((0,-.742,1.898),.328,.028,shine,24,front)
+disc((0,-.759,1.898),.291,.021,navy,24,front)
+for i in range(3):
+    box((0,-.778,1.898),(.034,.023,.497),cream,0,rot('Y',pi*i/3))
+for i in range(6):
+    a=pi*i/3
+    for side in (-1,1):
+        box((.16*sin(a)+side*.032*cos(a),-.777,1.898+.16*cos(a)-side*.032*sin(a)),
+            (.024,.022,.119),cream,0,rot('Y',a+side*.81))
+disc((0,-.79,1.898),.063,.018,gold,6,front)
 part='bell_hammer'
 disc((0,0,.76),.139,.68,brass)
 ball((0,0,.529),.267,navy,12)

@@ -13,6 +13,7 @@ import { edgeLoad } from './edge-load.js'
 import { compression, rattle, skiLift } from '../ski-motion.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { jointNames } from './joints.js'
+import { powderImpact } from './snow-bed.js'
 import { createSnow } from './riders-snow.js'
 import { finishReaction, skiDepth, waterline } from './buoyancy.js'
 import { drift } from './waves.js'
@@ -356,7 +357,7 @@ function poseRider(r, time, course, near, add, racers, dressed, first, still) {
     const edge = (r.roll ?? -lean * 0.16) + (r.snowRoll || 0) * 0.31
     const gradient =
       s === 0 || r.dropTilt != null ? Math.atan(course.height(x, 1) - course.height(x, 0)) * (r.dropTilt ?? 1) : r.tilt
-    const sink = air > 0 ? 0 : min(0.065, 0.6 * (r.sink ?? 0))
+    const sink = air > 0 ? 0 : min(0.065, 0.6 * (r.sink ?? 0)) + 0.15 * powderImpact(r, course)
     temp.rotation.set(gradient, -yaw, edge, 'YXZ')
     if (r.skim) {
       const sea = waterline(x, s, yaw, 0.85, 0.17, time, racers)
