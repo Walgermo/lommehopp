@@ -13,7 +13,7 @@ export function resolveGraphicsTier(search = typeof location !== 'undefined' ? l
 }
 
 /**
- * Stadium SH GI is on by default for kvalitet/ultra (Stian: no lasting opt-ins).
+ * Stadium snow bounce is on by default for kvalitet/ultra (Stian: no lasting opt-ins).
  * ytelse/lav stays lighter. `?gi=0` is a temporary debug escape; `?gi=1` forces on.
  */
 export function giEnabled(search = typeof location !== 'undefined' ? location.search : '', tier) {

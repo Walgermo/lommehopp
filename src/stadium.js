@@ -8,16 +8,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { float, vec2, vec3, uv, vertexColor, mix, normalMap, texture, smoothstep } from 'three/tsl'
 import { calderaMap } from './gpu/caldera.js'
 import { METRE } from './physics.js'
-import { bakeIrradianceProbes, giEnabled, hexToRadiance } from './gi/index.js'
-import { applyIrradiance } from './gi/apply-irradiance.js'
-import { setBakeHemiCut } from './gpu/architectural-light.js'
 
 // A child's snow jump made with an ordinary spade, wood strips, twine
 // and measuring tape. Positions are laid out in the 8 cm model frame.
 export function stadium(scene, lighting) {
   const flags = [],
     pieces = [],
-    occluders = [],
     wood = 0xc69460,
     handle = 0xe7bc86,
     dark = 0x442a1b,
@@ -55,24 +51,10 @@ export function stadium(scene, lighting) {
   function beam(x, y, s, w, h, d, a, c, tilt = 0) {
     const g = stock(new T.BoxGeometry(w, h, d), c)
     add(g.rotateX(a).rotateZ(tilt).translate(x, y, -s), c)
-    // Axis-aligned shell for GI bake (rotation ignored — conservative leak bounds).
-    const hw = Math.max(w, d) * 0.55 + Math.abs(h * Math.sin(a)) * 0.5
-    const hh = Math.max(h * Math.abs(Math.cos(a)), w) * 0.55
-    const hd = Math.max(d, w) * 0.55 + Math.abs(h * Math.sin(a)) * 0.5
-    occluders.push({
-      min: [x - hw, y - hh, -s - hd],
-      max: [x + hw, y + hh, -s + hd],
-      albedo: hexToRadiance(c, 0.55),
-    })
   }
   function pin(x, y, s, r, h, c, a = 0) {
     const g = stock(new T.CylinderGeometry(r, r * 1.04, h, 12), c)
     add(g.rotateZ(a).translate(x, y, -s), c)
-    occluders.push({
-      min: [x - r * 1.2, y - h * 0.5, -s - r * 1.2],
-      max: [x + r * 1.2, y + h * 0.5, -s + r * 1.2],
-      albedo: hexToRadiance(c, 0.55),
-    })
   }
   // A turned beech peg: painted collar, domed head and a cap of old snow.
   function peg(x, y, s, r, h, lean = 0) {
@@ -219,31 +201,8 @@ export function stadium(scene, lighting) {
   kit.colorNode = vertexColor().rgb.mul(grain.a.sub(0.5).mul(1.38).mul(woodMask).add(1))
   kit.normalNode = normalMap(vec3(grain.rg, 1), vec2(woodMask.mul(0.6)))
   kit.shininessNode = mix(float(36), mix(float(16), float(4), grain.b), woodMask)
-  // Multi-bounce SH irradiance: on by default for kvalitet/ultra; ytelse stays lighter.
-  // Temporary debug escape: ?gi=0. Force-on: ?gi=1.
-  // Uses shader-skills diffusePatchWeight + hemisphere fill; snow albedo from glsl-studies ice/snow.
-  const baked = giEnabled()
-  // Alpine `setSky` calls `balanceSunSky` every draw and resets hemi first.
-  // Register the cut here so hoppbakke can honour LOM-15 without editing scene.js.
-  setBakeHemiCut(baked)
-  if (baked) {
-    // Match graphics.js `skies.sol` ambient/bounce/fill without importing that module
-    // (LOM-15 owns scene/preset light balance; keep GI coupling read-only here).
-    const sky = hexToRadiance(0xa7caff, 1.94 * 0.45)
-    const ground = hexToRadiance(0xd7e4ff, 1.94 * 0.38)
-    const field = bakeIrradianceProbes({
-      origin: [-2.4, 0.05, -14],
-      size: [4.8, 2.4, 16],
-      resolution: [5, 4, 7],
-      occluders: occluders.filter((o) => o.max[1] - o.min[1] > 0.05),
-      sky,
-      ground,
-      snowAlbedo: [0.86, 0.92, 0.98],
-      bounces: 2,
-      samples: 32,
-    })
-    applyIrradiance(kit, field, { strength: 0.2 })
-  }
+  // The inrun, marker backs and printed faces see the same snow as the rider.
+  kit.userData.stadium = labels.material.userData.stadium = true
   lighting?.apply(kit, 0.63, kit.colorNode)
   const mesh = new T.Mesh(mergeGeometries(pieces), kit)
   mesh.receiveShadow = mesh.castShadow = true

@@ -3,7 +3,7 @@ export { GI_CAPTURE_BOOKMARKS, GI_CAPTURE_PRESETS, GI_CAPTURE_TIER, giCapturePla
 export { accumulateSh, clampShNonNegativeL0, createSh, evaluateSh, SH_FLOATS } from './sh.js'
 export { diffusePatchWeight, hemisphereLight } from './diffuse-patch.js'
 export { bakeIrradianceProbes, pointInAabb, sampleProbeIrradiance, signedDistanceAabb } from './bake-probes.js'
-/** Diffuse residual after Schlick F0≈0.04 (shader-skills shadePBR); apply module lives separately (needs three). */
+/** Diffuse residual after Schlick F0≈0.04 (shader-skills shadePBR). */
 export const DIELECTRIC_DIFFUSE_RESIDUAL = 0.96
 
 /** Linearise a 0xRRGGBB sky preset channel roughly into artist-unit radiance. */

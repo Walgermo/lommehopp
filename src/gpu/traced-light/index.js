@@ -29,6 +29,7 @@ const SUN_TURN = 0.99966
  * @param {object} options
  * @param {import('three/webgpu').DirectionalLight} options.sun key light
  * @param {object} options.settings `renderFeatures(tier).tracedLight`
+ * @param {ReturnType<typeof import('../../gi/stadium-light.js').stadiumLight>} [options.snow]
  * @param {number} [options.shadowFar] view distance where the sun's shadow maps end
  * @param {() => number} [options.now] game clock (ms), for the fade
  * @param {() => number} [options.workNow] real clock (ms), for the trace budget
@@ -36,7 +37,7 @@ const SUN_TURN = 0.99966
 export function makeTracedLight(
   renderer,
   terrain,
-  { sun, settings, shadowFar = 30, now = () => performance.now(), workNow = realNow },
+  { sun, settings, snow, shadowFar = 30, now = () => performance.now(), workNow = realNow },
 ) {
   const { texel, rays, stride, width, length } = settings
   const options = { rays, stride }
@@ -44,7 +45,7 @@ export function makeTracedLight(
   chart.weight.value = 0
   chart.shadowFar.value.set(shadowFar * 0.8, shadowFar)
   let remove = addRenderContext(renderer, (value) =>
-    keptLightContext(value, chart, { sun, parts: settings.parts }),
+    keptLightContext(value, chart, { sun, parts: settings.parts, snow }),
   )
   let job = null,
     jobKey = null,
@@ -106,6 +107,7 @@ export function makeTracedLight(
       const target = up && shown ? 1 : 0
       fade += Math.sign(target - fade) * Math.min(Math.abs(target - fade), seconds * 2)
       chart.weight.value = fade
+      snow?.update(direction)
       chart.bounceLight.value.copy(sun.color).multiplyScalar(sun.intensity * SNOW_ALBEDO)
     },
     /**
@@ -131,6 +133,7 @@ export function makeTracedLight(
     dispose() {
       remove?.()
       remove = job = null
+      snow?.dispose()
       chart.dispose()
     },
   }

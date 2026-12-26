@@ -167,10 +167,10 @@ function diffuseAO({ context, material }) {
  *
  * @param {object} value the context value so far
  * @param {ReturnType<typeof lightChartTexture>} chart
- * @param {{ sun: import('three/webgpu').Light, parts?: { sun?: boolean, sky?: boolean, bounce?: boolean } }} options
+ * @param {{ sun: import('three/webgpu').Light, snow?: ReturnType<typeof import('../../gi/stadium-light.js').stadiumLight>, parts?: { sun?: boolean, sky?: boolean, bounce?: boolean } }} options
  *   the key light the sun trace was made for; `parts` leaves single parts out (A/B)
  */
-export function keptLightContext(value, chart, { sun, parts = {} }) {
+export function keptLightContext(value, chart, { sun, parts = {}, snow }) {
   const kept = keptLight(chart)
   const next = { ...value }
   if (parts.sun !== false) {
@@ -187,12 +187,18 @@ export function keptLightContext(value, chart, { sun, parts = {} }) {
   }
   const sky = parts.sky !== false,
     bounce = parts.bounce !== false
-  if (sky || bounce) {
+  if (sky || bounce || snow) {
     const inner = value.indirectDiffuse
     next.indirectDiffuse = new KeptNode('vec4', (builder) => {
       const before = inner ?? vec4(0)
       if (!receivesKeptLight(builder.material)) return before
       const open = sky ? kept.y : float(1)
+      if (snow && builder.material.userData.stadium) {
+        // Replace the hemisphere and horizon approximation together. Only
+        // this receiver gets the local sky and slope-facing snow integral.
+        const local = snow.irradiance(open, bounce ? chart.bounceLight : vec3(0), chart)
+        return vec4(before.rgb.add(local.mul(diffuseAO(builder))), 1)
+      }
       // three adds this irradiance as is, so contact shade from screen AO goes in here.
       const light = bounce ? chart.bounceLight.mul(kept.z).mul(diffuseAO(builder)) : vec3(0)
       return vec4(before.rgb.add(light), float(1).sub(before.a.oneMinus().mul(open)))

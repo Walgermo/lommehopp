@@ -10,7 +10,9 @@ import { edgeCamera } from './edge.js'
 import { powderClouds } from './drift.js'
 import { pageSearch, renderFeatures, skyPreset, tiers } from './graphics.js'
 import { attachSunCascades, sunShadowPlan } from './gpu/sun-shadow.js'
-import { makeTracedLight } from './gpu/traced-light/index.js'
+import { stadiumLight } from './gi/stadium-light.js'
+import { giEnabled } from './gi/enabled.js'
+import { makeTracedLight, SNOW_ALBEDO } from './gpu/traced-light/index.js'
 import { makeSky } from './sky.js'
 import { makeLens } from './lens.js'
 import { crashLensFocus } from './crash-focus.js'
@@ -174,7 +176,14 @@ export async function makeScene(canvas, jump = false, mountain) {
     if (key === tracedSettings) return
     tracedSettings = key
     traced?.dispose()
-    traced = settings ? makeTracedLight(renderer, terrain, { sun, settings, shadowFar: shadowMapsEnd() }) : null
+    traced = settings
+      ? makeTracedLight(renderer, terrain, {
+          sun,
+          settings,
+          shadowFar: shadowMapsEnd(),
+          snow: jump ? stadiumLight(height, hemi, giEnabled(pageSearch(), tiers[tier]), SNOW_ALBEDO) : undefined,
+        })
+      : null
     if (typeof window !== 'undefined') window.__LOMMEHOPP_TRACED__ = traced?.stats ?? null
   }
   // Keep the sun low over the fall line, clear of the gondola and ridge.
@@ -219,7 +228,10 @@ export async function makeScene(canvas, jump = false, mountain) {
       }
       applySolarPenumbra(sun, { tier, occluderDistance: 22 })
       sunCascades?.sync(sunMapSize(tier))
-      syncTracedLight(renderFeatures(tier, { mobile, search: pageSearch() }).tracedLight ?? null)
+      // The explicit GI debug override needs a source visibility chart on ytelse.
+      const search = pageSearch()
+      const lightTier = jump && !tier && giEnabled(search, tiers[tier]) ? 1 : tier
+      syncTracedLight(renderFeatures(lightTier, { mobile, search }).tracedLight ?? null)
       budget.reset(tier)
       resize()
     }
@@ -285,7 +297,15 @@ export async function makeScene(canvas, jump = false, mountain) {
   // Every piste strip, including streamed replacements and the crash
   // inset, shares one material. Apply the radiance field exactly once.
   lighting.apply(parts[0].material)
-  lighting.rider(jumper.root)
+  function lightRider() {
+    lighting.rider(jumper.root)
+    if (jump) {
+      jumper.root.traverse(({ material }) => {
+        if (material?.isMeshStandardNodeMaterial) material.userData.stadium = true
+      })
+    }
+  }
+  lightRider()
   const landing = landingMesh(scene, parts, nx, ny, terrain, mobile)
   const imprint = tracks(parts, nx, ny, terrain, trackRows),
     spray = powderFX(
@@ -1118,7 +1138,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       tumble?.restore()
       tumble = null
       jumper.setType(type, outfit)
-      lighting.rider(jumper.root)
+      lightRider()
     },
     openingSpan() {
       const origin = new T.Vector3(0, height(0, 0), 0).project(camera)
