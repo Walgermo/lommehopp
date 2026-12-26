@@ -74,8 +74,18 @@ const red = 0xf4271e,
 // collision profile. The outside falls away into a wooded valley.
 function snowLevel(x, s) {
   const d = abs(x)
+  const base = (height(length) * s) / length
+  let crown = height(s)
+  // Cut back the lee face below the flight path. Leave the painted lip
+  // intact and rejoin the original slope before the landing zone.
+  for (const lip of lips) {
+    const behind = s - lip
+    if (behind > 0.25 && behind < 18) {
+      crown -= (crown - base) * 0.58 * ease(behind, 0.25, 1.75) * (1 - ease(behind, 1.75, 18))
+    }
+  }
   return (
-    lerp(height(s), (height(length) * s) / length, ease(d, 2.55, 7)) +
+    lerp(crown, base, ease(d, 2.55, 4.4)) +
     ease(d, 2.65, 9) * (0.32 * sin(0.55 * x + 0.34 * s) + 0.21 * cos(0.86 * x - 0.62 * s)) -
     max(0, d - 6) * (0.22 + 0.09 * cos(0.038 * s + 0.05 * x))
   )
@@ -162,6 +172,17 @@ function pisteMaterial(packed, skier, landings, tier) {
       const midpoint = (lips[i - 1] + lips[i]) / 2
       approach = select(s.lessThan(midpoint), approach, float(lips[i]).sub(s))
     }
+    // The cut side and back reveal successive compacted layers. Bend the
+    // seams through the same crust as the groomer and filter them at distance.
+    const face = smoothstep(0.0, 0.65, approach.negate()).mul(fade(1.0, 2.6, approach.negate()))
+    const shoulder = smoothstep(2.55, 3.04, d).mul(fade(3.9, 4.6, d))
+    const cut = tslMax(face, shoulder).mul(fade(2.75, 4.65, d)).mul(fade(5, 14, tslAbs(approach)))
+    const layer = positionLocal.y.mul(21).add(soft.mul(3.4)).add(crust.mul(0.37))
+    const seam = smoothstep(0.55, 1, tslCos(layer)).mul(fade(0.04, 0.16, fwidth(positionLocal.y)))
+    const iceFace = mix(vec3(0.63, 0.78, 0.94), vec3(0.88, 0.94, 1), soft)
+      .mul(float(1).sub(seam.mul(0.14)))
+    col.mulAssign(mix(vec3(1), iceFace, cut))
+
     // Darken the sockets under the timing lights, including in diffuse
     // weather. Match both the start and finish as well as the three lips.
     const localGate = select(
