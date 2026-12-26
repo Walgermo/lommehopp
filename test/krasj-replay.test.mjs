@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeRun, encodeRun, highlightMoments, replay, watchRun } from '../src/krasj/run.js'
+import { decodeRun, encodeRun, highlightMoments, practiceFrom, replay, watchRun } from '../src/krasj/run.js'
 import { HZ, MAX_TICKS } from '../src/krasj/physics.js'
 
 const controls = [
@@ -86,4 +86,46 @@ test('Original links still use the frozen village, including narrow timing windo
     film.seek(0.1)
     assert.deepEqual(film.seek(Infinity).frame, r)
   }
+})
+
+test('Repeated Krasj rewinds restore exact frames across control changes and checkpoint boundaries', () => {
+  const inputs = [...controls, [9 * HZ, 1], [10 * HZ, 0]]
+  const run = watchRun(inputs)
+  const film = replay(run, inputs, false)
+  film.seek(Infinity)
+  film.seek(11)
+  const earlier = film.seek(10).frame
+  const copy = structuredClone(earlier)
+  for (const tick of [9 * HZ, 9 * HZ + 1, 10 * HZ, 10 * HZ + 1, 9 * HZ - 1, 240, 119, run.tick, 9 * HZ]) {
+    const expected = practiceFrom(inputs, tick).run
+    assert.deepEqual(film.seek(tick / HZ).frame, expected)
+  }
+  assert.deepEqual(earlier, copy)
+})
+
+test('A wrapped checkpoint slot never restores a later second, including without structuredClone', (t) => {
+  t.mock.method(globalThis, 'structuredClone', () => assert.fail('Replay must work without structuredClone'))
+  const run = watchRun([])
+  const film = replay(run, [], false)
+  for (const second of [10, 2, 10, 9, 1, 15, 5, 17.5, 7.5, 2, 0]) {
+    assert.deepEqual(film.seek(second).frame, practiceFrom([], second * HZ).run)
+  }
+  assert.deepEqual(film.seek(Infinity).frame, run)
+})
+
+test('The live frame cannot mutate a checkpoint through pending debris, launches or trail points', () => {
+  const film = replay(watchRun([]), [], false)
+  const expected = practiceFrom([], 10 * HZ).run
+  for (let pass = 0; pass < 2; pass++) {
+    const frame = film.seek(10).frame
+    assert.deepEqual(frame, expected)
+    frame.pending[0].tick++
+    frame.events.find((event) => event.launches.length).launches[0].tick++
+    frame.trail[0].x++
+    frame.route[0] = 'changed'
+    frame.precisionMarks[0]++
+    frame.broken[0] = !frame.broken[0]
+    film.seek(10 + 1 / HZ)
+  }
+  assert.deepEqual(film.seek(10).frame, expected)
 })

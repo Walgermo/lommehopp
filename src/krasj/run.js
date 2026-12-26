@@ -50,17 +50,49 @@ export function decodeRun(hash) {
   return { inputs, legacy }
 }
 
-function player(inputs, legacy) {
+// Retain up to ten seconds of recent checkpoints per open movie.
+const checkpointCount = 8
+const checkpointTicks = 150
+
+// Simulation frames contain plain records and arrays of primitives or
+// nested records. Copy both ways so playback cannot mutate saved history,
+// including on older devices without structuredClone.
+function copyFrame(value) {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map(copyFrame)
+  const copy = { ...value }
+  for (const key in copy) {
+    if (typeof copy[key] === 'object') copy[key] = copyFrame(copy[key])
+  }
+  return copy
+}
+
+function player(inputs, legacy, replaying = false) {
   let r = freshRun(legacy),
     cursor = 0
+  const checkpoints = replaying && !legacy ? [] : null
   return function seek(tick) {
     if (r.tick > tick) {
-      r = freshRun(legacy)
-      cursor = 0
+      const index = Math.floor(tick / checkpointTicks)
+      const saved = checkpoints?.[index % checkpointCount]
+      // A long jump can land on a slot reused for another checkpoint.
+      if (saved && saved.frame.tick === index * checkpointTicks) {
+        r = copyFrame(saved.frame)
+        cursor = saved.cursor
+      } else {
+        r = freshRun(legacy)
+        cursor = 0
+      }
     }
     while (r.tick < tick && !r.done) {
       if (inputs[cursor]?.[0] === r.tick) cursor++
       advance(r, inputs[cursor - 1]?.[1] ?? 0)
+      // Record on the way forward so the first short rewind is cheap.
+      // The cursor still points at any key change on this exact tick.
+      if (checkpoints && r.tick % checkpointTicks === 0) {
+        const slot = (r.tick / checkpointTicks) % checkpointCount
+        if (checkpoints[slot]?.frame.tick !== r.tick) checkpoints[slot] = { frame: copyFrame(r), cursor }
+      }
     }
     return r
   }
@@ -145,7 +177,7 @@ export function replay(run, inputs, highlights) {
     add(at - 0.13, at + 0.41, 0.32, angle)
     add(at + 0.41, Math.min(end + 0.6, at + 1.32), 0.9, angle)
   }
-  const sample = player(inputs, run.legacy)
+  const sample = player(inputs, run.legacy, true)
   function seek(t, choice = 'auto', reduced = false) {
     const at = Math.min(duration, Math.max(0, t))
     const clip = clips.findLast((c) => c.start <= at)
