@@ -61,3 +61,58 @@ test('Track mesh under the skis stays at or below the compressed bed', () => {
   }
   assert.ok(checked > 40)
 })
+
+test('Settling a seam row updates only positions and preserves both copies through a seek', () => {
+  const nx = extraColumns + 90,
+    ny = 75
+  const parts = []
+  for (let i = 1; i <= 2; i++) {
+    const g = new T.PlaneGeometry(1, 1, nx, ny)
+    const p = g.attributes.position
+    g.setAttribute('color', new T.BufferAttribute(new Float32Array(p.count * 3), 3))
+    for (let k = 0; k < p.count; k++) {
+      const s = 42 * (i - 1 + Math.floor(k / (nx + 1)) / ny)
+      const x = column(k % (nx + 1), nx, false)
+      p.setXYZ(k, x, raceTerrain.height(x, s), -s)
+    }
+    parts[i] = { geometry: g }
+  }
+  const draw = tracks(parts, nx, ny, raceTerrain)
+  const frames = Array.from({ length: 4 }, (_, i) => ({
+    ...createRun(0),
+    tick: i + 1,
+    x: 0,
+    s: 42 - 1.18 + i * 0.05 - 0.03,
+    pitch: 0,
+    yaw: 0,
+    air: 0,
+    sink: 0.04,
+    shock: 0,
+    v: 15,
+    throwL: 0.02,
+    throwR: 0.02,
+  }))
+  const [left, right] = parts.slice(1).map(({ geometry }) => geometry.attributes)
+  const seam = (attrs, name) => {
+    const start = (attrs === left ? ny : 0) * (nx + 1) * 3
+    return attrs[name].array.slice(start, start + (nx + 1) * 3)
+  }
+  const original = seam(left, 'normal')
+  draw(frames[1], frames, 0)
+  const initial = seam(left, 'position')
+  const surface = [left.normal, right.normal, left.color, right.color]
+  const versions = surface.map((attr) => attr.version)
+  assert.ok(versions.every((version) => version > 0))
+  assert.notDeepEqual(seam(left, 'normal'), original)
+  draw(frames[3], frames, 0)
+  assert.notDeepEqual(seam(left, 'position'), initial)
+  assert.deepEqual(
+    surface.map((attr) => attr.version),
+    versions,
+  )
+  for (const name of ['normal', 'color', 'position']) assert.deepEqual(seam(left, name), seam(right, name))
+  draw(frames[1], frames, 0)
+  assert.deepEqual(seam(left, 'position'), initial)
+  draw({ tick: 0 }, frames, 0)
+  assert.deepEqual(seam(left, 'normal'), original)
+})
