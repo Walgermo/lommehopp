@@ -208,9 +208,8 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const slope = wake.gb.mul(255).sub(128).div(170).mul(active).toVar()
     const agitation = tslLength(slope).add(abs(point.y).mul(1.8)).add(wake.a.mul(0.42))
     const disturbed = smoothstep(0.001, 0.065, agitation).mul(active).toVar()
-    // As the camera comes down the ramp the bed becomes visible even on
-    // flat water. Only the local disturbance bends the image or creates foam.
-    const calm = max(uniforms.calm, float(1).sub(disturbed).mul(smoothstep(2.8, 4.1, uniforms.eyeY.sub(point.y))))
+    // Preserve the shore fade on the approach and in the low chase.
+    const shoreCalm = max(uniforms.calm, float(1).sub(disturbed).mul(smoothstep(2.8, 4.1, uniforms.eyeY.sub(point.y))))
     const d = float(1e5).toVar()
     const buoy = vec2(1).toVar()
     const front = float(-2).toVar()
@@ -313,6 +312,19 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     // TSL exposes render targets with V=0 at the top on both backends.
     // TextureNode already compensates for WebGL's framebuffer orientation.
     const screenUV = (ndc) => ndc.mul(vec2(0.5, -0.5)).add(0.5)
+    // For a flat patch the reflected camera sees the first surface along
+    // the specular ray, including objects hidden from the real camera.
+    // Only waves and the capture border need a different direction or source.
+    const mirrorClip = uniforms.projection.mul(vec4(p.x, 0, p.y, 1))
+    const mirrorNdc = mirrorClip.xy.div(max(0.05, mirrorClip.w))
+    const wobbleY = slope.y.mul(0.21).add(point.y.mul(0.045))
+    const mUV = screenUV(mirrorNdc)
+      .add(clamp(vec2(slope.x.mul(0.044), wobbleY.negate()), vec2(-0.08), vec2(0.08)))
+      .toVar()
+    const margin = min(mUV, float(1).sub(mUV))
+    const visible = smoothstep(0, 0.046, min(margin.x, margin.y))
+    const planarMix = mode === 'sky' ? null : visible.mul(uniforms.weight)
+      .mul(mode === 'ssr' ? mix(float(1), float(0.42), disturbed) : float(1)).toVar()
     // Soft-occlude near banks against packed view-Z (colour, never a DepthTexture).
     const occlude = float(1).toVar()
     if (mode === 'ssr') {
@@ -331,44 +343,33 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
             })
           })
         })
-        const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)))
-        const hit = screenReflectionSample({
-          colour: uniforms.ssrColour,
-          depth: uniforms.ssrDepth,
-          viewProj: uniforms.ssrViewProj,
-          nearFar: uniforms.ssrNearFar,
-          origin: point,
-          direction: ray,
-          noise: jitter,
-          first: 0.06,
-          reach: 56,
-          ceiling: 90,
-          steps: 22,
-          flipY: true,
+        If(planarMix.lessThan(1), () => {
+          const jitter = fract(dot(point.xz, vec2(0.06711056, 0.00583715)))
+          const hit = screenReflectionSample({
+            colour: uniforms.ssrColour,
+            depth: uniforms.ssrDepth,
+            viewProj: uniforms.ssrViewProj,
+            nearFar: uniforms.ssrNearFar,
+            origin: point,
+            direction: ray,
+            noise: jitter,
+            first: 0.06,
+            reach: 56,
+            ceiling: 90,
+            steps: 22,
+            flipY: true,
+          })
+          reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight).mul(occlude)))
         })
-        reflection.assign(mix(reflection, hit.rgb, hit.a.mul(uniforms.ssrWeight).mul(occlude)))
       })
     }
-    // Still pond: planar capture mirrors houses, flags, ridges, and buoys.
-    // SSR alone misses on the flat start sheet and leaves a pale wash.
-    const mirrorClip = uniforms.projection.mul(vec4(p.x, 0, p.y, 1))
-    const mirrorNdc = mirrorClip.xy.div(max(0.05, mirrorClip.w))
-    const wobbleY = slope.y.mul(0.21).add(point.y.mul(0.045))
-    const mUV = screenUV(mirrorNdc)
-      .add(clamp(vec2(slope.x.mul(0.044), wobbleY.negate()), vec2(-0.08), vec2(0.08)))
-      .toVar()
-    if (mode === 'ssr' || mode === 'planar') {
-      If(uniforms.weight.greaterThan(0), () => {
-        const margin = min(mUV, float(1).sub(mUV))
-        const visible = smoothstep(0, 0.046, min(margin.x, margin.y))
-        const planarMix = visible.mul(uniforms.weight).mul(mode === 'ssr' ? mix(float(0.42), float(1), calm) : float(1))
-        reflection.assign(mix(reflection, reflectedMap.sample(mUV).rgb, planarMix))
-      })
+    if (mode !== 'sky') {
+      reflection.assign(mix(reflection, reflectedMap.sample(mUV).rgb, planarMix))
     }
 
     // Exact air↔water Fresnel (shader-skills water.glsl) — replaces Schlick power fit.
     const fresnel = fresnelDielectric(facing, ETA_AIR, ETA_WATER)
-    // Calmness selects the source of the reflection above. Even a flat
+    // The wake selects the source of the reflection above. Even a flat
     // interface transmits light, and contact cannot change its IOR.
     const col = mix(water, reflection, fresnel).toVar()
     // Resolve the glitter from short, steep wavelets without deflecting
@@ -400,7 +401,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const shoreFade = mix(
       smoothstep(float(-0.2), float(0.65), edge),
       smoothstep(float(-0.08), float(0.22), edge),
-      calm,
+      shoreCalm,
     )
     // Rider and gates redraw after water, so the sheet can stay translucent
     // enough to read as water without ghosting the skier. Crash still opens a skim hole.
@@ -429,6 +430,7 @@ function underNamed(obj, root) {
 
 function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
   let spray
+  const eye = new T.Vector3()
   const pass = makePlanarMirrorPass({
     scene,
     getHide() {
@@ -436,19 +438,25 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
       return [surface, spray]
     },
     trueMirror: true,
-    // Match prior cadence: ultra ~every frame at 60 Hz; kvalitet/lav reuse colour.
-    getInterval: () => (tier === 2 ? 0.012 : 0.046),
+    // Reprojecting the plane cannot correct parallax above it. While
+    // skimming, spend the saved flat-water ray marches on current views.
+    // Preserve reuse on the ramp and with a stationary camera.
+    getInterval() {
+      if (uniforms.ssrWeight.value > 0 && !eye.equals(camera.position)) return 0
+      return tier === 2 ? 0.012 : 0.046
+    },
     getLimit: () => (tier === 2 ? 1024 : 768),
   })
   return {
     target: pass.target,
     update(time, weight) {
       uniforms.weight.value = weight
-      pass.update(renderer, camera, time, {
+      const captured = pass.update(renderer, camera, time, {
         weight: uniforms.weight.value,
         projectionMatrix: uniforms.projection.value,
         textureUniform: uniforms.reflected,
       })
+      if (captured) eye.copy(camera.position)
     },
     reset() {
       pass.reset()

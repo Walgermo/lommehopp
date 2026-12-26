@@ -69,13 +69,44 @@ test('pond and Rush project the bank reflection below its source on both backend
               }
             } else {
               const { createWater } = await import('/src/pond/water.js')
+              const { calderaReady } = await import('/src/gpu/caldera.js')
+              await calderaReady('pebbles')
               const water = createWater(scene, {
                 renderer,
                 camera,
                 sun: new T.DirectionalLight(),
+                sky: {
+                  uniforms: {
+                    solar: { value: new T.Vector3(0, 1, 0) },
+                    night: { value: 0 },
+                    weather: { value: new T.Vector3() },
+                  },
+                },
               })
               water.reset()
               water.update({ x: 0, s: 0, tick: 0, phase: 'snow' }, 0.2)
+              const screen = new T.Mesh(
+                new T.BoxGeometry(10, 2.5, 0.1),
+                new T.MeshBasicMaterial({ color: 0x001000 }),
+              )
+              screen.position.set(0, 1.25, -113.5)
+              screen.visible = false
+              scene.add(screen)
+              let time = 0.2
+              window.flatPond = ([x, y, active, barrier, dt = 0.1]) => {
+                camera.position.set(x, y, -90)
+                camera.lookAt(0, 0, -120)
+                marker.position.set(0, 2.4, -120)
+                marker.scale.set(7 / 5, 2 / 6, 0.1 / 4)
+                screen.visible = barrier !== undefined
+                screen.position.x = barrier ?? 0
+                // The ski enters at s=54. This patch of water is still flat.
+                time += dt
+                water.update({ x: 0, s: 54, tick: 1, phase: active ? 'water' : 'snow', entryAt: +active }, time)
+                water.drawPicture(renderer)
+                const p = new T.Vector3(0, -2.4, -120).project(camera)
+                return [Math.round(480 * (1 + p.x)), Math.round(270 * (1 - p.y))]
+              }
             }
             renderer.render(scene, camera)
             return !!renderer.backend.isWebGPUBackend
@@ -91,6 +122,40 @@ test('pond and Rush project the bank reflection below its source on both backend
         }
         assert.deepEqual(errors, [])
         assert.ok(red > 2000, mode + ' missing reflection, red pixels = ' + red)
+        if (mode === 'pond') {
+          const reflection = async (...args) => {
+            const [u, v] = await page.evaluate((args) => window.flatPond(args), args)
+            const { data } = PNG.sync.read(await page.screenshot())
+            const red = []
+            for (let y = v - 10; y <= v + 10; y++) {
+              for (let x = u - 42; x <= u + 42; x++) red.push(data[4 * (y * width + x)])
+            }
+            return red
+          }
+          const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length
+          const error = (a, b) => mean(a.map((x, i) => Math.abs(x - b[i])))
+          for (const [x, y] of [[-4, 1.8], [0, 3.16], [4, 4.6]]) {
+            const still = await reflection(x, y, false)
+            const active = await reflection(x, y, true)
+            const blocked = await reflection(x, y, true, 0)
+            t.diagnostic(JSON.stringify({ x, y, error: error(still, active), blocked: mean(blocked) }))
+            assert.ok(mean(still) > 120 && mean(blocked) < 10, 'reflection fails visibility')
+            assert.ok(error(still, active) < 1, 'distant contact changed flat water')
+          }
+          // The screen ends at x=0. Cross that edge by 10 µm at 8 cm/unit.
+          const e = 0.0000625
+          for (const sign of [-1, 1]) {
+            const left = await reflection(-sign * e, 3.16, true, -5)
+            const right = await reflection(sign * e, 3.16, true, -5)
+            assert.ok(error(left, right) < 1, 'occlusion edge flashed')
+            // A translating camera must not drag the foreground reflection
+            // during the 46 ms reuse period. Check against a fresh draw.
+            const moved = await reflection(sign * 0.5, 3.16, true, -5, 1 / 60)
+            const fresh = await reflection(sign * 0.5, 3.16, true, -5)
+            assert.ok(error(moved, fresh) < 1, 'stale occluder in the chase')
+          }
+          assert.deepEqual(errors, [])
+        }
         if (mode === 'rush') {
           await page.evaluate(() => window.seaFromStart())
           // At 1.7 km the course fog alone would leave under 1% contrast.
