@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { blurLimit } from '../src/gpu/miniature.js'
 import { Euler, PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { HZ, GATES, createRun, height, step } from '../src/pond/physics.js'
 import {
@@ -9,6 +10,7 @@ import {
   POND_COMPACT_CHASE_PITCH_DEG,
   POND_LOBBY_PITCH_DEG,
   framePondCamera,
+  pondAperture,
   pondChaseFilmY,
   pondChasePitchDeg,
 } from '../src/pond/camera.js'
@@ -191,4 +193,23 @@ test('the camera follows straight behind across the pond without disguising a fi
   const gate = GATES[0]
   const right = new Vector3(gate.x + gate.half, 0.5, -gate.s).project(shot.camera)
   assert.ok(right.x < 0, 'straight misses should keep the first pair to the left')
+})
+
+test('pond chase focus follows axial distance and final FOV, preserving composed shots', () => {
+  const camera = new PerspectiveCamera(360 * Math.atan(12 / 30) / Math.PI, 16 / 9, 0.07, 5700)
+  camera.position.set(2, 1, 10)
+  camera.updateMatrixWorld()
+  // A 30 mm lens at f/4 on a 24 mm gate, 630 mm in front of the lens.
+  // The off-axis bib lies on the same focal plane as the centre ray.
+  const bib = new Vector3(4, 3, 10 - 630 / 80)
+  const radius = () => blurLimit(pondAperture(camera, bib, 'play'), 1920, 1080)
+  assert.ok(Math.abs(radius() - 0.375 * 1080 / 48) < 1e-9)
+  camera.position.z += 600 / 80
+  camera.updateMatrixWorld()
+  assert.ok(Math.abs(radius() - 0.375 * 1080 / 96) < 1e-9)
+  camera.fov = 60
+  assert.ok(radius() < 0.375 * 1080 / 96)
+  for (const mode of ['ready', 'result', 'replay']) assert.equal(pondAperture(camera, bib, mode), 0.017)
+  assert.equal(pondAperture(camera, bib, 'play', PHOTO), 0.024)
+  assert.equal(pondAperture(camera, bib, 'play', null, 'dive'), 0.017)
 })

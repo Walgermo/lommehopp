@@ -1,4 +1,6 @@
 import { MathUtils, Vector3 } from 'three'
+import { thinLensAperture } from '../gpu/miniature.js'
+import { METRE } from '../physics.js'
 import { applyKnock, knock, still } from '../crash-camera.js'
 import { HZ, ENTRY, EXIT, FINISH, HALF_WIDTH, height } from './physics.js'
 
@@ -125,4 +127,14 @@ export function framePondCamera(camera, target, r, mode, reduced, width, heightP
 export function pondChaseFilmY(camera, x, y, z, heightPx) {
   const projected = new Vector3(x, y, z).project(camera)
   return (1 - projected.y) * 0.5 * heightPx
+}
+
+// Use the final lens after longLens has moved and reframed the camera.
+// Focus on the skier's plane, not the radial distance to the off-axis bib.
+const inView = new Vector3()
+export function pondAperture(camera, focus, mode, photo, crash) {
+  if (photo) return 0.024
+  if (mode !== 'play' || crash) return 0.017
+  const focusMm = -inView.copy(focus).applyMatrix4(camera.matrixWorldInverse).z * METRE * 1000
+  return thinLensAperture(camera.fov, focusMm, 4)
 }
