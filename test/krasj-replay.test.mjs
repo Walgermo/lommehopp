@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeRun, encodeRun, highlightMoments, practiceFrom, replay, watchRun } from '../src/krasj/run.js'
+import {
+  advance,
+  decodeRun,
+  encodeRun,
+  highlightMoments,
+  practiceFrom,
+  practiceStarter,
+  replay,
+  watchRun,
+} from '../src/krasj/run.js'
 import { HZ, MAX_TICKS } from '../src/krasj/physics.js'
 
 const controls = [
@@ -128,4 +137,22 @@ test('The live frame cannot mutate a checkpoint through pending debris, launches
     film.seek(10 + 1 / HZ)
   }
   assert.deepEqual(film.seek(10).frame, expected)
+})
+
+test('Repeated practice restores an isolated checkpoint even after a different finish', () => {
+  const tick = watchRun(controls).tick - 2 * HZ
+  const history = [...controls.map((row) => row.slice()), [tick, 2]]
+  const restart = practiceStarter(history, tick)
+  history[0][1] = 0
+  const expected = practiceFrom(controls, tick)
+  for (const mask of [1, 4, 0]) {
+    const attempt = restart()
+    assert.deepEqual(attempt, expected)
+    attempt.inputs[0][1] = 0
+    attempt.inputs.push([tick, mask])
+    while (!attempt.run.done) advance(attempt.run, mask)
+    assert.deepEqual(attempt.run, watchRun([...controls, [tick, mask]]))
+  }
+  assert.deepEqual(practiceStarter([], tick)(), practiceFrom([], tick))
+  assert.deepEqual(practiceStarter(controls, 0)(), practiceFrom([], 0))
 })
