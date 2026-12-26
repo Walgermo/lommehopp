@@ -1,7 +1,8 @@
 import * as T from 'three/webgpu'
 import { createRenderHost } from '../core/render-host.js'
 import { withReveal } from '../gpu/prewarm.js'
-import { routeAhead } from '../gpu/miniature.js'
+import { METRE } from '../physics.js'
+import { routeAhead, thinLensAperture } from '../gpu/miniature.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { alpinePixelRatio, isCompactView, rushTierIndex } from '../gpu/view-policy.js'
 import { readCamera, skiView } from '../ski-camera.js'
@@ -71,6 +72,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
   const drops = [createDrop(scene, glass)]
   const crossing = crossingLift(scene, villageLift, glass)
   const subject = new T.Vector3()
+  const chest = new T.Vector3()
   const back = { reach: 1, clear: clearTerrain((x, s) => max(course.height(x, min(s, course.length)), course.iceY)) }
   const lens = makeLens(renderer, mobile, { height: (x, s) => course.height(x, s) }, true)
   const crashView = crashShot(),
@@ -529,6 +531,14 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     else if (wet) subject.set(x, -0.58, -s)
     else subject.set(focal.x, focal.y, -s)
     const motion = !split && blur && moving ? fast * (first ? 0.46 : 1) : 0
+    // Use the final long-lens projection and the same chest plane as the
+    // focus pass. Retain the authored speed cap and all directed shots.
+    let aperture = 0.018 * (1 - 0.25 * fast)
+    if (tier && !split && racing && !first && !launch && !r.fall && !r.joints && r.id === ownId()) {
+      chest.copy(subject).y += 0.58
+      const focusMm = -chest.applyMatrix4(cam.matrixWorldInverse).z * METRE * 1000
+      aperture = min(aperture, thinLensAperture(cam.fov, focusMm, 4))
+    }
     lens(scene, cam, subject, time, motion, {
       tier: split ? 0 : tier,
       tunnelSpeed: moving && !r.fall ? r.v : 0,
@@ -546,8 +556,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
         : rival || state.coverage?.angle === 'action' ? 0.011
         : wet || preview || clip ? 0.019
         : directed > 0.5 ? crashView.iris
-        // Close the iris a little at speed, so gates and shortcuts stay readable.
-        : 0.018 * (1 - 0.25 * fast),
+        : aperture,
       ahead: racing && !first && !rival && !scout && !r.fall ? routeAhead(r.v) : 0,
       splash: wet && !rival && age < 2 ? 1 - age * 0.5 : 0,
     })
