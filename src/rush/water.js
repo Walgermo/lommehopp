@@ -53,7 +53,7 @@ import { billboardGeometry, billboardVertex, particleCenter } from '../gpu/billb
 import { aeratedWater, sprayFootprint, spraySection, waterBead } from '../gpu/water-contact.js'
 import { fresnelDielectric, ETA_AIR, ETA_WATER } from '../gpu/optics.js'
 import { drift, spectrum, strength } from './waves.js'
-import { fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
+import { fb3, heightFog, valueNoise, valueNoiseD } from '../gpu/noise.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
 
 // World units are metres. Keep the swells in phase with the floating riders.
@@ -101,7 +101,11 @@ function makeUniforms(daylight, course, mirror, fog) {
   }
 }
 
-function reflectFjord(ray, blur, u) {
+// Match coastFragment's exponential atmosphere at the surface, 394 units
+// below the baked eye. The first shoreline is a proxy for the rock behind it.
+const seaDensity = 0.000149 * Math.exp(394 * 0.0028)
+
+function reflectFjord(ray, blur, u, distance) {
   const mirrorMap = u.mirrored
   return Fn(([ray, blur]) => {
     const sky = mix(vec3(0.58, 0.73, 0.91), vec3(0.12, 0.31, 0.58), smoothstep(0, 0.85, ray.y)).toVar()
@@ -132,7 +136,14 @@ function reflectFjord(ray, blur, u) {
         const light = u.daylight.y.mul(sqrt(max(0, float(1).sub(dot(n, n))))).add(dot(n, u.daylight.xz))
         const rock = mix(vec3(0.043, 0.104, 0.18), vec3(0.28, 0.38, 0.48), smoothstep(-0.15, 0.7, light))
         const snow = mix(vec3(0.23, 0.39, 0.61), vec3(0.96, 0.93, 0.87), smoothstep(0, 0.48, light))
-        sky.assign(mix(sky, mix(rock, snow, land.b), hit.a.mul(smoothstep(0, 0.12, min(a, float(1).sub(a))))))
+        let bank = mix(rock, snow, land.b)
+        if (distance) {
+          // The sea already integrates the eye-to-water leg below. Only
+          // attenuate the remaining path, before sky coverage and Fresnel.
+          const path = max(0, range.sub(distance))
+          bank = mix(bank, u.hazeColor, heightFog(ray, path, float(seaDensity), float(0.0028)))
+        }
+        sky.assign(mix(sky, bank, hit.a.mul(smoothstep(0, 0.12, min(a, float(1).sub(a))))))
       })
     })
     return sky
@@ -306,7 +317,7 @@ function buildSeaMaterial(u) {
 
     If(frontFacing, () => {
       const blur = float(0.52).mul(sqrt(variance)).add(float(0.024).mul(smoothstep(0.18, 1.3, foot)))
-      const reflected = reflectFjord(r, blur, u).toVar()
+      const reflected = reflectFjord(r, blur, u, dist).toVar()
       If(u.localWeight.greaterThan(0).and(dist.lessThan(110)), () => {
         const proj = u.mirrorMatrix.mul(vec4(wp.x, 0, wp.z, 1))
         const mUV = proj.xy
