@@ -1,3 +1,4 @@
+import { CONTACT_ACROSS, CONTACT_ALONG } from './ski-contact.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -679,13 +680,14 @@ export function makePisteMaterial({
     const ski = p.sub(contactPoint.xy)
     const across = dot(ski, vec2(cos(contactPoint.z), sin(contactPoint.z)))
     const along = dot(ski, vec2(sin(contactPoint.z).negate(), cos(contactPoint.z)))
-    const fade = float(1).sub(contactPoint.w)
-    const shadowX = free ? across.div(fade.mul(0.96).add(0.236)) : across.mul(Math.sqrt(18))
-    const shadowZ = free ? along.div(fade.mul(0.97).add(0.725)) : along.mul(Math.sqrt(1.9))
-    const shadow = exp(shadowX.mul(shadowX).add(shadowZ.mul(shadowZ)).negate()).mul(contactPoint.w)
-    // The wider airborne penumbra keeps a cool sky tint against bright snow.
-    const tint = free ? vec3(1.32, 1.12, 0.86).mul(fade).add(0.42) : float(0.42)
-    albedo.mulAssign(float(1).sub(tint.mul(shadow)))
+    const shadowX = free ? across.div(CONTACT_ACROSS) : across.mul(Math.sqrt(18))
+    const shadowZ = free ? along.div(CONTACT_ALONG) : along.mul(Math.sqrt(1.9))
+    const distanceSq = shadowX.mul(shadowX).add(shadowZ.mul(shadowZ))
+    // Spread the footprint inversely with peak strength, preserving its
+    // integral instead of adding darkness in flight. Sun shadows are separate.
+    const falloff = free ? distanceSq.mul(contactPoint.w) : distanceSq
+    const shadow = exp(falloff.negate()).mul(contactPoint.w)
+    albedo.mulAssign(float(1).sub(shadow.mul(0.42)))
 
     // Compacted track trench: darker walls, brighter rims (snow.glsl).
     If(bedOrigin.z.greaterThan(0), () => {

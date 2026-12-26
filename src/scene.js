@@ -44,6 +44,7 @@ import {
   rushTierIndex,
 } from './gpu/view-policy.js'
 import { applySolarPenumbra, balanceSunSky } from './gpu/architectural-light.js'
+import { skiContact } from './ski-contact.js'
 import { alpineLight } from './alpine-light.js'
 import { horizon, piste } from './alpine.js'
 import { scenery } from './forest.js'
@@ -987,7 +988,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       weather.density * (mountain ? 0.68 : 1) * (0.89 + 0.26 * front + 0.22 * front * cloud)
     sun.intensity = weather.power * (1 - (0.08 + 0.15 * cloud) * front)
     // Spread the existing ski penumbra with actual clearance over the slope.
-    const contactStrength = mountain ? Math.exp(-0.18 * air) : clamp(1 - air * 3)
+    const contactStrength = terrain.free ? skiContact(air) : clamp(1 - air * 3)
     contactPoint.value.set(focus.x, focus.z, yaw, launch ? 0 : tumble ? 0.32 : ready ? 1 : contactStrength)
     // Aim the shadow volume further down-slope so ahead-of-skier casters stay lit.
     sun.target.position.copy(focus).add(SUN_AIM)
