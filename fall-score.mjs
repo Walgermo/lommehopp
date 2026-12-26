@@ -18,7 +18,8 @@ export function replayFall(run, model = 'modern', mountain) {
   rig.root.position.set(x, fallHeight(run), -s)
   rig.root.rotation.set(pitch, -yaw, roll + snowRoll * 0.31, 'YXZ')
   rig.pose(lean - snowRoll * 1.75, clamp(air * 1.6), tick / 120, shock)
-  const bed = impactBed(terrain)
+  // Scoring reads the fixed collision field but never uploads a snow texture.
+  const bed = impactBed(terrain, null, false)
   bed.reset(x, -s)
   const fall = simulateFall(fallPose(rig), contact, run, terrain, bed)
   for (let i = 0; i < 1200 && !fall.settled; i++) {

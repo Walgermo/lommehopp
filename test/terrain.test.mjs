@@ -66,7 +66,8 @@ test('Air controls change attitude and touchdown without a lateral teleport', ()
 test('Airborne falls beyond the first impact map leave a continuous replayable trail without altering scoring', () => {
   const terrain = { ice: () => 0, powder: () => 0.65, height: (x, s) => -s }
   const field = impactBed(terrain)
-  const fixed = impactBed(terrain)
+  const fixed = impactBed(terrain, null, false)
+  assert.equal(fixed.pixels, null)
   const depth = (x, z) => {
     const i = Math.round((x - field.x0) / field.cell)
     const j = Math.round((z - field.z0) / field.cell)
