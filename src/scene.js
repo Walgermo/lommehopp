@@ -268,10 +268,11 @@ export async function makeScene(canvas, jump = false, mountain) {
   }
   scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
   const alpine = isAlpineCourse(terrain)
-  const streamedPiste = terrain.endless ? pisteWindow(scene) : null
+  const race = !jump && !mountain
+  const clippedPiste = terrain.endless || race ? pisteWindow(scene) : null
   const dome = horizon(scene, mobile, skyUniforms, alpine),
     { parts, nx, ny, contactPoint, bed, syncBed, stream, trackRows } = piste(
-      streamedPiste?.group ?? scene, mobile, terrain, skyUniforms,
+      clippedPiste?.group ?? scene, mobile, terrain, skyUniforms,
     ),
     caps = rockSnow(terrain),
     lighting = alpineLight(scene, terrain, {
@@ -736,7 +737,6 @@ export async function makeScene(canvas, jump = false, mountain) {
       const setback = Math.hypot(radius, 4.6)
       const distance = setback * (1 - follow) + (portrait ? 4.86 : 5.28) * follow
       const desired = Math.atan2(radius, 4.6)
-      const race = !jump && !mountain
       const atGate = won ? frames.at(-1) : r
       const azimuth = race ? finishAzimuth(atGate.x, atGate.s, finishSide, setback, desired) : desired
       finishZoom -= min(9, 12 * (desired - azimuth)) * (1 - follow)
@@ -1060,7 +1060,7 @@ export async function makeScene(canvas, jump = false, mountain) {
       jumper.emitter.localToWorld(lamp.target.position)
       spray.aim(r, ready || tumble || post || paused || photo, settings.blur && !reduced.matches)
     }
-    if (streamedPiste) streamedPiste.reveal(parts, nx, ny, s, mobile && crash)
+    if (clippedPiste) clippedPiste.reveal(parts, nx, ny, s, mobile && crash)
     else {
       const reach = mobile && crash ? 116 : 184
       for (let i = 0; i < parts.length; i++)

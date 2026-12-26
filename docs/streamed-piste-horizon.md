@@ -12,7 +12,7 @@ For streamed pistes the forward visibility distance now stays at the old mean, 2
 - [Submit the index range](https://threejs.org/docs/pages/BufferGeometry.html#method:setDrawRange) through the last intersected row. Both regular and restitched rows have exactly two triangles per column.
 - Clip that final row at `z = -(s + 205)` using a [ClippingGroup](https://threejs.org/docs/pages/ClippingGroup.html) around the streamed terrain. The game uses Three's WebGPU renderer on both backends. A row-only prototype still moved in steps of 0.4 units on desktop and 0.56 on mobile. The plane cuts between rows. Its position depends only on course progress and the existing crash policy, so a reverse seek works the same way.
 
-Fixed courses keep their existing visibility rules. Fjellside has a smaller distant change at 26. This patch leaves it alone. The physics height samples, snow imprints, obstacles, sun, fog, camera and sky stay unchanged. No new assets, texture maps or passes.
+The same clipping window now applies to [Fjellside’s finish apron](finish-apron.md). [Hoppbakke](jump-ridge.md) keeps its fixed ridge. The physics height samples, snow imprints, obstacles, sun, fog, camera and sky stay unchanged. No new assets, texture maps or passes.
 
 ## Reproduction and controls
 
