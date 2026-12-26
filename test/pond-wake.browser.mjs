@@ -79,6 +79,13 @@ test('Vannsklie is still until contact, focuses sunlight in the wake and resets 
       }
       const still = await shot(0)
       assert.ok(still.equals(await shot(400)), 'no movement down the ramp')
+      // The ski enters at s=54. The still water below the camera (s=71)
+      // cannot change reflectance before the wave arrives.
+      const entry = await shot(404)
+      let delta = 0
+      for (let i = 0; i < still.length; i++) delta += Math.abs(still[i] - entry[i])
+      t.diagnostic(JSON.stringify({ entryDelta: delta / still.length }))
+      assert.ok(delta / still.length < 1, 'distant water flashed at ski entry')
       const lit = await shot(530)
       assert.ok(!lit.equals(await shot(552)), 'the wake must evolve')
       assert.ok(still.equals(await shot(0)), 'reset must remove all wave history')

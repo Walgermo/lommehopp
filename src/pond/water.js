@@ -368,14 +368,14 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
 
     // Exact air↔water Fresnel (shader-skills water.glsl) — replaces Schlick power fit.
     const fresnel = fresnelDielectric(facing, ETA_AIR, ETA_WATER)
-    // Still water is a mirror: sky, mountains, and course. Body colour stays
-    // in the steep near view; grazing lobby/approach keep the reflection.
-    const mirrorMix = mix(fresnel, float(1), calm)
-    const col = mix(water, reflection, mirrorMix).toVar()
-    const sunPath = normalize(uniforms.sun.mul(vec3(1, 0.62, 1)))
+    // Calmness selects the source of the reflection above. Even a flat
+    // interface transmits light, and contact cannot change its IOR.
+    const col = mix(water, reflection, fresnel).toVar()
+    // The sun illuminates the entire crossing. Only local wake roughness
+    // and slope change the glint when the skis enter the water.
     const slopeRough = mix(float(0.1), float(0.2), disturbed)
-    const sunSpec = specularGGX(normal, view, sunPath, slopeRough, float(0.02))
-    col.addAssign(vec3(1, 0.89, 0.68).mul(min(0.83, sunSpec).mul(mix(float(0.32), float(1), disturbed)).mul(active).mul(uniforms.sunlight)))
+    const sunSpec = specularGGX(normal, view, uniforms.sun, slopeRough, float(0.02))
+    col.addAssign(vec3(1, 0.89, 0.68).mul(min(0.83, sunSpec).mul(mix(float(0.32), float(1), disturbed)).mul(uniforms.sunlight)))
     col.addAssign(vec3(0.03, 0.14, 0.13).mul(max(0, point.y.mul(7.2))))
     col.assign(mix(col, col.mul(vec3(0.78, 0.9, 0.96)), max(0, point.y.negate().mul(5.4))))
 
@@ -400,9 +400,9 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     )
     // Rider and gates redraw after water, so the sheet can stay translucent
     // enough to read as water without ghosting the skier. Crash still opens a skim hole.
-    const wetBody = mix(float(0.88), float(1), max(fresnel.mul(0.72), froth)).sub(clear.mul(0.33))
-    const restBody = mix(float(0.96), float(1), max(mirrorMix, froth))
-    const body = mix(wetBody, restBody, calm)
+    const wetBody = mix(float(0.88), float(1), max(fresnel.mul(0.72), froth))
+    const restBody = mix(float(0.96), float(1), max(fresnel, froth))
+    const body = mix(restBody, wetBody, disturbed).sub(clear.mul(0.33))
     const alpha = body.mul(shoreFade).mul(occlude)
     If(alpha.lessThan(0.02), () => {
       Discard()
@@ -590,7 +590,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     uniforms.calm.value = 1
   }
   // `eyeY`: camera height as composed, before a longer lens steps back and up.
-  // The switch between clear and mirrored water belongs to the shot.
+  // The shot selects the capture path, never the interface reflectance.
   function update(r, time, eyeY = camera.position.y) {
     uniforms.eyeY.value = eyeY
     if (lastRun && r.tick < lastTick) reset()
