@@ -124,8 +124,9 @@ export function protection(boards, now, adminHash, season = '') {
     const pending = secretLoad
     try {
       const loaded = await pending.promise
-      if (secretLoad === pending) secret = loaded
-      return secret || loaded
+      // Keep the first success even if a slower vault triggered another read.
+      secret ||= loaded
+      return secret
     } finally {
       if (secretLoad === pending) secretLoad = undefined
     }
