@@ -124,7 +124,16 @@ export async function run() {
       for (let i = 0; i < light.data.length; i += 4) light.data[i] = 0
       chart.update(light)
       stadium.blocked = await shoot(white, ['sky'])
+      // Cover a re-centred, partly covering and missing chart. A zero
+      // visibility border must not project an infinite strip of shadow.
+      for (const [key, minX] of [['outside', 2], ['edge', -3.5], ['inside', -32]]) {
+        chart.update({ ...light, minX })
+        stadium[key] = await shoot(white, ['sky'])
+      }
+      set({ weight: 0, bounce: 0.85 })
+      stadium.blank = await shoot(white, ['sky'])
       lights.sky.intensity = 0
+      set({ bounce: 0.85 })
       snow.update(new T.Vector3(0, 1, 0))
       stadium.dark = await shoot(white, ['sky'])
     }

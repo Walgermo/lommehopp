@@ -109,6 +109,10 @@ export const chartUV = (frame, world = positionWorld) =>
 
 /** Kept hits at this fragment: x sun visibility, y sky visibility, z bounced sunlight (linear). */
 export function keptLight(chart, world = positionWorld) {
+  return sampleLight(chart, world).light
+}
+
+function sampleLight(chart, world = positionWorld) {
   const uv = chartUV(chart.frame, world)
   // Distance to the nearest border in world units, for a seamless edge.
   const border = min(
@@ -125,7 +129,13 @@ export function keptLight(chart, world = positionWorld) {
   const grounded = float(1).sub(smoothstep(KEPT_HEIGHT[0], KEPT_HEIGHT[1], above))
   const here = vec3(mix(float(1), linear.x, grounded), mix(float(1), linear.y, grounded), linear.z)
   // Outside the chart, and with weight 0, everything is open and nothing bounces.
-  return mix(vec3(1, 1, 0), here, smoothstep(0, CHART_EDGE, border).mul(chart.weight))
+  const coverage = smoothstep(0, CHART_EDGE, border).mul(chart.weight)
+  return {
+    light: mix(vec3(1, 1, 0), here, coverage),
+    // The patch bouncing light stays on the ground even as the skier rises.
+    // Do not stretch the last shadow texel over boards outside the chart.
+    groundSun: mix(float(1), kept.x, coverage),
+  }
 }
 
 /** Should a material's lit pass receive kept light? Same rule as screen AO. */
@@ -171,7 +181,7 @@ function diffuseAO({ context, material }) {
  *   the key light the sun trace was made for; `parts` leaves single parts out (A/B)
  */
 export function keptLightContext(value, chart, { sun, parts = {}, snow }) {
-  const kept = keptLight(chart)
+  const { light: kept, groundSun } = sampleLight(chart)
   const next = { ...value }
   if (parts.sun !== false) {
     // The context holds one light's shadow.
@@ -196,7 +206,7 @@ export function keptLightContext(value, chart, { sun, parts = {}, snow }) {
       if (snow && builder.material.userData.stadium) {
         // Replace the hemisphere and horizon approximation together. Only
         // this receiver gets the local sky and slope-facing snow integral.
-        const local = snow.irradiance(open, bounce ? chart.bounceLight : vec3(0), chart)
+        const local = snow.irradiance(open, bounce ? chart.bounceLight : vec3(0), groundSun)
         return vec4(before.rgb.add(local.mul(diffuseAO(builder))), 1)
       }
       // three adds this irradiance as is, so contact shade from screen AO goes in here.

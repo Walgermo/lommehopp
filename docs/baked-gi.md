@@ -39,3 +39,9 @@ Chrome, Apple M5 Pro, WebGPU quality. Two warmed pages, alternating A B B A A B.
 The local plane cannot reproduce concave interreflection or broad integration over distant snow during flight. Terrain visibility ignores thin stakes, the rider and rail shadows as blockers of light arriving at the snow. Small occluders rely on contact AO at the receiver. Geometry beyond the grid clamps to the edge. Upward faces still see blue sky. The browser test exercises a black plate, a fully blocked source, a grazing sun, darkness and known nonzero sky and sun independently. It tests the shader's response to visibility, not complete blocker coverage.
 
 Run node --test test/stadium.test.mjs test/irradiance.test.mjs test/traced-light.test.mjs and node --test test/traced-light-context.browser.mjs.
+
+### Window and quality changes
+
+The local snow term shares the terrain chart lookup and its eight-unit edge fade. Use the ground's visibility before opening the sky for a raised receiver. A blocked edge texel previously extended its shade beyond the chart. The WebGL plate test now moves the same fully shaded chart outside, halfway through the border and back, then checks an empty chart. The expected midpoint is the mean of open and blocked linear radiance.
+
+On WebGPU, repeating the fixed chase after this change was byte-identical to the first revision. Switching Kvalitet → Ytelse → Kvalitet in place, settling the trace and drawing three times at tick 315 changed no pixel by more than two levels on return. The renderer counted 47 textures initially and 49 after this round trip, including render targets. This check does not establish steady-state memory across repeated switches. Each released light field explicitly disposes its slope texture. No new full-scene pass or shadow caster.
