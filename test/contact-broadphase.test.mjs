@@ -8,7 +8,7 @@ import { obstacles, height } from '../src/physics.js'
 import { createMountain, startFree, stepFree } from '../src/freeride.js'
 import { createDescent } from '../src/wild.js'
 
-function fullScan(r, terrain) {
+function fullScan(r, terrain, subdivisions = 1) {
   let best
   for (const o of terrain.obstacles) {
     if (Math.abs(o[1] - r.s) > o[3] + 1.6 || Math.abs(o[0] - r.x) > o[3] + 1.6) continue
@@ -19,12 +19,13 @@ function fullScan(r, terrain) {
       cp = Math.cos(r.pitch)
     const sr = Math.sin(r.roll),
       cr = Math.cos(r.roll)
-    for (let k = 0; k <= 12; k++)
+    for (let i = 0; i <= 12 * subdivisions; i++)
       for (const side of [-0.16, 0.16]) {
+        const k = i / subdivisions
         const along = 1.36 - k * 0.196
         const f = along * cp - side * sr * sp
         const x = r.x + sy * f + side * cy * cr,
-          y = r.y + along * sp + side * sr * cp + (k === 0 ? 0.092 : 0.049),
+          y = r.y + along * sp + side * sr * cp + (k === 0 ? 0.092 : k < 1 ? 0.092 - 0.043 * k : 0.049),
           z = -r.s - cy * f + side * sy * cr
         const c = surface(o, base, x, y, z, 0.066)
         if (c && (!best || best.depth < c.depth)) best = { ...c, x, y, z, hit: o, side, along }
@@ -32,6 +33,35 @@ function fullScan(r, terrain) {
   }
   return best
 }
+
+test('Continuous edges catch glancing blows without widening trunks, props or rock caps', () => {
+  const rider = { x: 0, s: 0, y: 0, yaw: 0, pitch: 0, roll: 0 }
+  for (const type of ['pine', 'rock', 'mug', 'flask']) {
+    for (const side of [-0.16, 0.16]) {
+      const along = 1.36 - 5.5 * 0.196
+      const obstacle = [0, along, type, 0.4, 1]
+      const terrain = { obstacles: [obstacle], height: () => 0 }
+      const gap = type === 'rock' ? 0.452 : 0.462
+      const pose = { ...rider, x: -side - Math.sign(side) * gap }
+      assert.equal(fullScan(pose, terrain), undefined)
+      const hit = plateContact(pose, terrain)
+      assert.equal(hit.side, side)
+      assert.ok(Math.abs(hit.along - along) < 1e-9)
+      assert.ok(hit.depth > 0 && hit.depth < 0.01)
+      assert.equal(plateContact({ ...pose, x: pose.x - Math.sign(side) * 0.01 }, terrain), undefined)
+      assert.equal(plateContact({ ...pose, y: 1.2 }, terrain), undefined)
+      assert.equal(plateContact(pose, { ...terrain, endless: true, version: 4 }), undefined)
+    }
+  }
+})
+
+test('The shovel rises between the last two probes and clears low obstacles', () => {
+  const terrain = { obstacles: [[0, 1.262, 'pine', 0.4, 1]], height: () => 0 }
+  const pose = { x: 0.622, s: 0, y: 0, yaw: 0, pitch: 0, roll: 0 }
+  const hit = plateContact(pose, terrain)
+  assert.ok(Math.abs(hit.y - 0.0705) < 1e-9)
+  assert.equal(plateContact({ ...pose, y: 0.96 }, terrain), undefined)
+})
 
 let seed = 99
 const rnd = () => ((seed = (seed * 16807) % 2147483647), seed / 2147483647)
@@ -42,6 +72,7 @@ test('Bredfasen gir nøyaktig samme kontakt som full gjennomgang', () => {
   descent.focus(0, 300)
   const terrains = [{ obstacles, height }, mountain, descent]
   let contacts = 0
+  let recovered = 0
   for (const terrain of terrains) {
     assert.ok(terrain.obstacles.length >= 16, 'exercises the bucketed path')
     for (let i = 0; i < 6000; i++) {
@@ -59,10 +90,21 @@ test('Bredfasen gir nøyaktig samme kontakt som full gjennomgang', () => {
         roll: (rnd() - 0.5) * 0.9,
       }
       const got = plateContact(r, terrain)
-      assert.deepEqual(got, fullScan(r, terrain))
+      const original = fullScan(r, terrain)
+      if (original) assert.deepEqual(got, original)
+      else {
+        // Independently sample each gap 128 times, including the raised tip.
+        const dense = fullScan(r, terrain, 128)
+        assert.equal(got?.hit, dense?.hit)
+        if (got) {
+          assert.ok(Math.abs(got.along - dense.along) < 0.002)
+          recovered++
+        }
+      }
       if (got) contacts++
     }
   }
+  assert.ok(recovered > 0)
   assert.ok(contacts > 1000, 'many real contacts compared: ' + contacts)
 })
 

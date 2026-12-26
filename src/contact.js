@@ -62,9 +62,37 @@ function nearby(obstacles, s) {
 }
 const none = []
 const sides = [-0.16, 0.16]
+const tip = 1.36
+const spacing = 0.196
+const bend = tip - spacing
+const probeRadius = 0.066
+const edgeSpans = [-11 * spacing, spacing]
+
+// Find the closest point along an edge in the same scaled coordinates as
+// surface(). The trunk is vertical below its rounded top, so first try
+// horizontal distance alone. Above the top, include the vertical term.
+function edgeContact(o, base, x, y, z, side, dx, dy, dz, span) {
+  const ox = x - o[0], oz = z + o[1]
+  const rock = o[2] === 'rock'
+  const oy = rock ? y - base + 0.16 : y - base - o[4]
+  const dot = ox * dx + oz * dz
+  const length2 = dx * dx + dz * dz
+  let t = length2 ? -dot / length2 : 0
+  if (rock || oy + t * dy > 0) {
+    const scale = (o[3] + probeRadius) / (rock ? 0.92 * o[4] + probeRadius : probeRadius)
+    t = -(dot + oy * dy * scale * scale) / (length2 + dy * dy * scale * scale)
+  }
+  // Both endpoints have already been tested.
+  if (!(t > 0 && t < 1)) return
+  x += t * dx
+  y += t * dy
+  z += t * dz
+  const c = surface(o, base, x, y, z, probeRadius)
+  if (c) return { ...c, x, y, z, hit: o, side, along: bend + span * t }
+}
 
 export function plateContact(r, terrain) {
-  let best
+  let best, between
   const sy = Math.sin(r.yaw),
     cy = Math.cos(r.yaw),
     sp = Math.sin(r.pitch),
@@ -78,16 +106,32 @@ export function plateContact(r, terrain) {
     // simultaneous contact, e.g. the loaded edge in a banked turn.
     for (let k = 0; k <= 12; k++)
       for (const side of sides) {
-        const along = 1.36 - k * 0.196
+        const along = tip - k * spacing
         const f = along * cp - side * sr * sp
         const x = r.x + sy * f + side * cy * cr,
           y = r.y + along * sp + side * sr * cp + (k === 0 ? 0.092 : 0.049),
           z = -r.s - cy * f + side * sy * cr
-        const c = surface(o, base, x, y, z, 0.066)
+        const c = surface(o, base, x, y, z, probeRadius)
         if (c && (!best || best.depth < c.depth)) best = { ...c, x, y, z, hit: o, side, along }
       }
+    // Preserve the original impact point and rock glide whenever a sample
+    // hits. Only fill gaps between samples, never inflate obstacle radii.
+    // Archived tour versions used the sampled edges.
+    if (best || (terrain.endless && terrain.version < 5)) continue
+    for (const side of sides) {
+      const f = bend * cp - side * sr * sp
+      const x = r.x + sy * f + side * cy * cr
+      const y = r.y + bend * sp + side * sr * cp + 0.049
+      const z = -r.s - cy * f + side * sy * cr
+      // From the bend to the tail, then up to the raised shovel.
+      for (const span of edgeSpans) {
+        const rise = span > 0 ? 0.043 : 0
+        const c = edgeContact(o, base, x, y, z, side, sy * cp * span, sp * span + rise, -cy * cp * span, span)
+        if (c && (!between || between.depth < c.depth)) between = c
+      }
+    }
   }
-  return best
+  return best ?? between
 }
 
 // A descending base can glance off the crown. The shovel, flanks and hard
