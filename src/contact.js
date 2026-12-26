@@ -25,14 +25,18 @@ export function surface(o, base, x, y, z, radius) {
 // order and ties resolve as with a full scan (bit-identical, see test/golden).
 // Obstacle lists are never edited after use; a new length rebuilds the index.
 const BIN = 4
+const MARGIN = 1.6
 const grids = new WeakMap()
-function nearby(obstacles, s) {
+// A scoring pass checks the whole interval (from, s]. A longer step may
+// cross obstacles beyond this bin's guaranteed overlap, so keep the full scan.
+export function nearby(obstacles, s, from = s) {
+  if (s - from > MARGIN) return obstacles
   if (obstacles.length < 16 || !Number.isFinite(s)) return obstacles
   let grid = grids.get(obstacles)
   if (grid?.size !== obstacles.length) {
     grid = { size: obstacles.length, bins: new Map() }
     obstacles.forEach((o, i) => {
-      const reach = o[3] + 1.6 + 0.01
+      const reach = o[3] + MARGIN + 0.01
       for (let b = Math.floor((o[1] - reach) / BIN); b <= Math.floor((o[1] + reach) / BIN); b++) {
         const list = grid.bins.get(b)
         if (list) list.push(o)

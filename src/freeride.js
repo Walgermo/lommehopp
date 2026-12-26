@@ -1,6 +1,7 @@
 // One 6-digit code defines the entire mountain, including the snow pack.
 // No clock, rendering state or ambient RNG enters the ranked simulation.
 import { createRun, step, clamp, makeShoots } from './physics.js'
+import { nearby } from './contact.js'
 const { abs, sin, cos, tanh, min, max, round, exp } = Math
 const bell = (x) => exp(-x * x)
 const fade = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x))
@@ -220,7 +221,7 @@ export function stepFree(r, dir, m) {
   if (flight >= 3 && r.air === 0 && r.touchdown < 0.83)
     award(r.touchdown < 0.32 ? 'Myk landing' : 'Landing', flight * 6 * (1 - 0.7 * r.touchdown), 'air')
   if (r.v > 8)
-    for (const [x, s, type, rad, h] of m.obstacles) {
+    for (const [x, s, type, rad, h] of nearby(m.obstacles, r.s, from)) {
       if (s <= from || s > r.s || r.air > h) continue
       const gap = abs(r.x - x) - rad - 0.22
       if (gap > 0 && gap < 1.1)

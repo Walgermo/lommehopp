@@ -1,5 +1,5 @@
 import { pushBySnow } from './sluff.js'
-import { plateContact, rideRock } from './contact.js'
+import { nearby, plateContact, rideRock } from './contact.js'
 // One simulation unit = 8 cm. Froude similarity maps the rigid-body model
 // to SI without changing gravity: g_SI = g * METRE / SECOND^2.
 // s increases downhill, world z = -s. Shared by client and ranking server.
@@ -489,7 +489,7 @@ export function step(r, dir = 0, terrain = course) {
   r.ms = Math.round(r.tick * DT * SECOND * 1000)
   if (terrain.free && !terrain.endless) {
     // Preserve historical challenge scoring.
-    for (const [x, s, type, rad, h] of obstacles) {
+    for (const [x, s, type, rad, h] of nearby(obstacles, r.s)) {
       if (abs(s - r.s) < rad + 0.23 && hypot(r.x - x, s - r.s) < rad + 0.22 && r.air < h)
         r.reason = type === 'pine' ? 'Du traff et tre' : 'Du traff en stein'
     }

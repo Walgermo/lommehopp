@@ -3,7 +3,7 @@
 // wins. The reference below is the pre-broadphase implementation.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { plateContact, surface } from '../src/contact.js'
+import { nearby, plateContact, surface } from '../src/contact.js'
 import { obstacles, height } from '../src/physics.js'
 import { createMountain } from '../src/freeride.js'
 import { createDescent } from '../src/wild.js'
@@ -64,4 +64,16 @@ test('Bredfasen gir nøyaktig samme kontakt som full gjennomgang', () => {
     }
   }
   assert.ok(contacts > 1000, 'many real contacts compared: ' + contacts)
+})
+
+test('Frikjøring beholder rekkefølgen på treff og passeringer over bøttegrenser', () => {
+  const rocks = Array.from({ length: 32 }, (_, i) => [0, (i * 13) % 32, 'rock', 0.4, 1])
+  for (const s of [4, 7.99, 8, 8.01, 12, 20.5]) {
+    const hit = (o) => Math.abs(o[1] - s) < o[3] + 0.23
+    assert.deepEqual(nearby(rocks, s).filter(hit), rocks.filter(hit))
+    for (const from of [s, s - 0.3, s - 1.6, s - 10]) {
+      const pass = (o) => o[1] > from && o[1] <= s
+      assert.deepEqual(nearby(rocks, s, from).filter(pass), rocks.filter(pass))
+    }
+  }
 })
