@@ -1,6 +1,6 @@
 # Vannsklie reflections after entry
 
-**Visual impact high, risk medium.** From the first gate, the Norwegian flags, spectators and finish arch used to lose their colours in the water as the chase camera came down. During turns their reflections also slid sideways between updates.
+**Visual impact high, risk low.** From the first gate, the Norwegian flags, spectators and finish arch used to lose their colours in the water as the chase camera came down. During turns their reflections also slid sideways between updates.
 
 [Afterlight's pool experiment](https://developers.openai.com/blog/building-afterlight-with-astra) suggests testing the virtual camera's view separately from the main camera. For a flat surface at y = 0, reflecting the eye across the plane reproduces the specular ray. The first visible surface along that ray determines the returned light. See [PBRT §9.3](https://www.pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission) and [§13.1](https://www.pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/The_Light_Transport_Equation).
 
@@ -45,6 +45,6 @@ Headless Chrome 159 on M5 Pro, same 960×540 WebGPU Kvalitet route against b0b2f
 | Triangles | 4,757,408 | 5,838,631 | 4,757,408 | 4,218,438 |
 | Renderer textures | 53 | 53 | 53 | 52 |
 
-The median GPU span moved from 7.08 to 7.21 ms in the first run. The rerun had higher host load, with GPU medians of 11.37 and 12.68 ms. The draw and triangle counts fell below the original. The timings do not establish a speedup. The lens copy costs ten bytes per native pixel (4.94 MiB at 960×540) for RGBA16F and R16F, with no depth attachment. This replaces a scaled, padded capture. The single-sample planar mirror remains capped at 768 px on Kvalitet and 1024 px on Ultra.
+The median GPU span moved from 7.08 to 7.21 ms in the first run. The rerun had higher host load, with GPU medians of 11.37 and 12.68 ms. The draw and triangle counts fell below the original. The timings do not establish a speedup. Both paths start with the drawing buffer size, including render scale. The lens copy uses ten bytes per pixel for RGBA16F and R16F, with no depth attachment. Even the smallest positive Kvalitet capture used a scale of 25/32 after rounding, then 8% padding on each side, at least 14 bytes per pixel for RGBA8, RGBA16F and depth. Ultra pads by 10%. At 3840×2160 the new attachments take 79.1 MiB against at least 90.9 MiB previously. Those are logical sizes, excluding driver overhead. Run `node --test test/reflection-policy.test.mjs` for the budget and projection checks from portrait through 4K. The single-sample planar mirror remains capped at 768 px on Kvalitet and 1024 px on Ultra.
 
 The screen-space wake loses the previous 8% / 10% guard band. Its existing edge feather, planar and sky fallbacks still apply. Comparing the two fixes at tick 528, the mean maximum RGB difference was 0.106 of 255 on WebGPU and 0.022 on portrait WebGL. Respectively 2,024 and 98 pixels changed by more than 10. Fine reflected geometry can still alias and disturbed water depends on screen-space visibility.
