@@ -55,7 +55,8 @@ const tints = {
 }
 const flour = new T.Color(0xffeacc),
   dust = new T.Color(0xffbe81),
-  ice = new T.Color(0xd7efff)
+  ice = new T.Color(0xd7efff),
+  shadedIce = new T.Color(0xa8b9dc)
 const smoke = new T.Color(0x818ba3)
 const spark = new T.Color(0xff9519).multiplyScalar(3.5)
 const flash = new T.Color(0xffdb7c).multiplyScalar(2.1)
@@ -643,16 +644,27 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
         const tail = snow ? sat(1 - t * 50) : 0
         const alpha = sat(1 - t / life) * max(tail, clear(x, y, s))
         if (!alpha) continue
-        const size = (0.002 + b.r * 0.005) * force * alpha
-        const color = snow ? tints.snowman[j % 4] : tints.wood[j % 4]
+        // Most loose grains are fine. Reserve a few larger clumps for
+        // launch and take the edge off the white chips close to the lens.
+        const grain = snow ? 0.0019 + b.r ** 3 * (launch ? 0.004 : 0.0022) : 0.002 + b.r * 0.005
+        // The camera rides close to the tail. Fade solid facets into
+        // shaded powder as they pass the lens on the moonlit approach.
+        const distance = abs(lens.z + s) + abs(lens.x - x) + abs(lens.y - y)
+        const size = grain * force * alpha * (snow ? sat(distance * 2.2) : 1)
+        const color = snow ? shadedIce : tints.wood[j % 4]
         crumbs.draw(x, y, s, size, size, size * 1.45, b.a, 8 * t, color, 0.18)
-        if (j % 4 === 0) {
-          const r = 0.019 + t * force * (snow ? 1.14 : 0.54)
+        // Alternating sides with a stride of four puts all the mist on
+        // one edge each tick. Stagger the second puff in every pair.
+        if (snow ? j % 8 === 0 || j % 8 === 5 : j % 4 === 0) {
+          const r = snow ? 0.009 + t * force * 0.62 : 0.019 + t * force * 0.54
           const tint = snow ? ice : dust
           if (reduced) spray.draw(x, max(floor + r * 0.38, y), s, tint, 0.5 * alpha, r)
           else {
             const width = r * (1.55 + b.p * 0.62)
-            spray.draw(x, max(floor + r * 0.45, y), s, tint, 0.56 * alpha, width, r * 1.4, side * 0.4, 1 + b.h * 24 + t * 6)
+            spray.draw(
+              x, max(floor + r * 0.45, y), s, tint, (snow ? 0.29 : 0.56) * alpha,
+              width, r * 1.4, side * 0.4, 1 + b.h * 24 + t * 6,
+            )
           }
         } else if (snow && !reduced && b.r > 0.82) {
           spray.draw(x, y, s, glint, -alpha * 0.7, size * 1.6, size * 2.1, b.a)

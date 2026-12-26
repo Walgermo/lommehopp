@@ -319,9 +319,12 @@ export function createSnow(root, course) {
           const x = p.x + (prev ? (prev.x - p.x) * u : 0) + lateral
           const y = p.y + (prev ? (prev.y - p.y) * u : 0) + lift
           const z = -p.s + (prev ? (p.s - prev.s) * u : 0) - life * b.pace * (2.2 + k)
-          if (load > 0.22 || i === 0) point(mist, x, y, z)
-          point(specks, x + life * 0.84 * k, y + lift * 0.44, z + 0.19 * k)
-          if (load > 0.5) point(specks, x + life * cos(b.time * 173 + i), y - lift * 0.24, z - 0.15 * k)
+          // Suspended fines lose lateral speed sooner than the chips.
+          // Let the two paths separate gradually after the edge releases.
+          const carry = 1 / (1 + 2.4 * life)
+          if (load > 0.22 || i === 0) point(mist, x - lateral * (1 - carry), y, z)
+          point(specks, x + life * 0.84 * k, y - lift * 0.16, z + 0.19 * k)
+          if (load > 0.5) point(specks, x + life * cos(b.time * 173 + i), y - lift * 0.46, z - 0.15 * k)
         }
       }
     }

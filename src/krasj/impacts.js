@@ -43,7 +43,7 @@ function carriedSnow(p) {
 // narrower blue grooves catch the eye on either edge. Break the strip in air.
 function skiPrint(scene, evening) {
   const widths = [-1.35, -1.04, -0.88, 0, 0.88, 1.04, 1.35]
-  const shades = [0, 1, 0.1, 0.48, 0.1, 1, 0]
+  const shades = [0, 1, 0.19, 0.75, 0.19, 1, 0]
   const count = 151 * widths.length
   const geometry = new T.BufferGeometry()
   const pos = new T.BufferAttribute(new Float32Array(count * 3), 3).setUsage(T.DynamicDrawUsage)
@@ -81,9 +81,13 @@ function skiPrint(scene, evening) {
       const width = (0.145 + 0.055 * abs(p.lean)) * (1 - ice * 0.52)
       for (let j = 0; j < widths.length; j++) {
         const tint = tints[j]
-        const dx = width * widths[j]
+        // Keep the cut anchored, but break up the outside lip on loose snow.
+        const side = Math.sign(widths[j])
+        const load = max(0, -side * p.lean)
+        const lip = abs(widths[j]) > 1 ? (1 - ice) * (0.08 * sin(p.s * 19 + side) + 0.2 * load) : 0
+        const dx = width * (widths[j] + side * lip)
         pos.setXYZ(n, p.x + dx, p.y + 0.024 + p.bank * dx, -p.s)
-        color.setXYZW(n, tint.r, tint.g, tint.b, j && j < 6 ? opacity : 0)
+        color.setXYZW(n, tint.r, tint.g, tint.b, j && j < 6 ? opacity * (0.78 + 0.36 * load) : 0)
         if (connected && j) {
           const prev = n - widths.length
           indices.setXYZ(k, prev - 1, prev, n)
