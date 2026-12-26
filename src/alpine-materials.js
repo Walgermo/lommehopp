@@ -226,7 +226,10 @@ function skyDomeFragment(sky, seconds) {
 function horizonWeather(col, weather, fog) {
   const snowCloud = mix(vec3(0.28, 0.37, 0.47), vec3(0.63, 0.72, 0.82), fog)
   const haze = mix(vec3(0.771, 0.829, 0.895), snowCloud, weather.z)
-  const cover = weather.x.mul(float(0.49).add(weather.z.mul(0.06)))
+  // The base haze already represents 1 - exp(-tau). A second layer
+  // of the same optical depth covers only the overcast fraction.
+  // Retain the separate whiteout art direction during snowfall.
+  const cover = weather.x.mul(mix(fog, 0.55, weather.z))
   return mix(col, haze, cover).mul(mix(vec3(1), vec3(0.56, 0.55, 0.8), max(weather.y.negate(), 0)))
 }
 
