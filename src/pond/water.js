@@ -239,8 +239,8 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     // Resolve capillary breakup below the simulation grid. The same
     // mip-filtered sample drives reflected highlights and surface foam.
     const beads = detailTex.sample(p.mul(0.087).add(slope.mul(0.04))).rg.toVar()
-    const chop = disturbed.mul(smoothstep(0.03, 0.32, agitation)).mul(0.083)
-    slope.addAssign(beads.sub(0.5).mul(chop))
+    const chop = disturbed.mul(smoothstep(0.03, 0.32, agitation))
+    slope.addAssign(beads.sub(0.5).mul(chop.mul(0.083)))
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
     const facing = clamp(dot(normal, view), 0, 1)
     const ray = reflect(view.negate(), normal)
@@ -371,11 +371,15 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     // Calmness selects the source of the reflection above. Even a flat
     // interface transmits light, and contact cannot change its IOR.
     const col = mix(water, reflection, fresnel).toVar()
-    // The sun illuminates the entire crossing. Only local wake roughness
-    // and slope change the glint when the skis enter the water.
-    const slopeRough = mix(float(0.1), float(0.2), disturbed)
-    const sunSpec = specularGGX(normal, view, uniforms.sun, slopeRough, float(0.02))
-    col.addAssign(vec3(1, 0.89, 0.68).mul(min(0.83, sunSpec).mul(mix(float(0.32), float(1), disturbed)).mul(uniforms.sunlight)))
+    // Resolve the glitter from short, steep wavelets without deflecting
+    // the large-scale planar reflection. Reuse the filtered bubble tile
+    // (~3.6 mm per sample at 80 mm/unit). Peak extra slope per axis is 0.30 (~17°).
+    const tilt = slope.add(beads.sub(0.5).mul(chop).mul(0.6))
+    const facet = normalize(vec3(tilt.x.negate(), 1, tilt.y.negate()))
+    const sunSpec = specularGGX(facet, view, uniforms.sun, float(0.1), float(0.02))
+    // Keep incident light constant. Raising it threefold in the wake
+    // clipped a solid white patch under the skier at grazing incidence.
+    col.addAssign(vec3(1, 0.89, 0.68).mul(min(0.83, sunSpec).mul(0.32).mul(uniforms.sunlight)))
     col.addAssign(vec3(0.03, 0.14, 0.13).mul(max(0, point.y.mul(7.2))))
     col.assign(mix(col, col.mul(vec3(0.78, 0.9, 0.96)), max(0, point.y.negate().mul(5.4))))
 

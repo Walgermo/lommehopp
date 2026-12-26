@@ -70,6 +70,13 @@ test('Vannsklie is still until contact, focuses sunlight in the wake and resets 
           renderer.render(scene, camera)
           return [!!renderer.backend.isWebGPUBackend, water.field.gpu]
         }
+        window.chase = () => {
+          camera.fov = 42.56
+          camera.updateProjectionMatrix()
+          camera.up.set(0, 1, 0)
+          camera.position.set(0, 4.55, 15 - run.s)
+          camera.lookAt(0, 0.6, -run.s)
+        }
         return window.drawPond(0, 4)
       }, backend)
       assert.deepEqual(gpu, [backend === 'webgpu', backend === 'webgpu'])
@@ -100,6 +107,23 @@ test('Vannsklie is still until contact, focuses sunlight in the wake and resets 
       }
       t.diagnostic(JSON.stringify({ darker, brighter }))
       assert.ok(darker > 100 && brighter > 100, 'missing wake caustics')
+      // At a low sun angle the race camera used to see a solid white
+      // disk following the skis. Leave room for isolated bright glints
+      // and verify that direct sunlight still contributes to the wake.
+      await page.evaluate(() => window.chase())
+      const shade = await shot(530)
+      const chase = await shot(530, 4)
+      let hot = 0, glints = 0
+      for (let y = 182; y < 310; y++) {
+        for (let x = 180; x < 332; x++) {
+          const i = 4 * (y * 512 + x)
+          if (chase[i] > 220) hot++
+          if (chase[i] > shade[i] + 35) glints++
+        }
+      }
+      t.diagnostic(JSON.stringify({ hot, glints }))
+      assert.ok(hot < 0.02 * 152 * 128, 'solar glare covers more than 2% of the wake crop')
+      assert.ok(glints > 100, 'missing low-angle sun glints')
       assert.deepEqual(errors, [])
     })
   }
