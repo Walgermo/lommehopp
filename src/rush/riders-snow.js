@@ -300,6 +300,7 @@ export function createSnow(root, course) {
           }
         }
         const powder = p.side ? b.plume * min(1, 28 * p.volume + 4 * p.depth) : 0
+        const burst = reduced?.matches ? 0 : (p.plunge || 0)
         const load = min(1.42, (0.14 + 22 * p.volume + 3 * p.depth + 0.63 * powder) * b.pace + 0.78 * b.shock)
         if (load < 0.06) continue
         const count = min(p.side ? 5 : 3, 1 + Math.floor(3.2 * load))
@@ -308,9 +309,9 @@ export function createSnow(root, course) {
           const life = age + (prev ? u * (b.time - a.time) : 0)
           const k = sin(b.time * 317 + i * 8.3 + p.id * 0.83)
           const side = p.side || (k < 0 ? -1 : 1)
-          const lift = 0.048 + life * (load * (3.05 + k + 0.85 * powder) - 4.905 * life)
+          const lift = 0.048 + life * (load * (3.05 + k + 0.85 * powder + 1.4 * burst) - 4.905 * life)
           if (lift <= 0) continue
-          const lateral = life * (side * load * (3.4 + k + b.spread) + b.vx * 0.22)
+          const lateral = life * (side * load * (3.4 + k + b.spread + 3.2 * burst) + b.vx * 0.22)
           const x = p.x + (prev ? (prev.x - p.x) * u : 0) + lateral
           const y = p.y + (prev ? (prev.y - p.y) * u : 0) + lift
           const z = -p.s + (prev ? (p.s - prev.s) * u : 0) - life * b.pace * (2.2 + k)
