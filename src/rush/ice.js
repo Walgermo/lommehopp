@@ -41,7 +41,7 @@ function markers(course) {
   return mesh
 }
 
-export function createIce(scene, course) {
+export function createIce(scene, course, reflectBank) {
   // Per-column depth interpolates linearly over both triangles, including
   // the sharp inlets. This is the same 50 cm polyline as the physics.
   const positions = [],
@@ -61,8 +61,7 @@ export function createIce(scene, course) {
   geo.setAttribute('rim', new T.Float32BufferAttribute(depth, 1))
   geo.setIndex(faces)
   geo.computeVertexNormals()
-  // gap: peaks atlas sheen / frozenGlint from previous onBeforeCompile
-  const material = makeIceMaterial()
+  const material = makeIceMaterial(reflectBank)
   const shelf = new T.Mesh(geo, material)
   shelf.receiveShadow = true
   const buoys = markers(course)

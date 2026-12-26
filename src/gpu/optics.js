@@ -17,8 +17,9 @@ import {
   exp,
 } from 'three/tsl'
 
-/** Air → water refractive index pair. */
+/** Refractive indices for air, ice at 550 nm (Warren & Brandt 2008) and water. */
 export const ETA_AIR = 1
+export const ETA_ICE = 1.311
 export const ETA_WATER = 1.333
 
 /**

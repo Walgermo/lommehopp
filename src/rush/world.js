@@ -51,7 +51,7 @@ import { snowWindGradient, snowClumps, snowGlitter, snowBankLight } from '../gpu
 import { terrainNormalView } from '../gpu/terrain-normal.js'
 import { calderaMap } from '../gpu/caldera.js'
 import { skyReflectionUV } from '../toy-reflection.js'
-import { ETA_AIR, fresnelDielectric, specularGGX } from '../gpu/optics.js'
+import { ETA_AIR, ETA_ICE, fresnelDielectric, specularGGX } from '../gpu/optics.js'
 import { snowfall } from '../gi/snowfall.js'
 import { raceForecast } from './forecast.js'
 import { gallerySky } from './gallery-sky.js'
@@ -59,8 +59,7 @@ import { SnowLightingModel, useLightingModel } from '../gpu/surface-lighting.js'
 import { courseLighting } from '../gi/course-light.js'
 
 const light = new T.Vector3(-0.84, 0.48, -0.62).normalize()
-const ICE_IOR = 1.311
-const ICE_F0 = ((ICE_IOR - ETA_AIR) / (ICE_IOR + ETA_AIR)) ** 2
+const ICE_F0 = ((ETA_ICE - ETA_AIR) / (ETA_ICE + ETA_AIR)) ** 2
 
 function mountainLight(root, course, mobile, tier, reduced) {
   const sources = [], blockers = [], mist = []
@@ -302,7 +301,7 @@ function snow(bed, tier, { sections, glades }, sky) {
       If(exposed.greaterThan(0), () => {
         const V = normalize(cameraPosition.sub(point))
         const ray = V.negate().reflect(normalWorld)
-        const fraction = fresnelDielectric(dot(normalWorld, V), ETA_AIR, ICE_IOR).mul(exposed)
+        const fraction = fresnelDielectric(dot(normalWorld, V), ETA_AIR, ETA_ICE).mul(exposed)
         albedo.mulAssign(fraction.oneMinus())
         // Slightly soften the 128² probe to approximate abraded ice.
         glaze.assign(skyMap.sample(skyReflectionUV(ray)).level(1.5).rgb.mul(fraction))

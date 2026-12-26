@@ -83,12 +83,25 @@ test('pond and Rush project the bank reflection below its source on both backend
                 if (dome.material.depthTest || dome.material.side !== T.BackSide) throw Error('sky state leaked')
                 renderer.render(scene, camera)
               }
-              window.bankFromSea = ([range, coverage, x]) => {
+              function setBank(range, coverage) {
                 for (let i = 0; i < data.length; i += 4) {
                   if (i < 64 * 4) data.set([range >> 4, (range * 16) & 255, 0, 0], i)
                   else data.set([128, 128, 0, coverage], i)
                 }
                 map.needsUpdate = true
+              }
+              const { createIce } = await import('/src/rush/ice.js')
+              const shelf = new T.Scene()
+              shelf.add(new T.AmbientLight(0xffffff, 0.4))
+              createIce(shelf, { length: 1050, iceY: 0.19, iceEdge: () => 1075 }, water.reflectBank)
+              window.bankFromIce = ([x, height, coverage]) => {
+                setBank(600, coverage)
+                camera.position.set(x, 0.19 + height, -1040)
+                camera.lookAt(0, 0.19, -1060)
+                renderer.render(shelf, camera)
+              }
+              window.bankFromSea = ([range, coverage, x]) => {
+                setBank(range, coverage)
                 camera.position.set(x, 20, -1070)
                 camera.lookAt(0, 0, -1280)
                 water.update([], 0.2, renderer, camera)
@@ -240,6 +253,25 @@ test('pond and Rush project the bank reflection below its source on both backend
           assert.ok(far > near + 10, 'missing air between the water and the distant bank')
           assert.ok(Math.abs(back - far) < 1, 'reflection flashed across the central ray')
           assert.ok(Math.abs(open - sky) < 1, 'bank haze leaked onto the sky')
+
+          // Keep the same patch of ice under the centre ray. Only change
+          // terrain coverage in the chart, then raise or submerge the eye.
+          const ice = async (x, height, coverage) => {
+            await page.evaluate((args) => window.bankFromIce(args), [x, height, coverage])
+            const { data } = PNG.sync.read(await page.screenshot())
+            let sum = 0
+            for (let i = 440; i < 520; i++) sum += data[4 * (270 * width + i)]
+            return sum / 80
+          }
+          const gain = async (x, h) => (await ice(x, h, 0)) - (await ice(x, h, 255))
+          const grazing = await gain(-e, 2)
+          const crossed = await gain(e, 2)
+          const steep = await gain(0, 14)
+          const underside = await gain(0, -2)
+          t.diagnostic(JSON.stringify({ grazing, crossed, steep, underside }))
+          assert.ok(grazing > 20 && grazing > 3 * Math.abs(steep), 'ice must reflect the bank most at grazing angles')
+          assert.ok(Math.abs(grazing - crossed) < 1, 'ice reflection jumped across the centre ray')
+          assert.ok(Math.abs(underside) < 1, 'air-side reflection leaked onto the underside')
           assert.deepEqual(errors, [])
         }
       }

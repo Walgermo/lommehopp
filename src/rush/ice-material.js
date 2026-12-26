@@ -8,6 +8,8 @@ import {
   mat2,
   attribute,
   varying,
+  property,
+  vec4,
   positionLocal,
   cameraPosition,
   mix,
@@ -30,13 +32,14 @@ import {
   sin,
 } from 'three/tsl'
 import { fb3, valueNoise, valueNoiseD, hash12 } from '../gpu/noise.js'
-import { specularGGX } from '../gpu/optics.js'
+import { ETA_AIR, ETA_ICE, fresnelDielectric, specularGGX } from '../gpu/optics.js'
 import { terrainNormalView } from '../gpu/terrain-normal.js'
 
 const R = mat2(0.8, 0.6, -0.6, 0.8)
 
 /** Ice shelf MeshLambertNodeMaterial — ports frost shading from ice.js onBeforeCompile. */
-export function makeIceMaterial() {
+export function makeIceMaterial(reflectBank) {
+  const reflection = property('vec4')
   const mat = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
   const shelf = varying(vec3(), 'iceShelf')
   const toRim = varying(float(), 'iceRim')
@@ -108,6 +111,24 @@ export function makeIceMaterial() {
       const milk = smoothstep(0.32, 0.89, float(0.69).mul(glass).add(float(0.31).mul(chips))).add(float(0.41).mul(cut))
       albedo.assign(mix(vec3(0.012, 0.07, 0.11), vec3(0.55, 0.72, 0.8), milk).mul(float(0.55).add(float(0.45).mul(wet))))
     })
+    if (reflectBank) {
+      // Exchange diffuse return for the same distant landscape as the
+      // fjord. Keep the broken edge and the underside out of the film.
+      reflection.assign(vec4(0))
+      If(toRim.greaterThanEqual(0).and(cameraPosition.y.greaterThan(shelf.y)), () => {
+        const eye = cameraPosition.sub(shelf)
+        const V = normalize(eye)
+        // Broad relief from the original shelf. Subpixel scratches only
+        // widen the reflection, so they cannot jump across the skyline.
+        const N = normalize(vec3(glass.sub(0.5).mul(0.018), 1, drift.sub(0.5).mul(0.035)))
+        const clear = rime.mul(0.9).oneMinus().mul(rind.mul(0.5).oneMinus())
+        const fraction = fresnelDielectric(dot(N, V), ETA_AIR, ETA_ICE).mul(clear)
+        const blur = float(0.022).add(rime.mul(0.06)).add(min(1, cut).mul(0.03))
+        const ray = V.negate().reflect(N)
+        reflection.assign(vec4(reflectBank(ray, blur, length(eye)).mul(fraction), clear))
+        albedo.mulAssign(fraction.oneMinus())
+      })
+    }
     return albedo
   })()
 
@@ -138,7 +159,9 @@ export function makeIceMaterial() {
     const spark = smoothstep(0.96, 0.999, fleck)
       .mul(pow(abs(sin(fleck.mul(211).add(dot(V, vec3(17, 29, 11))))), 14))
       .mul(sunlit)
-    return glaze.add(rim).add(vec3(1, 0.97, 0.9).mul(spark).mul(0.28)).mul(0.28)
+    const glints = glaze.add(vec3(1, 0.97, 0.9).mul(spark).mul(0.28)).mul(0.28)
+    const edge = rim.mul(0.28)
+    return glints.add(reflectBank ? reflection.rgb.add(edge.mul(reflection.a.oneMinus())) : edge)
   })()
 
   return mat

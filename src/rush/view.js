@@ -140,7 +140,7 @@ export async function makeView(canvas, tags, ownId = () => 'preview') {
     world = createWorld(scene, course, renderer, tier, reduced)
     glass.setSky(world.sky)
     water = createWater(scene, course, world.sky.daylight, tier)
-    ice = createIce(scene, course)
+    ice = createIce(scene, course, water.reflectBank)
     models = createRiders(scene, course, world.sky, world.lighting, reduced)
     // The next frame draws with every hidden effect shown (src/gpu/prewarm.js),
     // so a new course compiles in the lobby, not at the first crash or spray.
