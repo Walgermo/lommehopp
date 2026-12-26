@@ -23,7 +23,7 @@ function equal(a, b) {
 const player = (name) => name.normalize('NFKC').toLowerCase()
 const order = (kind) => (kind === 'race' ? 1 : -1)
 const difference = (a, b, kind, field) => order(kind) * (a[field] - b[field])
-function personalBests(rows, kind, from, to, field, today = null) {
+function personalBests(rows, kind, from = '', to = '9999-12-31', field = 'ms', today = null) {
   const players = new Map()
   for (const row of rows) {
     if (row.status !== 'live' || row.day < from || row.day > to) continue
@@ -45,9 +45,6 @@ function compareRows(a, b, kind, field, keyA = null, keyB = null) {
 }
 function ranked(players, kind, field) {
   return [...players.values()].sort((a, b) => compareRows(a, b, kind, field))
-}
-function best(rows, kind, from = '', to = '9999-12-31', field = 'ms') {
-  return ranked(personalBests(rows, kind, from, to, field), kind, field)
 }
 function topScores(players, kind, field) {
   const limit = 100
@@ -74,8 +71,9 @@ function topScores(players, kind, field) {
 }
 function compact(rows, kind, day) {
   const cutoff = new Date(Date.parse(day) - 7 * 86400000).toISOString().slice(0, 10)
-  const keep = new Set(best(rows, kind, '', cutoff))
-  if (/^tur[345]-/.test(kind)) for (const row of best(rows, kind, '', cutoff, 'jumpCm')) keep.add(row)
+  const keep = new Set(personalBests(rows, kind, '', cutoff).values())
+  if (/^tur[345]-/.test(kind))
+    for (const row of personalBests(rows, kind, '', cutoff, 'jumpCm').values()) keep.add(row)
   // Preserve reviewed decisions. Recent daily results still affect the Oslo week.
   return rows.filter((r) => r.day > cutoff || keep.has(r) || r.status !== 'live' || r.reviewed)
 }
@@ -308,35 +306,39 @@ export function protection(boards, now, adminHash, season = '') {
       }
       if (seed && kind !== 'fall')
         await vault.update(mountainIndex, (old) => [...new Set([kind, ...(old || [])])])
+      const key = player(name)
+      const mine = (r) => r.day === day && r.status === 'live' && player(r.name) === key
       const rows = await vault.update(boardKey(kind), (current) => {
         const rows = current || initial
         if (rows.some((r) => r.id === id)) return rows
         // One verified replay may win points, distance, or both. Keep the
         // daily winners independently without consuming another run ticket.
         if (reasons.length) return compact([...rows, record], kind, day)
-        const mine = (r) => r.day === day && r.status === 'live' && player(r.name) === player(name)
         const today = [...rows.filter(mine), record]
-        const score = best(today, kind)[0]
-        const jump = record.jumpCm !== undefined ? best(today, kind, day, day, 'jumpCm')[0] : null
+        const score = personalBests(today, kind).get(key)
+        const jump = record.jumpCm !== undefined ? personalBests(today, kind, day, day, 'jumpCm').get(key) : null
         if (score !== record && jump !== record) return rows
         const kept = rows.filter((r) => !mine(r) || r.reviewed || r === score || r === jump)
         return compact([...kept, record], kind, day)
       })
       let result = { name, ms, details, pending: true, improved: false }
       if (!reasons.length) {
-        const all = best(rows, kind)
-        const personal = all.find((r) => player(r.name) === player(name))
-        const rank = 1 + all.filter((row) => order(kind) * (row.ms - personal.ms) < 0).length
+        // Tied scores share a rank. Only the public list needs a name tie-break.
+        const all = personalBests(rows, kind)
+        const personal = all.get(key)
+        let rank = 1
+        for (const row of all.values()) if (difference(row, personal, kind, 'ms') < 0) rank++
+        const today = rows.filter(mine)
         result = {
           name,
           ms,
           details,
           rank,
-          improved: best(rows, kind, day, day).find((r) => player(r.name) === player(name))?.id === id,
+          improved: personalBests(today, kind).get(key)?.id === id,
           jumpImproved:
             verified.jumpCm === undefined
               ? undefined
-              : best(rows, kind, day, day, 'jumpCm').some((r) => r.id === id),
+              : personalBests(today, kind, day, day, 'jumpCm').get(key)?.id === id,
           podium: personal.id === id && rank <= 3 ? rank : undefined,
         }
       }
