@@ -21,7 +21,7 @@ import {
   mat3,
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV, softDisc } from '../gpu/billboards.js'
-import { powderLight, skiMist } from '../gpu/powder-veil.js'
+import { powderLight, powderVeil } from '../gpu/powder-veil.js'
 import { grindEnergy } from './workbench.js'
 import { edgeLoad } from './edge-load.js'
 import { contacts } from './snow-bed.js'
@@ -74,7 +74,7 @@ export function snowCloud(capacity, size, opacity, material) {
     material.fragmentNode = Fn(() => {
       const color = vec3(tint.r, tint.g, tint.b)
       if (size <= 0.5) return vec4(color, softDisc().mul(opacity))
-      const veil = skiMist(phase, light)
+      const veil = powderVeil(phase, light)
       return vec4(color.mul(veil.rgb), veil.a.mul(opacity))
     })()
   }
