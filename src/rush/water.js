@@ -624,6 +624,23 @@ function deepHorizon() {
   return deep
 }
 
+// The camera can follow a skim well past the ice. Keep the 2π / 4.5
+// impact wave sampled at least twice per period across the finish lanes
+// and out to 78 units past the pier. Trade columns for rows at the same
+// triangle count, stretching to the original boundaries outside the bay.
+export function seaGrid(lip, near, coarse = false) {
+  const [cols, rows] = !near ? [176, 76] : coarse ? [272, 160] : [374, 224]
+  const geo = new T.PlaneGeometry(2, 2, cols, rows)
+  const p = geo.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      z = -p.getY(i)
+    if (near) p.setXYZ(i, 83 * x + 5009 * x ** 45, 0, -lip - 42 + 48 * z + (z > 0 ? 1110 : 4968) * z ** 43)
+    else p.setXYZ(i, 92 * x + 5000 * x ** 35, 0, -lip - 21 + 37 * z + (z > 0 ? 1100 : 5000) * z ** 21)
+  }
+  return geo
+}
+
 export function createWater(scene, course, daylight, tier = 1) {
   let mirror
   let snowfall
@@ -635,18 +652,8 @@ export function createWater(scene, course, daylight, tier = 1) {
   const u = makeUniforms(daylight, course, mirror, scene.fog)
   const coarse = matchMedia('(pointer:coarse)').matches
 
-  function grid(cols, rows) {
-    const geo = new T.PlaneGeometry(2, 2, cols, rows)
-    const p = geo.attributes.position
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i),
-        z = -p.getY(i)
-      p.setXYZ(i, 92 * x + 5000 * x ** 35, 0, -course.length - 21 + 37 * z + (z > 0 ? 1100 : 5000) * z ** 21)
-    }
-    return geo
-  }
-  const farGrid = grid(176, 76)
-  const nearGrid = coarse ? grid(340, 128) : grid(476, 176)
+  const farGrid = seaGrid(course.length, false)
+  const nearGrid = seaGrid(course.length, true, coarse)
   const sea = new T.Mesh(farGrid, buildSeaMaterial(u))
   sea.renderOrder = 5
   const spray = sprayPool(u)
