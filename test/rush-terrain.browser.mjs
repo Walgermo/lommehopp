@@ -69,17 +69,23 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         // per player and disappear on rewind without holes in the base terrain.
         terrain.show(34, 0, 0, [], 0)
         const base = await shot(0, 34, 5)
-        for (let i = 0; i <= 30; i++) {
-          const s = 32 + i / 7
-          terrain.show(34, i / 60, 0, [{ id: 1, x: 0, s, y: course.height(0, s), yaw: 0, lean: 0, sink: 0.056 }], 0)
+        async function grooves(sink) {
+          for (let i = 0; i <= 30; i++) {
+            const s = 32 + i / 7
+            terrain.show(34, i / 60, 0, [{ id: 1, x: 0, s, y: course.height(0, s), yaw: 0, lean: 0, sink }], 0)
+          }
+          return shot(0, 34, 5)
         }
-        const track = await shot(0, 34, 5)
+        // Ordinary packed-snow penetration is only about one comb height.
+        const shallow = await grooves(0.013)
+        const track = await grooves(0.056)
         terrain.show(34, 0.5, 0, [], 1)
         const split = await shot(0, 34, 5)
         terrain.show(34, 0, 0, [], 0)
         const reset = await shot(0, 34, 5)
-        let cut = 0, leak = 0, blank = 0
+        let shallowCut = 0, cut = 0, leak = 0, blank = 0
         for (let i = 0; i < base.length; i += 4) {
+          if (base[i] - shallow[i] > 16) shallowCut++
           if (base[i] - track[i] > 16) cut++
           if (Math.abs(split[i] - base[i]) > 8 || Math.abs(reset[i] - base[i]) > 8) leak++
           if (track[i] + track[i + 1] + track[i + 2] < 10) blank++
@@ -106,10 +112,11 @@ test('Rush dyes and independent ski grooves survive the moving snow patch', asyn
         terrain.dispose()
         target.dispose()
         renderer.dispose()
-        return { start, arrows, guides, cut, leak, blank, ice, snow, covered }
+        return { start, arrows, guides, shallowCut, cut, leak, blank, ice, snow, covered }
       }, backend)
       assert.deepEqual(errors, [])
       assert.ok(result.start > 500 && result.arrows > 5000 && result.guides > 100, JSON.stringify(result))
+      assert.ok(result.shallowCut > 1000, JSON.stringify(result))
       assert.ok(result.cut > 1000, JSON.stringify(result))
       assert.equal(result.leak, 0)
       assert.equal(result.blank, 0)
