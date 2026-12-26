@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Scene, Mesh } from 'three'
-import { parseModel } from '../src/core/assets.js'
-import { boardingX, cableway, dropFrame, dropTail, gondolaGlass } from '../src/drop.js'
+import { assets, parseModel } from '../src/core/assets.js'
+import { boardingX, cableway, createDrop, dropFrame, dropTail, gondolaGlass } from '../src/drop.js'
 
 for (const [name, seconds, solo] of [
   ['solo', 2.65, true],
@@ -39,6 +39,57 @@ test('carriers clear both towers and stop at each selected lane before release',
   for (let i = 0; i <= 90; i++) {
     const f = dropFrame(i / 30, 3, false)
     assert.ok(Math.abs(boardingX(2, f) - boardingX(0, f) - 2) < 1e-9)
+  }
+})
+
+test('the released cabin finishes on its cable, freezes with the clock and resets for retries', async (t) => {
+  const glb = await readFile(new URL('../public/gondol.glb', import.meta.url))
+  t.mock.method(assets, 'model', () => parseModel(new Uint8Array(glb).buffer))
+  for (const solo of [true, false]) {
+    const scene = new Scene()
+    const line = cableway(scene, () => 7, solo ? 13.8 : 44, 420)
+    const drop = createDrop(scene, gondolaGlass())
+    await drop.ready
+    const rig = scene.children.at(-1)
+    const [frame] = rig.children
+    const x = () => rig.position.x + frame.position.x
+    const seconds = solo ? 2 : 3
+    const launch = (left, lane = 9, reduced = false) =>
+      drop.update(dropFrame(seconds - left, seconds, reduced, solo), lane, 7, line)
+    launch(seconds)
+    drop.depart(0, line)
+    assert.equal(rig.visible, false, 'a preview alone must not arm a race')
+    for (let i = 0; i < 2; i++) {
+      launch(0.000005)
+      const last = x()
+      drop.depart(0.000005, line)
+      assert.ok(rig.visible && frame.children[2].visible)
+      assert.ok(Math.abs(x() - last) < 0.000022)
+      assert.equal(frame.children[0].visible, false)
+      if (!solo) assert.equal(rig.children[1].visible, false)
+      drop.depart(0.1, line)
+      const frozen = x()
+      assert.ok(frozen < last)
+      assert.equal(rig.position.y, line.base + line.rise(frozen) + 4.92)
+      drop.depart(1, line)
+      assert.equal(x(), 9 - 1.25)
+      drop.depart(0.1, line)
+      assert.equal(x(), frozen)
+      line.structure.visible = false
+      drop.depart(1, line)
+      assert.equal(rig.visible, false)
+      line.structure.visible = true
+      drop.depart(1, line)
+      assert.equal(rig.visible, true)
+    }
+    launch(seconds, -9, true)
+    assert.equal(frame.children[0].visible, true)
+    launch(0.1, -9, true)
+    drop.depart(1, line)
+    assert.equal(x(), -9)
+    drop.update(null)
+    drop.depart(1, line)
+    assert.equal(rig.visible, false)
   }
 })
 
