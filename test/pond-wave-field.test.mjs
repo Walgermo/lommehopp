@@ -74,3 +74,33 @@ test('Pond foam has the same 60 Hz decay and pre-step crest response as the CPU 
   assert.equal(pixel(field, x, y)[3], Math.floor((0.0982 - 0.023) * 11 * 220))
   field.map.dispose()
 })
+
+test('a local wake matches a full-grid sweep through propagation, skipped uploads and resets', () => {
+  const grid = pondWaveGrid(0)
+  const local = createWaveFieldCPU(grid)
+  const full = createWaveFieldCPU(grid)
+  for (const center of [ENTRY + 4, EXIT - 3]) {
+    local.reset()
+    full.reset()
+    // Zero impulses touch both ends without changing height or foam.
+    // This forces the reference field to visit every interior row.
+    full.disturb(0, ENTRY, 1, 0, 0)
+    full.disturb(0, EXIT, 1, 0, 0)
+    for (let tick = 0; tick < 40; tick++) {
+      for (const field of [local, full]) {
+        if (tick === 1) field.disturb(0, center, 1.2, 0.15, 0.43)
+        if (tick === 15) field.disturb(3, (ENTRY + EXIT) / 2, 0.8, -0.09, 0.3)
+        field.step()
+        if (tick % 3 === 0) field.upload()
+      }
+      assert.deepEqual(local.map.image.data, full.map.image.data)
+      for (let y = 1; y < grid.rows - 1; y++) {
+        const s = grid.entry + y / grid.ds
+        assert.equal(local.level(0, s), full.level(0, s))
+        assert.equal(local.level(3, s), full.level(3, s))
+      }
+    }
+  }
+  local.map.dispose()
+  full.map.dispose()
+})

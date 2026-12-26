@@ -69,10 +69,15 @@ export function createWaveFieldCPU(grid) {
   const bytes = new Uint8Array(4 * size)
   const map = new DataTexture(bytes, cols, rows)
   map.magFilter = map.minFilter = LinearFilter
+  // Track both height buffers and foam. A stencil step can reach only
+  // one row past the last disturbance or the previous wave front.
+  let first, last
   function disturb(x, s, radius, force, froth) {
     const area = footprint(grid, x, s, radius)
     if (!area) return
     const { x0, x1, y0, y1, u, v, sx, sy } = area
+    first = Math.min(first, y0)
+    last = Math.max(last, y1)
     for (let y = y0; y <= y1; y++) {
       for (let i = x0; i <= x1; i++) {
         const q = ((i - u) * sx) ** 2 + ((y - v) * sy) ** 2
@@ -84,7 +89,11 @@ export function createWaveFieldCPU(grid) {
     }
   }
   function step() {
-    for (let y = 1; y < rows - 1; y++) {
+    if (first > last) return
+    first = Math.max(1, first - 1)
+    last = Math.min(rows - 2, last + 1)
+    const endRow = last + 1
+    for (let y = first; y < endRow; y++) {
       const end = (y + 1) * cols - 1
       for (let i = y * cols + 1; i < end; i++) {
         const z = h[i]
@@ -99,7 +108,9 @@ export function createWaveFieldCPU(grid) {
     h = old
   }
   function upload() {
-    for (let y = 1; y < rows - 1; y++) {
+    // A flat row next to a wave can still have a sloped normal.
+    const endRow = Math.min(rows - 1, last + 2)
+    for (let y = Math.max(1, first - 1); y < endRow; y++) {
       const end = (y + 1) * cols - 1
       for (let i = y * cols + 1; i < end; i++) {
         bytes[4 * i] = Math.min(255, Math.max(0, 128.5 + h[i] * 320))
@@ -111,6 +122,8 @@ export function createWaveFieldCPU(grid) {
     map.needsUpdate = true
   }
   function reset() {
+    first = rows
+    last = 0
     h.fill(0)
     previous.fill(0)
     foam.fill(0)
