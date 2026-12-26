@@ -172,13 +172,14 @@ export function protection(boards, now, adminHash, season = '') {
     const id = now() + '.' + token()
     return { ticket: id + '.' + (await sign('run:' + id + scope)) }
   }
+  const signedOnly = (kind) => season || courses.has(kind) || /^(alp|tur[345])-/.test(kind)
   // Older versions stored only results, with no identity or controller data.
   // Import a board atomically the first time it changes, including legacy ranks.
   async function snapshot(kind, board) {
     const rows = await vault.read(boardKey(kind))
     if (rows) return rows
     // These competitions started with signed runs and have no legacy history.
-    if (season || courses.has(kind) || /^(alp|tur[345])-/.test(kind)) return []
+    if (signedOnly(kind)) return []
     return (await board.history()).map(([day, name, ms, details]) => ({
       id: hash(JSON.stringify([kind, day, name, ms])),
       day,
@@ -286,7 +287,9 @@ export function protection(boards, now, adminHash, season = '') {
       const { name, ms, details, ticks } = verified
       await vault.update(nameKey, (old) => checkOwner(old, owner))
       const reasons = flags(verified, data.inputs, sport, age)
-      const initial = await snapshot(kind, board)
+      // The atomic update reads the current rows on every attempt. Only older
+      // competitions need a fallback from history if the signed board is absent.
+      const initial = signedOnly(kind) ? [] : await snapshot(kind, board)
       const record = {
         id,
         round: hash(nonce),
