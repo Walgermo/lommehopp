@@ -2,7 +2,7 @@ import * as T from 'three/webgpu'
 import {
   Fn, positionView, length, attribute, vec2, vec3, float, positionLocal, normalViewGeometry, cameraViewMatrix,
   normalize, fwidth, abs, mix, smoothstep, step, floor, mod, sin, cos, max, uniform,
-  texture, uv, vertexColor,
+  texture, uv, vertexColor, positionWorld, positionViewDirection, dot,
 } from 'three/tsl'
 import { rng } from '../alpine.js'
 import { MODEL_TREE_FAR, MODEL_TREE_NEAR, modelTreeHeight } from '../diorama-scale.js'
@@ -175,18 +175,31 @@ function headlands(scene, evening) {
   scene.add(new T.Mesh(geometry, new T.MeshBasicNodeMaterial({ fog: false, vertexColors: true })))
 }
 
+const skerries = [[-24, 379, 14], [5, 406, 9], [41, 384, 11], [-53, 413, 22]]
+
 function fjord(scene, evening, light) {
   headlands(scene, evening)
   const t = uniform(0)
   const mat = new T.MeshPhongNodeMaterial({ shininess: 72, specular: 0x8899aa })
-  const p = positionLocal.xz
-  const ripples = valueNoise(p.mul(vec2(0.62, 7.1)).add(vec2(0, t.mul(0.49))))
-  const swell = sin(p.y.mul(1.21).add(t).add(p.x.mul(0.3))).mul(0.5).add(0.5)
-  const reflections = sin(p.x.mul(0.09).add(swell).add(ripples.mul(0.58))).mul(0.5).add(0.5)
-  const texture = ripples.mul(0.43).add(swell.mul(0.13)).add(reflections.mul(0.44))
-  mat.colorNode = mix(vec3(0.025, 0.145, 0.25), vec3(0.29, 0.57, 0.71), texture)
+  const p = positionWorld.xz
+  // Break up long parallel crests with a slower cross-swell. Fade the
+  // shortest waves as their footprint shrinks below a pixel.
+  const swell = valueNoise(p.mul(vec2(0.19, 0.52)).add(vec2(t.mul(0.09), t.mul(-0.25))))
+  const wind = vec2(p.x.add(p.y.mul(0.21)), p.y.sub(p.x.mul(0.12)))
+  const detail = smoothstep(0.08, 0.68, fwidth(wind.y)).oneMinus()
+  const ripples = valueNoise(wind.mul(vec2(0.82, 3.4)).add(vec2(t.mul(-0.31), swell.mul(1.65).add(t.mul(0.6)))))
+  const texture = swell.mul(0.38).add(mix(0.5, ripples, detail).mul(0.62))
+  const grazing = dot(normalViewGeometry, positionViewDirection).abs().oneMinus()
+  // Darken sheltered water at the feet of the same rock clusters that fringe the bay.
+  let shelter = float(0)
+  for (const [x, s, spread] of skerries) {
+    const q = p.sub(vec2(x, -s - 1)).div(vec2(spread * 0.62, 7))
+    shelter = max(shelter, smoothstep(0.20, 2.10, dot(q, q).add(texture.sub(0.5).mul(0.7))).oneMinus())
+  }
+  const sky = smoothstep(0.40, 1.12, grazing.add(texture.sub(0.5).mul(0.8)))
+  mat.colorNode = mix(vec3(0.009, 0.103, 0.16), vec3(0.28, 0.56, 0.72), sky).mul(shelter.mul(-0.66).add(1))
   mat.normalNode = normalize(normalViewGeometry.add(cameraViewMatrix.element(2).xyz.mul(texture.sub(0.5).mul(0.27))))
-  mat.emissiveNode = vec3(0.48, 0.67, 0.92).mul(smoothstep(0.72, 0.97, texture)).mul(evening ? 0.11 : 0.35)
+  mat.emissiveNode = vec3(0.54, 0.78, 0.96).mul(smoothstep(0.73, 0.94, texture)).mul(evening ? 0.09 : 0.54)
   // Let only the harbour lights reach the rippled water. No second
   // camera or duplicate village geometry is needed for these reflections.
   const shore = light.glow.mul(smoothstep(0.25, 0.72, texture).mul(1.4).add(0.15))
@@ -462,7 +475,7 @@ function scenery(scene, low, evening, lamps) {
   }
 
   // Snow-covered skerries, clear of the playfield, fringe the bay.
-  for (const [x, s, spread] of [[-24, 379, 14], [5, 406, 9], [41, 384, 11], [-53, 413, 22]]) {
+  for (const [x, s, spread] of skerries) {
     for (let i = 0; i < 12; i++) {
       const w = 0.6 + 2.9 * rand()
       add(null, x + spread * (rand() - 0.5), SEA_LEVEL - 0.12, s + 6 * rand(), w, w * 0.55, w, 0, rand() * 6, 0, tor, slate)
