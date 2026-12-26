@@ -704,17 +704,40 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
     hi = terrain.free ? Math.ceil((terrain.LENGTH + 70) / 44) : 12,
   ) {
     if (terrain.endless) return
+    // These instances are fixed in scene space. A strip's single bounding
+    // sphere also covers the empty space between both sides of the piste.
+    // Test its members against each camera, including every sun cascade.
+    if (shadow) geo.computeBoundingBox()
+    const envelope = geo.boundingBox?.clone()
+    if (mat === leaves && shadow) {
+      // In bough(), scale ≤ (1 + .15 + .085) × (1 + .24 + .105).
+      const stretch = new T.Vector3(1.7, 1, 1.7)
+      envelope.min.multiply(stretch)
+      envelope.max.multiply(stretch)
+    }
     for (let i = lo; i < hi; i++) {
       const items = arr.filter((v) => Math.floor((-v[2] + 10) / 44) === i)
       if (!items.length) continue
       const mesh = new T.InstancedMesh(geo, mat, items.length)
+      const bounds = []
       items.forEach(([x, y, z, w, h, d, a], j) => {
         tmp.position.set(x, y, z)
         tmp.rotation.y = a
         tmp.scale.set(w, h, d)
         tmp.updateMatrix()
         mesh.setMatrixAt(j, tmp.matrix)
+        if (shadow) {
+          // Add world-space wind travel and the snow-cap scrape after scaling.
+          const padding = mat === leaves ? 0.6 + 0.015 * h : geo.attributes.capDir ? 0.17 : 0.01
+          bounds.push(envelope.clone().applyMatrix4(tmp.matrix).expandByScalar(padding))
+        }
       })
+      if (shadow) {
+        mesh.intersectsFrustum = (frustum) => {
+          for (const box of bounds) if (frustum.intersectsBox(box)) return true
+          return false
+        }
+      }
       if (mat === leaves && shadow) mesh.customDepthMaterial = depth
       if (geo.attributes.capDir) mesh.customDepthMaterial = rockDepth
       mesh.castShadow = shadow

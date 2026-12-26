@@ -27,6 +27,7 @@ test('Fjellside keeps low-sun forest shadows through the chase camera in both di
     let seed = 34
     Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
     const { makeScene } = await import('/src/scene.js')
+    const { Object3D } = await import('/node_modules/three/build/three.webgpu.js')
     const { createRun, step, METRE } = await import('/src/physics.js')
     const { recordSnowFrame } = await import('/src/edge-spray.js')
     const canvas = document.querySelector('canvas')
@@ -34,6 +35,12 @@ test('Fjellside keeps low-sun forest shadows through the chase camera in both di
     await world.ready
     world.environment('sol', 'ytelse')
     world.settings.blur = false
+    const marker = new Object3D()
+    world.mountGuide(marker)
+    const objects = marker.parent.children
+    const casters = objects.filter((m) => m.isInstancedMesh && m.castShadow && m.frustumCulled)
+    const sun = objects.find((m) => m.isDirectionalLight)
+    if (!casters.length || !sun) throw Error('Missing shadow fixture')
     const { width, height } = canvas
     const buffer = new OffscreenCanvas(width, height).getContext('2d', {
       willReadFrequently: true,
@@ -44,6 +51,7 @@ test('Fjellside keeps low-sun forest shadows through the chase camera in both di
       const state = world.frame({ ...rider, s }, 'run', rider.tick / 60)
       state.frames = frames
       world.renderer.updateFrame()
+      sun.shadow.needsUpdate = true
       world.draw(state)
       buffer.drawImage(canvas, 0, 0)
       return buffer.getImageData(0, 0, width, height).data
@@ -53,7 +61,7 @@ test('Fjellside keeps low-sun forest shadows through the chase camera in both di
       for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) > 12) n++
       return n / (width * height)
     }
-    return [91, 179].map((s) => {
+    return [87, 91, 175, 179].map((s) => {
       while (rider.s < s && rider.status === 'running') {
         step(rider, 0)
         frames.push(recordSnowFrame(rider, frames.at(-1), rider.tick / 60))
@@ -65,6 +73,11 @@ test('Fjellside keeps low-sun forest shadows through the chase camera in both di
       const a = sample(s - delta)
       const b = sample(s + delta)
       const c = sample(s - delta)
+      // The two distant visibility edges at 87 and 175 may add scenery.
+      // Neither side should lose shadows compared with drawing every caster.
+      for (const caster of casters) caster.frustumCulled = false
+      const lost = Math.max(changes(a, sample(s - delta)), changes(b, sample(s + delta)))
+      for (const caster of casters) caster.frustumCulled = true
       // At s=91 the pine crosses the right snowbank. Average lit and shaded
       // patches so individual powder sparkles cannot decide the result.
       const red = (x) => {
@@ -74,6 +87,7 @@ test('Fjellside keeps low-sun forest shadows through the chase camera in both di
       }
       return {
         s,
+        lost,
         forward: changes(a, b),
         backward: changes(b, c),
         contrast: s === 91 ? red(800) - red(695) : null,
@@ -83,8 +97,10 @@ test('Fjellside keeps low-sun forest shadows through the chase camera in both di
   assert.deepEqual(errors, [])
   t.diagnostic(JSON.stringify(samples))
   // Guard against a blank frame or removing the shadow to make the comparison pass.
-  assert.ok(samples[0].contrast > 20)
-  for (const { forward, backward } of samples) {
-    assert.ok(forward < 0.003 && backward < 0.003)
+  assert.ok(samples.find(({ s }) => s === 91).contrast > 20)
+  for (const { s, lost, forward, backward } of samples) {
+    assert.ok(lost < 0.0001)
+    const limit = s === 91 || s === 179 ? 0.003 : 0.015
+    assert.ok(forward < limit && backward < limit)
   }
 })
