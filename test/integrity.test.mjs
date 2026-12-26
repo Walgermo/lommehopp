@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
+import { protection } from '../integrity.mjs'
 import { createApp } from '../server.mjs'
 const key = 'test-moderator'
 const adminHash = createHash('sha256').update(key).digest('hex')
@@ -158,4 +159,82 @@ test('Every verified run counts once, including ties, falls and retries after a 
   assert.equal(today.partial, false)
   advance(86400000)
   assert.equal((await stats()).players, 0)
+})
+
+test('Concurrent daily stats share one scan, retry a dropped page and expire after 30 seconds', async () => {
+  let now = 0
+  let scans = 0
+  const vault = {
+    async *keys() {
+      scans++
+      yield 'race/player/one'
+      if (scans === 1) throw Error('dropped page')
+      yield 'race/player/two'
+    },
+  }
+  const { stats } = protection({ vault }, () => now)
+  const read = () => stats('2026-12-16')
+  const burst = () => Array.from({ length: 20 }, read)
+  await Promise.all(burst().map((request) => assert.rejects(request, /dropped page/)))
+  assert.equal(scans, 1)
+  for (const result of await Promise.all(burst())) {
+    assert.equal(result.players, 1)
+    assert.equal(result.rounds.race, 2)
+  }
+  assert.equal(scans, 2)
+  now = 29999
+  await read()
+  assert.equal(scans, 2)
+  now = 30000
+  await read()
+  assert.equal(scans, 3)
+})
+
+test('A late scan cannot restore stale stats after a successful submission', async () => {
+  const day = '2026-12-16'
+  const rows = new Map()
+  const paused = Promise.withResolvers()
+  let scans = 0
+  const vault = {
+    read: (key) => rows.get(key),
+    update(key, change) {
+      const value = change(rows.get(key))
+      rows.set(key, value)
+      return value
+    },
+    async *keys(prefix) {
+      const keys = [...rows.keys()].filter((key) => key.startsWith(prefix))
+      if (++scans === 1) await paused.promise
+      for (const key of keys) yield key.slice(prefix.length)
+    },
+  }
+  const { stats, issue, submit } = protection({ vault }, () => 10000, undefined, 'test')
+  const first = stats(day)
+  const req = { headers: { authorization: 'Bearer ' + owner } }
+  const { ticket } = await issue(req, skier, 'race')
+  req.headers['x-run-ticket'] = ticket
+  await submit(req, skier, { sport: 'race', kind: 'race', day }, () => ({ ...skier, ms: 1, ticks: 1 }))
+  assert.equal((await stats(day)).players, 1)
+  paused.resolve()
+  assert.equal((await first).players, 0)
+  assert.equal((await stats(day)).players, 1)
+  assert.equal(scans, 2)
+})
+
+test("A dropped page from yesterday cannot evict today's stats", async () => {
+  const paused = Promise.withResolvers()
+  let scans = 0
+  const vault = {
+    async *keys() {
+      if (++scans === 1) await paused.promise
+      yield 'jump/player/one'
+    },
+  }
+  const { stats } = protection({ vault }, Date.now)
+  const yesterday = stats('2026-12-16')
+  assert.equal((await stats('2026-12-17')).day, '2026-12-17')
+  paused.reject(Error('disconnected'))
+  await assert.rejects(yesterday, /disconnected/)
+  await stats('2026-12-17')
+  assert.equal(scans, 2)
 })

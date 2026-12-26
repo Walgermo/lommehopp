@@ -409,6 +409,18 @@ export function protection(boards, now, adminHash, season = '') {
   async function stats(day) {
     const at = now()
     if (cachedStats?.day === day && cachedStats.until > at) return cachedStats.data
+    // Publish the scan before awaiting it. A submission or day change can
+    // replace this entry while pages are loading, even if the old scan fails.
+    const data = countStats(day)
+    cachedStats = { day, data, until: at + 30000 }
+    try {
+      return await data
+    } catch (error) {
+      if (cachedStats?.data === data) cachedStats = null
+      throw error
+    }
+  }
+  async function countStats(day) {
     const players = new Set()
     const rounds = { race: 0, jump: 0, tur: 0 }
     let partial = false
@@ -421,9 +433,7 @@ export function protection(boards, now, adminHash, season = '') {
       rounds[mode]++
       if (id.startsWith('legacy')) partial = true
     }
-    const data = { day, players: players.size, rounds, partial }
-    cachedStats = { day, data, until: at + 30000 }
-    return data
+    return { day, players: players.size, rounds, partial }
   }
   return { issue, submit, list, stats, admin, identity, recoveryCode }
 }
