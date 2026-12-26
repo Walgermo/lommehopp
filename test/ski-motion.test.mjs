@@ -4,7 +4,10 @@ import data from '../rig-data.json' with { type: 'json' }
 import { recordSnowFrame } from '../src/edge-spray.js'
 import { physicsRig } from '../src/rig.js'
 import { fallPose } from '../src/fall.js'
-import { compression, landingClearance, landingPitch, landingStroke, skiLift, skiLoad } from '../src/ski-motion.js'
+import { createRun, step, slope } from '../src/physics.js'
+import { createDescent } from '../src/wild.js'
+import { startFree, stepFree } from '../src/freeride.js'
+import { approachPitch, compression, landingClearance, landingPitch, landingStroke, skiLift, skiLoad } from '../src/ski-motion.js'
 
 test('every mould compresses at the hips, keeps its boots planted and hands off the original fall pose', () => {
   for (const [name, description] of Object.entries(data)) {
@@ -76,4 +79,59 @@ test('stroke peaks after contact and released Fjordrush riders lose the load', (
   assert.equal(landingStroke(1, 0), 0)
   assert.equal(landingStroke(1, 0.061), 1)
   assert.ok(landingStroke(1, 0.3) < 0.1)
+})
+
+test('the shovel clears both unsteered approaches and the rider meets the grounded pitch without a snap', () => {
+  for (const seed of [0, 123456]) {
+    const hill = seed && createDescent(seed)
+    const r = seed ? startFree(0, hill) : createRun()
+    const touchdown = seed ? 860 : 874
+    const sample = (f) => approachPitch(f, ...(hill ? hill.slope : slope)(f.x, f.s))
+    const approach = []
+    while (r.tick < touchdown && r.status === 'running') {
+      if (seed) stepFree(r, 0, hill)
+      else step(r)
+      if (r.tick >= touchdown - 12) approach.push(recordSnowFrame(r))
+    }
+    const air = approach.at(-2)
+    const hit = approach.at(-1)
+    assert.equal(hit.air, 0)
+    assert.equal(sample(hit), 0)
+    const [dx, ds] = (hill ? hill.slope : slope)(air.x, air.s)
+    const incline = Math.atan(dx * Math.sin(air.yaw) + ds * Math.cos(air.yaw))
+    const gap = (pitch) => air.air + 0.028 - landingClearance(pitch, incline)
+    assert.ok(gap(air.pitch) < -0.18)
+    assert.ok(gap(air.pitch + sample(air)) > -0.01)
+    const landing = 0.16 * hit.pitch + 0.84 * incline
+    const poses = approach.slice(0, -1).map((f) => f.pitch + sample(Object.freeze(f)))
+    assert.ok(Math.abs(poses.at(-1) - landing) < 0.02)
+    for (let i = 1; i < poses.length; i++) assert.ok(Math.abs(poses[i] - poses[i - 1]) < 0.06)
+    assert.deepEqual(approach.slice(0, -1).reverse().map((f) => f.pitch + sample(f)), poses.reverse())
+  }
+})
+
+test('only an approaching end turns toward snow, preserving trim, launch and rock clearance', () => {
+  const r = { air: 0.1, flight: 5, yaw: 0, pitch: -0.3, trim: 0, v: 10, vx: 0, vy: -5 }
+  assert.ok(approachPitch(r, 0, 0) > 0)
+  assert.ok(approachPitch({ ...r, pitch: 0.3 }, 0, 0) < 0)
+  assert.ok(approachPitch({ ...r, trim: 0.2 }, 0, 0) > approachPitch(r, 0, 0))
+  assert.equal(approachPitch({ ...r, yaw: Math.PI / 2 }, Math.tan(r.pitch), 0), 0)
+  assert.equal(approachPitch(r, 0, -0.5), 0)
+  for (const change of [
+    { air: 0 }, { air: 2 }, { flight: 0 }, { vy: 1 }, { rockTap: {} },
+    { flight: undefined }, { vx: undefined }, { trim: NaN }, { pitch: Infinity },
+  ])
+    assert.equal(approachPitch({ ...r, ...change }, 0, 0), 0)
+})
+
+test('a steep trimmed landing crosses the clearance limit smoothly in either direction', () => {
+  for (const side of [-1, 1]) {
+    const r = { flight: 12, yaw: 0, pitch: side * 1.1, trim: side * 0.34, v: 10, vx: 0, vy: -12 }
+    const sample = (air) => approachPitch({ ...r, air }, 0, 0)
+    assert.equal(sample(1.8001), 0)
+    assert.equal(sample(1.8), 0)
+    assert.ok(Math.abs(sample(1.7999)) < 1e-6)
+    assert.equal(Math.sign(sample(0.05)), -side)
+    assert.equal(sample(0), 0)
+  }
 })
