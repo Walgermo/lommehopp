@@ -45,7 +45,7 @@ export function spectators(scene, mobile, snowLevel) {
     })
     const mesh = new T.InstancedMesh(sphere, paint, slots)
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    mesh.receiveShadow = true
+    mesh.castShadow = mesh.receiveShadow = true
     mesh.frustumCulled = false
     scene.add(mesh)
 
