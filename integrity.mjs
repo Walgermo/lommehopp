@@ -193,21 +193,36 @@ export function protection(boards, now, adminHash, season = '') {
   // Retain only public fields. Blob versions let warm instances skip unchanged
   // mountains across periods, even when a different instance moderated a run.
   const mountains = new Map()
+  const loading = new Map()
   async function allMountains() {
     const folder = boardKey(TOUR_BOARD + '-')
     const entries = []
     for await (const entry of vault.keys(folder, { withVersion: true })) {
       if (/^[1-9]\d{5}$/.test(entry.key)) entries.push(entry)
     }
-    async function load({ key, version }) {
-      const cached = mountains.get(key)
-      if (version && cached?.version === version) return cached.rows
+    async function readRows(key) {
       const board = await vault.read(folder + key)
-      const rows = (board ?? []).filter(r => r.status === 'live').map(({ name, day, ms, jumpCm }) => ({
+      return board?.filter(r => r.status === 'live').map(({ name, day, ms, jumpCm }) => ({
         name, day, ms, jumpCm, status: 'live', seed: Number(key),
       }))
-      if (version && board) mountains.set(key, { version, rows })
-      return rows
+    }
+    async function load({ key, version }) {
+      if (!version) return (await readRows(key)) ?? []
+      const cached = mountains.get(key)
+      if (cached?.version === version) return cached.rows
+      // Share only the same listed Blob version. Let a later request bypass
+      // a stalled read, and never let the late reply replace its successor.
+      const pending = loading.get(key)
+      if (pending?.version === version && pending.until > now()) return (await pending.rows) ?? []
+      const entry = { version, until: now() + 2000, rows: readRows(key) }
+      loading.set(key, entry)
+      try {
+        const rows = await entry.rows
+        if (rows && loading.get(key) === entry) mountains.set(key, { version, rows })
+        return rows ?? []
+      } finally {
+        if (loading.get(key) === entry) loading.delete(key)
+      }
     }
     // Bound parallel reads on cold starts. Never truncate a mountain before deduplication.
     const groups = []
