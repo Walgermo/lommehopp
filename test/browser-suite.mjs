@@ -38,6 +38,7 @@ export const suite = [
   { file: 'test/touch-controls.browser.mjs', shard: 2, skip: '/^hytta$/' }, // 93 s
   { file: 'test/forest.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s
   { file: 'test/forest-continuity.browser.mjs', shard: 2 },
+  { file: 'test/hytta-firs.browser.mjs', shard: 2 },
   { file: 'test/snowfall.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s
   { file: 'test/water-prewarm.browser.mjs', shard: 2, skip: WEBGPU }, // 40 s
   { file: 'test/water-mirror.browser.mjs', shard: 2, skip: WEBGPU }, // 6 s

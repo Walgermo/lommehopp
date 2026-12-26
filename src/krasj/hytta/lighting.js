@@ -7,6 +7,7 @@ import {
   mix,
   modelViewMatrix,
   positionGeometry,
+  positionWorld,
   sin,
   smoothstep,
   texture3D,
@@ -224,7 +225,8 @@ function hearthBurst({ scene, reduced, mobile }) {
 
 // Keep the shadow map aligned to whole texels in the light's view as the
 // skier moves. This preserves the edges of tableware and small flying parts.
-function keyLight({ scene, mobile, tier, rider }) {
+function keyLight(ctx) {
+  const { scene, mobile, tier, rider } = ctx
   const sun = new T.DirectionalLight()
   sun.castShadow = true
   const size = mobile || !tier ? 1024 : 2048
@@ -242,6 +244,11 @@ function keyLight({ scene, mobile, tier, rider }) {
   const right = new T.Vector3().crossVectors(sun.up, direction).normalize()
   const up = new T.Vector3().crossVectors(direction, right)
   const target = sun.target.position
+  // Tree shadows reach the edge of the small moving map. Stay inside
+  // its inscribed sphere and ease out before the hard projection cut.
+  const centre = uniform(target)
+  ctx.forestShadow = (shadow) =>
+    mix(shadow, 1, smoothstep(span * 0.55, span - 2 * texel, positionWorld.sub(centre).length()))
   function snap(axis) {
     const d = target.dot(axis)
     target.addScaledVector(axis, Math.round(d / texel) * texel - d)
