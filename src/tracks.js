@@ -1,7 +1,8 @@
 import { stitch, extraColumns } from './strip.js'
 import { EDGE } from './jump.js'
 import { slideAt } from './finish.js'
-import { clamp } from './physics.js'
+import { clamp, DT } from './physics.js'
+import { powderPlunge } from './ski-motion.js'
 import { span, width, dx, flow, eject, row } from './flow.js'
 import { SKI_EDGE } from './track-rows.js'
 
@@ -197,13 +198,37 @@ export function tracks(parts, nx, ny, terrain, rows) {
     f.air === 0 &&
     f.sink > 0.0001 &&
     (terrain.endless || Math.abs(x) < 33)
+  let hit = null,
+    flight = 0
   function move(f) {
+    if (!last || f.air || f.heading != null) hit = null
+    else if (!terrain.jump && f.snowContact === 'landing' && last.flight > 0.5) {
+      hit = f
+      flight = last.flight
+    }
     // Cut just behind the shovel so the tips float on undisturbed snow and the
     // groove is fully formed under the boots and tails (avoids a hard triangle
     // starting mid-ski when the photo camera looks from behind).
     if (f.air === 0 && f.sink > 0) {
       const lead = 1.18 * Math.cos(f.pitch) * (1 - (f.spread || 0))
-      f = { ...f, x: f.x + Math.sin(f.yaw) * lead, s: f.s + Math.cos(f.yaw) * lead }
+      const reach = Math.cos(f.yaw) * lead
+      f = { ...f, x: f.x + Math.sin(f.yaw) * lead, s: f.s + reach }
+      if (hit) {
+        // A row is written only once, by the shovel. Sample the load when
+        // the binding will reach it. The first sweep spans the whole shovel,
+        // from contact to peak load, so give it the average depression.
+        const elapsed = (f.tick - hit.tick) * DT
+        const delay = Math.min(0.068, reach / Math.max(1, f.v))
+        const crush = powderPlunge(hit, elapsed + delay, flight) * (elapsed === 0 ? 0.5 : 1)
+        if (!crush) hit = null
+        else {
+          // Half the extra depth compacts in place. Split the loose half
+          // between the berms without changing the simulated edge bias.
+          f.throwL = (f.throwL ?? f.sink * 0.45) + crush * 0.5
+          f.throwR = (f.throwR ?? f.sink * 0.45) + crush * 0.5
+          f.sink += crush
+        }
+      }
     }
     if (last && f.s >= last.s) {
       while (id * ds <= f.s) {
