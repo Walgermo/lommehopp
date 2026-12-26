@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { dates } from './dates.mjs'
 
 // Only a race start counts. A weekly tag and the most recent start date
 // suffice for both distinct counts. No room codes, emails or player names.
 export function raceStats(vault, clock) {
   const key = 'rush-participants-v1'
-  let local, cached, countedDay
+  let local, cached, countedDay, queued
   const counted = new Set()
   let pending = Promise.resolve()
+  let individualUntil = 0
   function read() {
     const now = clock()
     const { day, week } = dates(now)
@@ -28,11 +30,49 @@ export function raceStats(vault, clock) {
   function start(ids) {
     const { day, week } = dates(clock())
     const tags = ids.map(id => createHash('sha256').update(week + '/' + id).digest('hex').slice(0, 24))
-    // Serialize starts on this worker. Only remember durable updates, so a
-    // failed write can be retried by a rematch, even on the same day.
-    const write = pending.then(() => record(day, week, tags))
-    pending = write.catch(() => {})
-    return write
+    // Collect at most 32 rooms from the same tick or behind a busy write.
+    // Seal the batch before calling the vault, which may rerun its transform.
+    if (queued?.day !== day || queued.rooms.length >= 32) {
+      const rooms = []
+      queued = { day, rooms }
+      pending = pending.then(() => {
+        if (queued?.rooms === rooms) queued = null
+        return flush(day, week, rooms)
+      }).catch(error => {
+        for (const room of rooms) room.reject(error)
+      })
+    }
+    const room = { tags, ...Promise.withResolvers() }
+    queued.rooms.push(room)
+    return room.promise
+  }
+  async function flush(day, week, rooms) {
+    if (rooms.length > 1 && clock() >= individualUntil) {
+      const tags = rooms.flatMap(room => room.tags)
+      // A lost acknowledgement is safe to retry. Tags identify distinct
+      // players and add() never moves their last start backwards.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await record(day, week, tags)
+          for (const room of rooms) room.resolve()
+          return
+        } catch {
+          if (!attempt) await delay(100 + Math.random() * 100)
+        }
+      }
+      individualUntil = clock() + 5000
+    }
+    // Revert to one transaction per start during an outage. Settle each
+    // caller independently so one failure cannot discard another room.
+    for (const room of rooms) {
+      try {
+        await record(day, week, room.tags)
+        room.resolve()
+      } catch (error) {
+        individualUntil = clock() + 5000
+        room.reject(error)
+      }
+    }
   }
   async function record(day, week, tags) {
     if (countedDay !== day) {
