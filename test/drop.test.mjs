@@ -83,3 +83,17 @@ test('gondola glass stays on the window faces and shares one opaque finish per l
   assert.equal(fallback.material, original)
   assert.ok(fallback.castShadow)
 })
+
+test('only the distant transverse lift filters its silhouette, keeping the physical shadow tube', () => {
+  for (const station of [0, 116, 814]) {
+    const { structure } = cableway(new Scene(), () => 0, 36, 0, station)
+    const rope = structure.children.find((m) => m.geometry.type === 'TubeGeometry')
+    assert.equal(rope.geometry.parameters.radius, 0.04)
+    assert.equal(rope.castShadow, true)
+    assert.equal(rope.material.transparent, station !== 0)
+    if (!station) continue
+    assert.ok(rope.material.castShadowPositionNode)
+    assert.ok(rope.material.opacityNode)
+    assert.equal(rope.material.depthWrite, false)
+  }
+})
