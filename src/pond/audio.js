@@ -1,4 +1,6 @@
-import { bubbles } from '../water-sound.js'
+import { menuSounds } from '../menu-sound.js'
+import { touchdown } from '../foley.js'
+import { bubbles, waterContacts } from '../water-sound.js'
 import { storage } from '../storage.js'
 import { createSkiMix, filter } from '../ski-sound.js'
 import { makeApplause } from '../park/crowd.js'
@@ -10,13 +12,14 @@ const { abs, hypot, min, max, random, sin, tanh } = Math
 const clamp = (v) => max(0, min(1, v))
 
 export function createAudio() {
-  let ctx, master, bus, ski, wake, spray, foam, bell, applause, music
+  let ctx, master, bus, ski, water, wake, spray, foam, bell, applause, music
   let muted = storage.getItem('sound') === 'off'
   let musicOn = storage.getItem('music') !== 'off'
   let disposed = false
   let mode = 'ready',
     phase = 'snow',
     passed = 0,
+    warning = false,
     tick = -1
   const voices = new Set()
   const samples = {}
@@ -58,15 +61,12 @@ export function createAudio() {
     music = parkMusic(ctx, master)
     applause = makeApplause(ctx)
     ski = createSkiMix(ctx, bus, comp)
+    removeMenu = menuSounds(ctx, bus, ski, () => silent())
     wake = ski.bed(ski.air, 0.82)
     spray = ski.bed(ski.snow, 0.7)
     foam = ski.bed(bubbles(ctx), -0.5, 'lowpass')
-    bell = ski.modes(0.86, [
-      [523, 0.74, 0.124],
-      [1048, 0.24, 0.075],
-      [1568, 0.12, 0.041],
-      [2775, 0.17, 0.018],
-    ])
+    water = waterContacts(ctx)
+    bell = ski.chime
     load('snow', '/voss.mp3')
     load('splash', '/fall/splash.mp3')
     load('plunge', '/fall/plunge.mp3')
@@ -87,7 +87,7 @@ export function createAudio() {
     if (!ctx || disposed) return
     const off = silent()
     master.gain.setTargetAtTime(off ? 0 : 0.8, ctx.currentTime, off ? 0.004 : 0.018)
-    music(!off && musicOn, mode === 'play' ? 'run' : mode)
+    music(!off && musicOn && mode !== 'feedback', mode === 'play' ? 'run' : mode)
     if (off) hush()
     else if (ctx.state !== 'running') ctx.resume().catch(() => {})
   }
@@ -149,13 +149,25 @@ export function createAudio() {
 
   function gate(r, index, replay) {
     const result = r.results[index]
-    const target = targetGate(gatesFor(r.course)[index], r.crossings[index])
+    const line = gatesFor(r.course)[index]
+    const target = targetGate(line, r.crossings[index])
     const pan = 0.65 * tanh((target.x - r.x) / 3)
-    strike(ski.air, 0.28, pan, 1, 0, [1170, 255, 0.31])
-    if (!result.hit) return
+    strike(ski.air, 0.31, pan, 1, 0, [1610, 330, 0.24])
+    strike(water.skim, 0.16, pan, 1.63, 0.022)
+    if (!result.hit) {
+      if (!replay && result.multiplier > 1) {
+        strike(ski.wood, 0.18, pan, 1.08)
+        strike(ski.wood, 0.14, pan, 0.76, 0.078)
+      }
+      return
+    }
     const chain = (result.multiplier - 1) * 2
     const root = [523, 659, 784, 880, 1047][chain]
-    if (!replay) chime(result.center ? [root, root * 1.5] : [root], pan, 0.024)
+    if (!replay) {
+      const notes = result.center ? [root, root * 1.5] : [root]
+      if (target === line.bank) notes.push(root * 2)
+      chime(notes, pan, 0.024)
+    }
     const level = 0.29 + chain * 0.095 + (result.center ? 0.18 : 0)
     cheer(level, r.v, r.x * 0.055)
   }
@@ -165,13 +177,18 @@ export function createAudio() {
     if (r.phase === 'water' || r.phase === 'splash') {
       const deep = r.phase === 'splash'
       const take = deep ? samples.plunge : samples.splash
-      if (take) strike(take, deep ? 0.92 : 0.78, pan, deep ? 0.94 : 1.21)
-      strike(ski.rubber, deep ? 0.57 : 0.24, pan, deep ? 0.86 : 1.4)
-      strike(ski.air, take ? 0.32 : 0.95, pan, 1, 0.02, [1480, 235, deep ? 1.2 : 0.49])
-      strike(ski.air, 0.25, -pan, 1, 0.045, [4250, 1800, deep ? 1.1 : 0.45])
+      const speed = clamp(hypot(r.v, r.vx) / 22)
+      const rate = (deep ? 0.78 : 0.99) + speed * 0.19
+      const power = (deep ? 0.71 : 0.32) + speed * 0.33
+      strike(deep ? water.plunge : water.skim, power * (take ? 0.58 : 1), pan, rate)
+      if (take) strike(take, power * 0.83, pan, rate, 0.016)
     } else if (r.phase === 'exit') {
-      strike(ski.rubber, 0.42, pan)
-      strike(ski.snow, 2.3, -pan, 1, 0.015, [3600, 710, 0.55])
+      touchdown(ski, (b, g, rate, side, t) => strike(b, g, side, rate, t), {
+        force: 0.26 + 0.36 * clamp(r.v / 18),
+        speed: r.v,
+        lean: pan,
+        deep: 0.29,
+      })
       cheer(0.72 + (0.28 * r.hits) / GATES.length, r.v, r.x * 0.04)
     } else if (r.phase === 'finish' && !replay) {
       if (r.results.every((g) => g.center)) {
@@ -192,25 +209,38 @@ export function createAudio() {
     if (!water) return
     const v = clamp(speed / 21)
     const load = clamp(abs(r.trim - r.target) / SAFE)
-    const chop = 1 + (0.06 + r.danger * 0.39) * sin(3.8 * r.s)
+    const chop = 1 + (0.11 + r.danger * 0.34) * sin(3.8 * r.s)
     const edge = abs(lean)
     const rate = 0.58 + 0.57 * v
-    wake((0.14 + 0.18 * load) * chop, 420 + 550 * v, rate, lean * 0.24)
-    spray((0.68 + edge * 1.1) * v * chop, 3250 + 2100 * v, rate, -lean * 0.77)
-    foam((0.38 + edge * 0.36 + r.danger) * chop, 1550 + v * 2200, rate, -lean * 0.45)
+    wake((0.17 + 0.24 * load) * chop * v, 290 + 460 * v - 130 * r.danger, rate, lean * 0.24)
+    spray((0.48 + edge * 1.25) * v * chop, 2490 + 1630 * v, rate, -lean * 0.77)
+    foam((0.45 + edge * 0.59 + r.danger) * chop * v, 1340 + v * 2610, rate, -lean * 0.45)
   }
 
   function update(r, next) {
     if (disposed) return
     const moving = next === 'play' || next === 'replay'
-    const ending = next === 'result' && (mode === 'play' || mode === 'replay')
-    const replay = next === 'replay' || (ending && mode === 'replay')
+    // Exiting a film swaps the rider for the saved result. Never synthesize
+    // the remaining gates or a crash from that jump in simulation time.
+    const ending = (next === 'result' || next === 'feedback') && mode === 'play'
+    const replay = next === 'replay'
     if (next !== mode) {
+      if (!moving && !ending && next !== 'pause') hush()
       mode = next
       sync()
     }
     if (!moving && !ending) return
+    const water = r.phase === 'water' && !r.crash
+    const risk = water && r.danger >= 0.6
+    const warn = risk && !warning
+    warning = risk || (warning && water && r.danger > 0.28)
     if (ctx && !silent()) {
+      if (warn && !replay && moving) {
+        const pan = tanh(r.roll * 3.4) * 0.42
+        if (r.trim < r.target) strike(water.skim, 0.43, pan, 1.38)
+        else strike(ski.contacts.flex, 0.38, pan, 0.82)
+        strike(ski.air, 0.37, pan, 1, 0.018, [910, 220, 0.24])
+      }
       if (tick < 0 && !replay) strike(ski.latch, 0.4)
       if (r.results.length > passed) gate(r, r.results.length - 1, replay)
       if (r.phase !== phase) {
@@ -225,17 +255,25 @@ export function createAudio() {
     tick = r.tick
   }
 
-  function reset(start) {
+  function seek(start) {
     if (disposed) return
     hush()
+    warning = start?.danger >= 0.6
     passed = start?.results.length ?? 0
     tick = start?.tick ?? -1
     phase = start?.phase ?? 'snow'
+  }
+
+  function reset(start) {
+    if (disposed) return
+    seek(start)
     mode = 'ready'
     sync()
   }
 
+  let removeMenu
   function dispose() {
+    removeMenu?.()
     if (disposed) return
     disposed = true
     document.removeEventListener('visibilitychange', sync)
@@ -245,5 +283,5 @@ export function createAudio() {
     ctx?.close().catch(() => {})
   }
 
-  return { unlock, update, reset, dispose, setMuted, setMusic }
+  return { unlock, update, seek, reset, dispose, setMuted, setMusic }
 }

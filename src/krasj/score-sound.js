@@ -4,16 +4,17 @@ const scale = [1, 1.125, 1.25, 1.5, 1.6875, 2]
 
 export function scoreSound(ski, cue) {
   const click = ski.modes(0.125, [
-    [660, 0.68, 0.023],
-    [1320, 0.38, 0.015],
-    [3440, 0.25, 0.005],
+    [581, 0.51, 0.028],
+    [1180, 0.29, 0.014],
+    [2852, 0.14, 0.006],
   ])
   const ring = ski.modes(0.36, [
-    [880, 0.57, 0.074],
-    [1763, 0.27, 0.044],
-    [2636, 0.15, 0.016],
+    [775, 0.47, 0.081],
+    [1558, 0.21, 0.038],
+    [2310, 0.13, 0.012],
   ])
-  let nextClick = 0, nextRing = 0
+  let nextClick = 0,
+    nextRing = 0
   return {
     reset() {
       nextClick = nextRing = 0

@@ -388,8 +388,12 @@ $('pickerBuilder').onclick = $('menuBuilder').onclick = $('choose').onclick = as
 refreshSkier()
 function place(v) {
   if (session.mode !== 'ready') return
+  const prior = session.start
   session.start = Math.round(clamp(v, -9, 9) * 100) / 100
-  if (jump) session.start = Math.round(session.start)
+  if (jump) {
+    session.start = Math.round(session.start)
+    if (session.start !== prior && !reviewing) sound.gateStep(session.start)
+  }
   $('slider').value = session.start
   $('slider').ariaValueText =
     session.start === 0

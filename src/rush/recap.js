@@ -136,7 +136,7 @@ export function createRecap(dialog, reduced) {
     if (dialog.dataset.stage !== 'replay') return false
     const shot = shotAt(plan.clip, elapsed - plan.hold)
     view.draw(shot.frame, shot.clip.focusId, 'results', shot.clip)
-    return true
+    return shot
   }
   return { start, close, draw }
 }

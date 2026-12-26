@@ -16,7 +16,7 @@ function jump(gate = 0) {
   return frames
 }
 
-test('Jump replay cuts are repeatable, with a single edge cue across batched frames', () => {
+test('Jump replay cuts are repeatable, with one release and landing across batched frames', () => {
   const frames = jump()
   const cuts = highlights(frames)
   assert.ok(cuts.some((c) => c.shot === 'action' && !frames[c.from].took && frames[c.to].took))
@@ -26,12 +26,18 @@ test('Jump replay cuts are repeatable, with a single edge cue across batched fra
   assert.ok(frames.every((r) => !replayShot('auto', r, frames, cuts, true)))
   for (const dt of [1 / 120, 1 / 24, 0.117]) {
     const next = jumpReplay(frames)
-    let count = 0
-    for (let f; (f = next(dt));)
+    let count = 0, landings = 0
+    for (let f; (f = next(dt));) {
+      if (f.landing) {
+        assert.equal(f.frame.status, 'finished')
+        landings++
+      }
       if (f.release) {
         assert.ok(f.frame.took)
         count++
       }
+    }
+    assert.equal(landings, 1)
     assert.equal(count, 1)
   }
 })

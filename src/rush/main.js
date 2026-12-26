@@ -335,10 +335,11 @@ function clipCourse(clip) {
 function play(clip) {
   if (saving && clip) return toast(t('Et klipp lagres allerede.'))
   if (clip) {
-    replay = { clip, at: performance.now() }
-    view.setCourse(clipCourse(clip))
+    replay = { clip, at: performance.now(), course: clipCourse(clip) }
+    view.setCourse(replay.course)
     $('replay').textContent = clip.title + t(' · Lukk ×')
   } else if (replay) {
+    sound.review(null)
     replay = null
     view.setCourse(course)
     invalidateEntry()
@@ -640,16 +641,22 @@ const shell = createShell(
 )
 function draw(now, dt) {
   if (saving && canFilm()) return
-  if (recap.draw(now, view)) return
+  const highlight = recap.draw(now, view)
+  if (highlight) {
+    sound.review(highlight, course)
+    return
+  }
   if (replay) {
     const at = (now - replay.at) / 1000
     if (at < replay.clip.duration) {
       const shot = shotAt(replay.clip, at)
+      sound.review(shot, replay.course)
       view.draw(shot.frame, shot.clip.focusId, 'results', shot.clip, state?.phase === 'results')
       return
     }
     play(null)
   }
+  sound.review(null)
   if (trial) return drawTrial(dt)
   if (split.active) return split.draw(dt)
   if (!training && (!state || state.phase === 'lobby')) {

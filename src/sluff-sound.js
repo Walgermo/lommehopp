@@ -118,10 +118,10 @@ export function snowMixer(ctx, bus, air, snow, recording) {
       spatial.positionZ.setTargetAtTime(z, t, tau)
       const rate = (0.53 + 0.45 * speed) * (slow ? 0.78 : 1)
       // First the muffled roll, then the rushing snow and individual grains.
-      rumble(0.57, 100 + 95 * speed + 52 * presence, rate, t)
-      powder(0.1 + 0.055 * presence, 410 + 1100 * presence, rate * 0.83, t)
-      rush?.(0.24 + 0.41 * presence, 480 + 3200 * presence, rate * 0.87, t)
-      grains((rush ? 0.2 : 0.46) + 0.85 * presence, 700 + 5900 * presence ** 2, rate * 1.12, t)
+      rumble(0.43 + 0.28 * speed, 83 + 81 * speed + 69 * presence, rate, t)
+      powder(0.08 + 0.09 * speed, 372 + 1280 * presence, rate * 0.83, t)
+      rush?.(0.19 + 0.37 * presence, 445 + 2660 * presence, rate * 0.87, t)
+      grains((rush ? 0.12 : 0.28) + 0.72 * presence * speed, 522 + 4460 * presence ** 2, rate * 1.12, t)
       out.gain.setTargetAtTime(level, t, wasPlaying ? 0.16 : 0.2)
       wasPlaying = true
     }
