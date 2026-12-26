@@ -690,6 +690,9 @@ export function createWater(scene, course, daylight, tier = 1) {
     })
   }
   return {
+    // The shelf is visible in the live water mirror. Share only the
+    // precomputed coast and sky estimate, never the active render target.
+    reflectBank: (ray, blur, distance) => reflectFjord(ray, blur, u, distance),
     releaseMirrors() {
       u.nearBank.value = fallback
       pass.releaseViews()
