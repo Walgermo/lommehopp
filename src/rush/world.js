@@ -54,6 +54,8 @@ import { skyReflectionUV } from '../toy-reflection.js'
 import { ETA_AIR, fresnelDielectric, specularGGX } from '../gpu/optics.js'
 import { snowfall } from '../gi/snowfall.js'
 import { raceForecast } from './forecast.js'
+import { gallerySky } from './gallery-sky.js'
+import { SnowLightingModel, useLightingModel } from '../gpu/surface-lighting.js'
 import { courseLighting } from '../gi/course-light.js'
 
 const light = new T.Vector3(-0.84, 0.48, -0.62).normalize()
@@ -323,36 +325,45 @@ function snow(bed, tier, { sections, glades }, sky) {
     const micro = snowWindGradient(p, vColor.r, vColor.g, footprint)
     return albedo.mul(shade.add(ribs)).mul(mix(float(1), micro.z, float(1).sub(rock)))
   })()
+  // The glaze and sky rim survive the gallery's sun shadow. Glitter,
+  // forward scatter and the solar lobe use the same visibility as the
+  // diffuse term, including moving skiers and the gondolas.
   mat.emissiveNode = Fn(() => {
     const p = point.xz
     const footprint = max(length(dFdx(p)), length(dFdy(p)))
-    const broad = fb3(p.mul(vec2(0.19, 0.34)))
-    const rock = smoothstep(0.25, 0.74, vColor.b)
-    // Match colorNode ice mask (broad noise) so glaze lands on the same patches.
-    const ice = smoothstep(0.14, 0.81, vColor.r.add(float(0.25).mul(broad.sub(0.5))))
+    const bank = snowBankLight(p, vColor.r, vColor.g, footprint)
+    const V = normalize(cameraPosition.sub(point))
+    const grazing = pow(float(1).sub(clamp(dot(normalWorld, V), 0, 1)), 2.4)
+    const rim = vec3(0.55, 0.72, 0.92).mul(grazing).mul(0.12).mul(smoothstep(0.25, 0.74, vColor.b).oneMinus())
+    return rim.add(vec3(0.042, 0.125, 0.22).mul(bank)).mul(0.22).add(glaze)
+  })()
+  return useLightingModel(mat, function rushSnowLight() {
+    const p = point.xz
+    const footprint = max(length(dFdx(p)), length(dFdy(p)))
     const V = normalize(cameraPosition.sub(point))
     const N = normalWorld
-    const sunDir = normalize(vec3(-0.84, 0.48, -0.62))
-    const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, sunDir)))
-    const glitter = snowGlitter(p, N, V, sunDir, footprint, float(0), float(tier ? 2 : 0)).mul(11).mul(float(1).sub(rock))
-    const bankLight = snowBankLight(p, vColor.r, vColor.g, footprint)
-    const grazing = pow(float(1).sub(clamp(dot(N, V), 0, 1)), 2.4)
-    const rim = vec3(0.55, 0.72, 0.92).mul(grazing).mul(0.12).mul(float(1).sub(rock))
-    const wrap = vec3(0.09, 0.11, 0.14)
-      .mul(vColor.g)
-      .mul(clamp(float(0.5).sub(dot(V, sunDir).mul(0.5)), 0, 1))
-      .mul(sunlit)
-      .mul(float(1).sub(rock))
-    const iceSpec = specularGGX(N, V, sunDir, mix(float(0.18), float(0.04), ice), float(ICE_F0))
-      .mul(vec3(0.85, 0.93, 1))
-      .mul(ice)
-      .mul(sunlit)
-    // Soft highlight compression (same rolloff as snowScatterLight) then sparse scale.
-    const light = glitter.add(rim).add(wrap).add(iceSpec).add(vec3(0.042, 0.125, 0.22).mul(bankLight))
-    const high = max(light.sub(0.55), vec3(0))
-    return min(light, vec3(0.55)).add(float(1).sub(exp(high.div(-0.28))).mul(0.22)).mul(0.22).add(glaze)
-  })()
-  return mat
+    const snow = smoothstep(0.25, 0.74, vColor.b).oneMinus()
+    return new SnowLightingModel({
+      wrap: 0,
+      sun(L) {
+        const sunlit = smoothstep(0.015, 0.27, max(0, dot(N, L)))
+        const glitter = snowGlitter(p, N, V, L, footprint, float(0), float(tier ? 2 : 0)).mul(11).mul(snow)
+        const wrap = vec3(0.09, 0.11, 0.14)
+          .mul(vColor.g)
+          .mul(clamp(float(0.5).sub(dot(V, L).mul(0.5)), 0, 1))
+          .mul(sunlit)
+          .mul(snow)
+        const broad = fb3(p.mul(vec2(0.19, 0.34)))
+        const ice = smoothstep(0.14, 0.81, vColor.r.add(float(0.25).mul(broad.sub(0.5))))
+        const iceSpec = specularGGX(N, V, L, mix(float(0.18), float(0.04), ice), float(ICE_F0))
+          .mul(vec3(0.85, 0.93, 1)).mul(ice).mul(sunlit)
+        // The previous soft ceiling was tuned for the clear-day key.
+        const light = glitter.add(wrap).add(iceSpec)
+        const high = max(light.sub(0.55), vec3(0))
+        return min(light, vec3(0.55)).add(float(1).sub(exp(high.div(-0.28))).mul(0.22)).mul(0.22 / (5.42 * 1.04))
+      },
+    })
+  })
 }
 
 // Below the last jump the finish camera faces back toward the shore.
@@ -544,6 +555,7 @@ export function createWorld(scene, course, renderer, tier, reduced) {
   const previousFog = scene.fog
   scene.add(root)
   const forecast = raceForecast(course)
+  const removeGallery = gallerySky(renderer, course)
   const flakes = snowfall(root, { ...forecast, mobile, tier, reduced, floor: 0 })
   const snowy = forecast.snow
   scene.fog = new T.FogExp2(snowy ? 0xc4d6e7 : 0xc1d3e8, snowy ? 0.00212 : 0.00146)
@@ -625,6 +637,7 @@ export function createWorld(scene, course, renderer, tier, reduced) {
     dispose() {
       scene.remove(root)
       releaseSkyDomes(root)
+      removeGallery()
       flakes?.dispose()
       lighting.dispose()
       scene.fog = previousFog

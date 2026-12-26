@@ -21,22 +21,19 @@ import {
   select,
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
-import { roofLine } from './bridge.js'
+import { galleryRoof } from './gallery-sky.js'
 import { rng } from '../alpine.js'
 import { edgeWear } from '../edge-wear.js'
 
 // Open-sided timber gallery. The roof follows the grade, the posts
 // follow the snow bed, and the clear span is shared with collision.
 function gallery(g, course, timber, box) {
-  const { angle, eave } = roofLine(g, course.height)
-  const length = (g.exit - g.entry + 2.4) / Math.cos(angle)
+  const { angle, eave, length, pitch, offset, width, roofY } = galleryRoof(g, course.height)
   const red = 0x9c3020, dark = 0x562d22
-  const pitch = .34
   for (const side of [-1, 1]) {
     const x = g.x + side * g.halfWidth
-    const roofX = g.x + side * 3.35
-    const roofY = eave(g.s) + .98
-    timber(dark, roofX, roofY, g.s, 7.17, .3, length, angle, 0, -side * pitch)
+    const roofX = g.x + side * offset
+    timber(dark, roofX, roofY, g.s, width, .3, length, angle, 0, -side * pitch)
     box(0xe4efff, roofX, roofY + .35, g.s, 7.22, .45, length + .15, angle, 0, -side * pitch)
     timber(red, x, eave(g.s) - .21, g.s, .49, .6, length, angle)
     for (let s = g.entry; s <= g.exit; s += 8) {
