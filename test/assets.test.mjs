@@ -283,3 +283,35 @@ test('Low-priority downloads wait while anything urgent is in flight', async () 
     ['/rider.glb', '/maps.webp', '/sound.mp3'],
   )
 })
+
+test('Stalled low-priority downloads leave room for later scene assets', async () => {
+  const net = network()
+  const assets = createAssets({ fetch: net.fetch, concurrency: 3 })
+  const sounds = ['a', 'b', 'c'].map((id) => assets.bytes('/' + id, { priority: 'low' }))
+  const model = assets.bytes('/model', { priority: 'high' })
+  assert.deepEqual(net.calls.map((c) => c.url), ['/a', '/b', '/model'])
+  net.calls[2].release()
+  await model
+  await tick()
+  assert.equal(net.calls.length, 3)
+  net.calls[0].release()
+  await tick()
+  assert.equal(net.calls[3].url, '/c')
+  net.calls[1].release()
+  net.calls[3].release()
+  await Promise.all(sounds)
+})
+
+test('Promoting a queued download immediately uses the reserved slot', async () => {
+  const net = network()
+  const assets = createAssets({ fetch: net.fetch, concurrency: 2 })
+  const sound = assets.bytes('/sound', { priority: 'low' })
+  const model = assets.bytes('/model', { priority: 'low' })
+  assert.equal(net.calls.length, 1)
+  const urgent = assets.bytes('/model', { priority: 'critical' })
+  assert.equal(net.calls[1].init.priority, 'high')
+  net.calls[1].release()
+  assert.equal(await model, await urgent)
+  net.calls[0].release()
+  await sound
+})

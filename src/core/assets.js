@@ -134,11 +134,13 @@ export function createAssets({
 
   // Low-priority downloads (sound effects, scenery that can pop in) wait
   // until nothing more urgent is downloading or queued.
+  // Leave one slot for scene assets requested after slow sound effects start.
+  const lowLimit = Math.max(1, concurrency - 1)
   let urgent = 0
   function pump() {
     while (active < concurrency && queue.length) {
       queue.sort((a, b) => a.priority - b.priority || a.order - b.order)
-      if (queue[0].priority >= PRIORITY.low && urgent > 0) break
+      if (queue[0].priority >= PRIORITY.low && (urgent > 0 || active >= lowLimit)) break
       const job = queue.shift()
       const counts = job.priority <= PRIORITY.high
       active++
@@ -242,7 +244,10 @@ export function createAssets({
     } else if (rank < entry.priority) {
       // A more urgent caller promotes a queued download.
       entry.priority = rank
-      if (entry.job) entry.job.priority = rank
+      if (entry.job) {
+        entry.job.priority = rank
+        if (queue.includes(entry.job)) pump()
+      }
     }
     entry.refs++
     if (scope) {
