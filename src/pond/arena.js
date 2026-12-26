@@ -285,6 +285,9 @@ function finishArch(root, sky, light) {
     c.fillStyle = '#fff8e7'
     c.fillText('LOMMEHOPP', 1024, 262, 957)
   })
+  const span = W + 1.8
+  const rise = 8.4
+  const radius = 1.54
   const g = new T.PlaneGeometry(1, 1, 216, 32)
   const { position: p, uv } = g.attributes
   for (let i = 0; i < p.count; i++) {
@@ -292,10 +295,8 @@ function finishArch(root, sky, light) {
       v = uv.getY(i),
       a = PI * (1 - u),
       b = 2 * PI * (v - 0.5)
-    const r = 1.54 - 0.055 * cos(PI * u * 24) ** 14
-    const x = W + 1.8,
-      y = 8.4
-    p.setXYZ(i, (x + r * sin(b)) * cos(a), (y + r * sin(b)) * sin(a), r * cos(b))
+    const r = radius - 0.055 * cos(PI * u * 24) ** 14
+    p.setXYZ(i, (span + r * sin(b)) * cos(a), (rise + r * sin(b)) * sin(a), r * cos(b))
   }
   g.computeVertexNormals()
   const arch = new T.Mesh(g, vinyl(sky, { map }))
@@ -303,6 +304,7 @@ function finishArch(root, sky, light) {
   arch.position.set(0, height(FINISH) - 0.03, -FINISH)
   arch.castShadow = arch.receiveShadow = true
   root.add(arch)
+  return { map, span, rise, radius, base: arch.position.y, s: FINISH }
 }
 
 function buoys(root, sky) {
@@ -841,7 +843,7 @@ export function createArena(scene, options) {
   const light = festivalLights(root, box, pane, options)
   light.apply(paint, 0.71, diffuseColor.rgb)
   piste(root, light, shore)
-  finishArch(root, sky, light)
+  const arch = finishArch(root, sky, light)
   const updateBuoys = buoys(root, sky)
   const wind = trees(add, low)
   cabins(box, pane)
@@ -865,6 +867,7 @@ export function createArena(scene, options) {
   return {
     update,
     updateBuoys,
+    arch,
     light,
     reset,
     dispose() {

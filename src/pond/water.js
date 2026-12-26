@@ -24,6 +24,9 @@ import {
   smoothstep,
   exp,
   atan,
+  asin,
+  textureLevel,
+  fwidth,
   clamp,
   select,
   dFdx,
@@ -41,7 +44,7 @@ import { aeratedWater } from '../gpu/water-contact.js'
 import { createPondWake } from './wake.js'
 import { skyReflectionUV } from '../toy-reflection.js'
 import { skyPreset } from '../graphics.js'
-import { ENTRY, EXIT, HALF_WIDTH, GATES, HZ } from './physics.js'
+import { ENTRY, EXIT, HALF_WIDTH, GATES, HZ, height } from './physics.js'
 import { createWaveFieldCPU, createWaveFieldGPU, pondWaveGrid } from '../gpu/wave-field.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
 import {
@@ -157,6 +160,39 @@ function wakeLight(field, fieldUV, p, floorXZ, depth, { sun, fieldScale, size })
   const intensity = area(floorXZ).div(max(0.000001, area(landing)))
   // Clamp folds, fade out the flat field and keep the distant bank stable.
   return clamp(intensity.sub(1), -0.58, 2.8).mul(smoothstep(0.002, 0.035, tslLength(slope)))
+}
+
+// Ytelse has no mirrored scene. Project the reflected ray onto the front
+// of the finish arch, using its own dimensions and printed vinyl. A round
+// tube's mean depth across its projected width is πr/4.
+function reflectArch(reflection, { map, span, rise, radius, base, s }, point, ray, fill) {
+  const slope = ray.xy.div(max(0.05, ray.z.negate()))
+  const hit = point.xy.add(slope.mul(point.z.add(s - Math.PI * radius / 4))).sub(vec2(0, base)).toVar()
+  // The exit ramp rounds into a flat shelf at EXIT + 12. Test just
+  // before the crest so the snow hides the feet of the reflected arch.
+  const crest = EXIT + 11
+  const clearance = point.y.add(slope.y.mul(point.z.add(crest))).sub(height(crest))
+  const footprint = fwidth(hit)
+  const pixel = clamp(max(footprint.x, footprint.y), 0.015, 0.6).toVar()
+  const print = texture(map)
+  const inside = abs(hit.x).lessThan(span + radius + 0.6).and(hit.y.lessThan(rise + radius + 0.6))
+  If(inside.and(hit.y.greaterThan(0)).and(clearance.greaterThan(0)).and(ray.z.lessThan(-0.05)), () => {
+    // First-order distance from the elliptical centreline. The two
+    // angles recover the mesh UVs around the arch and across the tube.
+    const q = hit.div(vec2(span, rise))
+    const r = max(0.001, tslLength(q)).toVar()
+    const dir = q.div(r)
+    const offset = r.sub(1).div(max(0.001, dot(dir.mul(dir), vec2(1 / span, 1 / rise)))).toVar()
+    const edge = float(1).sub(smoothstep(float(radius).sub(pixel), pixel.add(radius), abs(offset)))
+    const tube = clamp(offset, -radius, radius)
+    const angle = atan(hit.y.div(tube.add(rise)), hit.x.div(tube.add(span)))
+    const u = float(1).sub(angle.div(Math.PI))
+    const v = float(0.5).add(asin(tube.div(radius)).div(2 * Math.PI))
+    // Roughly 50 artwork texels per unit along both arcs. Explicit LOD
+    // avoids implicit texture derivatives inside the visibility branch.
+    const paint = textureLevel(print, vec2(u, v), pixel.mul(50).max(1).log2()).rgb.mul(fill)
+    reflection.assign(mix(reflection, paint, edge.mul(smoothstep(0, 0.06, clearance))))
+  })
 }
 
 /**
@@ -299,6 +335,9 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       skyCol.assign(mix(skyCol, land, atlas.a.mul(smoothstep(0, 0.12, min(uCoord, float(1).sub(uCoord))))))
     })
     const reflection = vec3(skyCol).toVar()
+    if (mode === 'sky' && uniforms.arch) {
+      reflectArch(reflection, uniforms.arch, point, ray, uniforms.fill)
+    }
     // Procedural buoy wedges only for lav/sky — SSR already captures real buoys and
     // the paint stretches into triangles under wavy normals.
     If(uniforms.ssrWeight.lessThan(0.28), () => {
@@ -307,7 +346,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       const dist = tslLength(buoy.add(ray.xz.mul(along))).add(hLift.mul(0.44))
       const paint = mix(vec3(0.79, 0.044, 0.003), vec3(0.89, 0.46, 0.01), smoothstep(0.045, 0.21, hLift))
       reflection.assign(
-        mix(skyCol, paint.mul(uniforms.fill), float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(9, 36, d)))),
+        mix(reflection, paint.mul(uniforms.fill), float(1).sub(smoothstep(0.42, 0.55, dist)).mul(float(1).sub(smoothstep(9, 36, d)))),
       )
     })
     // TSL exposes render targets with V=0 at the top on both backends.
@@ -478,10 +517,11 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
  * @param {number} [options.tier=1]
  * @param {'webgpu'|'webgl'} [options.backend]
  * @param {boolean} [options.mobile]
+ * @param {ReturnType<import('./arena.js').createArena>['arch']} [options.arch]
  * @param {Function} [options.updateBuoys]
  * @param {ReturnType<import('./shore-surface.js').createShoreSurface>} [options.shore] wash on the snow
  */
-export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backend, mobile = false, updateBuoys, shore }) {
+export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backend, mobile = false, updateBuoys, arch, shore }) {
   const grid = pondWaveGrid(tier)
   const { width, length } = grid
   const useGpu = Boolean(renderer?.backend?.isWebGPUBackend || backend === 'webgpu')
@@ -543,6 +583,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     sunlight: uniform(T.MathUtils.smoothstep(sun.intensity, 0.8, 3.8)),
     gates: gateUniforms,
     ski: uniform(new T.Vector4()),
+    arch,
     peaks: texture(peaksTex),
     reflected: texture(reflectedPlaceholder),
     projection: uniform(new T.Matrix4()),

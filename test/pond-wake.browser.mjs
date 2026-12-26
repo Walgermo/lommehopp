@@ -70,6 +70,29 @@ test('Vannsklie is still until contact, focuses sunlight in the wake and resets 
           renderer.render(scene, camera)
           return [!!renderer.backend.isWebGPUBackend, water.field.gpu]
         }
+        // Isolate the low-tier reflected arch from water, sun and gate
+        // colour. Only its print changes, with no actual arch in the scene.
+        const print = new T.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1)
+        const arch = { map: print, span: 11.8, rise: 8.4, radius: 1.54, base: 1.12, s: 192 }
+        let flat
+        window.archView = ([x, red]) => {
+          if (!flat) {
+            water.dispose()
+            flat = createWater(scene, { renderer, camera, sun, tier: 0, arch })
+            flat.update(createRun(), 0)
+          }
+          print.image.data[0] = red ? 255 : 0
+          print.needsUpdate = true
+          camera.position.set(x, 4.55, -85)
+          camera.lookAt(0, 0, -120)
+          renderer.render(scene, camera)
+          // Project the real tube's front arc across the flat plane at y=0.
+          const project = (u, y) => {
+            const p = new T.Vector3(u, -y, -arch.s + arch.radius).project(camera)
+            return [Math.floor(256 * (1 + p.x)), Math.floor(160 * (1 - p.y))]
+          }
+          return [project(0, 9.52), project(0, 4), project(11.4, 3), project(11.4, 1.3)]
+        }
         window.chase = () => {
           camera.fov = 42.56
           camera.updateProjectionMatrix()
@@ -124,6 +147,33 @@ test('Vannsklie is still until contact, focuses sunlight in the wake and resets 
       t.diagnostic(JSON.stringify({ hot, glints }))
       assert.ok(hot < 0.02 * 152 * 128, 'solar glare covers more than 2% of the wake crop')
       assert.ok(glints > 100, 'missing low-angle sun glints')
+      // A 10 μm crossing in both directions, plus normal lateral motion.
+      const e = 0.0000625
+      let previous
+      for (const x of [-2, -e, e, -e, 2]) {
+        const sample = async (red) => {
+          const points = await page.evaluate((args) => window.archView(args), [x, red])
+          const { data } = PNG.sync.read(await page.screenshot())
+          return { data, probes: points.map(([u, v]) => data[4 * (512 * v + u)]) }
+        }
+        const black = await sample(false)
+        const red = await sample(true)
+        const gain = red.probes.map((value, i) => value - black.probes[i])
+        t.diagnostic(JSON.stringify({ x, gain }))
+        assert.ok(gain[0] > 40 && gain[2] > 40, 'missing arch or leg')
+        assert.ok(gain[1] < 2 && gain[3] < 2, 'print in opening or behind ramp')
+        if (Math.abs(x) === e) {
+          const signal = new Int16Array(512 * 320)
+          let peak = 0
+          for (let i = 0; i < signal.length; i++) {
+            signal[i] = red.data[4 * i] - black.data[4 * i]
+            if (previous) peak = Math.max(peak, Math.abs(previous[i] - signal[i]))
+          }
+          if (previous) t.diagnostic(JSON.stringify({ x, peak }))
+          assert.ok(peak < 4, 'reflected arch flashed')
+          previous = signal
+        }
+      }
       assert.deepEqual(errors, [])
     })
   }
