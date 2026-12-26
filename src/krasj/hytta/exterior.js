@@ -597,9 +597,9 @@ function slope(part, random, wells, compact, map) {
         y -= 0.41 * Math.exp(-r2 * 1.34) * ease(Math.abs(x), 4.55, 5.4)
         shade += 0.38 * Math.exp(-r2 * 0.24) + 0.28 * Math.exp(-r2 * 1.3)
       }
-      // Low sun through the left-hand firs. Baked soft bough shadows
-      // provide speed cues on the open snow without a new shadow pass.
-      if (dx > 0 && dx < tree.height * 1.48 && tree.x < 0) {
+      // Compact views keep the baked estimate. Full crowns intercept
+      // the key light directly, so only keep their contact hollows.
+      if (compact && dx > 0 && dx < tree.height * 1.48 && tree.x < 0) {
         const across = ds - 0.5 * dx + 0.13 * sin(6 * dx + tree.s)
         const falloff = 1 - dx / (tree.height * 1.48)
         const bough = 1.05 + 0.78 * sin(3.4 * dx - tree.s + 0.7 * across)
@@ -1024,7 +1024,7 @@ export function facesEntry(camera) {
   return frustum.intersectsBox(entry)
 }
 
-export function exterior({ scene, camera, mobile, tier }) {
+export function exterior({ scene, camera, mobile, tier, forestShadow }) {
   // Batch roof, sill and chimney deposits with the same snow shader.
   const cabin = joinery(),
     drifts = joinery()
@@ -1036,6 +1036,10 @@ export function exterior({ scene, camera, mobile, tier }) {
   const trees = firs(part, compact, wells)
   const map = snowCrust()
   const powder = slope(part, random, wells, compact, map)
+  if (!compact) {
+    trees.material.receivedShadowNode = forestShadow
+    powder.mesh.material.receivedShadowNode = forestShadow
+  }
   const flue = chimney(part, map)
   const roof = drifts.finish(powder.mesh.material)
   roof.name = 'Hytta · snøfonner'
@@ -1058,5 +1062,6 @@ export function exterior({ scene, camera, mobile, tier }) {
     let count = wells.length
     while (count > 0 && wells[count - 1].s < behind) count--
     trees.count = count
+    trees.castShadow = !compact && run.s < 18
   }
 }
