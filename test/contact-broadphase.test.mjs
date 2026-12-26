@@ -3,9 +3,9 @@
 // wins. The reference below is the pre-broadphase implementation.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { plateContact, surface } from '../src/contact.js'
+import { freerideCandidates, freezeMountainObstacles, plateContact, surface } from '../src/contact.js'
 import { obstacles, height } from '../src/physics.js'
-import { createMountain } from '../src/freeride.js'
+import { createMountain, startFree, stepFree } from '../src/freeride.js'
 import { createDescent } from '../src/wild.js'
 
 function fullScan(r, terrain) {
@@ -64,4 +64,76 @@ test('Bredfasen gir nøyaktig samme kontakt som full gjennomgang', () => {
     }
   }
   assert.ok(contacts > 1000, 'many real contacts compared: ' + contacts)
+})
+
+test('Frikjøring beholder rekkefølgen på treff og passeringer over bøttegrenser', () => {
+  const rocks = Array.from({ length: 64 }, (_, i) => [i, ((i * 13) % 32) - 8, 'rock', 0.4, 1])
+  freezeMountainObstacles(rocks)
+  for (const s of [-4, -0.01, 0, 4, 7.99, 8, 8.01, 12, 20.5]) {
+    const hit = (o) => Math.abs(o[1] - s) < o[3] + 0.23
+    const candidates = freerideCandidates(rocks, s)
+    assert.ok(candidates.length < rocks.length)
+    assert.deepEqual(candidates.filter(hit), rocks.filter(hit))
+    for (const from of [s, s - 0.3, s - 1.6, s - 1.601, s - 10, s + 0.1, s + 20]) {
+      const pass = (o) => o[1] > from && o[1] <= s
+      const rows = freerideCandidates(rocks, s, from)
+      if (from > s || s - from > 1.6) assert.equal(rows, rocks)
+      assert.deepEqual(rows.filter(pass), rocks.filter(pass))
+    }
+  }
+})
+
+test('Utskiftede eller redigerbare hinderlister bruker aldri en gammel indeks', () => {
+  const m = createMountain(356777)
+  const fixed = m.obstacles
+  assert.notEqual(freerideCandidates(fixed, 8), fixed)
+  assert.ok(Object.isFrozen(fixed) && fixed.every(Object.isFrozen))
+  m.obstacles = fixed.map((o) => [...o])
+  const rows = m.obstacles
+  assert.equal(freerideCandidates(rows, 8), rows)
+  rows.reverse()
+  rows[0][1] = 8
+  rows[1] = [1, 8, 'pine', 0.5, 4]
+  assert.equal(freerideCandidates(rows, 8), rows)
+  rows.pop()
+  assert.equal(freerideCandidates(rows, 8, 7.8), rows)
+})
+
+test('Indekserte frikjøringsløp matcher full gjennomgang på hvert tikk', (t) => {
+  let ticks = 0,
+    visits = 0,
+    scanned = 0,
+    crashes = 0,
+    finishes = 0
+  for (const seed of [356777, 123456, 555555, 999999]) {
+    const m = createMountain(seed)
+    // Independent mutable rows force both collision and pass loops to scan all obstacles.
+    const full = { ...m, obstacles: m.obstacles.map((o) => [...o]) }
+    assert.equal(freerideCandidates(full.obstacles, 0), full.obstacles)
+    assert.notEqual(freerideCandidates(m.obstacles, 0), m.obstacles)
+    for (const start of [0, -6, 6]) {
+      const a = startFree(start, m)
+      const b = startFree(start, full)
+      while (a.status === 'running') {
+        const from = a.s
+        const turn = a.tick % 250 < 125 ? 1 : -1
+        const input = start === 0 ? 0 : start < 0 ? turn : a.tick % 180 === 0 ? 16 : turn / 2
+        stepFree(a, input, m)
+        stepFree(b, input, full)
+        assert.deepEqual(a, b, 'seed ' + seed + ', start ' + start + ', tick ' + a.tick)
+        ticks++
+        visits += freerideCandidates(m.obstacles, a.s).length
+        scanned += full.obstacles.length
+        if (a.status !== 'crash' && a.v > 8) {
+          visits += freerideCandidates(m.obstacles, a.s, from).length
+          scanned += full.obstacles.length
+        }
+      }
+      if (a.status === 'crash') crashes++
+      if (a.status === 'finished') finishes++
+    }
+  }
+  assert.ok(crashes > 0 && finishes > 0)
+  assert.ok(visits * 10 < scanned)
+  t.diagnostic(JSON.stringify({ ticks, visits, scanned, crashes, finishes }))
 })

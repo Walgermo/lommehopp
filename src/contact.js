@@ -25,14 +25,31 @@ export function surface(o, base, x, y, z, radius) {
 // order and ties resolve as with a full scan (bit-identical, see test/golden).
 // Obstacle lists are never edited after use; a new length rebuilds the index.
 const BIN = 4
+const MARGIN = 1.6
 const grids = new WeakMap()
+// Only completed seeded mountains opt into indexed freeride scoring.
+// Streaming terrain and replacement lists retain the original scans.
+const fixed = new WeakSet()
+export function freezeMountainObstacles(obstacles) {
+  for (const obstacle of obstacles) Object.freeze(obstacle)
+  Object.freeze(obstacles)
+  fixed.add(obstacles)
+}
+
+export function freerideCandidates(obstacles, s, from = s) {
+  // Only forward passes in (from, s] fit within the bin's guaranteed overlap.
+  const delta = s - from
+  if (!fixed.has(obstacles) || !(delta >= 0 && delta <= MARGIN)) return obstacles
+  return nearby(obstacles, s)
+}
+
 function nearby(obstacles, s) {
   if (obstacles.length < 16 || !Number.isFinite(s)) return obstacles
   let grid = grids.get(obstacles)
   if (grid?.size !== obstacles.length) {
     grid = { size: obstacles.length, bins: new Map() }
     obstacles.forEach((o, i) => {
-      const reach = o[3] + 1.6 + 0.01
+      const reach = o[3] + MARGIN + 0.01
       for (let b = Math.floor((o[1] - reach) / BIN); b <= Math.floor((o[1] + reach) / BIN); b++) {
         const list = grid.bins.get(b)
         if (list) list.push(o)
