@@ -168,3 +168,48 @@ test('Snøvær preserves rock and snow contrast across the horizon', async (t) =
       assert.ok(range > 25, `${backend} ${name} has only ${range} levels of contrast in Snøvær`)
   }
 })
+
+test('Turning the park, camera and light together preserves summit lighting', async (t) => {
+  const { page, errors } = await skyProbe(t)
+  for (const backend of ['webgpu', 'webgl']) {
+    const result = await page.evaluate(async (backend) => {
+      const T = await import('/node_modules/three/build/three.webgpu.js')
+      const { makeSky } = await import('/src/sky.js')
+      const { horizon } = await import('/src/alpine.js')
+      const { calderaReady } = await import('/src/gpu/caldera.js')
+      const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl' })
+      await Promise.all([renderer.init(), calderaReady('basalt')])
+      const target = new T.RenderTarget(256, 128)
+      const scene = new T.Scene()
+      const camera = new T.PerspectiveCamera(43, 2, 0.07, 5700)
+      const sky = makeSky(renderer)
+      const dome = horizon(scene, true, sky.uniforms, false, true)
+      const up = new T.Vector3(0, 1, 0)
+      async function frame(yaw, lightYaw) {
+        sky.setLighting({ direction: new T.Vector3(0.76, 0.52, -0.36), yaw: lightYaw })
+        dome.rotation.y = yaw
+        camera.position.set(12, 0, 0).applyAxisAngle(up, yaw)
+        camera.lookAt(new T.Vector3(12, -0.12, -1).applyAxisAngle(up, yaw))
+        renderer.setRenderTarget(target)
+        renderer.render(scene, camera)
+        renderer.setRenderTarget(null)
+        return renderer.readRenderTargetPixelsAsync(target, 0, 0, 256, 128)
+      }
+      const reference = await frame(0, 0)
+      const changed = (data) => data.filter((v, i) => i % 4 === 0 && Math.abs(v - reference[i]) > 8).length
+      const together = changed(await frame(1.66, 1.66))
+      const apart = changed(await frame(1.66, 0))
+      const gpu = !!renderer.backend.isWebGPUBackend
+      sky.dispose()
+      target.dispose()
+      renderer.dispose()
+      return { gpu, together, apart }
+    }, backend)
+    assert.deepEqual(errors, [])
+    assert.equal(result.gpu, backend === 'webgpu')
+    t.diagnostic(`${backend} changed pixels under rigid yaw ${result.together}, under relighting ${result.apart}`)
+    // Allow small differences at silhouettes and in the procedural grain.
+    assert.ok(result.together < 300, `${backend} changed ${result.together} pixels under rigid yaw`)
+    assert.ok(result.apart > 1000, `${backend} changed only ${result.apart} pixels under relighting`)
+  }
+})
