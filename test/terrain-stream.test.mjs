@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import * as T from 'three/webgpu'
 import { createDescent } from '../src/wild.js'
 import { extraColumns } from '../src/strip.js'
-import { terrainStream } from '../src/terrain-stream.js'
+import { pisteWindow, terrainStream } from '../src/terrain-stream.js'
 import { tracks } from '../src/tracks.js'
 
 for (const mobile of [false, true]) {
@@ -136,6 +136,41 @@ test('Frikjøring cuts from flight to a distant landing with the track under the
           assert.ok(geo.userData.trackRows.has(row % ny))
         }
       }
+    }
+  }
+})
+
+test('The piste ends between adjacent rows and follows cuts in either direction', () => {
+  const scene = new T.Scene()
+  const { group, reveal } = pisteWindow(scene)
+  const [edge] = group.clippingPlanes
+  const mountain = createDescent(523131)
+  const parts = []
+  const nx = extraColumns + 138
+  const ny = 105
+  const stream = terrainStream(group, parts, new T.MeshBasicMaterial(), mountain, nx, ny)
+  const delta = 0.0000625
+  for (const s of [0, 5, 5 + delta, 5.4, 21, 26 - delta, 26 + delta, 47, 68, 152, 110, 26, 5 - delta]) {
+    stream(0, s)
+    for (const short of [false, true, false]) {
+      reveal(parts, nx, ny, s, short)
+      const limit = s + (short ? 137 : 205)
+      assert.equal(edge.distanceToPoint(new T.Vector3(0, 0, -limit)), 0)
+      // No holes or overdraw past the one partially clipped row.
+      let start = Math.max(-42, 42 * (Math.floor((s - 55) / 42) + 1))
+      for (; start < limit; start += 42) {
+        const mesh = parts[1 + start / 42]
+        assert.ok(mesh?.visible)
+        assert.equal(mesh.parent, group)
+        const { drawRange, index } = mesh.geometry
+        assert.equal(drawRange.start, 0)
+        assert.equal(drawRange.count % (6 * nx), 0)
+        assert.ok(drawRange.count <= index.count)
+        const end = start + (drawRange.count / index.count) * 42
+        assert.ok(end >= Math.min(start + 42, limit) - 1e-8)
+        assert.ok(end < limit + 42 / ny + 1e-8)
+      }
+      assert.ok(!parts[1 + start / 42]?.visible)
     }
   }
 })

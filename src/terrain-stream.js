@@ -1,6 +1,31 @@
 import * as T from 'three/webgpu'
 import { column, extraColumns, stitch } from './strip.js'
 
+// The old visibility test submitted a whole strip when its first row
+// reached 184. Keep the same mean distance (184 + half a strip) and
+// intersect the final row with the moving plane between grid samples.
+const reach = 205
+export function pisteWindow(scene) {
+  const group = new T.ClippingGroup()
+  const edge = new T.Plane(new T.Vector3(0, 0, 1))
+  group.clippingPlanes.push(edge)
+  scene.add(group)
+  function reveal(parts, nx, ny, s, short) {
+    edge.constant = s + (short ? 116 + 21 : reach)
+    for (let i = 0; i < parts.length; i++) {
+      const mesh = parts[i]
+      if (!mesh) continue // holes left by streamed strips
+      const start = (i - 1) * 42
+      mesh.visible = start < edge.constant && start > s - 55
+      if (!mesh.visible) continue
+      // Both grid and stitch emit 2 * nx triangles per row.
+      const rows = Math.min(ny, Math.ceil(((edge.constant - start) * ny) / 42))
+      mesh.geometry.setDrawRange(0, rows * nx * 6)
+    }
+  }
+  return { group, reveal }
+}
+
 // A skier can cross strips in either direction. Keep the geometry that carries
 // the tracks, and move only untouched rows ahead, on an integer grid. Each
 // row retains its own origin until it is re-centred or retired.
@@ -150,7 +175,7 @@ export function terrainStream(scene, parts, mat, terrain, nx, ny) {
   let pending, lastX, lastS
   return (x, s) => {
     terrain.focus(x, s)
-    const section = Math.floor(s / 42)
+    const section = Math.floor((s + 21) / 42)
     const origin = Math.round(x / pitch / 16) * 16 * pitch
     const first = Math.max(-1, section - 2)
     const last = section + 5
@@ -163,12 +188,12 @@ export function terrainStream(scene, parts, mat, terrain, nx, ny) {
       mesh.geometry.dispose()
       delete parts[index]
     }
-    // The next strip starts 210 units ahead and enters the 184-unit
-    // visibility window later. Stage it in small batches during that gap.
+    // Start staging half a strip earlier. Keep the same 26 units of
+    // lead time, eight-strip pool and eight-row staging budget.
     if (pending && pending.line !== last) pending = null
     for (let line = first; line <= last; line++) {
       if (parts[line + 1]) continue
-      if (line < last || 42 * line - s <= 184) {
+      if (line < last || 42 * line - s <= reach) {
         advance(pending?.line === line ? pending : build(line, origin), ny + 1)
         pending = null
       } else {
