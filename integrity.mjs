@@ -22,20 +22,55 @@ function equal(a, b) {
 }
 const player = (name) => name.normalize('NFKC').toLowerCase()
 const order = (kind) => (kind === 'race' ? 1 : -1)
-function best(rows, kind, from = '', to = '9999-12-31', field = 'ms') {
+const difference = (a, b, kind, field) => order(kind) * (a[field] - b[field])
+function personalBests(rows, kind, from, to, field, today = null) {
   const players = new Map()
   for (const row of rows) {
     if (row.status !== 'live' || row.day < from || row.day > to) continue
     if (field === 'jumpCm' && !(row.jumpCm > 0)) continue
     const key = player(row.name)
+    if (today && row.day === to) today.add(key)
     const old = players.get(key)
-    if (!old || order(kind) * (row[field] - old[field]) < 0) players.set(key, row)
+    if (!old || difference(row, old, kind, field) < 0) players.set(key, row)
   }
-  return [...players.values()].sort(
-    (a, b) =>
-      order(kind) * (a[field] - b[field]) ||
-      Buffer.compare(Buffer.from(player(a.name)), Buffer.from(player(b.name))),
+  return players
+}
+// Both full standings and the public window use the same order. A cached
+// UTF-8 key saves repeated normalization when a candidate ties several rows.
+function compareRows(a, b, kind, field, keyA = null, keyB = null) {
+  return (
+    difference(a, b, kind, field) ||
+    Buffer.compare(keyA ?? Buffer.from(player(a.name)), keyB ?? Buffer.from(player(b.name)))
   )
+}
+function ranked(players, kind, field) {
+  return [...players.values()].sort((a, b) => compareRows(a, b, kind, field))
+}
+function best(rows, kind, from = '', to = '9999-12-31', field = 'ms') {
+  return ranked(personalBests(rows, kind, from, to, field), kind, field)
+}
+function topScores(players, kind, field) {
+  const limit = 100
+  if (players.size <= limit) return ranked(players, kind, field)
+
+  // Binary insertion is only needed on public boards with a cutoff.
+  const top = []
+  for (const [name, row] of players) {
+    if (top.length === limit && difference(row, top[limit - 1].row, kind, field) > 0) continue
+    const key = Buffer.from(name)
+    let lo = 0
+    let hi = top.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      const other = top[mid]
+      if (compareRows(row, other.row, kind, field, key, other.key) < 0) hi = mid
+      else lo = mid + 1
+    }
+    if (lo === limit) continue
+    top.splice(lo, 0, { key, row })
+    if (top.length > limit) top.pop()
+  }
+  return top.map((entry) => entry.row)
 }
 function compact(rows, kind, day) {
   const cutoff = new Date(Date.parse(day) - 7 * 86400000).toISOString().slice(0, 10)
@@ -184,16 +219,17 @@ export function protection(boards, now, adminHash, season = '') {
     const combined = kind === TOUR_BOARD
     const rows = combined ? await allMountains() : await snapshot(kind, board)
     const field = distance ? 'jumpCm' : 'ms'
-    const ranked = best(rows, kind, from, to, field)
     // Count the whole Oslo day, even on the week/all-time tabs and beyond the visible 100.
-    const playersToday = from === to ? ranked.length : best(rows, kind, to, to, field).length
-    const scores = ranked.slice(0, 100).map(({ name, ms, details, jumpCm, seed }) => ({
+    const today = from === to ? null : new Set()
+    const players = personalBests(rows, kind, from, to, field, today)
+    const playersToday = today ? today.size : players.size
+    const scores = topScores(players, kind, field).map(({ name, ms, details, jumpCm, seed }) => ({
       name,
       ms: distance ? jumpCm : ms,
       details,
       ...(combined && { seed }),
     }))
-    return { scores, playersToday, ...(combined && { players: ranked.length }) }
+    return { scores, playersToday, ...(combined && { players: players.size }) }
   }
   async function submit(req, data, { sport, seed, kind, board, day }, validate) {
     const { scope, owner, nameKey, model, start } = await bind(req, data, sport, seed)
