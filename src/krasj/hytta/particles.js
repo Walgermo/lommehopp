@@ -633,11 +633,14 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
         const startX = blend ? p.x + (previous.x - p.x) * blend : p.x
         const startS = blend ? p.s + (previous.s - p.s) * blend : p.s
         const carve = snow ? p.vx * 0.14 : 0
-        const x = startX + side * (SKI_HALF_WIDTH + t * (0.62 + b.p * 2.7) * force) - carve * t
-        const s = startS + p.v * t * (snow ? 0.38 : 0.16) - (snow ? SKI_TAIL : 0) + b.x * t * force
+        const vx = side * (0.62 + b.p * 2.7) * force - carve
+        const speed = p.v * (snow ? 0.38 : 0.16) + b.x * force
+        const rise = (0.58 + b.q * 1.85) * force
+        const x = startX + side * SKI_HALF_WIDTH + t * vx
+        const s = startS + speed * t - (snow ? SKI_TAIL : 0)
         const floor = ground(s, x)
         const height = wall ? p.y + BODY_HEIGHT * 0.5 : floor
-        const y = height + 0.003 + t * ((0.58 + b.q * 1.85) * force - 7 * t)
+        const y = height + 0.003 + t * (rise - 7 * t)
         if (y < floor || abs(x) > 10 || s > 50) continue
         // The first crystals sit just above the tail, below the rider.
         // Keep them visible as they fan out of the silhouette.
@@ -659,7 +662,21 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
           const r = snow ? 0.009 + t * force * 0.62 : 0.019 + t * force * 0.54
           const tint = snow ? ice : dust
           if (reduced) spray.draw(x, max(floor + r * 0.38, y), s, tint, 0.5 * alpha, r)
-          else {
+          else if (snow && !launch && run.s < LIP && distance < 0.85) {
+            // Three midpoint samples of a 1/120 s exposure. Approximate
+            // chase velocity with the skier (m/s), keeping the same
+            // ballistic rise above the slope and sharing one puff's alpha.
+            const width = r * (1.55 + b.p * 0.62)
+            const stride = min(t, 1 / HZ) / 3
+            for (let k = -1; k <= 1; k++) {
+              const dt = k * stride
+              const px = x + (vx - run.vx) * dt
+              const ps = s + (speed - run.v) * dt
+              const surface = k === 0 ? floor : ground(ps, px)
+              const py = surface + max(r * 0.45, 0.003 + (t + dt) * (rise - 7 * (t + dt)))
+              spray.draw(px, py, ps, ice, (0.29 * alpha) / 3, width, r * 1.4, side * 0.4, 1 + b.h * 24 + t * 6)
+            }
+          } else {
             const width = r * (1.55 + b.p * 0.62)
             spray.draw(
               x, max(floor + r * 0.45, y), s, tint, (snow ? 0.29 : 0.56) * alpha,
