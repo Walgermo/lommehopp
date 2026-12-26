@@ -6,8 +6,24 @@ export function sqliteVault(db) {
   const find = db.prepare('SELECT value FROM integrity WHERE id=?')
   const store = db.prepare('INSERT OR REPLACE INTO integrity VALUES(?,?)')
   const read = (key) => JSON.parse(find.get(key)?.value ?? 'null')
+  let findProfile
   return {
     read,
+    profileByAuth(authId) {
+      // Only pay for an index on databases that actually use local email login.
+      // Include the owner key to preserve the old key scan order for duplicates.
+      if (!findProfile) {
+        db.exec(`CREATE INDEX IF NOT EXISTS integrity_profile_auth
+          ON integrity(json_extract(value, '$.authId'), id)
+          WHERE id GLOB 'profiles/*' AND json_type(value, '$.authId') = 'text'`)
+        findProfile = db.prepare(`SELECT id, value FROM integrity
+          WHERE id GLOB 'profiles/*' AND json_type(value, '$.authId') = 'text'
+            AND json_extract(value, '$.authId') = ?
+          ORDER BY id LIMIT 1`)
+      }
+      const row = findProfile.get(authId)
+      if (row) return { owner: row.id.slice('profiles/'.length), profile: JSON.parse(row.value) }
+    },
     async *keys(prefix, { withVersion = false } = {}) {
       const keys = db.prepare('SELECT id FROM integrity WHERE id GLOB ?')
       for (const { id } of keys.all(prefix + '*')) {

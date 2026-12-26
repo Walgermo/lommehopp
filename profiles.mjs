@@ -82,6 +82,7 @@ export function profileStore(vault, url, key) {
   return {
     // Local SQLite only. Hosted profiles use the unique Supabase Auth index.
     async byAuth(id) {
+      if (vault.profileByAuth && typeof id === 'string') return vault.profileByAuth(id)
       for await (const owner of vault.keys('profiles/')) {
         const profile = await vault.read('profiles/' + owner)
         if (profile?.authId === id) return { owner, profile }
