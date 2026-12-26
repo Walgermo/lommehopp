@@ -11,6 +11,9 @@ import {
   vec2,
   vec3,
 } from 'three/tsl'
+import { SKI_HALF_WIDTH } from './scale.js'
+import { START } from './physics.js'
+import { DENSITY, STATIONS } from './ski-print.js'
 import { rng } from '../../alpine.js'
 import { terrainNormalView } from '../../gpu/terrain-normal.js'
 
@@ -71,7 +74,7 @@ export function snowCrust() {
   return map
 }
 
-export function freshPowder(map, compact) {
+export function freshPowder(map, compact, track) {
   const material = new T.MeshLambertNodeMaterial({ vertexColors: true })
   const p = positionWorld.xz
   // Break up the tile at each scale. One texel spans 0.82 mm near
@@ -84,9 +87,28 @@ export function freshPowder(map, compact) {
     .mul(0.23)
     .add(clump.rg.sub(0.5).mul(0.42))
     .add(grain.rg.sub(0.5).mul(0.64))
-  material.normalNode = terrainNormalView(gradient.x, gradient.y)
+  // The ski is narrower than a terrain triangle. Resolve its compressed
+  // bed and rolled lips per fragment, following the skier's actual heading.
+  const station = p.y.negate().sub(START).mul(DENSITY).add(0.5).div(STATIONS)
+  const mark = texture(track, vec2(station, 0.5))
+  const center = mark.r
+    .mul(256)
+    .add(mark.g)
+    .mul(255 / 8192)
+    .sub(4)
+  const offset = p.x.sub(center)
+  const edge = offset.abs().sub(SKI_HALF_WIDTH).add(clump.b.sub(0.5).mul(0.009))
+  const bed = smoothstep(-0.006, 0.005, edge).oneMinus().mul(mark.a)
+  const wall = smoothstep(0, 0.01, edge.abs()).oneMinus().mul(mark.a)
+  const rim = smoothstep(0, 0.013, edge.sub(0.011).abs()).oneMinus().mul(mark.a)
+  const relief = offset.sign().mul(wall.mul(0.77).sub(rim.mul(0.43)))
+  const heading = mark.b.mul(2).sub(1)
+  const slopes = gradient.mul(bed.mul(0.6).oneMinus()).add(vec2(relief, relief.mul(heading)))
+  material.normalNode = terrainNormalView(slopes.x, slopes.y)
   const air = clump.b.mul(0.4).add(grain.b.mul(0.32)).add(drift.b.mul(0.28))
-  material.colorNode = mix(vec3(0.52, 0.66, 0.87), vec3(1.23, 1.17, 1.12), smoothstep(0.18, 0.9, air))
+  const powder = mix(vec3(0.52, 0.66, 0.87), vec3(1.23, 1.17, 1.12), smoothstep(0.18, 0.9, air))
+  const packed = mix(vec3(1), vec3(0.46, 0.53, 0.66), bed)
+  material.colorNode = powder.mul(packed).mul(rim.mul(0.6).sub(wall.mul(0.28)).add(1))
   const view = normalize(cameraPosition.sub(positionWorld))
   const facets = grain.a.mul(0.69).add(clump.a.mul(0.31))
   const flash = dot(view, vec3(14, 28, 9))
@@ -95,6 +117,7 @@ export function freshPowder(map, compact) {
   const crystals = smoothstep(0.77, 0.94, facets).mul(smoothstep(0.29, 1, flash))
   material.emissiveNode = vec3(1.23, 1.32, 1.54)
     .mul(crystals)
+    .mul(bed.oneMinus())
     .mul(compact ? 1 : 1.6)
     .add(attribute('spill', 'float').mul(vec3(0.58, 0.23, 0.066)))
   return material
