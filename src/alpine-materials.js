@@ -471,7 +471,9 @@ function fjordFragment(sky, seconds, mirrored) {
     const rs = ci.sub(eta.mul(ct)).div(ci.add(eta.mul(ct)))
     const rp = eta.mul(ci).sub(ct).div(eta.mul(ci).add(ct))
     const f = float(0.5).mul(rs.mul(rs).add(rp.mul(rp)))
-    const col = sqrt(mix(deep.mul(deep), reflection.mul(reflection), f))
+    // Fresnel partitions linear radiance. RMS would add a positive bias
+    // wherever a bright reflection meets the dark water body.
+    const col = mix(deep, reflection, f)
       .mul(float(0.82).add(float(0.18).mul(smoothstep(0, 12, abs(shore)))))
       .toVar()
     const cold = max(sky.night, sky.weather.x)
