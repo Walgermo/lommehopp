@@ -48,6 +48,19 @@ async function checkFollow(page, free) {
     world.renderer.render = (_, view) => {
       camera = view
     }
+    const { dropFrame } = await import('/src/drop.js')
+    window.release = (x, cameraMode) => {
+      world.settings.camera = cameraMode
+      const rider = createRun(x)
+      const shot = (countdown) => {
+        const frame = world.frame(rider, countdown ? 'countdown' : 'run', 2.65)
+        if (countdown) frame.launch = dropFrame(2.65 - 0.000005, 2.65, false, true)
+        world.draw(frame)
+        camera.updateMatrixWorld()
+        return new Vector3(x, rider.y, -rider.s).project(camera).y
+      }
+      return [shot(true), shot(false), shot(true)]
+    }
     window.binding = (tick, replay, cameraMode) => {
       world.settings.camera = cameraMode
       const rider = frames[tick - 1]
@@ -75,6 +88,16 @@ async function checkFollow(page, free) {
         }
         return out
       })
+      if (!free && reducedMotion === 'no-preference') {
+        const releases = await page.evaluate(() =>
+          ['wide', 'near'].flatMap((mode) => [-9, 0, 9].map((x) => window.release(x, mode))),
+        )
+        for (const [before, after, back] of releases) {
+          const pixels = Math.abs(before - after) * viewport.height / 2
+          assert.ok(pixels < 2, 'binding moved ' + pixels + ' px at release in ' + viewport.width)
+          assert.equal(before, back)
+        }
+      }
       for (const { mode, tick, live, replay } of samples) {
         const label = [free ? 'Frikjøring' : 'Fjellside', viewport.width, reducedMotion, mode, tick, live, replay].join(' ')
         assert.equal(replay[3], live[3], label)
