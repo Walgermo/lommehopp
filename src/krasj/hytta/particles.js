@@ -6,6 +6,7 @@ import { metal } from './profile.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
+  If,
   attribute,
   cameraProjectionMatrix,
   dot,
@@ -24,6 +25,7 @@ import {
   vec4,
 } from 'three/tsl'
 import { billboardGeometry, particleCenter } from '../../gpu/billboards.js'
+import { powderVeil } from '../../gpu/powder-veil.js'
 import { OBJECTS } from './layout.js'
 import { HZ, LIP, ground } from './physics.js'
 import { BODY_HEIGHT, SKI_HALF_WIDTH, SKI_TAIL } from './scale.js'
@@ -140,14 +142,16 @@ function ribbonBatch(scene, n) {
 function sprayBatch(scene, n) {
   const center = buffer(n, 3),
     span = buffer(n),
-    ink = buffer(n)
-  const g = billboardGeometry({ particleCenter: center, span, ink })
+    ink = buffer(n),
+    phase = buffer(n, 1)
+  const g = billboardGeometry({ particleCenter: center, span, ink, billowPhase: phase })
   const mat = new T.NodeMaterial()
   mat.transparent = true
   mat.depthWrite = false
   transparentFocus(mat)
   const tint = varying(vec4(), 'sprayTint')
   const style = varying(float(), 'sprayStyle')
+  const billow = varying(attribute('billowPhase', 'float'))
   mat.vertexNode = Fn(() => {
     const v = modelViewMatrix.mul(vec4(particleCenter, 1))
     const m = attribute('span', 'vec4')
@@ -166,13 +170,21 @@ function sprayBatch(scene, n) {
     const d = tMax(0, float(1).sub(dot(p, p)))
     const star = smoothstep(0.003, 0.062, p.x.mul(p.y).abs()).oneMinus()
     const alpha = mix(d.mul(d), d.mul(star), style.lessThan(0).select(1, 0))
-    return vec4(tint.rgb, tint.a.mul(alpha))
+    const color = vec4(tint.rgb, tint.a.mul(alpha)).toVar()
+    // Only soft clouds travel through the shared 32 KiB powder field.
+    // Keep the sharp glints and streaks on the original analytic mask.
+    If(billow.greaterThan(0), () => {
+      const veil = powderVeil(billow, vec3(-0.42, -0.78, 0.34))
+      color.assign(tint.mul(veil))
+    })
+    return color
   })()
   return {
-    ...batch(scene, 'Hytta powder and sparks', g, mat, [center, span, ink]),
-    draw(x, y, s, color, alpha, w, h = w, a = 0) {
+    ...batch(scene, 'Hytta powder and sparks', g, mat, [center, span, ink, phase]),
+    draw(x, y, s, color, alpha, w, h = w, a = 0, slice = 0) {
       if (g.instanceCount >= n || abs(alpha) < 0.006) return
       const i = g.instanceCount++
+      phase.setX(i, slice)
       center.setXYZ(i, x, y, -s)
       span.setXYZW(i, w, h, cos(a), sin(a))
       ink.setXYZW(i, color.r, color.g, color.b, alpha)
@@ -478,7 +490,19 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
       if (i % (plate || kind === 'julglass' ? 10 : 4) === 0 && age < 0.59) {
         const r = 0.06 + age * (0.32 + size * 0.54 + b.r * 0.42)
         const alpha = (snow ? 0.48 : 0.22) * sat(1 - age / 0.59) * visibility
-        spray.draw(x, max(y, r * 0.43), s, snow ? ice : food || brittle ? flour : dust, alpha, r)
+        const tint = snow ? ice : food || brittle ? flour : dust
+        if (reduced) spray.draw(x, max(y, r * 0.43), s, tint, alpha, r)
+        else {
+          // Fine dust loses forward speed before the solid fragments.
+          // Recompute from impact age so a replay seek preserves every fold.
+          const drag = 1 / (1 + 2.8 * age)
+          const px = e.x + (x - e.x) * drag
+          const ps = e.s + (s - e.s) * drag
+          const py = max(r * 0.65, origin + (y - origin) * drag + age * 0.42)
+          const opacity = (snow ? 0.52 : 0.34) * sat(1 - age / 0.59) * clear(px, py, ps)
+          const w = 0.09 + r * 1.64
+          spray.draw(px, py, ps, tint, opacity, w, w * 0.82, b.a + age * b.x, 1 + 24 * b.r + age * 3)
+        }
       }
     }
     if (reduced) return
@@ -542,8 +566,8 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
       const x = 6.73 + age * (bend + age * 3.5)
       const y = 11.07 + age * 5.8
       const width = 0.73 + age * 4.7
-      const alpha = 0.42 * (1 - age) ** 2
-      spray.draw(x, y, 20.52 + b.z * age, smoke, alpha, width, width * 1.55, -age)
+      const alpha = 0.61 * (1 - age) ** 2 * sat(age * 22)
+      spray.draw(x, y, 20.52 + b.z * age, smoke, alpha, width, width * 1.55, b.z - age, 1 + b.r * 24 + age * 6)
     }
   }
 
@@ -624,7 +648,12 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
         crumbs.draw(x, y, s, size, size, size * 1.45, b.a, 8 * t, color, 0.18)
         if (j % 4 === 0) {
           const r = 0.019 + t * force * (snow ? 1.14 : 0.54)
-          spray.draw(x, max(floor + r * 0.38, y), s, snow ? ice : dust, 0.5 * alpha, r)
+          const tint = snow ? ice : dust
+          if (reduced) spray.draw(x, max(floor + r * 0.38, y), s, tint, 0.5 * alpha, r)
+          else {
+            const width = r * (1.55 + b.p * 0.62)
+            spray.draw(x, max(floor + r * 0.45, y), s, tint, 0.56 * alpha, width, r * 1.4, side * 0.4, 1 + b.h * 24 + t * 6)
+          }
         } else if (snow && !reduced && b.r > 0.82) {
           spray.draw(x, y, s, glint, -alpha * 0.7, size * 1.6, size * 2.1, b.a)
         }
