@@ -279,6 +279,32 @@ function roofSnow(part, side, tilt) {
   }
 }
 
+// The cap seats 10 mm into the painted beam. Keep the crown below the
+// gameplay sill across the opening, with deeper drifts beyond the jambs.
+export function sillSnow(random) {
+  const sill = new T.PlaneGeometry(1, 1, 102, 8)
+  const { position, uv } = sill.attributes
+  // Keep the four original corner samples independent of subdivision,
+  // so changing this mesh never moves the woodpile or the forest floor.
+  const loads = Array.from({ length: 4 }, random)
+  const depths = Array.from({ length: 4 }, random)
+  const { lerp } = T.MathUtils
+  const blend = (a, u, v) => lerp(lerp(a[0], a[1], u), lerp(a[2], a[3], u), v)
+  for (let i = 0; i < position.count; i++) {
+    const u = uv.getX(i)
+    const x = (u - 0.5) * 10.72
+    const v = uv.getY(i)
+    const angle = v * PI
+    const load = 0.051 + 0.12 * ease(Math.abs(x), 5, 5.3) + 0.009 * sin(x * 4) + 0.005 * cos(9 * x)
+    const depth = 0.581 + 0.009 * sin(3 * x) + 0.006 * cos(9.5 * x)
+    const height = load + 0.005 * blend(loads, u, v)
+    const radius = depth + 0.01 * blend(depths, u, v)
+    position.setXYZ(i, x, SILL - 0.07 + sin(angle) * height, -17.66 + radius * cos(angle))
+  }
+  sill.computeVertexNormals()
+  return sill
+}
+
 function facade(part, random) {
   const fir = [0xb26336, 0xa04b27, 0x99512e, 0xba6033, 0xc77840]
   const wood = () => fir[Math.floor(random() * fir.length)]
@@ -347,19 +373,7 @@ function facade(part, random) {
   for (const y of [0.06, 0.42]) part(0x733a21, 0, y, 17.83, 0.438, 10.25, 0.55, grain, lay, log)
   part(green, 0, SILL - 0.175, 17.66, 10.8, 0.23, 1.07, grain)
   part(0x487763, 0, SILL - 0.15, 17.11, 10.6, 0.05, 0.05)
-  // Snow curls over the painted sill, deepest against the open leaves.
-  const sill = new T.PlaneGeometry(102, 9)
-  const { position, uv } = sill.attributes
-  for (let i = 0; i < position.count; i++) {
-    const x = (uv.getX(i) - 0.5) * 10.72
-    const angle = uv.getY(i) * PI
-    const load =
-      0.094 + 0.12 * ease(Math.abs(x), 4.82, 5.3) + 0.019 * sin(x * 4) + 0.015 * cos(9 * x) + 0.021 * random()
-    const depth = 0.31 + 0.034 * sin(3 * x) + 0.021 * cos(9.5 * x) + 0.024 * random()
-    position.setXYZ(i, x, SILL - 0.078 + sin(angle) * load, -17.43 + depth * cos(angle))
-  }
-  sill.computeVertexNormals()
-  part(snow, 0, 0, 0, 1, 1, 1, white, undefined, sill)
+  part(snow, 0, 0, 0, 1, 1, 1, white, undefined, sillSnow(random))
   // A single line of fixed lights continues the rhythm of the side bays.
   part(green, 0, 6, 17.73, 10.23, 0.2, 0.64, grain)
   part(0x487763, 0, 5.96, 17.39, 10.26, 0.058, 0.087)
