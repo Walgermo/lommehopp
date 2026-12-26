@@ -29,7 +29,7 @@ import { pageSearch, renderFeatures } from '../graphics.js'
  * attachment that is composited over the blurred frame (separate
  * translucency), glass flagged 'own' pulls view-Z towards its own distance.
  *
- * The mode's draw callback renders into `frame` as before. MRT, coverage
+ * The draw callback receives `frame` and its packed view-Z texture. MRT, coverage
  * and AO follow the render target (`withTargetScope`), so mirrors, captures
  * and shadow maps the callback draws on the way keep their own state.
  *
@@ -183,7 +183,7 @@ export function compactLens(renderer, tier, _horizon, mode = 'pond', focusMargin
     if (ao && aoFrame) ao.update(pass.viewZ, aoView, aoProjection, features.ao)
     else ao?.invalidate()
     try {
-      withTargetScope(renderer, frame, scope, () => picture(frame))
+      withTargetScope(renderer, frame, scope, () => picture(frame, pass.viewZ))
     } finally {
       renderer.setRenderTarget(null)
     }

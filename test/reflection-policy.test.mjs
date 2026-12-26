@@ -13,6 +13,7 @@ import {
   INVALIDATION,
 } from '../src/gpu/reflection-policy.js'
 import {
+  makeFrameReflection,
   makeOpaqueScenePass,
   createScheduledOpaqueReflection,
   opaqueSceneStats,
@@ -231,4 +232,37 @@ test('pond coverage uses polygon area for angled views and clips at the far plan
   assert.ok(Math.abs(estimatePondCoverage(camera, diamond) - 0.5) < 1e-8)
   camera.position.z = 6
   assert.equal(estimatePondCoverage(camera, diamond), 0)
+})
+
+test('lens snapshots fit the smallest padded capture budget through a 4K resize', () => {
+  const frame = new T.RenderTarget(1, 1, { count: 2 })
+  const copy = makeFrameReflection(frame, frame.textures[1])
+  const renderer = { render() {}, setRenderTarget() {} }
+  const camera = new T.PerspectiveCamera()
+  const bind = { colour: {}, depth: {}, viewProj: new T.Matrix4(), nearFar: new T.Vector2() }
+  const target = copy.target
+  assert.equal(target.depthBuffer, false)
+  assert.equal(target.samples, 0)
+  assert.deepEqual(target.textures.map((t) => [t.type, t.format]), [
+    [T.HalfFloatType, T.RGBAFormat],
+    [T.HalfFloatType, T.RedFormat],
+  ])
+  for (const [width, height] of [[412, 820], [960, 540], [3840, 2160]]) {
+    frame.setSize(width, height)
+    camera.aspect = width / height
+    camera.updateProjectionMatrix()
+    copy.capture(renderer, camera, frame, frame.textures[1], bind)
+    assert.ok(bind.viewProj.equals(camera.projectionMatrix))
+    assert.deepEqual([target.width, target.height], [width, height])
+    for (const tier of [1, 2]) {
+      // Minimum nonzero scale, rounded up in 1/32 steps and padded on each side.
+      const scale = opaqueScale({ tier, coverage: 0, roughness: 1, weight: 0.01 })
+      const padded = Math.ceil(scale * 32) / 32 * (tier === 2 ? 1.2 : 1.16)
+      const pixels = Math.round(width * padded) * Math.round(height * padded)
+      // RGBA16F + R16F vs RGBA8 + RGBA16F + at least 16 bits of depth.
+      assert.ok(target.width * target.height * 10 <= pixels * 14)
+    }
+  }
+  copy.dispose()
+  frame.dispose()
 })

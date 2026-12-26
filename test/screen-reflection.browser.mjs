@@ -28,7 +28,7 @@ test('SSR stores the nearest visible surface in either draw order', async (t) =>
       const result = await page.evaluate(async (backend) => {
         const T = await import('/node_modules/three/build/three.webgpu.js')
         const { uv } = await import('/node_modules/three/build/three.tsl.js')
-        const { makeOpaqueScenePass } = await import('/src/gpu/screen-reflection.js')
+        const { makeOpaqueScenePass, makeFrameReflection } = await import('/src/gpu/screen-reflection.js')
         const renderer = new T.WebGPURenderer({ forceWebGL: backend === 'webgl', antialias: false })
         await renderer.init()
         renderer.setSize(64, 64)
@@ -61,7 +61,7 @@ test('SSR stores the nearest visible surface in either draw order', async (t) =>
           return h & 32768 ? -v : v
         }
         const pass = makeOpaqueScenePass({ scene, getHide: () => [], getGuard: () => 0 })
-        const bind = { depth: {}, viewProj: new T.Matrix4(), nearFar: new T.Vector2() }
+        const bind = { colour: {}, depth: {}, viewProj: new T.Matrix4(), nearFar: new T.Vector2() }
         for (const order of [1, -1]) {
           ridge.renderOrder = order
           pass.capture(renderer, camera, bind)
@@ -74,13 +74,47 @@ test('SSR stores the nearest visible surface in either draw order', async (t) =>
           rows.push([3, 12, 24, 38, 44, 60].map((x) => Math.round(value(x))))
         }
         pass.dispose()
+
+        // A lens frame already contains the visible solids. Snapshot the
+        // resolved colour and distance, change the occluder, then resize.
+        const { makeViewZTarget, viewZSamples } = await import('/src/gpu/view-z-mrt.js')
+        const lens = makeViewZTarget({
+          colour: 'image',
+          viewZ: 'distance',
+          type: T.HalfFloatType,
+          samples: viewZSamples(renderer, 4),
+        })
+        const copy = makeFrameReflection(lens.target, lens.viewZ)
+        scene.clear()
+        const marker = plane(1.6, 2, new T.MeshBasicMaterial({ color: 0xff0000 }))
+        const pairs = []
+        for (const n of [64, 96]) {
+          marker.position.y = n === 64 ? 1 : -1
+          lens.target.setSize(n, n)
+          lens.render(renderer, scene, camera)
+          copy.capture(renderer, camera, lens.target, lens.viewZ, bind)
+          if (renderer.getRenderTarget() !== lens.target) throw Error('lens target lost')
+          if (bind.depth.value !== copy.target.textures[1]) throw Error('wrong snapshot bound')
+          renderer.setRenderTarget(null)
+          const pixels = await renderer.readRenderTargetPixelsAsync(copy.target, 0, 0, n, n, 1)
+          // Backend readback origins differ. Verify both halves and reversal.
+          const sample = (y) => {
+            const v = pixels[y * n + n / 2]
+            return pixels instanceof Uint16Array ? half(v) : v
+          }
+          pairs.push([sample(n / 4), sample(3 * n / 4)])
+        }
+        copy.dispose()
+        lens.dispose()
         const native = !!renderer.backend.isWebGPUBackend
         renderer.dispose()
-        return { rows, native, formats }
+        return { rows, native, formats, pairs }
       }, backend)
       assert.equal(result.native, backend === 'webgpu')
       assert.deepEqual(errors, [])
       assert.deepEqual(result.formats, ['RGBA16F', 'RGBA16F'])
+      assert.deepEqual([...result.pairs[0]].sort(), [0, 2])
+      assert.deepEqual(result.pairs[1], [...result.pairs[0]].reverse())
       // Sky, ridge, alpha hole, solid tree, sightline hole, sky.
       for (const row of result.rows) assert.deepEqual(row, [0, 8, 8, 2, 8, 0])
     })
