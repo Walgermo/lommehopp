@@ -97,7 +97,9 @@ export function granules(scene, terrain, quality) {
       mesh.setMatrixAt(mesh.count++, tmp.matrix)
     }
     mesh.castShadow = quality.value === 2
-    mesh.instanceMatrix.needsUpdate = true
+    // Three can upload the matrix buffer even for a zero-instance draw.
+    mesh.visible = mesh.count > 0
+    if (mesh.visible) mesh.instanceMatrix.needsUpdate = true
   }
   return {
     emit,

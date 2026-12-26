@@ -149,6 +149,9 @@ export function lowBranches(scene, mobile, terrain) {
         put(meshes[2])
       }
     }
-    for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true
+    for (const mesh of meshes) {
+      mesh.visible = mesh.count > 0
+      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true
+    }
   }
 }
