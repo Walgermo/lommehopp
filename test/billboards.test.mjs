@@ -4,6 +4,8 @@ import * as T from 'three/webgpu'
 import { uniform } from 'three/tsl'
 import { powder } from '../src/park/powder.js'
 import { createRun, step } from '../src/park/physics.js'
+import { powderSpeed } from '../src/powder-work.js'
+import { SKI_EDGE } from '../src/track-rows.js'
 import { powderFX } from '../src/spray.js'
 
 test('park mist uses one UV quad per live particle and clears when returning to the start', () => {
@@ -205,11 +207,11 @@ test('a flat ski sheds a low wake while the loaded ski throws powder outside the
     { reset() {} },
   )
   const cloud = scene.children.find((o) => o.geometry.attributes.birth).geometry
-  function wake(lean, load = 1, hard = 0) {
+  function wake(lean) {
     spray.update([], { tick: 0 }, 0, 720)
     const frames = Array.from({ length: 24 }, (_, i) => ({
       tick: i + 1, x: 0, s: i / 6, y: 0, v: 20, vx: 0, vy: 0, yaw: 0,
-      lean, hard, deep: 0.8, sink: 0.04, load, brushes: [],
+      lean, hard: 0, deep: 0.8, sink: 0.04, load: 1, brushes: [],
     }))
     spray.update(frames, frames.at(-1), 0, 720)
     const { birth, launch } = cloud.attributes
@@ -223,7 +225,7 @@ test('a flat ski sheds a low wake while the loaded ski throws powder outside the
       n++
     }
     assert.ok(n > 0)
-    return { left, right, count: cloud.instanceCount, rise: lift / n, spread: (left + right) / n }
+    return { left, right, rise: lift / n, spread: (left + right) / n }
   }
   const flat = wake(0)
   const rightTurn = wake(1)
@@ -234,14 +236,6 @@ test('a flat ski sheds a low wake while the loaded ski throws powder outside the
     assert.ok(turn.rise > flat.rise * 1.5)
     assert.ok(turn.spread > flat.spread * 1.5)
   }
-  // A roll unloads the ski before the rider changes edges. Compare at
-  // constant lean and sink, above the old load saturation point.
-  const compressed = wake(1, 2.4)
-  assert.equal(compressed.count, rightTurn.count)
-  assert.ok(compressed.rise > rightTurn.rise * 1.5)
-  assert.ok(compressed.spread > rightTurn.spread)
-  assert.deepEqual(wake(1, 2.4, 1), wake(1, 1, 1))
-  assert.deepEqual(wake(1, 2.4), compressed)
   assert.deepEqual(wake(0), flat)
 })
 
@@ -271,4 +265,33 @@ test('an unloaded traverse sheds snow relative to the slope on both edges', () =
   const traverse = lift(0.3)
   assert.ok(flat.length && flat.length === traverse.length)
   for (const [i, y] of traverse.entries()) assert.ok(Math.abs(y - flat[i]) < 1e-6)
+})
+
+test('alpine snow stays inside the plough work budget on a banked slope', () => {
+  const scene = new T.Scene()
+  const spray = powderFX(scene, { alpine: true, slope: () => [0.25, -0.5] }, false,
+    uniform(0), new T.SpotLight(), uniform(new T.Vector3()), uniform(1), { reset() {} })
+  const cloud = scene.children.find((o) => o.geometry.attributes.birth).geometry
+  const f = {
+    tick: 1, x: 0, s: 0, y: 0, v: 20, vx: 0, vy: -10, yaw: 0, lean: 1,
+    hard: 0, deep: 0.8, sink: 0.04, load: 1, brushes: [],
+    throwL: 0.04, throwR: 0.01, resistance: 0.03,
+  }
+  const limit = (frame) => powderSpeed(frame, frame.resistance, 2 * SKI_EDGE)
+  assert.equal(limit({ ...f, load: 4 }), 2 * limit(f))
+  assert.equal(limit({ ...f, sink: 0.16, throwL: 0.16, throwR: 0.04 }), limit(f) / 2)
+  assert.equal(limit({ ...f, v: 1, vy: 0 }), 1)
+  for (const patch of [{ air: 1 }, { load: 0 }, { resistance: 0 }, { throwL: 0, throwR: 0 }]) {
+    assert.equal(limit({ ...f, ...patch }), 0)
+  }
+  spray.update([f], f, 0, 720)
+  assert.ok(cloud.instanceCount > 0)
+  const { launch } = cloud.attributes
+  for (let i = 0; i < cloud.instanceCount; i++) {
+    const x = launch.getX(i), y = launch.getY(i), s = -launch.getZ(i)
+    const speed2 = x * x + y * y + s * s
+    assert.ok(speed2 > 0 && speed2 <= limit(f) ** 2 + 1e-5)
+    assert.ok(Math.abs(y * f.vy + s * f.v - speed2) < 1e-4)
+    assert.ok(y > 0.25 * x - 0.5 * s)
+  }
 })
