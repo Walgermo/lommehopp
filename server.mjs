@@ -7,8 +7,9 @@ import { protection, Rejection } from './integrity.mjs'
 import { jumpScore } from './src/jump-score.js'
 import { replayFall } from './fall-score.mjs'
 import { nickname } from './src/nickname.js'
-import { createDescent, LIMIT, TOUR_BOARD } from './src/wild.js'
-import { createMountain, startFree, stepFree, validSeed } from './src/freeride.js'
+import { verificationTerrain } from './verification-terrain.mjs'
+import { LIMIT, TOUR_BOARD } from './src/wild.js'
+import { startFree, stepFree, validSeed } from './src/freeride.js'
 import { metadata, poster } from './cards/poster.mjs'
 import { createServer } from 'node:http'
 import { createReadStream, existsSync, mkdirSync } from 'node:fs'
@@ -188,7 +189,7 @@ function validate(data, jump, seed, endless, scoring) {
   }
 
   // The browser can only specify the release position and steering changes.
-  const mountain = endless ? createDescent(seed) : seed ? createMountain(seed) : undefined
+  const mountain = seed ? verificationTerrain(seed, endless) : undefined
   const advance = seed ? stepFree : jump ? stepJump : step
   const run = seed
     ? startFree(start, mountain)
