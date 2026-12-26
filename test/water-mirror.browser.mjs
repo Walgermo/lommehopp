@@ -59,6 +59,12 @@ test('pond and Rush project the bank reflection below its source on both backend
               const { createWater } = await import('/src/rush/water.js')
               const course = { length: 1050, iceEdge: () => 1051 }
               scene.fog = new T.FogExp2(0xc1d3e8, 0.00146)
+              // Synthetic baked bank. The first row stores range in
+              // sixteenths. Leave coverage zero during the mirror controls.
+              const data = new Uint8Array(4 * 64 * 64)
+              const map = new T.DataTexture(data, 64, 64)
+              map.needsUpdate = true
+              marker.material.mirrored = map
               const water = createWater(scene, course, new T.Vector3(-0.84, 0.48, -0.62).normalize())
               water.update([], 0.2, renderer, camera)
               const { markSkyDome } = await import('/src/gpu/atmosphere-pass.js')
@@ -75,6 +81,17 @@ test('pond and Rush project the bank reflection below its source on both backend
                 dome.material.color.setHex(colour)
                 water.update([], 0.2, renderer, camera)
                 if (dome.material.depthTest || dome.material.side !== T.BackSide) throw Error('sky state leaked')
+                renderer.render(scene, camera)
+              }
+              window.bankFromSea = ([range, coverage, x]) => {
+                for (let i = 0; i < data.length; i += 4) {
+                  if (i < 64 * 4) data.set([range >> 4, (range * 16) & 255, 0, 0], i)
+                  else data.set([128, 128, 0, coverage], i)
+                }
+                map.needsUpdate = true
+                camera.position.set(x, 20, -1070)
+                camera.lookAt(0, 0, -1280)
+                water.update([], 0.2, renderer, camera)
                 renderer.render(scene, camera)
               }
               window.seaFromStart = () => {
@@ -204,6 +221,25 @@ test('pond and Rush project the bank reflection below its source on both backend
           const green = []
           for (let x = 240; x < 720; x++) green.push(sea.data[(270 * width + x) * 4 + 1])
           assert.ok(Math.max(...green) - Math.min(...green) >= 6, 'wind lanes lost in fog')
+          // The same reflected rock loses contrast with distance. Open sky
+          // must ignore the bank range. Cross the central ray both ways.
+          const bank = async (range, alpha, x) => {
+            await page.evaluate((args) => window.bankFromSea(args), [range, alpha, x])
+            const { data } = PNG.sync.read(await page.screenshot())
+            let sum = 0
+            for (let x = 440; x < 520; x++) sum += data[4 * (270 * width + x)]
+            return sum / 80
+          }
+          const e = 0.0000625
+          const near = await bank(600, 255, -e)
+          const far = await bank(3100, 255, e)
+          const back = await bank(3100, 255, -e)
+          const open = await bank(600, 0, -e)
+          const sky = await bank(3100, 0, e)
+          t.diagnostic(JSON.stringify({ near, far, back, open, sky }))
+          assert.ok(far > near + 10, 'missing air between the water and the distant bank')
+          assert.ok(Math.abs(back - far) < 1, 'reflection flashed across the central ray')
+          assert.ok(Math.abs(open - sky) < 1, 'bank haze leaked onto the sky')
           assert.deepEqual(errors, [])
         }
       }
