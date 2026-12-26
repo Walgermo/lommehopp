@@ -307,6 +307,8 @@ function fit(parts, object) {
     crystal,
     near: crystal ? geometry.index.count : merged.index.count,
     parts: geometries.map(({ origin, half, chain, liquid, name }) => ({
+      plank: name.startsWith('board'),
+      frame: /^(trestle|baluster|stretcher)/.test(name),
       runner: name.startsWith('runner'),
       liquid,
       origin,
@@ -485,6 +487,26 @@ function submit(batch, first, distance) {
   else batch.closest = min(batch.closest, distance)
 }
 
+// A strike on top sends a wave down each setting. Leave the loaded side
+// boards in place until the last item above them receives its own hit.
+// Piece zero follows the scored projectile and always launches immediately.
+const besideRunner = (x) => abs(x) > 0.42
+const skipsOffTop = (o, hit) =>
+  o.kind === 'banquet' && hit.source < 0 && hit.contactY >= o.y + o.h
+
+export function plankAge(tick, table, hit, settings, hits) {
+  let start = hit.tick
+  // A truncated or incomplete film must never pin a board indefinitely.
+  const limit = hit.tick + HZ / 4
+  if (settings && skipsOffTop(table, hit)) {
+    for (const id of settings) {
+      if (!hits[id]) return max(0, (tick - limit) / HZ)
+      start = max(start, hits[id].tick)
+    }
+  }
+  return (tick - min(start, limit)) / HZ
+}
+
 export async function props(ctx) {
   const { scene, camera, reduced, mobile, tier, silhouette } = ctx
   const models = new Map()
@@ -507,6 +529,21 @@ export async function props(ctx) {
     const batch = batches.get(o.kind)
     batch.capacity++
     const pieces = batch.parts.map((p, i) => fragment(o, p, i))
+    if (o.kind === 'banquet') {
+      const settings = OBJECTS.filter(child => child.support === o.id && besideRunner(child.x))
+      // Leave the remaining trestle and rails under both rows of settings.
+      const loaded = settings.map(child => child.id)
+      for (let i = 1; i < pieces.length; i++) {
+        const piece = pieces[i]
+        if (batch.parts[i].frame) piece.settings = loaded
+        if (!batch.parts[i].plank) continue
+        // The table runs along Z. Include the whole rotated footprint.
+        piece.settings = settings.filter(child => {
+          const width = abs(cos(child.angle)) * child.w + abs(sin(child.angle)) * child.d
+          return abs(child.x - piece.start.x) < piece.half.x + width / 2
+        }).map(child => child.id)
+      }
+    }
     const first = count
     count += pieces.length
     const bounds = new T.Sphere(new T.Vector3(o.x, o.y + o.h / 2, -o.s), Math.hypot(o.w, o.h, o.d) * 0.5)
@@ -686,7 +723,10 @@ export async function props(ctx) {
         const range = bounds.center.distanceTo(camera.position)
         // Skip subpixel decorations and their contact quads together.
         if (portable && bounds.radius < range * 0.0015) continue
-        if (o.y === floor || (o.support >= 0 && !hits[o.support])) {
+        const held = o.support >= 0 && (!hits[o.support] ||
+          (besideRunner(o.x) && skipsOffTop(OBJECTS[o.support], hits[o.support]) &&
+            run.tick - hits[o.support].tick <= HZ / 4))
+        if (o.y === floor || held) {
           for (let i = 0; i < contacts.length; i++) {
             strength.setX(shadows.count, i ? 0.65 : contacts.length > 1 ? 0.47 : 0.68)
             shadows.setMatrixAt(shadows.count++, contacts[i])
@@ -695,12 +735,13 @@ export async function props(ctx) {
         submit(batch, first, range - bounds.radius)
         continue
       }
-      const age = (run.tick - hit.tick) / HZ
+      const elapsed = (run.tick - hit.tick) / HZ
       let distance = Infinity
       for (let i = 0; i < pieces.length; i++) {
         const p = pieces[i]
         const { start, half } = p
         const at = (first + i) * 16
+        const age = p.settings ? plankAge(run.tick, o, hit, p.settings, hits) : elapsed
         if (p.liquid) {
           // pour() in particles.js takes over the drink and gravy on
           // impact. Withdraw the resting fill from the shared batch.
@@ -757,7 +798,9 @@ export async function props(ctx) {
         fragmentBounds.center.set(x, y, -s)
         fragmentBounds.radius = p.size
         const eyeDistance = fragmentBounds.center.distanceTo(camera.position)
-        const factor = eyeDistance < reach + p.size ? fragmentScale(p, since) : 1
+        let factor = eyeDistance < reach + p.size ? fragmentScale(p, since) : 1
+        // Blend into the moving cutaway as each board pulls free.
+        if (factor < 1 && p.settings?.length && skipsOffTop(o, hit)) factor = 1 - (1 - factor) * ease(age / 0.04)
         if (factor === 0) {
           matrix.makeTranslation(0, -100, 0).toArray(transforms, at)
           continue
