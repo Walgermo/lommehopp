@@ -238,3 +238,61 @@ test("A dropped page from yesterday cannot evict today's stats", async () => {
   await stats('2026-12-17')
   assert.equal(scans, 2)
 })
+
+test('cold identity requests share a key read and retry together after a dropped read', async () => {
+  let reads = 0
+  const guard = protection({
+    vault: {
+      async read(key) {
+        assert.equal(key, 'signing-key')
+        if (++reads === 1) throw Error('offline')
+        return 'fixture'
+      },
+    },
+  }, Date.now)
+  const requests = Array.from({ length: 32 }, (_, i) => ({
+    headers: { authorization: 'Bearer ' + String(i).padStart(64, '0') },
+  }))
+  await Promise.all(requests.map(req => assert.rejects(guard.identity(req), /offline/)))
+  assert.equal(reads, 1)
+  const identities = await Promise.all(requests.map(guard.identity))
+  assert.equal(reads, 2)
+  assert.equal(new Set(identities.map(row => row.owner)).size, requests.length)
+  assert.deepEqual(await Promise.all(requests.map(guard.identity)), identities)
+  assert.equal(reads, 2)
+})
+
+test('a stalled key read cannot block new identity requests indefinitely', async () => {
+  let at = 0, reads = 0, release
+  const stalled = new Promise(resolve => { release = resolve })
+  const vault = { read: () => (++reads === 1 ? stalled : 'fixture') }
+  const guard = protection({ vault }, () => at)
+  const req = { headers: { authorization: 'Bearer ' + owner } }
+  const first = guard.identity(req)
+  at += 250
+  const next = await guard.identity(req)
+  release('stale')
+  assert.deepEqual(await first, next)
+  assert.deepEqual(await guard.identity(req), next)
+  assert.equal(reads, 2)
+})
+
+test('a successful slow read warms the identity cache even while a second read is stalled', async () => {
+  let at = 0
+  const reads = []
+  const vault = { read: () => new Promise(resolve => reads.push(resolve)) }
+  const guard = protection({ vault }, () => at)
+  const req = { headers: { authorization: 'Bearer ' + owner } }
+  const first = guard.identity(req)
+  at += 260
+  const second = guard.identity(req)
+  reads[0]('fixture')
+  await new Promise(resolve => setImmediate(resolve))
+  at += 260
+  const third = guard.identity(req)
+  assert.equal(reads.length, 2)
+  reads[1]('fixture')
+  const expected = await first
+  assert.deepEqual(await second, expected)
+  assert.deepEqual(await third, expected)
+})
