@@ -1,9 +1,9 @@
 import { createRun, step } from './physics.js'
-import { crossing, rock, trace } from './fjell-lines.js'
+import { crossing, readTrace, rock, trace } from './fjell-lines.js'
 
 // [start, [input tick, direction or jump, duration], ...]. These are playable
-// lines on the original hill. Keep the tapes tiny and the generated traces
-// out of storage. Tests replay both rivals against every course's gold time.
+// lines on the original hill. Tests replay both rivals against
+// every course's gold time.
 // prettier-ignore
 export const rivals = {
   drop: [[1], [2.38]],
@@ -33,9 +33,38 @@ export function* playRival([start, ...tape]) {
   }
 }
 
+// Keep only the last challenge in this tab. The production chunk URL changes
+// with the bundled simulation. Dev serves stable URLs, so always replay there.
+const slot = 'fjell-last-rival'
+function recall(key, tape) {
+  try {
+    const raw = sessionStorage.getItem(slot)
+    if (!raw || raw.length > 65536) return
+    const entry = JSON.parse(raw)
+    if (entry.key !== key) return
+    const rival = readTrace(entry.trace, entry.ms)
+    if (!rival || rival.start !== tape[0]) return
+    if (tape[1]?.[1] === 16) {
+      const { cross, launch } = entry
+      if (![launch, cross?.x, cross?.air, cross?.ms].every(Number.isFinite) || cross.hop !== 1) return
+      rival.cross = cross
+      rival.launch = launch
+    }
+    return rival
+  } catch {
+    // Storage may be blocked or corrupt.
+  }
+}
+
 // Budget simulation away from input. Start only for an unranked challenge.
 // A slow device can finish preparing the ghost during the countdown.
 export function buildRival(tape, done) {
+  const key = import.meta.env?.DEV ? null : JSON.stringify([import.meta.url, tape])
+  const cached = key && recall(key, tape)
+  if (cached) {
+    requestAnimationFrame(() => done(cached))
+    return
+  }
   const iter = playRival(tape)
   const frames = []
   function advance() {
@@ -47,6 +76,21 @@ export function buildRival(tape, done) {
         if (tape[1]?.[1] === 16) {
           rival.cross = crossing(frames, rock.s)
           rival.launch = frames[tape[1][0] - 1].s
+        }
+        if (key) {
+          try {
+            const { cross, launch, ...line } = rival
+            const entry = {
+              key,
+              cross,
+              launch,
+              ms: line.splits[2],
+              trace: JSON.stringify(line),
+            }
+            sessionStorage.setItem(slot, JSON.stringify(entry))
+          } catch {
+            // A full quota must never block the live ghost.
+          }
         }
         done(rival)
         return
