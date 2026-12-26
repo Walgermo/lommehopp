@@ -213,7 +213,7 @@ export async function makeView(canvas) {
     focus.set(0, 0.58, 0).applyQuaternion(rider.root.quaternion).add(rider.root.position)
     const route = mode === 'play' && !photo && !r.crash ? routeAhead(r.v) : 0
     const aperture = tier ? pondAperture(camera, focus, mode, photo, r.crash) : 0
-    lens.draw(camera, focus, aperture, (frame) => water.drawPicture(renderer, frame), route)
+    lens.draw(camera, focus, aperture, (frame, viewZ) => water.drawPicture(renderer, frame, viewZ), route)
     endPassFrame()
   }
   function reset() {
@@ -239,7 +239,7 @@ export async function makeView(canvas) {
           draw(r, r.tick / HZ, 'play')
         }
       }
-      // A second frame inside the SSR reuse window takes the other picture path.
+      // Exercise a second exposure with the same pose and the live SSR inputs.
       for (const late of [0, 1 / 60]) draw(r, r.tick / HZ + late, r.done || r.crash ? 'result' : 'play')
     }
     draws.push(

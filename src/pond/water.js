@@ -46,6 +46,7 @@ import { createWaveFieldCPU, createWaveFieldGPU, pondWaveGrid } from '../gpu/wav
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
 import {
   createScheduledOpaqueReflection,
+  makeFrameReflection,
   screenReflectionEnabled,
   screenReflectionSample,
 } from '../gpu/screen-reflection.js'
@@ -568,7 +569,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       ? mirrorPass(scene, surface, uniforms, renderer, camera, tier)
       : null
   let spray
-  // LOM-22: schedule opaque capture/reuse via LOM-13 helper (policy owns scale).
+  // Direct canvas draws have no resolved colour or view-Z. Keep their padded capture.
   const scheduled = useSsr
     ? createScheduledOpaqueReflection({
         scene,
@@ -581,6 +582,13 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       })
     : null
   const opaque = scheduled?.opaque ?? null
+  let snapshot
+  const bind = {
+    colour: uniforms.ssrColour,
+    depth: uniforms.ssrDepth,
+    viewProj: uniforms.ssrViewProj.value,
+    nearFar: uniforms.ssrNearFar.value,
+  }
   // Depthless *Atmosphere capture + canvas blit (Metal LOM-29; fixes black mid-run sky).
   const atmosphere = makeAtmospherePass()
   if (typeof window !== 'undefined') {
@@ -635,9 +643,9 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
   }
   /**
    * Capture the sky, draw native solids, then overlay water and foreground.
-   * Only disturbed water needs a separate opaque capture for SSR.
+   * The lens can supply the same solids to SSR before water and spray draw.
    */
-  function drawPicture(renderer, frame = null) {
+  function drawPicture(renderer, frame = null, viewZ = null) {
     // Always refresh depthless atmosphere before any canvas/opaque path.
     timePass('atmosphere', () => {
       atmosphere.capture(renderer, scene, camera)
@@ -666,18 +674,13 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       return drawCheapPicture()
     }
 
-    if (uniforms.ssrWeight.value > 0) {
+    if (!viewZ && uniforms.ssrWeight.value > 0) {
       timePass('opaque', () => {
         scheduled.update(
           renderer,
           camera,
           lastSimTime,
-          {
-            colour: uniforms.ssrColour,
-            depth: uniforms.ssrDepth,
-            viewProj: uniforms.ssrViewProj.value,
-            nearFar: uniforms.ssrNearFar.value,
-          },
+          bind,
           { weight: uniforms.ssrWeight.value, run: lastRun },
         )
       })
@@ -687,7 +690,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       pondWaterPicturePath({
         useSsr,
         ssrWeight: uniforms.ssrWeight.value,
-        hasCapture: Boolean(opaque.hasCapture),
+        hasCapture: Boolean(viewZ || opaque.hasCapture),
       }) === 'cheap'
     ) {
       return drawCheapPicture()
@@ -696,8 +699,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     timePass('picture', () => {
       spray ??= scene.getObjectByName('pondSpray')
       renderer.setRenderTarget(frame)
-      // Native canvas solids after the sky blit. The scaled opaque RT composite
-      // stair-stepped mountain/sky edges on Mac mid-run; SSR still uses that RT.
+      // Keep the native solids after the sky blit for the full-resolution skyline.
       atmosphere.blit(renderer, { focus: !!frame })
       const nativeHidden = []
       for (const obj of [surface, spray]) {
@@ -713,6 +715,11 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       } finally {
         renderer.autoClear = nativeAutoClear
         for (const obj of nativeHidden) obj.visible = true
+      }
+
+      if (viewZ && uniforms.ssrWeight.value > 0) {
+        snapshot ??= makeFrameReflection(frame, viewZ)
+        snapshot.capture(renderer, camera, frame, viewZ, bind)
       }
 
       const rider = scene.getObjectByName('pondRider')
@@ -780,6 +787,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     if (swell !== field) swell.map.dispose()
     detail.dispose()
     mirror?.dispose()
+    snapshot?.dispose()
     scheduled?.dispose()
     atmosphere.dispose()
     if (!sharedPeaks) peaksTex.dispose()

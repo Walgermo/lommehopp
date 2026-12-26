@@ -2,6 +2,7 @@ import * as T from 'three/webgpu'
 import {
   Fn,
   Loop,
+  mrt,
   If,
   Break,
   float,
@@ -26,7 +27,7 @@ import {
 import { mirrorsDisabled } from './planar-mirror.js'
 import { makeShaderQuad } from './shader-quad.js'
 import { primeDepthAttachment } from './metal-depth-stencil.js'
-import { makeViewZTarget } from './view-z-mrt.js'
+import { makeViewZTarget, unpackViewZ } from './view-z-mrt.js'
 import { excludeFromPass } from './pass-exclusion.js'
 import {
   createReflectionPolicy,
@@ -38,11 +39,13 @@ import {
 
 export const opaqueSceneStats = {
   captures: 0,
+  snapshots: 0,
   reuses: 0,
 }
 
 export function resetOpaqueSceneStats() {
   opaqueSceneStats.captures = 0
+  opaqueSceneStats.snapshots = 0
   opaqueSceneStats.reuses = 0
 }
 
@@ -162,6 +165,52 @@ export function screenReflectionSample({
 
     return vec4(hitRgb, hitA)
   })()
+}
+
+/**
+ * Snapshot resolved solids before water writes to the same lens attachments.
+ * One quad keeps colour and linear depth in the current camera, without
+ * sampling a bound output or drawing all the geometry again.
+ */
+export function makeFrameReflection(frame, viewZ) {
+  const target = new T.RenderTarget(1, 1, { count: 2, type: T.HalfFloatType, depthBuffer: false })
+  const [colour, depth] = target.textures
+  colour.name = 'waterColour'
+  depth.name = 'waterDistance'
+  depth.format = T.RedFormat
+  depth.minFilter = depth.magFilter = T.NearestFilter
+  const image = texture(frame.texture)
+  const distance = texture(viewZ)
+  const copy = makeShaderQuad({
+    fragmentNode: mrt({
+      waterColour: image.sample(uv()),
+      waterDistance: vec4(unpackViewZ(distance.sample(uv())), 0, 0, 1),
+    }),
+  })
+  return {
+    target,
+    capture(renderer, camera, frame, viewZ, bind) {
+      image.value = frame.texture
+      distance.value = viewZ
+      target.setSize(frame.width, frame.height)
+      try {
+        renderer.setRenderTarget(target)
+        copy.render(renderer)
+      } finally {
+        renderer.setRenderTarget(frame)
+      }
+      bind.colour.value = colour
+      bind.depth.value = depth
+      bind.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      bind.nearFar.set(camera.near, camera.far)
+      opaqueSceneStats.captures++
+      opaqueSceneStats.snapshots++
+    },
+    dispose() {
+      copy.dispose()
+      target.dispose()
+    },
+  }
 }
 
 /**

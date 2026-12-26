@@ -90,13 +90,17 @@ test('warming up the water never draws it into its own reflection', async (t) =>
                 glError,
                 mirrors,
                 captures: opaqueSceneStats.captures,
+                snapshots: opaqueSceneStats.snapshots,
               }
             },
             { backend, mode },
           )
           assert.equal(result.webgpu, backend === 'webgpu', 'the requested backend drew the frames')
           assert.ok(result.mirrors > 0, 'the warm-up drew the mirror')
-          if (mode === 'pond') assert.ok(result.captures > 0, 'the warm-up drew the opaque capture')
+          if (mode === 'pond') {
+            assert.ok(result.captures > 0, 'the warm-up drew the opaque capture')
+            assert.equal(result.snapshots, result.captures, 'the pond reused the native solids')
+          }
           assert.deepEqual(result.rejected, [])
           assert.equal(result.glError, 0)
           assert.deepEqual(errors, [])

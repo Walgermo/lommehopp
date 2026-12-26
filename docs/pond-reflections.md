@@ -12,9 +12,11 @@ Use the current reflected camera for flat patches. Skip the 22-step screen ray w
 
 An 8 cm model unit makes the pond 9.6 m long. The 60 Hz wake solver propagates at 6 units/s (0.48 m/s), a game input. Same-frame contact at s = 54 cannot perturb a patch near s = 103. The virtual image needs the moving eye and current scene, so baking it would miss parallax, changing weather and moving buoys. Static or approach views retain their original capture cadence. Ytelse keeps its sky fallback.
 
+The first fix still drew a second copy of all solid geometry for wake reflections. The lens already has visible colour and view distance for the current eye. After drawing the solids and before adding water and spray, one screen quad copies resolved linear colour and unpacks the covered distance into a separate target. This avoids reading and writing the same texture. Direct draws without a lens keep the existing padded capture.
+
 ## Reproduction and measurements
 
-Run `node --test --test-concurrency=1 test/water-mirror.browser.mjs test/pond-wake.browser.mjs` in Chrome. In the 960×540 test, a 7 × 2 unit red panel sits at (0, 2.4, −120), behind an optional 2.5-unit dark screen at z = −113.5. Measure the mean absolute red-channel difference between pre-entry and remote-contact frames in an 85 × 21 pixel rectangle centred on the projected virtual image. No grain, motion, exposure adaptation or wave step intervenes.
+Run `node --test --test-concurrency=1 test/water-mirror.browser.mjs test/pond-wake.browser.mjs test/screen-reflection.browser.mjs test/water-prewarm.browser.mjs` in Chrome. In the 960×540 test, a 7 × 2 unit red panel sits at (0, 2.4, −120), behind an optional 2.5-unit dark screen at z = −113.5. Measure the mean absolute red-channel difference between pre-entry and remote-contact frames in an 85 × 21 pixel rectangle centred on the projected virtual image. No grain, motion, exposure adaptation or wave step intervenes.
 
 | Eye (x, y) at z = −90 | Before, levels /255 | After |
 |---|---:|---:|
@@ -26,21 +28,23 @@ Both WebGPU and WebGL returned the same values. At the lowest angle the blocked 
 
 For ordinary play, open `/vannsklie.html?grafikk=kvalitet&vaer=sol&renderer=webgpu`, Classic. Tuck down the ramp, then steer left through gate one and back right. Watch the flag reflection on the right. For the matched render, use `makeView` at 960×540, DPR 1 and fixed render scale. Seed random draws with the 32-bit LCG (42, multiplier 1664525, increment 1013904223). Step `createRun()` via `stepWithTrail(run, demoMask(run))` at 120 Hz using `test/pond-demo.mjs`. Draw play frames at ticks 0, 400, 404, 410 through 470 by six, then 476 through 560 by two. Use tick / 120 for scene and lens time, with motion enabled.
 
-- At tick 528 (4.40 s, s = 74.725), 103,329 of 518,400 pixels changed by more than 10 in any RGB channel. None in the top 220 rows changed by more than one.
+- At tick 528 (4.40 s, s = 74.725), 104,726 of 518,400 pixels changed by more than 10 in any RGB channel. None in the top 220 rows changed by more than one.
 - In the reflected flag crop x = [660,820), y = [367,456), the median count of pixels with R > G + 4 rose from 0 to 273.5 over 14 frames (514–540 by two). This measures readable red in this view. The controlled panel test checks physical consistency.
-- Also checked 412×820 portrait Kvalitet on WebGL in cloud, portrait Ytelse at night and Ultra at blue hour on WebGPU. Ytelse had no mirror captures. Physical phones and sustained frame rates remain untested.
+- The initial fix also covered portrait Ytelse at night and Ultra at blue hour on WebGPU. Ytelse had no mirror captures. Rechecked 412×820 portrait Kvalitet on WebGL in cloud with the lens copy. The browser tests exercise lens captures during prewarm and check that distance follows a moving foreground marker across an MSAA resize on both backends. Physical phones and sustained frame rates remain untested.
 
 ## Cost
 
 Headless Chrome 159 on M5 Pro, same 960×540 WebGPU Kvalitet route against b0b2f31. Warm both paths. Alternate before/after in six-frame blocks starting at ticks 500, 512, 524 and 536, reversing order each pair. Use the game's GPU timestamp timer and synchronise each frame. These are lightweight development-server samples.
 
-| Mean per frame, 24 frames each | Before | After |
-|---|---:|---:|
-| GPU span, ms | 7.44 | 7.03 |
-| CPU submission, ms | 3.60 | 4.07 |
-| Synchronised wall time, ms | 16.17 | 16.31 |
-| Draws | 232.2 | 277.5 |
-| Triangles | 4,757,408 | 5,838,631 |
-| Renderer textures | 53 | 53 |
+| Mean per frame, 24 frames each | Original | Fresh mirror only | Original, rerun | Fresh mirror + lens copy |
+|---|---:|---:|---:|---:|
+| GPU span, ms | 7.44 | 7.03 | 15.37 | 12.83 |
+| CPU submission, ms | 3.60 | 4.07 | 8.97 | 8.59 |
+| Synchronised wall time, ms | 16.17 | 16.31 | 20.50 | 17.88 |
+| Draws | 232.2 | 277.5 | 232.2 | 212.0 |
+| Triangles | 4,757,408 | 5,838,631 | 4,757,408 | 4,218,438 |
+| Renderer textures | 53 | 53 | 53 | 52 |
 
-The GPU median moved from 7.08 to 7.21 ms. Timing is noisy. More frequent captures increase vertex and submission costs on moving Kvalitet, so slower devices may see a regression. No new assets, render targets or texture sizes. The mirror remains single-sampled and capped at 768 px on Kvalitet or 1024 px on Ultra. Fine reflected geometry can still alias and the disturbed wake still depends on screen-space visibility.
+The median GPU span moved from 7.08 to 7.21 ms in the first run. The rerun had higher host load, with GPU medians of 11.37 and 12.68 ms. The draw and triangle counts fell below the original. The timings do not establish a speedup. The lens copy costs ten bytes per native pixel (4.94 MiB at 960×540) for RGBA16F and R16F, with no depth attachment. This replaces a scaled, padded capture. The single-sample planar mirror remains capped at 768 px on Kvalitet and 1024 px on Ultra.
+
+The screen-space wake loses the previous 8% / 10% guard band. Its existing edge feather, planar and sky fallbacks still apply. Comparing the two fixes at tick 528, the mean maximum RGB difference was 0.106 of 255 on WebGPU and 0.022 on portrait WebGL. Respectively 2,024 and 98 pixels changed by more than 10. Fine reflected geometry can still alias and disturbed water depends on screen-space visibility.
