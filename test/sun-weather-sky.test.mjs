@@ -70,3 +70,20 @@ test('triksparken composites the depthless sky instead of drawing a hidden dome'
   assert.match(park, /renderer\.autoClear = false/)
   assert.doesNotMatch(park, /sky\.children\[0\]\.renderOrder = 5/)
 })
+
+test('summits retain their grid winding and outer ridge with and without panorama', () => {
+  // A column outside the central unwrapped view, sampled before the grid rewrite.
+  const vertex = 13 * 411 + 50
+  for (const panorama of [false, true]) {
+    const backdrop = horizon(new Scene(), true, {}, false, panorama)
+    const heights = panorama ? [-789.99939, -419.89059, -163.97618] : [-728.24426, -324.04187, -140.72255]
+    for (const [layer, y] of heights.entries()) {
+      const { index, attributes } = backdrop.getObjectByName('summitAtmosphereMesh' + layer).geometry
+      assert.equal(attributes.position.count, 411 * 28)
+      assert.equal(index.count, 410 * 27 * 6)
+      assert.deepEqual(Array.from(index.array.slice(0, 6)), [0, 1, 412, 0, 412, 411])
+      assert.ok(Math.abs(attributes.position.getY(vertex) - y) < 0.001)
+      assert.ok(attributes.normal.getY(vertex) < 0)
+    }
+  }
+})
