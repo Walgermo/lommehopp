@@ -48,6 +48,7 @@ import { makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
 import { positionReplay } from './replay-camera.js'
 import { powder } from './powder.js'
+import { gestures } from './gestures.js'
 import { spectators } from './spectators.js'
 import { MODEL_TREE_FAR, MODEL_TREE_NEAR, modelTreeHeight } from '../diorama-scale.js'
 import { horizon, rng } from '../alpine.js'
@@ -494,75 +495,6 @@ function park(scene, mobile, evening, boughs, tier, reduced) {
     for (const update of cloth) update(t)
   }
   return { wave, effects }
-}
-
-// Swing both halves of each arm about the same shoulder anchor in the
-// skier's local frame. The rig restores its bind pose at the next tick.
-function gestures({ parts, joints }) {
-  const swing = new T.Quaternion(),
-    rotation = new T.Euler(),
-    anchor = new T.Vector3(),
-    handAxis = new T.Vector3(),
-    kneeAxis = new T.Vector3(),
-    identity = new T.Quaternion()
-  function rotatePart(part) {
-    part.position.sub(anchor).applyQuaternion(swing).add(anchor)
-    part.quaternion.premultiply(swing)
-  }
-  return (air, tuck, fall, time, r, still) => {
-    // The hands trail the pop, then follow the knees into compression.
-    // Use the simulated touchdown time so a backwards seek repeats it.
-    const landing = r.landings.at(-1)
-    const age = time - (landing?.time ?? 0)
-    const rebound =
-      !air && landing && age < 1 ? landingLoad(landing) * sin(age * 18) * Math.exp(-6.4 * age) * 0.66 : 0
-    // Fold from the hips, then aim each mitten at its own knee. Transform
-    // the existing rigid pieces together so their elbow seams stay closed.
-    const grab = air * ease(r.grab, 0, 1)
-    if (grab) {
-      anchor.copy(joints.hipL.position).applyQuaternion(parts.torso.quaternion).add(parts.torso.position)
-      swing.setFromEuler(rotation.set(-1.58 * grab, 0, 0))
-      rotatePart(parts.torso)
-      rotatePart(parts.head)
-      for (const side of ['L', 'R']) {
-        rotatePart(parts['arm' + side])
-        rotatePart(parts['forearm' + side])
-      }
-    }
-    const flick = r.pop && r.flight < 0.38 ? 0.32 * sin((Math.PI * r.flight) / 0.38) : 0
-    for (const side of ['L', 'R']) {
-      const dir = side === 'L' ? -1 : 1
-      const reach = air * (0.96 - 0.68 * tuck) + fall * 1.25
-      const sweep = reach * (0.59 + dir * 0.61 + 0.31 * sin(time * 5 + dir))
-      anchor
-        .copy(joints['shoulder' + side].position)
-        .applyQuaternion(parts.torso.quaternion)
-        .add(parts.torso.position)
-      swing.setFromEuler(rotation.set(sweep, 0, dir * reach))
-      const upper = parts['arm' + side]
-      const hand = parts['forearm' + side]
-      rotatePart(upper)
-      rotatePart(hand)
-      if (grab) {
-        const shin = parts['shin' + side]
-        handAxis.copy(joints['wrist' + side].position).applyQuaternion(hand.quaternion).add(hand.position).sub(anchor)
-        kneeAxis.copy(joints['knee' + side].position).applyQuaternion(shin.quaternion).add(shin.position).sub(anchor)
-        kneeAxis.x += dir * 0.09
-        swing.setFromUnitVectors(handAxis.normalize(), kneeAxis.normalize()).slerp(identity, 1 - grab)
-        rotatePart(upper)
-        rotatePart(hand)
-      }
-      if (still) continue
-      const curl = (1 - grab) * (rebound + flick + air * (0.38 * tuck + dir * 0.19 * r.spinRate))
-      if (!curl) continue
-      anchor
-        .copy(joints['elbow' + side].position)
-        .applyQuaternion(upper.quaternion)
-        .add(upper.position)
-      swing.setFromEuler(rotation.set(curl, 0, 0))
-      rotatePart(hand)
-    }
-  }
 }
 
 // Bend only the park rider's copy. The other modes share the original
