@@ -112,6 +112,10 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     If(night.greaterThan(0.5).and(dead.not()), () => {
       tint.mulAssign(light.particleRadiance(p, normalize(p.sub(cameraPosition))))
     })
+    // Negative seeds mark the dense part of a carve. Sky fill lights the
+    // shaded base while the lifted crest clears the cloud into sunlight.
+    const shade = step(0, birthAttr.z).oneMinus().mul(smoothstep(0.03, 0.79, heightAbovePlane).oneMinus())
+    tint.mulAssign(mix(vec3(1), vec3(0.44, 0.57, 0.74), shade))
     radiance.assign(tint)
     const diameter = birthAttr.w.mul(bloom.add(dust.mul(mix(1.9, 1.1, impact)).mul(t)))
     const size = tslClamp(diameter.mul(pixel).mul(0.5).mul(cameraProjectionMatrix[1].y).div(dist), 1, 190)
@@ -203,6 +207,9 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     // leave in the same eddy, even when replay starts mid-turn.
     const loose = slide * clamp(f.sink * 31)
     const curl = 0.77 + 0.23 * sin(time * 17 + f.x * 0.84)
+    // Compression changes through a turn even when the skier holds full lean.
+    // Let the previous cloud detach as the ski unloads over a roll.
+    const compression = carve ? clamp((f.load - 0.55) / 1.65) : 0
     const split = f.throwL + f.throwR > 0 ? f.throwL / (f.throwL + f.throwR) : 0.5
     const ratio = split + ((f.lean > 0 ? 1 : 0) - split) * 0.68 * carve
     // A pair of low fans follows the bed before the slower wake blooms.
@@ -246,10 +253,16 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
       const sheet = side * f.lean < 0 ? carve : 0
       // A flat base presses most fines into the bed. Loose, loaded
       // edges and impacts entrain a larger fraction in the wake.
-      const dust = rand() < 0.096 + skid * 0.12 + 0.13 * sheet + 0.09 * hit
-      const scatter = (0.32 + rand() ** 2 * 3.38) * (1 + skid * 0.28 + sheet * 0.72)
+      const cut = sheet * loose
+      const fan = cut * compression
+      const fraction = rand()
+      const dust = fraction < 0.096 + skid * 0.12 + 0.13 * (sheet - cut) + 0.09 * hit + 0.14 * fan
+      const spread = rand() ** 2
+      const scatter = (0.32 + spread * 3.38) * (1 + skid * 0.28 + sheet * 0.72)
       const plume = dust ? loose * curl * (0.38 + sheet) : 0
-      const eject = side * (scatter * (dust ? 0.64 : 0.88) + hit * 1.25 + 1.95 * plume) * energy
+      // Split the crest from the denser, low spray at the foot of the fan.
+      const lateral = scatter * (dust ? 0.64 : 0.88) + hit * 1.25 + 1.95 * plume
+      const eject = side * (lateral + fan * (dust ? 3 : 1.6)) * energy
       let along = hit ? (rand() - 0.52) * 1.65 : -0.21 - rand() * 0.65
       if (f.bed) {
         const i = side < 0 ? 0 : 1
@@ -259,12 +272,15 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         const w = rand() * (nose + mid + heel)
         along = ((w < nose ? 0.68 : w < nose + mid ? 0 : -0.68) + rand() * 0.43 - 0.215) * cos(f.pitch)
       }
+      // The loaded tail frees the fines as the sheared bed clears the ski.
       along -= pitchBias * 0.46
+      if (dust && cut) along += (-0.72 * cos(f.pitch || 0) - along) * cut * 0.84
       const cross = side * (0.154 + 0.047 * rand())
       const dx = ax * along + cross * az,
         ds = az * along - cross * ax
-      const follow = crash ? 0.1 : rand() * 0.42 + (dust ? 0.1 : 0.28)
-      const lift = (0.22 + rand() ** 2 * (dust ? 1.36 : 1.78) + sheet * 0.57 + 1.46 * plume) * energy
+      const follow = crash ? 0.1 : rand() * 0.42 + (dust ? 0.1 : 0.28) + fan * (dust ? 0.35 : 0.1)
+      const rise = 0.22 + rand() ** 2 * (dust ? 1.36 : 1.78) + sheet * 0.57 + 1.46 * plume
+      const lift = (rise + fan * (dust ? 5.8 - 5.5 * spread : 0.5)) * energy
       // Project the lateral launch onto the local bed even at low lean.
       // Otherwise the uphill edge buries its grains on a traverse.
       const slopeLift = clamp((sx * az - ss * ax) * eject, -2.5, 2.5) * (crash ? hit : 1)
@@ -279,8 +295,10 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         -f.v * follow + eject * ax - dv * az,
         time,
         (dust ? 0.5 : 0.26) + rand() * 0.43 + hit * 0.29 + (dust ? 0.21 * sheet : 0),
-        dust ? size * (1 + 0.31 * sheet + 0.16 * plume) : min(0.13, size * (1 + 0.5 * loose)),
-        rand(),
+        dust
+          ? size * (1 + 0.31 * (sheet - cut) + 0.16 * plume + 0.81 * fan)
+          : min(0.13, size * (1 + 0.5 * loose + 0.23 * fan)),
+        rand() * (dust && fraction < fan ? -1 : 1),
         n,
       )
     }

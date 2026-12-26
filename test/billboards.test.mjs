@@ -205,11 +205,11 @@ test('a flat ski sheds a low wake while the loaded ski throws powder outside the
     { reset() {} },
   )
   const cloud = scene.children.find((o) => o.geometry.attributes.birth).geometry
-  function wake(lean) {
+  function wake(lean, load = 1, hard = 0) {
     spray.update([], { tick: 0 }, 0, 720)
     const frames = Array.from({ length: 24 }, (_, i) => ({
       tick: i + 1, x: 0, s: i / 6, y: 0, v: 20, vx: 0, vy: 0, yaw: 0,
-      lean, hard: 0, deep: 0.8, sink: 0.04, load: 1, brushes: [],
+      lean, hard, deep: 0.8, sink: 0.04, load, brushes: [],
     }))
     spray.update(frames, frames.at(-1), 0, 720)
     const { birth, launch } = cloud.attributes
@@ -223,7 +223,7 @@ test('a flat ski sheds a low wake while the loaded ski throws powder outside the
       n++
     }
     assert.ok(n > 0)
-    return { left, right, rise: lift / n, spread: (left + right) / n }
+    return { left, right, count: cloud.instanceCount, rise: lift / n, spread: (left + right) / n }
   }
   const flat = wake(0)
   const rightTurn = wake(1)
@@ -234,6 +234,14 @@ test('a flat ski sheds a low wake while the loaded ski throws powder outside the
     assert.ok(turn.rise > flat.rise * 1.5)
     assert.ok(turn.spread > flat.spread * 1.5)
   }
+  // A roll unloads the ski before the rider changes edges. Compare at
+  // constant lean and sink, above the old load saturation point.
+  const compressed = wake(1, 2.4)
+  assert.equal(compressed.count, rightTurn.count)
+  assert.ok(compressed.rise > rightTurn.rise * 1.5)
+  assert.ok(compressed.spread > rightTurn.spread)
+  assert.deepEqual(wake(1, 2.4, 1), wake(1, 1, 1))
+  assert.deepEqual(wake(1, 2.4), compressed)
   assert.deepEqual(wake(0), flat)
 })
 
