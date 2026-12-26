@@ -39,3 +39,15 @@ test('crossing the roll cap in either direction is continuous and independent of
   assert.equal(forward[0], 0.38)
   assert.ok(forward[2] < 0.38 && forward[0] - forward[2] < 1e-5)
 })
+
+test('a loaded turn retains its bank at impact, then hands off to the fall or runout clock', () => {
+  const pose = (age) => traverseRoll(0.8, -0.4, 0, -0.03, -0.52, age)
+  const bank = pose()
+  assert.ok(bank > 0.3)
+  assert.equal(pose(0), bank)
+  assert.ok(bank - pose(1e-5) < 1e-7)
+  assert.equal(pose(0.06), bank / 2)
+  assert.equal(pose(0.12), 0)
+  assert.equal(pose(1), 0)
+  assert.equal(pose(0), bank)
+})

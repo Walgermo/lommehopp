@@ -25,12 +25,12 @@ function smooth(x) {
 // that frame, then remove the bank already included in the ride pose.
 // Limit the adjustment to the rig's full lean on steep faces. Blend out
 // over roughly a half ski of clearance so short hops stay continuous.
-export function traverseRoll(yaw, pitch, air, slopeX, slopeS) {
-  if (air >= 1.1) return 0
+export function traverseRoll(yaw, pitch, air, slopeX, slopeS, release = 0) {
+  if (air >= 1.1 || release >= 0.12) return 0
   const across = slopeX * Math.cos(yaw) - slopeS * Math.sin(yaw)
   const local = Math.atan(across * Math.cos(pitch))
   const correction = Math.max(-0.38, Math.min(0.38, local - Math.atan(slopeX)))
-  return correction * (1 - smooth(air / 1.1))
+  return correction * (1 - smooth(air / 1.1)) * (1 - smooth(release / 0.12))
 }
 
 // Extra depth in course units, shared by the ski and the furrow. Resolve

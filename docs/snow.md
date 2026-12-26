@@ -44,8 +44,11 @@ adding this to the recorded roll to keep the existing edge bias and lag.
 
 The plane is an approximation over uneven and compacted snow. The 0.38 rad
 cap matches the rig's full lean. The fade to zero at 1.1 units (88 mm)
-approximates a half-ski of clearance. Both are presentation choices. The
-scoring, contact solver, replay data and track mesh are unchanged.
+approximates a half-ski of clearance. At a crash or finish, ease the bank
+out over 0.12 seconds on the fall or runout clock. These limits are
+presentation choices. The model rotates after the signed fall pose and snow
+contacts have been sampled. Scoring, solver, replay data and track mesh
+are unchanged.
 
 To reproduce, select Frikjøring 123456, sol, Nært and hold right from
 `s = 28`. At tick 774 inspect both boots, the lacquer edge and the cast

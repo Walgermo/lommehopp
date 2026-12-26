@@ -462,11 +462,10 @@ export async function makeScene(canvas, jump = false, mountain) {
         ? null
         : rattle(tick / 120 + extra, r.v, r.sink)
     jumper.root.position.set(launch ? boardingX(x, launch) : x, skiY + (loose?.lift ?? 0), -s)
-    const traverse = jump || ready || launch || crash || won ? 0 : traverseRoll(yaw, skiPitch, air, slopeX, slopeS)
     jumper.root.rotation.set(
       skiPitch + (loose?.pitch ?? 0),
       -yaw + fall * 0.5,
-      roll + traverse + (r.snowRoll || 0) * 0.31 + fall * topple + (loose?.roll ?? 0),
+      roll + (r.snowRoll || 0) * 0.31 + fall * topple + (loose?.roll ?? 0),
       'YXZ',
     )
     // Share the contact search with the camera. A skipped draw or replay
@@ -613,6 +612,11 @@ export async function makeScene(canvas, jump = false, mountain) {
       bed.step(by, (joint, volume) => spray.bounce(joint, volume, tick / 120 + post))
     }
     jumper.snowContact(r, tick / 120 + extra, height, r.shock, true, tumble?.snow)
+    // Capture the signed fall pose and all snow contacts before changing
+    // the model. Keep the bank through impact, including a frozen hit shot.
+    const release = hard ? fallen : crash || won ? extra : 0
+    const traverse = jump || ready || launch ? 0 : traverseRoll(yaw, skiPitch, air, slopeX, slopeS, release)
+    if (traverse) jumper.root.rotation.z += traverse
     spray.drawCrumbs()
     // Wait until touchdown to refine the mesh under a long airborne fall.
     if (tumble) {
