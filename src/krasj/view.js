@@ -1,7 +1,8 @@
 import * as T from 'three/webgpu'
 import { rattle } from '../ski-motion.js'
 import { compactLens } from '../gpu/compact-lens.js'
-import { routeAhead } from '../gpu/miniature.js'
+import { METRE } from '../physics.js'
+import { routeAhead, thinLensAperture } from '../gpu/miniature.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { createRenderHost } from '../core/render-host.js'
 import { compactTierIndex, isCompactView } from '../gpu/view-policy.js'
@@ -396,6 +397,7 @@ export async function makeView(canvas) {
   const { renderer } = host
   const camera = new T.PerspectiveCamera(60, 1, 0.08, 5700)
   const target = new T.Vector3()
+  const focusAxis = new T.Vector3()
   const scene = new T.Scene()
   host.shadows(scene)
   const evening = weather === 'natt' || weather === 'blaatime'
@@ -470,7 +472,15 @@ export async function makeView(canvas) {
     atmosphere.capture(renderer, scene, camera)
     atmosphere.aimSun(camera, sky.solar.value, sky.night.value, sky.weather.value.x)
     const route = phase === 'run' && !shot && !photo && !r.tumbling && !r.done ? routeAhead(r.v) : 0
-    lens.draw(camera, pivot, photo ? 0.024 : 0.015, (frame) => {
+    // Long-lens compression moves the camera back outdoors and brings it
+    // closer under lintels. Measure axial distance after those moves.
+    let aperture = photo ? 0.024 : 0.015
+    if (tier && !photo && !shot && (phase === 'ready' || phase === 'run')) {
+      focusAxis.set(0, 0, 1).applyQuaternion(camera.quaternion)
+      const focusMm = (focusAxis.dot(camera.position) - focusAxis.dot(pivot)) * METRE * 1000
+      aperture = min(aperture, thinLensAperture(camera.fov, focusMm, 4))
+    }
+    lens.draw(camera, pivot, aperture, (frame) => {
       renderer.setRenderTarget(frame)
       atmosphere.blit(renderer, { focus: !!frame })
       renderer.autoClear = false
