@@ -598,6 +598,26 @@ export function makePisteMaterial({
   const sides = snowSideGrain(wp, normalWorldGeometry, steep).toVar()
   const track = skiTrack(trackRows)(wp.xz, footprint, snowClumps)
 
+  // FIS 417.1 proportions on the existing paired runner centres. At
+  // 80 mm/unit the 0.326 pitch gives an 11.74 mm cut, 2.61 mm deep.
+  let inrun
+  if (includeJumpMarks) {
+    const pitch = 0.326
+    const halfWidth = pitch * (13.5 / 30) * 0.5
+    const depth = pitch * (3 / 30)
+    const offset = abs(wp.x).sub(pitch / 2)
+    const wall = max(0.052, fwidth(wp.x).mul(1.5))
+    const t = clamp(abs(offset).sub(halfWidth).div(wall).add(0.5), 0, 1).toVar()
+    // Cubic shoulder and its height derivative. Filtering across the track
+    // keeps both cuts distinct at oblique angles.
+    const visible = smoothstep(0.09, 0.21, wall).oneMinus().mul(smoothstep(-EDGE, -EDGE + 0.1, wp.z))
+    const cut = t.mul(t).mul(float(3).sub(t.mul(2))).oneMinus().mul(visible)
+    const slope = t.mul(t.oneMinus()).mul(6 * depth).div(wall).mul(sign(offset.mul(wp.x))).mul(visible)
+    // Diffuse sky loss at the centre of a long slot, 1 - cos(horizon).
+    const shade = 1 - halfWidth / Math.hypot(halfWidth, depth)
+    inrun = { cut, slope, shade }
+  }
+
   mat.normalNode = Fn(() => {
     const p = wp.xz
     const glass = vColor.x
@@ -644,6 +664,7 @@ export function makePisteMaterial({
       const lip = smoothstep(0.32, 0.82, ridge.x).mul(0.12).add(0.045)
       g.addAssign(vec2(ridge.y.mul(0.135).add(ridge.z.mul(0.21)), ridge.z.mul(0.64)).mul(lip).mul(exposed))
     }
+    if (inrun) g.x.addAssign(inrun.slope)
     return terrainNormalView(g.x, g.y, sides.xyz.mul(steep).mul(relief.z.oneMinus()))
   })()
 
@@ -703,9 +724,13 @@ export function makePisteMaterial({
       const x = abs(p.x)
       If(s.lessThan(EDGE).and(x.lessThan(2.2)), () => {
         const pressed = float(1).sub(smoothstep(0.5, 0.91, x.add(wind.sub(0.5).mul(0.15))))
-        const cut = float(1).sub(smoothstep(0.009, 0.051, abs(x.sub(0.163))))
         const scrape = abs(fract(s.mul(0.37).add(p.x.mul(0.12)).add(wind.mul(0.04))).sub(0.5))
-        albedo.mulAssign(float(1).sub(cut.mul(0.16).add(0.052).add(faces.mul(0.04)).mul(pressed)))
+        // Approximate the packed base with the same broken ice as the piste.
+        // Approximate extra sky loss near the foot of each shoulder.
+        const wall = abs(inrun.slope).mul(0.26)
+        const base = iceBed.mul(float(1 - inrun.shade).sub(wall))
+        albedo.mulAssign(mix(vec3(1), base, inrun.cut))
+        albedo.mulAssign(float(1).sub(faces.mul(0.04).add(0.052).mul(pressed)))
         const groove = float(1).sub(smoothstep(0.01, 0.045, scrape))
         albedo.mulAssign(float(1).sub(smoothstep(0.63, 0.96, x).mul(0.06).mul(groove)))
       })
