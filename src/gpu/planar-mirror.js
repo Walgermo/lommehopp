@@ -288,13 +288,10 @@ export function makePlanarMirrorPass({
         renderer.initRenderTarget(target)
       }
       primeDepthAttachment(renderer, target)
-      // Pond true-mirror needs DoubleSide banks and the sky dome in the RT.
-      // Fjordrush keeps the previous FrontSide / hidden-sky capture.
-      if (trueMirror) {
-        revealMirrorFaces()
-        // Depth is primed; the depthless sky dome can fill mirror misses with sky.
-        showSkyDome()
-      }
+      if (trueMirror) revealMirrorFaces()
+      // An unoccluded ray sees the sky on both courses. The Rush camera
+      // already preserves winding, so only the pond flips the dome faces.
+      showSkyDome()
       renderer.setRenderTarget(target)
       if (!previousDraw) renderer.setRenderObjectFunction?.(drawMirror)
       renderer.render(scene, mirror)
@@ -312,10 +309,8 @@ export function makePlanarMirrorPass({
       renderer.setRenderTarget(prev)
       if (!usedGroup) renderer.clippingPlanes = planes
       endWebGPUClip(usedGroup)
-      if (trueMirror) {
-        hideSkyDome()
-        restoreMirrorFaces()
-      }
+      hideSkyDome()
+      if (trueMirror) restoreMirrorFaces()
       restoreHidden()
     }
   }
