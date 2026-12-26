@@ -153,21 +153,33 @@ export function skiTrack(rows) {
             .mul(float(1).sub(smoothstep(0.02, 0.09, footprint)))
 
           // The bank of thrown snow rises just outside the wall.
-          const x = max(e, 0).div(0.065)
-          const pile = thrown.mul(lumps.w.mul(1.9).add(0.35))
+          // The roll widens with the displaced load. Keep the crest
+          // irregular along the run without sampling any new textures.
+          const radius = clamp(thrown.mul(1.7).add(0.058), 0.058, 0.16).toVar()
+          const x = max(e, 0).div(radius)
+          const pile = thrown.mul(lumps.w.mul(2.2).add(0.47)).mul(waver.add(0.74))
           const bankSlope = pile
             .mul(exp(float(1).sub(x)))
             .mul(float(1).sub(x))
-            .div(0.065)
+            .div(radius)
             .mul(float(1).sub(inside))
 
+          // The two loaded steel edges leave deeper channels than the
+          // bridge of snow between them. Broaden the pressure curve and
+          // fade its normal as it approaches a pixel in the chase camera.
+          const resolved = smoothstep(0.028, 0.095, footprint).oneMinus()
+          const pressure = clamp(depth.mul(16), 0, 1).mul(resolved).toVar()
+          const channel = reach.add(0.056).div(max(0.038, footprint)).toVar()
+          const groove = exp(channel.mul(channel).negate()).mul(pressure).mul(inside).toVar()
+          const grooveSlope = channel.mul(groove).mul(0.96)
+
           const du = side
-            .mul(wallSlope.add(cutSlope).add(bankSlope))
+            .mul(wallSlope.add(cutSlope).add(bankSlope).add(grooveSlope))
             .add(scratch.mul(fine).mul(inside).mul(live))
             .sub(tilt.mul(inside).mul(live))
 
           // Crumbs: a dense bank against the wall, thinning out to scattered lumps.
-          const spread = thrown.mul(3.2).add(0.05)
+          const spread = thrown.mul(4.3).add(0.055)
           const outer = max(e, 0)
           const bank = exp(outer.div(spread).negate())
           const scattered = smoothstep(0.55, 0.8, lumps.w).mul(exp(outer.div(spread.mul(3)).negate()))
@@ -182,7 +194,7 @@ export function skiTrack(rows) {
             .toVar()
           const gradient = across
             .mul(du)
-            .add(lumps.xy.mul(crumbs).mul(1.5))
+            .add(lumps.xy.mul(crumbs).mul(2.1))
             .add(vec2(0, chatter.mul(inside).mul(live)))
           relief.assign(vec4(gradient, packed, crumbs))
 
@@ -191,7 +203,9 @@ export function skiTrack(rows) {
           const left = max(half.add(u), 0)
           const right = max(half.sub(u), 0)
           const walls = height.div(height.add(left).add(0.012)).add(height.div(height.add(right).add(0.012)))
-          frame.assign(vec4(across, float(1).sub(walls.mul(0.5).mul(inside)), packed.mul(mix(0.35, 1, hard))))
+          // Occlusion at the bottom of each groove survives diffuse skies.
+          const shade = walls.mul(0.55).mul(inside).add(groove.mul(0.36))
+          frame.assign(vec4(across, float(1).sub(min(shade, 1)), packed.mul(mix(0.35, 1, hard))))
           profile.assign(vec4(u, half, height, inside))
         })
       })
