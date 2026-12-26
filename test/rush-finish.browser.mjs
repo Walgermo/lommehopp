@@ -51,6 +51,20 @@ test('Fjordrush centres the chase, clears both ski trajectories and tints only s
           const { position } = view.pose
           chase.push([position.x - rider.x, position.z + rider.s, view.pose.getWorldDirection(new T.Vector3()).x])
         }
+        // Keep the pier behind the camera after landing. A clearance ray
+        // against the extended lip used to put the eye 26 units overhead.
+        const landing = []
+        for (const mode of ['near', 'wide']) {
+          view.camera = mode
+          for (const skim of [false, true]) {
+            const s = skim ? course.iceEdge(0) + 8 : course.length + 19
+            const y = skim ? 0.04 : course.iceY
+            Object.assign(rider, { x: 0, s, y, v: 26, skim: skim ? course.iceEdge(0) : 0 })
+            view.draw(straight, rider.id, 'race', null)
+            const project = (height) => new T.Vector3(0, y + height, -s).project(view.pose).y
+            landing.push([view.pose.position.y, project(0), project(1.5)])
+          }
+        }
         const s = course.iceEdge(0) + 1
         const red = []
         let changed = 0
@@ -93,7 +107,7 @@ test('Fjordrush centres the chase, clears both ski trajectories and tints only s
         }
         renderer.setRenderTarget(null)
         target.dispose()
-        return { chase, red, changed, dryTint, gpu: !!renderer.backend.isWebGPUBackend }
+        return { chase, landing, red, changed, dryTint, gpu: !!renderer.backend.isWebGPUBackend }
       })
       assert.deepEqual(errors, [])
       if (backend === 'webgpu' && !result.gpu) return t.skip('No native WebGPU adapter')
@@ -101,6 +115,10 @@ test('Fjordrush centres the chase, clears both ski trajectories and tints only s
         assert.equal(side, 0)
         assert.ok(back > 0)
         assert.ok(Math.abs(pan) < 1e-6)
+      }
+      for (const [eye, ski, helmet] of result.landing) {
+        assert.ok(eye > 2 && eye < 8, JSON.stringify(result.landing))
+        assert.ok(ski > -1 && helmet < 1 && helmet - ski > 0.2, JSON.stringify(result.landing))
       }
       assert.ok(result.red.every((pixels) => pixels > 1000), JSON.stringify(result))
       assert.ok(result.changed > 512 * 288 * 0.95, JSON.stringify(result))
