@@ -22,6 +22,7 @@ function equal(a, b) {
 }
 const player = (name) => name.normalize('NFKC').toLowerCase()
 const order = (kind) => (kind === 'race' ? 1 : -1)
+const difference = (a, b, kind, field) => order(kind) * (a[field] - b[field])
 function personalBests(rows, kind, from, to, field, today = null) {
   const players = new Map()
   for (const row of rows) {
@@ -30,38 +31,43 @@ function personalBests(rows, kind, from, to, field, today = null) {
     const key = player(row.name)
     if (today && row.day === to) today.add(key)
     const old = players.get(key)
-    if (!old || order(kind) * (row[field] - old[field]) < 0) players.set(key, row)
+    if (!old || difference(row, old, kind, field) < 0) players.set(key, row)
   }
   return players
 }
-function best(rows, kind, from = '', to = '9999-12-31', field = 'ms') {
-  const players = personalBests(rows, kind, from, to, field)
-  return [...players.values()].sort(
-    (a, b) =>
-      order(kind) * (a[field] - b[field]) ||
-      Buffer.compare(Buffer.from(player(a.name)), Buffer.from(player(b.name))),
+// Both full standings and the public window use the same order. A cached
+// UTF-8 key saves repeated normalization when a candidate ties several rows.
+function compareRows(a, b, kind, field, keyA = null, keyB = null) {
+  return (
+    difference(a, b, kind, field) ||
+    Buffer.compare(keyA ?? Buffer.from(player(a.name)), keyB ?? Buffer.from(player(b.name)))
   )
 }
-// Only public reads stop at 100. Keep the visible rows sorted, discarding
-// weaker candidates before doing any tie-break work or shifting entries.
+function ranked(players, kind, field) {
+  return [...players.values()].sort((a, b) => compareRows(a, b, kind, field))
+}
+function best(rows, kind, from = '', to = '9999-12-31', field = 'ms') {
+  return ranked(personalBests(rows, kind, from, to, field), kind, field)
+}
 function topScores(players, kind, field) {
   const limit = 100
+  if (players.size <= limit) return ranked(players, kind, field)
+
+  // Binary insertion is only needed on public boards with a cutoff.
   const top = []
-  const direction = order(kind)
-  for (const [key, row] of players) {
-    const score = direction * row[field]
-    if (top.length === limit && score > top[limit - 1].score) continue
-    const name = Buffer.from(key)
+  for (const [name, row] of players) {
+    if (top.length === limit && difference(row, top[limit - 1].row, kind, field) > 0) continue
+    const key = Buffer.from(name)
     let lo = 0
     let hi = top.length
     while (lo < hi) {
       const mid = (lo + hi) >>> 1
       const other = top[mid]
-      if ((score - other.score || Buffer.compare(name, other.name)) < 0) hi = mid
+      if (compareRows(row, other.row, kind, field, key, other.key) < 0) hi = mid
       else lo = mid + 1
     }
     if (lo === limit) continue
-    top.splice(lo, 0, { score, name, row })
+    top.splice(lo, 0, { key, row })
     if (top.length > limit) top.pop()
   }
   return top.map((entry) => entry.row)
