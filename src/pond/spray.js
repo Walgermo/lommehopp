@@ -188,21 +188,28 @@ function sheet(root, low, light) {
   mat.fragmentNode = Fn(() => {
     const water = waterV
     const p = water.xy.mul(vec2(15, 23)).toVar()
-    p.addAssign(valueNoise(p.mul(0.28)).mul(0.84))
+    const fold = valueNoise(p.mul(vec2(0.28, 0.09))).toVar()
+    p.addAssign(fold.mul(0.84))
     const d = valueNoiseD(p)
     const ripple = valueNoise(p.mul(vec2(2.4, 4.7)).add(d.x.mul(1.4)))
     const fine = valueNoise(p.mul(vec2(5.2, 8.1)).add(ripple))
     const lace = d.x.mul(0.49).add(ripple.mul(0.35)).add(fine.mul(0.16))
-    const crest = smoothstep(0.85, 0.98, water.y)
+    // Water breaks into fingers before the sheet tears. Carry their
+    // centres from the release point so the rim doesn't crawl in replay.
+    const finger = smoothstep(0.49, 0.84, fold)
+    const crest = smoothstep(0.66, 0.98, water.y).mul(finger)
     const holes = smoothstep(0.16, 0.51, lace.sub(water.y.mul(water.y).mul(0.33)))
     const glint = smoothstep(0.4, 0.76, ripple.mul(0.58).add(fine.mul(0.42)).add(d.y.mul(0.28)).sub(d.z.mul(0.22)))
+    const foam = smoothstep(0.36, 0.83, lace.add(crest.mul(0.32)))
     const c = mix(light.pool, light.mist, glint).toVar()
+    c.assign(mix(c, light.rim, foam.mul(0.69)))
     c.addAssign(light.glint.mul(float(0.46).mul(smoothstep(0.73, 0.9, lace)).add(crest)))
     // Harden alpha so a failed Discard / sparse lace cannot leave a grey pool-wide facet.
     If(water.z.lessThan(0.02), () => {
       Discard()
     })
-    const a = water.z.mul(holes).mul(float(0.38).add(glint.mul(0.62)).add(crest.mul(0.28)))
+    const torn = max(holes, crest.mul(smoothstep(0.21, 0.56, lace)))
+    const a = water.z.mul(torn).mul(float(0.46).add(glint.mul(0.54)))
     If(a.lessThan(0.02), () => {
       Discard()
     })
@@ -309,7 +316,8 @@ export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
     seed = Math.imul(tick, 331799)
     const time = tick * DT
     const crash = tick - r.crashAt
-    const budget = reduced?.matches ? Math.floor(count * 0.56) : count
+    const quiet = reduced?.matches
+    const budget = quiet ? Math.floor(count * 0.56) : count
     if (r.crashAt && crash >= 0) {
       if (crash >= 0.28 * HZ) return
       // Hold the strike heading through the tumble. The 0.28s emission
@@ -323,12 +331,20 @@ export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
         const side = rand() < 0.5 - bank * 0.19 ? 1 : -1
         const mist = j % 14 === 0
         const rim = !mist && j % 4 === 0
-        const angle = 0.34 + 0.97 * rand()
+        // A few coherent jets alternate with the loose interior beads.
+        // Give each jet a stable direction across successive release ticks.
+        const jet = !mist && !quiet && j % 4 < 2
+        const angle = jet ? 0.47 + 0.22 * ((j >> 2) % 4) + 0.065 * rand() : 0.34 + 0.97 * rand()
         const speed = force * (1 - side * 0.24 * bank) * (rim ? 16 + rand() : 6 + 9 * rand())
         const spread = side * speed * mcos(angle)
-        const lift = speed * msin(angle) * (mist ? 0.68 : 1)
-        const along = hit.v * (0.09 + 0.44 * rand())
+        const lift = speed * msin(angle) * (mist ? (quiet ? 0.68 : 0.84) : 1)
+        const along = hit.v * (jet ? 0.23 + 0.12 * rand() : 0.09 + 0.44 * rand())
         const offset = side * (0.23 + 0.19 * rand())
+        const life = mist ? 0.32 + 0.18 * rand() : 0.65 + 0.34 * rand()
+        let width
+        if (mist) width = quiet ? 0.19 + rand() * 0.34 : 0.25 + rand() * 0.36
+        else if (jet) width = 0.045 + 0.075 * rand() ** 2
+        else width = rim ? 0.037 + 0.062 * rand() ** 3 : 0.012 + 0.046 * rand() ** 4
         cloud.drop(
           h.x + offset * hit.c,
           0.03,
@@ -337,8 +353,8 @@ export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
           lift,
           spread * hit.d - along * hit.c,
           time,
-          mist ? 0.32 + 0.18 * rand() : 0.65 + 0.34 * rand(),
-          mist ? 0.19 + rand() * 0.34 : rim ? 0.037 + 0.062 * rand() ** 3 : 0.012 + 0.046 * rand() ** 4,
+          life,
+          width,
           mist ? 2 : rim ? 0 : -1,
         )
       }
@@ -386,7 +402,7 @@ export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
           spread * h.d - h.v * 0.13,
           time,
           0.44 + rand() * 0.16,
-          0.017 + 0.022 * rand(),
+          quiet ? 0.017 + 0.022 * rand() : 0.026 + 0.033 * rand(),
           0,
         )
         continue
@@ -396,7 +412,7 @@ export function createSpray(scene, { mobile, tier, reduced, hemi, sun, snow }) {
       const spread = side * force * (snow ? 0.72 + 1.5 * rand() : 2.4 + 5.9 * rand())
       const speed = h.v * (0.02 + rand() * 0.4)
       const launch = force * (snow ? 0.8 + rand() * 2.5 : 1.2 + 6.1 * rand())
-      const size = mist ? 0.12 + 0.2 * rand() : 0.008 + 0.045 * rand() ** 5
+      const size = mist ? (snow || quiet ? 0.12 : 0.19) + 0.2 * rand() : 0.008 + 0.045 * rand() ** 5
       cloud.drop(
         h.x + 0.16 * side * h.c - behind * h.d,
         floor - behind * grade + 0.025,
