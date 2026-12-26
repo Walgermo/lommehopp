@@ -53,7 +53,7 @@ export function powderClouds(scene, terrain, sky) {
   })()
   mat.fragmentNode = Fn(() => {
     const veil = powderVeil(v.y, sun)
-    const tint = mix(vec3(0.78, 0.88, 1), vec3(0.09, 0.16, 0.34), max(night, weather.y.negate().mul(0.56)))
+    const tint = mix(vec3(0.85, 0.91, 1), vec3(0.09, 0.16, 0.34), max(night, weather.y.negate().mul(0.56)))
     return vec4(veil.rgb.mul(tint), veil.a.mul(v.x))
   })()
 
@@ -127,19 +127,23 @@ export function powderClouds(scene, terrain, sky) {
           a = p.size * Math.cbrt(p.mass) * fade * (1 + 0.65 * (r.snowLoad || 0))
         obj.position.set(p.x, y + 0.24 * a, -p.s)
         obj.rotation.set(p.phase, p.x, p.s)
-        obj.scale.set(1.4 * a, a, a * 0.72)
+        obj.scale.set(1.15 * a, 0.76 * a, 0.66 * a)
         obj.updateMatrix()
         grains.setMatrixAt(grains.count++, obj.matrix)
         if (!p.rest) {
           field?.add(p, y + 0.24 * a)
           const lift = clampNum(Math.hypot(p.v, p.vx) / 6)
+          // Keep the displaced bed visible through the suspended fines.
+          // The previous full-size cloud per parcel saturated at touchdown.
+          const fines = clampNum(a * 13)
+          const spread = Math.min(age, 0.8)
           mist(
             p.x,
-            y + 0.28 * lift,
+            y + (0.06 + 0.17 * fines) * lift,
             p.s,
-            0.19 + 0.34 * lift + age * 0.12,
-            (0.094 + 0.078 * (r.snowLoad || 0)) * lift * fade,
-            p.phase + age * 3,
+            0.09 + 0.22 * fines * lift + spread * 0.13,
+            (0.058 + 0.04 * (r.snowLoad || 0)) * lift * fade * fines,
+            p.phase * 4 + age * 2,
           )
         }
       }
