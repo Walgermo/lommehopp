@@ -4,6 +4,7 @@ import * as T from 'three/webgpu'
 import { uniform } from 'three/tsl'
 import { powder } from '../src/park/powder.js'
 import { createRun, step } from '../src/park/physics.js'
+import { powderSpeed, runningWidth, skierKg, snowDensity } from '../src/powder-work.js'
 import { powderFX } from '../src/spray.js'
 
 test('park mist uses one UV quad per live particle and clears when returning to the start', () => {
@@ -263,4 +264,51 @@ test('an unloaded traverse sheds snow relative to the slope on both edges', () =
   const traverse = lift(0.3)
   assert.ok(flat.length && flat.length === traverse.length)
   for (const [i, y] of traverse.entries()) assert.ok(Math.abs(y - flat[i]) < 1e-6)
+})
+
+test('alpine snow stays inside the plough work budget on a banked slope', () => {
+  const scene = new T.Scene()
+  const spray = powderFX(scene, { alpine: true, slope: () => [0.25, -0.5] }, false,
+    uniform(0), new T.SpotLight(), uniform(new T.Vector3()), uniform(1), { reset() {} })
+  const cloud = scene.children.find((o) => o.geometry.attributes.birth).geometry
+  const f = {
+    tick: 1, x: 0, s: 0, y: 0, v: 20, vx: 0, vy: -10, yaw: 0, lean: 1,
+    hard: 0, deep: 0.8, sink: 0.04, load: 1, brushes: [],
+    throwL: 0.04, throwR: 0.01, resistance: 0.03,
+  }
+  const limit = (frame) => powderSpeed(frame, frame.resistance)
+  assert.equal(limit({ ...f, load: 4 }), 2 * limit(f))
+  assert.equal(limit({ ...f, sink: 0.16, throwL: 0.16, throwR: 0.04 }), limit(f) / 2)
+  assert.equal(limit({ ...f, v: 1, vy: 0 }), 1)
+  for (const patch of [{ air: 1 }, { load: 0 }, { resistance: 0 }, { throwL: 0, throwR: 0 }]) {
+    assert.equal(limit({ ...f, ...patch }), 0)
+  }
+  spray.update([f], f, 0, 720)
+  assert.ok(cloud.instanceCount > 0)
+  const { launch } = cloud.attributes
+  for (let i = 0; i < cloud.instanceCount; i++) {
+    const x = launch.getX(i), y = launch.getY(i), s = -launch.getZ(i)
+    const speed2 = x * x + y * y + s * s
+    assert.ok(speed2 > 0 && speed2 <= limit(f) ** 2 + 1e-5)
+    assert.ok(Math.abs(y * f.vy + s * f.v - speed2) < 1e-4)
+    assert.ok(y > 0.25 * x - 0.5 * s)
+  }
+})
+
+test('scale model preserves the skier to swept snow mass ratio and density response', () => {
+  assert.ok(Math.abs(skierKg - 0.04887) < 0.00001)
+  assert.ok(Math.abs(runningWidth * 0.08 - 0.00932) < 0.00001)
+  const f = { v: 25, vy: 0, vx: 0, sink: 0.04, load: 1, throwL: 0.03, throwR: 0.02, deep: 1, hard: 0 }
+  assert.equal(snowDensity(f), 68)
+  assert.equal(snowDensity({ ...f, deep: 0 }), 100)
+  assert.equal(snowDensity({ ...f, hard: 1 }), 300)
+  const fresh = powderSpeed(f, 0.03)
+  const firm = powderSpeed({ ...f, hard: 1 }, 0.03)
+  assert.ok(Math.abs((fresh / firm) ** 2 - 300 / 68) < 1e-6)
+  // At full scale the same dimensionless energy budget gives the same
+  // launch speed in simulation units (Froude similarity).
+  const unit = 0.08 * 1.77 / 0.15
+  const snowKg = 68 * 0.110 * (f.throwL + f.throwR) * unit ** 2
+  const energy = 80.3 * 9.81 * 0.03 * unit * (f.throwL + f.throwR) / (2 * f.sink)
+  assert.ok(Math.abs(0.5 * snowKg * fresh ** 2 * unit - energy) < 1e-6)
 })
