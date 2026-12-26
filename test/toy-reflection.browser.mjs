@@ -250,3 +250,64 @@ test('The pond reflects the active sky and scattering follows the course light',
     }
   })
 })
+
+test('Rolling the camera cannot move the frost on a stationary skier', async (t) => {
+  const samples = await withProbe(t, (page) =>
+    page.evaluate(async () => {
+      const T = await import('/node_modules/three/build/three.webgpu.js')
+      const { makeSky } = await import('/src/sky.js')
+      const { createJumper } = await import('/src/jumper.js')
+      const results = []
+      for (const forceWebGL of [true, false]) {
+        const renderer = new T.WebGPURenderer({ forceWebGL })
+        await renderer.init()
+        const rider = createJumper(makeSky(renderer).uniforms, { obstacles: [] })
+        // Retain the real mould, contact attributes and albedo graph. Remove
+        // direct lighting, the reflective coat and the printed overlays.
+        rider.root.traverse((mesh) => {
+          if (!mesh.isMesh) return
+          if (!mesh.geometry.hasAttribute('pbr')) {
+            mesh.visible = false
+            return
+          }
+          const { positionNode, colorNode } = mesh.material
+          mesh.material = new T.MeshBasicNodeMaterial()
+          Object.assign(mesh.material, { positionNode, colorNode })
+        })
+        const scene = new T.Scene()
+        scene.add(rider.root)
+        const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10)
+        camera.position.set(0, 0.73, 3)
+        const n = 192
+        const target = new T.RenderTarget(n, n)
+        const blue = async (angle, load) => {
+          camera.rotation.z = angle
+          rider.snowContact({}, 1, null, 0, true, new T.Vector4().setScalar(load))
+          renderer.setRenderTarget(target)
+          renderer.render(scene, camera)
+          const pixels = await renderer.readRenderTargetPixelsAsync(target, 0, 0, n, n)
+          return pixels.filter((_, i) => i % 4 === 2).reduce((a, b) => a + b)
+        }
+        const dry = await blue(0, 0)
+        const snowy = await blue(0, 0.8)
+        const rolled = []
+        const quarter = Math.PI / 2
+        for (const angle of [quarter - 1e-5, quarter, quarter + 1e-5, quarter, quarter - 1e-5, 0]) {
+          rolled.push(await blue(angle, 0.8))
+        }
+        results.push({ gpu: !!renderer.backend.isWebGPUBackend, dry, snowy, rolled })
+        renderer.setRenderTarget(null)
+        target.dispose()
+        renderer.dispose()
+      }
+      return results
+    }),
+  )
+  t.diagnostic(JSON.stringify(samples))
+  for (const { dry, snowy, rolled } of samples) {
+    assert.ok(snowy > dry + 5000, 'contact still deposits visible snow')
+    for (const value of rolled) {
+      assert.ok(Math.abs(snowy - value) < (snowy - dry) * 0.02, 'fixed deposit must survive camera roll')
+    }
+  }
+})
