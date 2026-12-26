@@ -87,3 +87,18 @@ test('Original links still use the frozen village, including narrow timing windo
     assert.deepEqual(film.seek(Infinity).frame, r)
   }
 })
+
+test('Repeated Krasj rewinds restore exact frames across control changes and checkpoint boundaries', () => {
+  const inputs = [...controls, [9 * HZ, 1], [10 * HZ, 0]]
+  const run = watchRun(inputs)
+  const film = replay(run, inputs, false)
+  film.seek(Infinity)
+  film.seek(11)
+  const earlier = film.seek(10).frame
+  const copy = structuredClone(earlier)
+  for (const tick of [9 * HZ, 9 * HZ + 1, 10 * HZ, 10 * HZ + 1, 9 * HZ - 1, 240, 119, run.tick, 9 * HZ]) {
+    const expected = replay(run, inputs, false).seek(tick / HZ).frame
+    assert.deepEqual(film.seek(tick / HZ).frame, expected)
+  }
+  assert.deepEqual(earlier, copy)
+})

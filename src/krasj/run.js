@@ -53,14 +53,23 @@ export function decodeRun(hash) {
 function player(inputs, legacy) {
   let r = freshRun(legacy),
     cursor = 0
+  // Only a rewind pays for checkpoints. Forward playback, practice and
+  // validation stay allocation-free here. Legacy physics is cheap to replay.
+  let checkpoints
   return function seek(tick) {
     if (r.tick > tick) {
-      r = freshRun(legacy)
-      cursor = 0
+      if (!legacy) checkpoints ??= []
+      const saved = checkpoints?.[Math.floor(tick / HZ)]
+      r = saved ? structuredClone(saved.frame) : freshRun(legacy)
+      cursor = saved?.cursor ?? 0
     }
     while (r.tick < tick && !r.done) {
       if (inputs[cursor]?.[0] === r.tick) cursor++
       advance(r, inputs[cursor - 1]?.[1] ?? 0)
+      // One independent frame per elapsed second, bounded by MAX_TICKS.
+      // The cursor still points at any key change on this exact tick.
+      if (checkpoints && r.tick % HZ === 0)
+        checkpoints[r.tick / HZ] ??= { frame: structuredClone(r), cursor }
     }
     return r
   }
