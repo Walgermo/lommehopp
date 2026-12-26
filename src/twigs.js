@@ -48,20 +48,25 @@ function shootGeometry(kind, mobile) {
       const a = v(t, -0.04 * t, 0),
         b = v(t + 0.152, 0.028 * rand(), side * (0.36 - 0.23 * t))
       stalk(a, b, 0.012, 0.005, 0x253d28)
+      // Spruce needles surround the shoot. Each triangle stands for a
+      // small fan, with the stem tip tapering under the snow cap.
+      const axis = b.clone().sub(a).normalize()
+      const cross = axis.clone().cross(v(0, 1, 0)).normalize()
+      const up = cross.clone().cross(axis)
       const count = mobile ? 9 : 18
       for (let n = 0; n < count; n++) {
-        const p = a.clone().lerp(b, n / count)
+        const f = n / count
+        const p = a.clone().lerp(b, f)
+        const angle = n * 2.4 + i * 1.7
+        const radial = up.clone().multiplyScalar(Math.cos(angle)).addScaledVector(cross, Math.sin(angle))
+        const width = axis.clone().cross(radial).multiplyScalar(0.016)
         const c = new T.Color([0x224934, 0x32503c, 0x132d25, 0x4d6750, 0x869e97][Math.floor(rand() * 5)])
+        const tip = p.clone().addScaledVector(axis, 0.055 + 0.065 * rand())
+          .addScaledVector(radial, (0.074 + 0.087 * rand()) * (1 - 0.42 * f))
         pos.push(
-          p.x,
-          p.y,
-          p.z,
-          p.x + 0.008,
-          p.y + 0.014,
-          p.z + 0.021 * side,
-          p.x + 0.035 + 0.06 * rand(),
-          p.y - 0.034 + 0.084 * rand(),
-          p.z + side * (rand() - 0.33) * 0.22,
+          p.x + width.x, p.y + width.y, p.z + width.z,
+          p.x - width.x, p.y - width.y, p.z - width.z,
+          tip.x, tip.y, tip.z,
         )
         for (let k = 0; k < 3; k++) rgb.push(...c.toArray())
       }
@@ -78,6 +83,10 @@ function shootGeometry(kind, mobile) {
   pieces.forEach((g) => g.dispose())
   return merged
 }
+const BREAK = 0.076
+const HINGE = 0.19
+const recoilAt = (age) => Math.exp(-4.5 * age) * Math.sin(age * 18)
+
 export function lowBranches(scene, mobile, terrain) {
   const { height } = terrain
   const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
@@ -93,6 +102,7 @@ export function lowBranches(scene, mobile, terrain) {
     return m
   })
   const node = new T.Object3D(),
+    arm = new T.Vector3(),
     pivot = new T.Vector3()
   return (r, post) => {
     const now = r.tick / HZ + post
@@ -105,44 +115,57 @@ export function lowBranches(scene, mobile, terrain) {
       if (b.s - r.s > 43 || b.s - r.s < -10) continue
       const event = r.brushes.find((e) => e.id === b.id)
       const age = event ? Math.max(0, now - event.tick / HZ) : 0
-      const t = clamp(age / 0.076),
+      const t = clamp(age / BREAK),
         force = event?.force ?? 0
       const reach = b.length - b.root,
         drop = b.ty - b.y
       const yaw = b.side > 0 ? 0 : Math.PI
       const load = Math.atan2(drop, reach)
-      const recoil = Math.exp(-4.5 * age) * Math.sin(age * 18)
+      const recoil = recoilAt(age)
       const base = b.x + b.side * b.root
       node.position.set(base, b.y, -b.s)
       node.scale.set(Math.hypot(reach, drop), 1, 1)
       node.rotation.set(0, yaw + b.side * 0.19 * force * recoil, load + 0.09 * force * recoil, 'YXZ')
       put(meshes[0])
-      pivot.set(0.19, 0, 0).applyMatrix4(node.matrix)
-      const flying = event?.broken && age > 0.076
-      const flight = Math.max(0, age - 0.076)
-      const shift = flying ? (1 - Math.exp(-flight * 2.6)) * event.speed * 0.119 : 0
-      const x = pivot.x + b.side * shift * 0.29,
-        z = pivot.z - shift
-      const floor = height(x, -z) + 0.058
-      const y = flying
-        ? Math.max(floor, pivot.y + flight * (0.62 + force) - 4.905 * flight * flight)
-        : pivot.y
-      const spin = flying ? Math.min(flight, 0.72) * 4 : 0
-      const turn = yaw + b.side * (spin + force * (event?.broken ? 0.69 * t : 0.65 * recoil))
-      const sag = flying
-        ? load + Math.sin(spin) * 0.46
-        : 0.012 * Math.sin(now * 3.4 + b.id) +
-          load +
-          0.27 * force * (1 - Math.exp(-age * 9)) -
-          0.11 * force * recoil
-      const groundPitch = Math.atan2(
-        height(x + Math.cos(turn) * reach * 0.75, -z + Math.sin(turn) * reach * 0.75) - floor + 0.1,
-        reach * 0.75,
-      )
-      const blend = flying ? clamp(1 - (y - floor) * 3) : 0
-      node.rotation.set(0, turn, sag + (groundPitch - sag) * blend, 'YXZ')
-      const local = pivot.set(-0.19 * node.scale.x, 0, 0).applyQuaternion(node.quaternion)
-      node.position.set(x, y, z).add(local)
+      const flying = event?.broken && age > BREAK
+      const attached = flying ? BREAK : age
+      const bend = flying ? recoilAt(BREAK) : recoil
+      if (flying) {
+        // Reconstruct the hinge once at separation, independent of the
+        // subsequent recoil of the stump and of the replay sampling rate.
+        node.rotation.set(0, yaw + b.side * 0.19 * force * bend, load + 0.09 * force * bend, 'YXZ')
+        node.updateMatrix()
+      }
+      pivot.set(HINGE, 0, 0).applyMatrix4(node.matrix)
+      const turn = yaw + b.side * force * (event?.broken ? 0.69 * t : 0.65 * bend)
+      const sag = 0.012 * Math.sin((now - age + attached) * 3.4 + b.id) +
+        load + 0.27 * force * (1 - Math.exp(-attached * 9)) - 0.11 * force * bend
+      node.rotation.set(0, turn, sag, 'YXZ')
+      if (flying) {
+        // Approximate the tapered shoot by a uniform rod. Its midpoint
+        // translates under gravity and horizontal drag while the rod spins.
+        const flight = age - BREAK
+        const half = (1 - HINGE) * 0.5 * node.scale.x
+        pivot.add(arm.set(half, 0, 0).applyQuaternion(node.quaternion))
+        const shift = (1 - Math.exp(-flight * 2.6)) * event.speed * 0.119
+        pivot.x += b.side * shift * 0.29
+        pivot.z -= shift
+        pivot.y += flight * (0.62 + force) - 4.905 * flight * flight
+        const spin = Math.min(flight, 0.72) * 4
+        const heading = turn + b.side * spin
+        const dx = Math.cos(heading) * half
+        const ds = Math.sin(heading) * half
+        const near = height(pivot.x - dx, -pivot.z - ds)
+        const far = height(pivot.x + dx, -pivot.z + ds)
+        const floor = Math.max(height(pivot.x, -pivot.z), (near + far) / 2) + 0.058
+        const settle = clamp(1 - (pivot.y - floor) * 3)
+        pivot.y = Math.max(floor, pivot.y)
+        const pitch = sag + Math.sin(spin) * 0.46
+        const rest = Math.atan2(far - near, 2 * half)
+        node.rotation.set(0, heading, pitch + (rest - pitch) * settle, 'YXZ')
+      }
+      const anchor = flying ? (1 + HINGE) / 2 : HINGE
+      node.position.copy(pivot).sub(arm.set(anchor * node.scale.x, 0, 0).applyQuaternion(node.quaternion))
       put(meshes[1])
       if (!event || age < 0.115) {
         node.scale.y = event ? clamp(1 - age / 0.115) : 1
