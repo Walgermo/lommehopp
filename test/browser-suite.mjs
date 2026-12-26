@@ -17,6 +17,7 @@ export const shards = 2
 
 /** @type {BrowserCheck[]} */
 export const suite = [
+  { file: 'test/fjell-rivals.browser.mjs', shard: 2 },
   { file: 'test/rush-finish.browser.mjs', shard: 1, skip: WEBGPU }, // 133 s
   { file: 'test/pause-menu.browser.mjs', shard: 1 }, // 108 s
   { file: 'test/toy-reflection.browser.mjs', shard: 1, skip: WEBGPU }, // 31 s

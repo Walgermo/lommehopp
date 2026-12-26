@@ -143,8 +143,11 @@ function panelControls({ event, layout, place, ghost, recall, changeRival }) {
     refresh()
   }
   $('fjell-ghost').onclick = () => {
-    ghost.on = !ghost.on
-    storage.setItem(ghost.key, ghost.on ? 'on' : 'off')
+    if (!ghost.on && event && !ghost.best) changeRival(ghost.index)
+    else {
+      ghost.on = !ghost.on
+      storage.setItem(ghost.key, ghost.on ? 'on' : 'off')
+    }
     refresh()
   }
   dialog.querySelector('.x').onclick = $('fjell-ok').onclick = () => dialog.close()
@@ -227,6 +230,8 @@ export function setupFjell({ place, mount, resumePractice }) {
   function load(i) {
     ghost.index = i
     ghost.best = false
+    // Rock review needs the rival's launch and crossing even with its ghost hidden.
+    if (!ghost.on && event !== 'rock') return
     if (ghosts[i] === undefined) {
       ghosts[i] = null
       buildRival(ghost.tapes[i], (rival) => {
