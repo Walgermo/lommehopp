@@ -720,7 +720,7 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
       mesh.castShadow = shadow
       mesh.receiveShadow = shadow
       scene.add(mesh)
-      data.push([i * 44 + 12, mesh, shadow])
+      data.push([i * 44 + 12, mesh])
     }
   }
   if (!terrain.endless) {
@@ -782,10 +782,10 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
     time.value = seconds
     clearance.value = cut
     if (caps.flush()) map.needsUpdate = true
-    for (const [d, mesh, casts] of data) {
-      mesh.visible = d - s > -37 && d - s < (mobile ? 110 : 145)
-      mesh.castShadow = casts && Math.abs(d - s) < 53
-    }
+    // A low sun can project a pine's shadow back across the skier long
+    // before the centre of its 44-unit batch is nearby. Keep the batch's
+    // caster flag and let each shadow camera cull it in light space.
+    for (const [d, mesh] of data) mesh.visible = d - s > -37 && d - s < (mobile ? 110 : 145)
   }
 }
 function texture(w, h, draw, willReadFrequently = false) {
