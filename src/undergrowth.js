@@ -1,4 +1,4 @@
-import { looseObjects, scatter } from './loose.js'
+import { looseObjects, pebbleFlight, scatter } from './loose.js'
 import * as T from 'three/webgpu'
 import { rng } from './alpine.js'
 const { sin, cos, PI } = Math
@@ -11,7 +11,7 @@ export function undergrowth(scene, terrain, trees) {
     { height, slope, center } = terrain
   const groups = new Map()
   const loose = looseObjects()
-  function movable(x, s, first, radius, lift) {
+  function movable(x, s, first, radius, lift, pebble = false) {
     const tile = geo
     const from = first / 3,
       to = geo.positions.length / 3
@@ -24,7 +24,9 @@ export function undergrowth(scene, terrain, trees) {
       w: radius,
       h: lift * 2,
       draw(t, side, power) {
-        const { dx, ds, lift: rise, spin } = scatter(t, side, power)
+        const { dx, ds, lift: rise, spin } = pebble
+          ? pebbleFlight(t, side, power, x, s, height)
+          : scatter(t, side, power)
         const { position: pos, normal } = tile.attributes
         normals ??= normal.array.slice(from * 3, to * 3)
         const y = height(x + dx, s + ds) + lift + rise
@@ -236,21 +238,32 @@ export function undergrowth(scene, terrain, trees) {
     if (i % 4 === 0) {
       const first = geo.positions.length
       const radius = 0.105 + rnd() * 0.193
-      const top = v(x, height(x, s) + radius * 0.67, -s)
-      let old
-      for (let j = 0; j <= 7; j++) {
+      // A kicked pebble exposes its underside. Close both poles and
+      // reuse the same seven rim samples so later props stay in place.
+      const y = height(x, s)
+      const top = v(x, y + radius * 0.67, -s)
+      const bottom = v(x, y - radius * 0.2, -s)
+      const rim = []
+      for (let j = 0; j < 7; j++) {
         const t = (j * PI * 2) / 7
-        const p = v(x + radius * cos(t), top.y - radius * (0.21 + 0.21 * rnd()), -s + radius * 0.72 * sin(t))
-        if (j) {
-          const b = p.clone().add(v(0, -radius * 1.32, 0)),
-            c = old.clone().add(v(0, -radius * 1.32, 0))
-          tri(top, old, p, 0xe0edf8)
-          tri(p, old, b, 0x64646a)
-          tri(old, c, b, 0x4c525b)
-        }
-        old = p
+        const r = radius * (0.88 + 0.12 * cos(3 * t + s))
+        rim.push(v(x + r * cos(t), y + radius * (0.25 + 0.21 * rnd()), -s + r * 0.72 * sin(t)))
       }
-      movable(x, s, first, radius, radius * 0.35)
+      // Use the old duplicate seam sample to offset the snow crown.
+      top.x += (rnd() - 0.5) * 0.56 * radius
+      bottom.z += 0.14 * radius
+      for (let j = 0; j < 7; j++) {
+        const a = rim[j]
+        const b = rim[(j + 1) % 7]
+        const c = a.clone().lerp(bottom, 0.23)
+        const d = b.clone().lerp(bottom, 0.23)
+        c.y = d.y = y + radius * 0.04
+        tri(top, b, a, j % 3 ? 0xdbe6ef : 0xb0bdc5)
+        tri(a, b, c, 0x64646a)
+        tri(c, b, d, 0x545660)
+        tri(bottom, c, d, j % 2 ? 0x464342 : 0x53504d)
+      }
+      movable(x, s, first, radius, radius * 0.35, true)
     }
   }
   const tiles = []
