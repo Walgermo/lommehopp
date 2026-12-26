@@ -115,7 +115,8 @@ function skyDomeFragment(sky, seconds) {
     const energy = enc.mul(enc).div(max(vec3(0.001), float(1).sub(enc.mul(enc))))
 
     const uvCloud = d.xz.div(max(d.y.add(0.145), 0.01)).add(vec2(seconds.mul(-0.0031), 0))
-    const f = fb(uvCloud.mul(vec2(1.19, 3.63)).add(fb3(uvCloud.mul(2.11)).mul(0.67)))
+    const bank = fb3(uvCloud.mul(2.11))
+    const f = fb(uvCloud.mul(vec2(1.19, 3.63)).add(bank.mul(0.67)))
     const wisps = smoothstep(0.5, 0.86, f).mul(smoothstep(-0.04, 0.13, d.y))
 
     const c = vec3(0).toVar()
@@ -123,8 +124,19 @@ function skyDomeFragment(sky, seconds) {
       const exposed = energy.mul(vec3(0.74, 1.01, 1.66)).add(vec3(0.008, 0.036, 0.085))
       c.assign(exposed.div(float(1).add(exposed)))
       c.assign(mix(c, vec3(0.945, 0.832, 0.72), float(0.44).mul(float(1).sub(smoothstep(-0.02, 0.19, d.y)))))
-      c.assign(mix(c, vec3(1, 0.959, 0.929), wisps.mul(0.73)))
       c.assign(skyGrade(c, d, f, weather))
+
+      // Thin edges transmit light while deeper banks shade their own bases.
+      // Reuse the slow wind field and its finer warp, including at low quality.
+      const dawn = max(weather.y, 0)
+      const density = f.mul(0.68).add(bank.mul(0.32)).add(weather.x.mul(0.11))
+      const cover = smoothstep(0.415, 0.59, density).mul(smoothstep(-0.02, 0.18, d.y))
+      const backlit = smoothstep(-0.15, 0.9, mu)
+      const silver = smoothstep(0.49, 0.72, density).oneMinus().mul(float(0.58).add(backlit.mul(0.42)))
+      const shade = mix(vec3(0.35, 0.48, 0.66), vec3(0.34, 0.22, 0.36), dawn)
+      const sunward = mix(vec3(1.09, 1.04, 0.99), vec3(1.38, 0.63, 0.31), dawn)
+      const cloud = mix(shade, sunward, silver.mul(weather.x.mul(-0.54).add(1)))
+      c.assign(mix(c, cloud, cover.mul(0.86).mul(min(weather.y, 0).add(1))))
       // Corona and disc share `solar` (kept equal to daylight). Physical
       // radii.x vanished on the washed lobby sky, so the readable floor stays.
       const clear = float(1).sub(weather.x)
@@ -262,13 +274,17 @@ function summitFragment(sky, seconds, layer) {
     // Accents before aerial fog so rim/sparkle fade with distance (avoids re-clipping peaks).
     col.assign(horizonSnowAccent(col, nrm, view, sky.daylight, sky.night, snow, grit))
     const fog = heightFog(view, length(p), float(0.000122), float(0.0061))
-    const inversion = smoothstep(
-      0.03,
-      0.29,
-      view.y.negate().add(float(0.54).sub(fb3(vec2(uv.x.mul(0.15).sub(seconds.mul(0.024)), p.y.mul(0.036)))).mul(0.17)),
-    )
-    col.assign(mix(col, airColor(view, sky.daylight, sky.night), min(0.93, fog.add(inversion.mul(0.36)))))
-    col.assign(col.mul(mix(vec3(1), vec3(1.25, 0.87, 0.81), max(sky.weather.y, 0).mul(side))))
+    // A rolling inversion settles below the crests. Warm the elevated,
+    // sun-facing snow before the cold valley air obscures the lower slopes.
+    const mist = fb3(vec2(uv.x.mul(0.15).sub(seconds.mul(0.024)), p.y.mul(0.036)))
+    const level = view.y.add(mist.sub(0.5).mul(0.17))
+    const inversion = smoothstep(-0.19, 0.05, level).oneMinus()
+    const morning = max(sky.weather.y, 0)
+    const glow = smoothstep(-0.09, 0.095, level).mul(side).mul(morning)
+    col.mulAssign(mix(vec3(1), vec3(1.38, 0.69, 0.43), glow))
+    const air = airColor(view, sky.daylight, sky.night)
+    const valley = mix(air, vec3(0.39, 0.46, 0.75), morning.mul(inversion).mul(0.68))
+    col.assign(mix(col, valley, min(0.93, fog.add(inversion.mul(0.43)))))
     return vec4(horizonWeather(col, sky.weather, fog), 1)
   })()
 }
