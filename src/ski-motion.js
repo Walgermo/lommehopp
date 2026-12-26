@@ -20,6 +20,16 @@ function smooth(x) {
   return t * t * (3 - 2 * t)
 }
 
+// Extra depth in course units, shared by the ski and the furrow. Resolve
+// softness once at contact so crossing a drift cannot cause a second dip.
+// The short flight gate rejects chatter. A crust or a deck will not yield.
+export function powderPlunge(hit, elapsed, flight = 0) {
+  if (elapsed <= 0 || elapsed >= 0.38 || !hit.sink || !hit.deep || flight <= 0.5) return 0
+  const snow = smooth(hit.deep / 0.16) * (0.45 + 0.55 * hit.deep) * (1 - hit.hard)
+  const load = snow * hit.shock * smooth((flight - 0.5) / 2)
+  return landingStroke(0.18 * load, elapsed * 0.9) * (1 - smooth((elapsed - 0.22) / 0.16))
+}
+
 // Sample the approach from clearance and closing speed relative to the
 // landing slope. Falling downhill in parallel with the snow is still flight.
 // On the scored tick, hand off to the simulation clock, also on replay seeks.
