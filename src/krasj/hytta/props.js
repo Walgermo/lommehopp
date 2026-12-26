@@ -802,7 +802,14 @@ export async function props(ctx) {
     }
     if (run.events.length > 0) matrices.needsUpdate = true
     shadows.visible = shadows.count > 0
-    strength.needsUpdate = true
-    shadows.instanceMatrix.needsUpdate = true
+    // Every visible shadow is rewritten from slot zero, including after
+    // a camera cut. Drop any pending ranges left by skipped renders.
+    if (shadows.visible) {
+      for (const attr of [strength, shadows.instanceMatrix]) {
+        attr.clearUpdateRanges()
+        attr.addUpdateRange(0, shadows.count * attr.itemSize)
+        attr.needsUpdate = true
+      }
+    }
   }
 }
