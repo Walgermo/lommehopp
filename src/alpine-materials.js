@@ -12,6 +12,7 @@ import {
   texture,
   textureSize,
   textureLevel,
+  modelWorldMatrixInverse,
   positionLocal,
   positionWorld,
   normalLocal,
@@ -240,7 +241,12 @@ function summitFragment(sky, seconds, layer) {
   return Fn(() => {
     const p = positionLocal
     const nv = normalLocal
-    const view = normalize(p)
+    // The park yaws and offsets the peaks. Keep the procedural normals local
+    // and bring the light (direction) and camera (point) into that same frame.
+    const light = varying(sky.daylight.transformDirection(modelWorldMatrixInverse))
+    const eye = varying(modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz)
+    const ray = p.sub(eye)
+    const view = normalize(ray)
     const face = normalize(cross(dFdx(p), dFdy(p)))
     // Prefer smooth vertex normals — face blend was reading as distant peak facets.
     const normal = normalize(mix(face.mul(sign(face.y)), nv.mul(sign(nv.y)), 0.96))
@@ -261,7 +267,7 @@ function summitFragment(sky, seconds, layer) {
       .add(seams.mul(0.17))
     const snow = smoothstep(0.48, 0.67, slope.add(clamp(p.y.mul(0.00051), -0.19, 0.09)))
     const nrm = normalize(normal.add(float(0.22).sub(snow.mul(0.13)).mul(vec3(n.y, n.z, n.y.mul(-0.45)))))
-    const beam = dot(nrm, sky.daylight)
+    const beam = dot(nrm, light)
     const side = smoothstep(-0.18, 0.35, beam.add(grit.mul(0.36)).sub(0.16))
     const skyAmt = clamp(float(0.39).add(nrm.y.mul(0.55)).add(float(0.68).mul(grit.sub(0.47))), 0.21, 1)
     const stone = mix(vec3(0.06, 0.126, 0.211), vec3(0.572, 0.51, 0.46), float(0.11).add(side.mul(0.63)).add(seams.mul(0.26)))
@@ -286,8 +292,8 @@ function summitFragment(sky, seconds, layer) {
       col.assign(col.mul(mix(vec3(0.125, 0.186, 0.305), vec3(0.348, 0.499, 0.708), side.mul(0.74))))
     })
     // Accents before aerial fog so rim/sparkle fade with distance (avoids re-clipping peaks).
-    col.assign(horizonSnowAccent(col, nrm, view, sky.daylight, sky.night, snow, grit))
-    const fog = heightFog(view, length(p), float(0.000122), float(0.0061))
+    col.assign(horizonSnowAccent(col, nrm, view, light, sky.night, snow, grit))
+    const fog = heightFog(view, length(ray), float(0.000122), float(0.0061))
     // A rolling inversion settles below the crests. Warm the elevated,
     // sun-facing snow before the cold valley air obscures the lower slopes.
     const mist = fb3(vec2(uv.x.mul(0.15).sub(seconds.mul(0.024)), p.y.mul(0.036)))
@@ -296,7 +302,7 @@ function summitFragment(sky, seconds, layer) {
     const morning = max(sky.weather.y, 0)
     const glow = smoothstep(-0.09, 0.095, level).mul(side).mul(morning)
     col.mulAssign(mix(vec3(1), vec3(1.38, 0.69, 0.43), glow))
-    const air = airColor(view, sky.daylight, sky.night)
+    const air = airColor(view, light, sky.night)
     const valley = mix(air, vec3(0.39, 0.46, 0.75), morning.mul(inversion).mul(0.68))
     col.assign(mix(col, valley, min(0.93, fog.add(inversion.mul(0.43)))))
     if (storm) {
