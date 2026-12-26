@@ -177,3 +177,21 @@ test('A slow browser or dropped relay packet cannot advance the last sent podium
   deliver(changed)
   assert.deepEqual(sent.slice(3), [changed, { type: 'same' }])
 })
+
+test('Only opted-in Rush lobby repeats compact, with full refresh after gaps or changes', () => {
+  let now = 0
+  const guard = rushGuard(() => now)
+  const lobby = { type: 'state', mode: 'rush', phase: 'lobby', hostRemaining: 20 }
+  for (const sameLobby of [undefined, 'true', true]) {
+    const { send, peer, sent, seen } = session(guard)
+    send({ ...join, sameLobby })
+    assert.deepEqual(seen, [join])
+    const changed = { ...lobby, hostRemaining: 19 }
+    const race = { ...lobby, phase: 'race' }
+    for (const frame of [lobby, lobby, changed, changed, race, race, lobby]) {
+      now += sent.length === 3 ? 500 : 250
+      peer.send(JSON.stringify(frame))
+    }
+    assert.deepEqual(sent, [lobby, sameLobby === true ? { type: 'same' } : lobby, changed, changed, race, race, lobby])
+  }
+})

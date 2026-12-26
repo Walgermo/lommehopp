@@ -88,6 +88,7 @@ test('A silent socket resumes without waiting for close and never handles late f
     room: 'ABCDEF',
     name: 'Siri',
     token: 'secret',
+    sameLobby: true,
     resume: true,
   })
   link.stop()

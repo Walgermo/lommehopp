@@ -75,19 +75,23 @@ function command(msg, mode) {
 }
 
 // Keep this on the ordered browser socket, downstream of any skipped
-// relay sends. A new connection always starts with a full result.
-function podiumSender(socket, now) {
+// relay sends. A new connection always starts with a full state.
+function repeatSender(socket, now, lobby = false) {
+  const prefix = lobby
+    ? '{"type":"state","mode":"rush","phase":"lobby"'
+    : '{"type":"state","mode":"krasj","phase":"results"'
+  const maxGap = lobby ? 400 : 750
   let previous, lastSent, refreshAt
   return frame => {
     // Other phases and even a different JSON key order fall back to full frames.
-    if (!frame.startsWith('{"type":"state","mode":"krasj","phase":"results"')) {
+    if (!frame.startsWith(prefix)) {
       previous = undefined
       return socket.send(frame)
     }
-    // Results run at 2 Hz. Refresh after a missed interval and at least
-    // every ten seconds even when the podium stays completely unchanged.
+    // Multi-seat lobbies run at 4 Hz and results at 2 Hz. Refresh after a missed interval and at least
+    // every ten seconds even when the state stays completely unchanged.
     const time = now()
-    if (frame === previous && time - lastSent < 750 && time < refreshAt) {
+    if (frame === previous && time - lastSent < maxGap && time < refreshAt) {
       socket.send('{"type":"same"}')
     } else {
       socket.send(frame)
@@ -169,7 +173,8 @@ export function rushGuard(now, vercel = process.env.VERCEL === '1' &&
         if (type !== 'join' || typeof room !== 'string' ||
           (room !== 'public' && room !== 'new' && !/^[a-z0-9]{6}$/i.test(room)))
           return socket.close(1008)
-        if (mode === 'krasj' && msg.sameResults === true) peer.send = podiumSender(socket, now)
+        if (mode === 'krasj' && msg.sameResults === true) peer.send = repeatSender(socket, now)
+        if (!mode && msg.sameLobby === true) peer.send = repeatSender(socket, now, true)
         if (resume) {
           if (resume !== true || typeof token !== 'string' || room === 'new' || room === 'public')
             return socket.close(1008)

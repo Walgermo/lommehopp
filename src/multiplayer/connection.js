@@ -41,7 +41,7 @@ export function connectRoom(join, { welcome, update, retry, error, authorize, au
       token: seat.token,
       resume: true,
     }
-  if (mode === 'krasj') join = { ...join, sameResults: true }
+  join = mode === 'krasj' ? { ...join, sameResults: true } : { ...join, sameLobby: true }
   let ws,
     attempt = 0,
     until = seat?.until,
@@ -117,12 +117,22 @@ export function connectRoom(join, { welcome, update, retry, error, authorize, au
       timer = setTimeout(open, Math.min(attempt * 200, 1000, left))
     }
     deadline = setTimeout(disconnect, until ? Math.min(2200, until - Date.now()) : attempt ? 1400 : 8000)
-    let hasResults = false
+    let hasResults = false, lobbyFrame
     ws.onclose = disconnect
     ws.onopen = () => ws.send(JSON.stringify(join))
     ws.onmessage = (e) => {
       if (closed) return
-      const m = JSON.parse(e.data)
+      // Keep the original wire text per socket. Reparse repeats so every
+      // update still gets fresh objects, even if a handler mutates its input.
+      let m = JSON.parse(e.data)
+      if (mode === 'rush') {
+        if (m.type === 'same') {
+          if (!lobbyFrame) return
+          m = JSON.parse(lobbyFrame)
+        } else {
+          lobbyFrame = joined && m.type === 'state' && m.phase === 'lobby' ? e.data : undefined
+        }
+      }
       // An unchanged podium is still a heartbeat. Never accept one as
       // a replacement for the first full snapshot after reconnecting.
       if (m.type === 'same' && mode === 'krasj') {
