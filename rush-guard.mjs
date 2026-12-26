@@ -74,6 +74,30 @@ function command(msg, mode) {
   }
 }
 
+// Keep this on the ordered browser socket, downstream of any skipped
+// relay sends. A new connection always starts with a full result.
+function podiumSender(socket, now) {
+  let previous, lastSent, refreshAt
+  return frame => {
+    // Other phases and even a different JSON key order fall back to full frames.
+    if (!frame.startsWith('{"type":"state","mode":"krasj","phase":"results"')) {
+      previous = undefined
+      return socket.send(frame)
+    }
+    // Results run at 2 Hz. Refresh after a missed interval and at least
+    // every ten seconds even when the podium stays completely unchanged.
+    const time = now()
+    if (frame === previous && time - lastSent < 750 && time < refreshAt) {
+      socket.send('{"type":"same"}')
+    } else {
+      socket.send(frame)
+      previous = frame
+      refreshAt = time + 10000
+    }
+    lastSent = time
+  }
+}
+
 // Per-worker budgets before any profile lookup or relay. Account separately
 // for real upgrades, lobby polling, fresh joins and quick reconnects.
 export function rushGuard(now, vercel = process.env.VERCEL === '1' &&
@@ -145,17 +169,7 @@ export function rushGuard(now, vercel = process.env.VERCEL === '1' &&
         if (type !== 'join' || typeof room !== 'string' ||
           (room !== 'public' && room !== 'new' && !/^[a-z0-9]{6}$/i.test(room)))
           return socket.close(1008)
-        if (mode === 'krasj' && msg.sameResults === true) {
-          // Compare only frames actually sent on this ordered socket. A relay
-          // drop, skipped send under backpressure or resume must not hide a change.
-          // A different serialization order simply falls back to full frames.
-          let previous
-          peer.send = frame => {
-            if (frame === previous) return socket.send('{"type":"same"}')
-            socket.send(frame)
-            previous = frame.startsWith('{"type":"state","mode":"krasj","phase":"results"') ? frame : undefined
-          }
-        }
+        if (mode === 'krasj' && msg.sameResults === true) peer.send = podiumSender(socket, now)
         if (resume) {
           if (resume !== true || typeof token !== 'string' || room === 'new' || room === 'public')
             return socket.close(1008)

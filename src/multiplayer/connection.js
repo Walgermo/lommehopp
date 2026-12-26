@@ -125,7 +125,8 @@ export function connectRoom(join, { welcome, update, retry, error, authorize, au
       const m = JSON.parse(e.data)
       // An unchanged podium is still a heartbeat. Never accept one as
       // a replacement for the first full snapshot after reconnecting.
-      if (m.type === 'same' && hasResults) {
+      if (m.type === 'same' && mode === 'krasj') {
+        if (!hasResults) return
         clearTimeout(deadline)
         deadline = setTimeout(disconnect, 2200)
         return
@@ -159,8 +160,9 @@ export function connectRoom(join, { welcome, update, retry, error, authorize, au
         welcome(m)
       }
       if (m.type === 'state' && joined) {
-        hasResults = mode === 'krasj' && m.phase === 'results'
+        hasResults = false
         update(m)
+        hasResults = mode === 'krasj' && m.phase === 'results'
       }
     }
   }
