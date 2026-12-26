@@ -404,8 +404,8 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
       smoothstep(float(-0.08), float(0.22), edge),
       shoreCalm,
     )
-    // Rider and gates redraw after water, so the sheet can stay translucent
-    // enough to read as water without ghosting the skier. Crash still opens a skim hole.
+    // The disturbed sheet transmits some light from the submerged skier.
+    // A crash opens a wider clear patch around the impact.
     const wetBody = mix(float(0.88), float(1), max(fresnel.mul(0.72), froth))
     const restBody = mix(float(0.96), float(1), max(fresnel, froth))
     const body = mix(restBody, wetBody, disturbed).sub(clear.mul(0.33))
@@ -724,14 +724,17 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
 
       const rider = scene.getObjectByName('pondRider')
       const buoys = scene.getObjectByName('pondBuoys')
-      const keepRider = !lastRun?.crash
+      // Keep the depthless approach over the snow bed. From contact
+      // through rollout the native rider depth already splits the ski
+      // at the moving waterline, including a dip before a crash.
+      const redrawRider = !lastRun?.entryAt && !lastRun?.crash
       const overlay = []
       const solids = []
       scene.traverse((obj) => {
         if (!obj.visible || !isSceneDrawable(obj)) return
         if (
           obj === surface || obj.name === 'pondBank' || obj.name === 'pondPaceSki' ||
-          underNamed(obj, spray) || underNamed(obj, buoys) || (keepRider && underNamed(obj, rider))
+          underNamed(obj, spray) || underNamed(obj, buoys) || (redrawRider && underNamed(obj, rider))
         ) {
           overlay.push(obj)
           return
@@ -747,13 +750,9 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
       const depthWrite = surface.material.depthWrite
       const surfaceVisible = surface.visible
       try {
-        // Two overlay draws: transparent water first, then gates / rider / spray.
-        // A single pass lets water cover the opaque skier (Mac ghost reflection).
-        // Leave rider/buoy materials untouched — mutating NodeMaterial depth
-        // flags flattened the jumper into an untextured blob on this path.
-        // A tumbling skier is only in the solids pass. Respect its depth
-        // above the waterline while the submerged parts fall behind foam.
-        surface.material.depthTest = !keepRider
+        // Depth-test the sheet against the solids without changing any
+        // rider materials. Keep gates and spray in the second overlay.
+        surface.material.depthTest = !redrawRider
         surface.material.depthWrite = false
         sun.shadow.autoUpdate = false
         renderer.autoClear = false

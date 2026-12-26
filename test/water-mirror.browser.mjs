@@ -126,6 +126,20 @@ test('pond and Rush project the bank reflection below its source on both backend
               screen.visible = false
               scene.add(screen)
               let time = 0.2
+              window.pondSki = (y) => {
+                // Cross a flat patch with the rider's draw order. Entry is
+                // 66 units away, so no travelling wave can reach the marker.
+                screen.visible = false
+                marker.name = 'pondRider'
+                marker.renderOrder = 2
+                marker.scale.set(2 / 5, 0.04 / 6, 2 / 4)
+                marker.position.set(0, y, -120)
+                camera.position.set(0, 5, -118)
+                camera.lookAt(0, 0, -120)
+                time += 0.1
+                water.update({ x: 0, s: 54, tick: 1, phase: 'water', entryAt: 1 }, time)
+                water.drawPicture(renderer)
+              }
               window.flatPond = ([x, y, active, barrier, dt = 0.1]) => {
                 camera.position.set(x, y, -90)
                 camera.lookAt(0, 0, -120)
@@ -187,6 +201,22 @@ test('pond and Rush project the bank reflection below its source on both backend
             const fresh = await reflection(sign * 0.5, 3.16, true, -5)
             assert.ok(error(moved, fresh) < 1, 'stale occluder in the chase')
           }
+          // The red ski stays solid above the surface and passes behind
+          // the sheet as soon as it dips, even before the splash phase.
+          const visible = []
+          for (const y of [0.12, -0.12, 0.12]) {
+            await page.evaluate((y) => window.pondSki(y), y)
+            const { data } = PNG.sync.read(await page.screenshot())
+            let count = 0
+            for (let v = 240; v < 300; v++) {
+              for (let u = 450; u < 510; u++) {
+                const i = 4 * (v * width + u)
+                if (data[i] > data[i + 1] + 100 && data[i] > data[i + 2] + 100) count++
+              }
+            }
+            visible.push(count)
+          }
+          assert.deepEqual(visible, [3600, 0, 3600])
           assert.deepEqual(errors, [])
         }
         if (mode === 'rush') {
