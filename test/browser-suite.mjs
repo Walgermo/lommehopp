@@ -28,6 +28,7 @@ export const suite = [
   { file: 'test/rush-terrain.browser.mjs', shard: 1, skip: WEBGPU }, // 9 s
   { file: 'test/freeride-follow.browser.mjs', shard: 1 }, // 8 s
   { file: 'test/terrain-light.browser.mjs', shard: 1, skip: WEBGPU }, // 8 s
+  { file: 'test/terrain-stream.browser.mjs', shard: 1 },
   { file: 'test/pond-wake.browser.mjs', shard: 1, skip: WEBGPU }, // 8 s
   { file: 'test/rush-particles.browser.mjs', shard: 1, skip: WEBGPU }, // 8 s
   { file: 'test/park-piste.browser.mjs', shard: 1, skip: WEBGPU }, // 7 s

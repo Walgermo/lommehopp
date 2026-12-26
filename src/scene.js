@@ -49,6 +49,7 @@ import { applySolarPenumbra, balanceSunSky } from './gpu/architectural-light.js'
 import { skiContact } from './ski-contact.js'
 import { alpineLight } from './alpine-light.js'
 import { horizon, piste } from './alpine.js'
+import { pisteWindow } from './terrain-stream.js'
 import { scenery } from './forest.js'
 import { boardingX, dropFrame, dropTail } from './drop.js'
 import { createJumper } from './jumper.js'
@@ -265,8 +266,11 @@ export async function makeScene(canvas, jump = false, mountain) {
   }
   scene.fog = new T.FogExp2(0xb5cee8, 0.0098)
   const alpine = isAlpineCourse(terrain)
+  const streamedPiste = terrain.endless ? pisteWindow(scene) : null
   const dome = horizon(scene, mobile, skyUniforms, alpine),
-    { parts, nx, ny, contactPoint, bed, syncBed, stream, trackRows } = piste(scene, mobile, terrain, skyUniforms),
+    { parts, nx, ny, contactPoint, bed, syncBed, stream, trackRows } = piste(
+      streamedPiste?.group ?? scene, mobile, terrain, skyUniforms,
+    ),
     caps = rockSnow(terrain),
     lighting = alpineLight(scene, terrain, {
       mobile,
@@ -1037,10 +1041,12 @@ export async function makeScene(canvas, jump = false, mountain) {
       jumper.emitter.localToWorld(lamp.target.position)
       spray.aim(r, ready || tumble || post || paused || photo, settings.blur && !reduced.matches)
     }
-    const reach = mobile && crash ? 116 : 184
-    // Streamed courses leave holes in parts (forEach skipped them).
-    for (let i = 0; i < parts.length; i++)
-      if (i in parts) parts[i].visible = (i - 1) * 42 - s < reach && (i - 1) * 42 - s > -55
+    if (streamedPiste) streamedPiste.reveal(parts, nx, ny, s, mobile && crash)
+    else {
+      const reach = mobile && crash ? 116 : 184
+      for (let i = 0; i < parts.length; i++)
+        if (i in parts) parts[i].visible = (i - 1) * 42 - s < reach && (i - 1) * 42 - s > -55
+    }
     forest(
       s,
       demo || paused || tumble || mounted || (close && f > 0.9) ? camera.position.distanceTo(focus) - 0.32 : 0,
