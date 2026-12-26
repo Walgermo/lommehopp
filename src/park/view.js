@@ -48,6 +48,7 @@ import { makeAtmospherePass } from '../gpu/atmosphere-pass.js'
 import { compression, landingLoad, pisteHistory } from './snow.js'
 import { positionReplay } from './replay-camera.js'
 import { powder } from './powder.js'
+import { landingGap, landingShift } from './contact.js'
 import { gestures } from './gestures.js'
 import { spectators } from './spectators.js'
 import { MODEL_TREE_FAR, MODEL_TREE_NEAR, modelTreeHeight } from '../diorama-scale.js'
@@ -687,7 +688,14 @@ export async function makeView(canvas, history = pisteHistory()) {
     )
     // A missed landing can put the helmet or either end of the board
     // below the boots. Roll across those contacts instead of burying them.
-    if (air < 1.6) {
+    // The final 1.6 m of descent and the 20-tick settling motion are on
+    // planar snow. Leave straight jumps, the launch curve and run-in alone.
+    const settling = abs(r.pitchError) + abs(r.yawError) > 1e-6
+    const recovery = crash || (settling ? max(0, 20 / HZ - touch) : 0)
+    const contactPose = air ? air < 1.6 && r.flight > 1.25 && (r.flips || r.spins) : recovery
+    if (contactPose) {
+      pivot.position.y += landingShift(landingGap(pivot, rider.parts.ski, s, flex), air, recovery)
+    } else if (air < 1.6) {
       let rise = 0
       for (const p of contacts) {
         offset.copy(p).add(rider.root.position).applyQuaternion(pivot.quaternion).add(pivot.position)
