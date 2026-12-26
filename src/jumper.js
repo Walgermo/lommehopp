@@ -395,6 +395,8 @@ export function createJumper(sky, terrain) {
     get: () => banded,
     set(value) {
       banded = value
+      // A warm-up reveal must not request the night model in daylight.
+      band.userData.prewarm = value
       if (value && !nightKit)
         loadLantern().then(() => {
           if (nightKit) return
