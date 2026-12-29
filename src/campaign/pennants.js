@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { keepSightline } from '../forest.js'
 import { flutter } from '../cloth.js'
 import { raceFabric } from '../gpu/race-fabric.js'
 
@@ -21,12 +22,7 @@ export function pennants(scene, pairs, coverage = null) {
     const root = new T.Group()
     scene.add(root)
     const wave = flutter(root, 0, 0, 0, 2.15, 1.46, { map, wind: { along: 0, cross: -1 } })
-    if (coverage) {
-      const cloth = root.children[0].material
-      cloth.transparent = true
-      cloth.forceSinglePass = true
-      cloth.opacityNode = coverage
-    }
+    if (coverage) keepSightline(root.children[0].material, coverage)
     return { root, wave }
   })
   let count = 0
