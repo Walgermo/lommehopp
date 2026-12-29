@@ -22,6 +22,7 @@ import {
   length as tslLength,
   normalize,
   smoothstep,
+  sin,
   exp,
   atan,
   asin,
@@ -45,7 +46,7 @@ import { createPondWake } from './wake.js'
 import { skyReflectionUV } from '../toy-reflection.js'
 import { skyPreset } from '../graphics.js'
 import { ENTRY, EXIT, HALF_WIDTH, GATES, HZ, height } from './physics.js'
-import { createWaveFieldCPU, createWaveFieldGPU, pondWaveGrid } from '../gpu/wave-field.js'
+import { createWaveFieldCPU, createWaveFieldGPU, pondWaveGrid, waveGrid } from '../gpu/wave-field.js'
 import { makePlanarMirrorPass } from '../gpu/planar-mirror.js'
 import {
   createScheduledOpaqueReflection,
@@ -197,9 +198,9 @@ function reflectArch(reflection, { map, span, rise, radius, base, s }, point, ra
 
 /**
  * @param {object} uniforms
- * @param {{ reflection?: 'ssr' | 'sky' | 'planar' }} [options]
+ * @param {{ reflection?: 'ssr' | 'sky' | 'planar', channel?: object }} [options]
  */
-export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
+export function buildWaterMaterial(uniforms, { reflection = 'ssr', channel = null } = {}) {
   // uniforms.field/detail/peaks/reflected are already TSL texture() nodes.
   const fieldMap = uniforms.field
   const detailTex = uniforms.detail
@@ -252,7 +253,7 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const front = float(-2).toVar()
     // Nearest gate — unroll GATES.length in JS for TSL.
     const gateNodes = uniforms.gates
-    for (let i = 0; i < GATES.length; i++) {
+    for (let i = 0; i < gateNodes.length; i++) {
       const g = gateNodes[i]
       const left = p.x.mul(2).lessThan(g.x.add(g.y))
       const delta = vec2(p.x.sub(select(left, g.x, g.y)), p.y.add(GATES[i].s))
@@ -277,23 +278,33 @@ export function buildWaterMaterial(uniforms, { reflection = 'ssr' } = {}) {
     const beads = detailTex.sample(p.mul(0.087).add(slope.mul(0.04))).rg.toVar()
     const chop = disturbed.mul(smoothstep(0.03, 0.32, agitation))
     slope.addAssign(beads.sub(0.5).mul(chop.mul(0.083)))
+    if (channel) {
+      // Low wind chop on the open channel. Leave Vannsklie still until entry.
+      const t = uniforms.seconds
+      const a = sin(p.x.mul(1.43).add(p.y.mul(3.2)).add(t.mul(1.7)))
+      const b = sin(p.x.mul(1.14).sub(p.y.mul(4.9)).sub(t.mul(2.11)))
+      const breeze = vec2(a.mul(0.006).add(b.mul(0.004)), a.mul(0.015).sub(b.mul(0.018)))
+      slope.addAssign(breeze.mul(smoothstep(19, 115, distanceToEye).oneMinus()))
+    }
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
     const facing = clamp(dot(normal, view), 0, 1)
     const ray = reflect(view.negate(), normal)
     const transmitted = refract(view.negate(), normal, 0.75)
 
-    const bank = float(HALF_WIDTH).sub(abs(p.x))
-    const lip = min(p.y.negate().sub(ENTRY), float(EXIT).add(p.y))
+    const bank = float(channel?.halfWidth ?? HALF_WIDTH).sub(abs(p.x))
+    const lip = min(p.y.negate().sub(channel?.entry ?? ENTRY), float(channel?.exit ?? EXIT).add(p.y))
     // Keep the signed distance for the fade. Clamping the overhang to zero
     // left a translucent strip on the banks whenever the depth pass was off.
     const edge = min(bank, lip)
-    const depth = float(0.67).add(float(1.95).mul(smoothstep(0, 5, min(lip, bank.mul(1.75)))))
+    const depth = float(0.67).add(float(channel ? 3.27 : 1.95).mul(smoothstep(0, 5, min(lip, bank.mul(1.75)))))
     const floorXZ = p.add(transmitted.xz.mul(depth.div(max(0.45, transmitted.y.negate()))))
     // Caldera's river shingle has seven by ten stones per tile. Stretch the
     // tile along the course, then light each pebble from the same sun that
     // drives the wake caustics. The broad sample breaks up the repeat.
-    const pools = shingle.sample(floorXZ.mul(0.024)).a
-    const stone = shingle.sample(floorXZ.mul(vec2(0.39, 0.28)).add(pools.mul(0.037)))
+    const poolTile = shingle.sample(floorXZ.mul(channel ? 0.019 : 0.024)).a
+    // The deep shipping lane has much less visible shingle than the ski pond.
+    const pools = channel ? poolTile.mul(0.23).add(0.29) : poolTile
+    const stone = shingle.sample(floorXZ.mul(channel ? vec2(1.7, 1.24) : vec2(0.39, 0.28)).add(pools.mul(0.037)))
     const relief = dot(stone.rg.mul(2).sub(1), uniforms.sun.xz).mul(uniforms.sunlight)
     const bed = mix(vec3(0.18, 0.42, 0.44), vec3(0.52, 0.7, 0.62), stone.a)
       .mul(float(0.42).add(pools.mul(0.38)).add(relief.mul(0.085)))
@@ -519,10 +530,13 @@ function mirrorPass(scene, surface, uniforms, renderer, camera, tier) {
  * @param {boolean} [options.mobile]
  * @param {ReturnType<import('./arena.js').createArena>['arch']} [options.arch]
  * @param {Function} [options.updateBuoys]
+ * @param {{entry:number,exit:number,halfWidth:number,resolution:number,hullContact:Function}} [options.channel]
  * @param {ReturnType<import('./shore-surface.js').createShoreSurface>} [options.shore] wash on the snow
  */
-export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backend, mobile = false, updateBuoys, arch, shore }) {
-  const grid = pondWaveGrid(tier)
+export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backend, mobile = false, updateBuoys, arch, shore, channel }) {
+  const grid = channel
+    ? waveGrid(channel.entry, channel.exit, channel.halfWidth, channel.resolution)
+    : pondWaveGrid(tier)
   const { width, length } = grid
   const useGpu = Boolean(renderer?.backend?.isWebGPUBackend || backend === 'webgpu')
   let field = null
@@ -549,8 +563,8 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     },
     upload: field.upload,
   }
-  const wake = createPondWake(waves, shore && { step: (t, r) => shore.step(swell, t, r) })
-  const gateUniforms = GATES.map((g) => uniform(new T.Vector4(g.x - g.half, g.x + g.half, -2, -2)))
+  const wake = createPondWake(waves, shore && { step: (t, r) => shore.step(swell, t, r) }, channel?.hullContact)
+  const gateUniforms = (channel ? [] : GATES).map((g) => uniform(new T.Vector4(g.x - g.half, g.x + g.half, -2, -2)))
   const peaksSource =
     sky?.horizon?.children.find((o) => o.material?.uniforms?.mirrored)?.material.uniforms.mirrored ??
     sky?.horizon?.children.find((o) => o.material?.mirrored)?.material?.mirrored
@@ -564,7 +578,9 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
   // Cleared view-Z stand-in (0 = background) so warmCompile never samples a live map.
   const ssrDepthPlaceholder = new T.DataTexture(new Float32Array([0]), 1, 1, T.RedFormat, T.FloatType)
   ssrDepthPlaceholder.needsUpdate = true
-  const reflection = pondWaterReflectionMode(tier)
+  // The high boat chase sees the whole valley in a single planar pass.
+  const mode = pondWaterReflectionMode(tier)
+  const reflection = channel && mode === 'ssr' ? 'planar' : mode
   const useSsr = reflection === 'ssr'
   // The atlas and water bed were painted for Vintersol. Scale that palette
   // by the course haze in linear light, leaving the physical captures alone.
@@ -595,12 +611,13 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
     ssrWeight: uniform(0),
     calm: uniform(1),
     eyeY: uniform(0),
+    seconds: uniform(0),
   }
   const geometry = new T.PlaneGeometry(width, length, field.cols - 1, field.rows - 1)
   geometry.rotateX(-Math.PI / 2)
   // The plane extends equally beyond ENTRY and EXIT to soften the shore.
-  geometry.translate(0, 0, -(ENTRY + EXIT) / 2)
-  const surface = new T.Mesh(geometry, buildWaterMaterial(uniforms, { reflection }))
+  geometry.translate(0, 0, -grid.entry - length / 2)
+  const surface = new T.Mesh(geometry, buildWaterMaterial(uniforms, { reflection, channel }))
   surface.name = 'pondWater'
   surface.renderOrder = -5
   scene.add(surface)
@@ -632,7 +649,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
   }
   // Depthless *Atmosphere capture + canvas blit (Metal LOM-29; fixes black mid-run sky).
   const atmosphere = makeAtmospherePass()
-  if (typeof window !== 'undefined') {
+  if (!channel && typeof window !== 'undefined') {
     window.__LOMMEHOPP_WATER__ = { reflection, useSsr, tier, compact: Boolean(mobile) }
   }
 
@@ -653,6 +670,7 @@ export function createWater(scene, { renderer, camera, sky, sun, tier = 1, backe
   // `eyeY`: camera height as composed, before a longer lens steps back and up.
   // The shot selects the capture path, never the interface reflectance.
   function update(r, time, eyeY = camera.position.y) {
+    uniforms.seconds.value = time
     uniforms.eyeY.value = eyeY
     if (lastRun && r.tick < lastTick) reset()
     lastTick = r.tick

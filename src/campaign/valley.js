@@ -10,7 +10,7 @@ const { sin, cos, abs, max, min } = Math
 const { smoothstep } = T.MathUtils
 
 export function daylight(renderer, scene, camera, r) {
-  camera.layers.enableAll()
+  if (r.kite) camera.layers.enableAll()
   const dawn = r.kite && r.section === 1
   const preset = skyPreset(dawn ? 'morgen' : 'sol')
   const direction = new T.Vector3(-0.62, dawn ? 0.52 : 0.69, -0.57)
@@ -35,7 +35,7 @@ export function daylight(renderer, scene, camera, r) {
     sun.target.position.y -= 14
     sun.position.copy(sun.target.position).addScaledVector(uniforms.daylight.value, 96)
   }
-  return { uniforms, follow }
+  return { uniforms, follow, horizon: dome, sun }
 }
 
 // Soft, lit banks with a scalloped upper edge and a diffuse lower shelf.

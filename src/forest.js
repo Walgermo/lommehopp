@@ -515,6 +515,10 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
     mobile ? 9 : 14,
   )
   const distantTrunk = new T.CylinderGeometry(0.01, 0.029, 0.98, 5, 1, true).translate(0, 0.425, 0)
+  return { clearance, time, leaves, depth, wood, trunk, distantTrunk, fir, ...graniteKit(caps) }
+}
+
+export function graniteKit(caps) {
   const granite = new T.MeshPhongNodeMaterial({ side: T.DoubleSide })
   const map = new T.DataTexture(caps.pixels, caps.N, caps.N * caps.slots, T.RGFormat)
   map.magFilter = map.minFilter = T.LinearFilter
@@ -625,7 +629,7 @@ export function forestKit(mobile, terrain, caps = rockSnow(terrain), wind) {
   rockDepth.positionNode = displaceCap
 
   granite.addEventListener('dispose', () => map.dispose())
-  return { clearance, time, leaves, depth, wood, trunk, distantTrunk, granite, rockDepth, map, fir, rock }
+  return { granite, rockDepth, map, rock }
 }
 
 export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain), lighting) {

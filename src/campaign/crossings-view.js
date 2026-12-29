@@ -1,6 +1,8 @@
 import * as T from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createRenderHost } from '../core/render-host.js'
+import { calderaReady } from '../gpu/caldera.js'
+import { pondCabins } from '../pond/arena.js'
 import { assets } from '../core/assets.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { daylight, valley } from './valley.js'
@@ -10,17 +12,22 @@ const { sin, cos, PI } = Math
 const navy = 0x19324c,
   red = 0xdc3b27,
   cream = 0xfff2ca,
-  snow = 0xf5fbff,
   yellow = 0xffb528
 const paints = new Map()
 const cube = new T.BoxGeometry(),
-  orb = new T.IcosahedronGeometry(1, 0),
-  skerry = new T.DodecahedronGeometry(1, 1),
   cone = new T.ConeGeometry(1, 1, 8),
-  pole = new T.CylinderGeometry(1, 1, 1, 10)
+  pole = new T.CylinderGeometry(1, 1, 1, 16),
+  gallery = new T.TorusGeometry(1.92, 0.055, 5, 24)
 function part(root, shape, tint, x, y, z, w = 1, h = 1, d = 1) {
   if (!paints.has(tint))
-    paints.set(tint, new T.MeshStandardMaterial({ color: tint, roughness: 0.74, side: T.DoubleSide }))
+    paints.set(
+      tint,
+      new T.MeshStandardMaterial({
+        color: tint,
+        roughness: 0.74,
+        side: T.DoubleSide,
+      }),
+    )
   const obj = new T.Mesh(shape, paints.get(tint))
   root.add(obj)
   obj.position.set(x, y, z)
@@ -28,7 +35,6 @@ function part(root, shape, tint, x, y, z, w = 1, h = 1, d = 1) {
   return obj
 }
 const box = (root, ...args) => part(root, cube, ...args)
-const oval = (root, ...args) => part(root, orb, ...args)
 function group(parent, x = 0, y = 0, z = 0) {
   const obj = new T.Group()
   obj.position.set(x, y, z)
@@ -56,33 +62,26 @@ function batch(root) {
     root.add(all)
   }
 }
-function lodge(root, x, y, z, color) {
-  box(root, 0x584c4b, x, y - 1.1, z, 5.16, 3.7, 5.16)
-  box(root, color, x, y + 1.87, z, 5, 3.25, 5)
-  for (let i = 0; i < 7; i++) box(root, color, x, y + 3.55 + 0.19 * i, z, 4.75 - 0.65 * i, 0.22, 5)
-  box(root, cream, x, y + 3.29, z, 5.16, 0.14, 5.2)
-  for (const side of [-1, 1]) {
-    box(root, navy, x + side * 1.45, y + 3.79, z, 3.8, 0.24, 5.9).rotation.z = -side * 0.54
-    box(root, cream, x + side * 2.45, y + 1.87, z + 2.5, 0.21, 3.19, 0.18)
-    box(root, cream, x + side * 2.53, y + 2, z, 0.12, 1.35, 2.8)
-    box(root, 0x394666, x + side * 2.63, y + 2, z, 0.1, 1.08, 2.57)
-    box(root, cream, x + side * 2.69, y + 2, z, 0.08, 1.08, 0.12)
-    box(root, snow, x + side * 1.45, y + 4, z, 3.8, 0.42, 6).rotation.z = -side * 0.54
-    box(root, cream, x + side * 1.3, y + 2, z + 2.53, 1.03, 1.35, 0.1)
-    box(root, yellow, x + side * 1.3, y + 2, z + 2.6, 0.8, 1.14, 0.1)
-    box(root, navy, x + side * 1.3, y + 2, z + 2.66, 0.08, 1.17, 0.1)
-  }
-  box(root, navy, x, y + 1.1, z + 2.55, 1.15, 2.3, 0.15)
-  box(root, 0x74564e, x + 1, y + 4.7, z - 1, 0.76, 2, 0.65)
-  box(root, navy, x + 1, y + 5.75, z - 1, 0.92, 0.19, 0.82)
-}
 function beacon(root, x, y, z) {
+  part(root, pole, navy, x, y + 0.15, z, 1.84, 0.59, 1.84)
   part(root, pole, cream, x, y + 3, z, 1.65, 6, 1.65)
+  box(root, navy, x, y + 1.38, z + 1.62, 0.88, 1.9, 0.14)
+  box(root, red, x, y + 1.35, z + 1.7, 0.68, 1.77, 0.08)
+  box(root, navy, x, y + 5.03, z + 1.62, 0.6, 0.83, 0.11)
+  box(root, yellow, x, y + 5.03, z + 1.69, 0.39, 0.64, 0.06)
   part(root, pole, red, x, y + 3.5, z, 1.68, 1.45, 1.68)
   part(root, pole, navy, x, y + 6, z, 2.1, 0.38, 2.1)
   part(root, pole, yellow, x, y + 6.9, z, 1.19, 1.55, 1.19)
   part(root, cone, red, x, y + 8.3, z, 1.9, 1.5, 1.9)
-  for (const side of [-1, 1]) box(root, navy, x + side, y + 7, z + 0.65, 0.14, 1.6, 0.14)
+  part(root, pole, navy, x, y + 7.68, z, 1.87, 0.17, 1.87)
+  part(root, pole, navy, x, y + 9.25, z, 0.081, 1.44, 0.081)
+  part(root, gallery, navy, x, y + 6.94, z).rotation.x = PI / 2
+  for (let i = 0; i < 12; i++) {
+    const a = (i * PI) / 6
+    part(root, pole, navy, x + 1.92 * cos(a), y + 6.53, z + 1.92 * sin(a), 0.044, 0.83, 0.044)
+    if (i % 2 === 0)
+      part(root, pole, navy, x + 1.2 * cos(a), y + 6.92, z + 1.2 * sin(a), 0.085, 1.6, 0.085)
+  }
 }
 function dock(root, x, z, w = 9) {
   for (let i = 0; i < 11; i++) box(root, i % 2 ? 0xc89768 : 0xb78158, x, 0.43, z - i * 0.48, w, 0.28, 0.45)
@@ -92,19 +91,16 @@ function dock(root, x, z, w = 9) {
       part(root, pole, cream, x + side * (w * 0.5 - 0.25), 1.45, z + end, 0.29, 0.38, 0.29)
     }
 }
-function landscape(scene, r) {
+function landscape(scene, r, water) {
+  const sites = []
   const root = group(scene)
   const hills = valley(r, (x, y, z, tint) => {
-    lodge(root, x, y, z, tint ? red : yellow)
+    sites.push([x, -z, tint, y])
     if (!r.kite) dock(root, x - Math.sign(x) * 4, z + 6)
   })
-  let seed = 741 + 17 * r.section
-  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296
   if (!r.kite) {
     for (const rock of r.rocks) {
-      const { x, s, radius } = rock
-      part(root, skerry, 0x3f5467, x, -0.25, -s, radius * 1.24, 2.55, radius * 1.24)
-      part(root, skerry, snow, x, 0.62, -s, radius, 1.88, radius)
+      const { x, s } = rock
       if (Math.abs(x) > 7 && s % 3 < 1) beacon(root, x, 1.8, -s)
     }
     for (const p of r.ports) {
@@ -119,17 +115,15 @@ function landscape(scene, r) {
             box(root, navy, x + j * 0.83, 2.5, -p + dist + 0.12, 0.35, 1.4, 0.03).rotation.z = -0.35
         }
     }
-    for (let j = 0; j < 220; j++)
-      oval(root, 0xe8ffff, (rand() - 0.5) * 37, 0.048, -rand() * r.length, 0.42 + rand(), 0.015, 0.085)
   }
   if (r.land) {
     if (!r.kite) {
-      dock(root, 0, -r.length - 2, 13)
+      dock(root, 0, -r.length - 3, 13)
       beacon(root, 9, 0.6, -r.length - 5)
-      lodge(root, 0, 0.5, -r.length - 6, red)
+      sites.push([0, r.length + 8, 0, 0.5])
     } else {
       for (let i = 0; i < 19; i++) box(root, i % 2 ? red : cream, 0, 0.07, -r.length + i * 2, 7, 0.03, 0.68)
-      for (let i = 0; i < 3; i++) lodge(root, (i - 1) * 12, 0, -r.length - 17, i === 1 ? red : yellow)
+      for (let i = 0; i < 3; i++) sites.push([(i - 1) * 12, r.length + 17, i, 0])
     }
   }
   for (const side of [-1, 1]) {
@@ -137,12 +131,14 @@ function landscape(scene, r) {
     // Leave room for the nose beyond the pilot or hull centre. Only the
     // landing and docking sections require a narrow approach.
     const x = side * (r.land ? 3.8 : 8),
-      z = -r.length - (r.kite ? 3.5 : 2)
+      z = -r.length - (r.kite ? 3.5 : 3)
     part(root, pole, navy, x, 3 + high / 2, z, 0.13, 6 + high, 0.13)
     box(root, red, x + side, 5.18 + high, z, 2, 1.48, 0.1)
     box(root, cream, x + side, 5.18 + high, z + 0.07, 1.9, 0.31, 0.06)
   }
   batch(root)
+  pondCabins(root, sites)
+  water?.skerries(root, r.rocks)
   root.add(hills)
   return root
 }
@@ -171,22 +167,13 @@ async function courier(root, kite, uniforms) {
       box(body, red, side * 0.12, -1.39, 0.513, 0.3, 0.033, 0.015).rotation.z = side * 0.59
     return { body, pilot }
   }
-  part(body, pole, red, 0, 0.49, 0, 1.18, 0.84, 2.38)
-  part(body, pole, cream, 0, 0.83, 0, 1.26, 0.13, 2.49)
-  part(body, pole, 0xbc6845, 0, 0.925, 0, 1.19, 0.07, 2.34)
-  box(body, cream, 0, 1.39, -0.52, 1.75, 0.94, 1.62)
-  box(body, navy, 0, 2.1, -0.52, 1.58, 0.56, 1.44)
-  for (const side of [-1, 1]) {
-    box(body, cream, 0.75 * side, 2.1, -0.52, 0.1, 0.58, 1.51)
-    box(body, cream, 0.29 * side, 2.1, 0.23, 0.07, 0.58, 0.05)
-    box(body, navy, 0.81 * side, 1.23, 1.04, 0.26, 0.49, 0.85)
-  }
-  box(body, red, 0, 2.43, -0.52, 1.93, 0.18, 1.8)
-  box(body, navy, 0, 3, -0.5, 0.072, 1.28, 0.07)
-  box(body, yellow, 0.3, 3.43, -0.49, 0.57, 0.31, 0.05)
-  box(body, yellow, 0, 1.29, 1, 0.96, 0.62, 0.82)
-  box(body, red, 0, 1.605, 1, 0.12, 0.04, 0.85)
-  part(body, new T.TorusGeometry(0.33, 0.086, 8, 20), red, 0, 1.41, 0.37)
+  const boat = await assets.model('/fjellposten/mailboat.glb', {
+    priority: 'high',
+  })
+  body.add(boat.scene.clone())
+  body.traverse((obj) => {
+    if (obj.isMesh) obj.castShadow = obj.receiveShadow = true
+  })
   return { body }
 }
 const ring = new T.TorusGeometry(3.5, 0.21, 12, 64)
@@ -197,7 +184,7 @@ const edge = new T.RingGeometry(3.21, 3.79, 72)
 const trim = new T.TorusGeometry(3.5, 0.047, 6, 80)
 const vortex = new T.TorusGeometry(3.15, 0.06, 6, 34, 4.2)
 const halo = new T.TorusGeometry(2.75, 0.052, 6, 40)
-function marker(parent, r) {
+function marker(parent, r, water) {
   const obj = group(parent)
   if (r.kite) {
     // A contrasting binding keeps the next hoop legible on snow or cloud.
@@ -214,8 +201,7 @@ function marker(parent, r) {
         loop.rotation.z = i * 1.53
       }
   } else if (r.section) {
-    box(obj, 0xba5925, 0, 0.57, 0, 1.85, 1.14, 1.5)
-    box(obj, yellow, 0, 1.18, 0, 1.95, 0.15, 1.6)
+    water.parcel(obj)
     box(obj, cream, 0, 0.78, 0.78, 1.65, 0.87, 0.12)
     for (const side of [-1, 1])
       box(obj, red, side * 0.39, 0.91, 0.87, 0.95, 0.12, 0.05).rotation.z = side * 0.56
@@ -224,40 +210,16 @@ function marker(parent, r) {
   } else
     for (const side of [-1, 1]) {
       const x = side * 3.25
-      part(obj, pole, red, x, 0.45, 0, 0.61, 1.1, 0.61)
-      part(obj, pole, snow, x, 0.72, 0, 0.63, 0.27, 0.63)
-      part(obj, pole, navy, x, 1.77, 0, 0.078, 1.94, 0.078)
-      box(obj, yellow, x - side * 0.48, 2.25, 0, 1, 0.66, 0.1)
+      water.buoy(obj, x, side)
     }
   return obj
 }
-function wakes(scene) {
-  const pool = new T.InstancedMesh(orb, new T.MeshBasicMaterial({ color: 0xc4f6f4 }), 84)
-  pool.frustumCulled = false
-  scene.add(pool)
-  const p = new T.Object3D()
-  const track = []
-  return (r) => {
-    if (!track.length || track.at(-1).tick > r.tick) track.length = 0
-    if (!track.length || r.tick - track.at(-1).tick >= 5) track.push({ x: r.x, s: r.s, tick: r.tick })
-    if (track.length > 42) track.shift()
-    pool.count = 0
-    for (const pos of track) {
-      const age = (r.tick - pos.tick) / 120
-      if (age > 2) continue
-      for (const side of [-1, 1]) {
-        p.position.set(pos.x + side * (0.75 + age * 1.7 + 0.17 * sin(pos.tick * 2)), 0.1, -pos.s + 1.56)
-        p.scale.set(0.19 + 0.08 * cos(pos.tick), 0.038, 0.32).multiplyScalar(1 - age * 0.4)
-        p.rotation.y = side * 0.38
-        p.updateMatrix()
-        pool.setMatrixAt(pool.count++, p.matrix)
-      }
-    }
-    pool.instanceMatrix.needsUpdate = true
-  }
-}
 export async function build(canvas, r) {
-  const host = await createRenderHost(canvas, { tier: 1, mobile: innerWidth < 760, antialias: true })
+  const host = await createRenderHost(canvas, {
+    tier: 1,
+    mobile: innerWidth < 760,
+    antialias: true,
+  })
   const { renderer } = host
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(56, 1, 0.14, 5800)
@@ -265,25 +227,12 @@ export async function build(canvas, r) {
   let aspect
   const sky = daylight(renderer, scene, camera, r)
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const { body: rider, pilot } = await courier(scene, r.kite, sky.uniforms)
-  let wake, seascape
-  if (!r.kite) {
-    const water = new T.PlaneGeometry(140, 520, 64, 240)
-    water.rotateX(-PI / 2)
-    const mat = new T.MeshStandardMaterial({
-      color: 0x127d9a,
-      roughness: 0.31,
-      metalness: 0.12,
-    })
-    seascape = new T.Mesh(water, mat)
-    seascape.position.z = -210
-    seascape.receiveShadow = true
-    scene.add(seascape)
-    rider.traverse((obj) => {
-      if (obj.isMesh) obj.castShadow = obj.receiveShadow = true
-    })
-    wake = wakes(scene)
-  }
+  const [{ body: rider, pilot }, channel] = await Promise.all([
+    courier(scene, r.kite, sky.uniforms),
+    r.kite ? null : import('./channel-view.js'),
+    r.kite ? calderaReady('cedar') : calderaReady('cedar', 'pebbles', 'snow', 'basalt'),
+  ])
+  const water = channel?.channelWater(scene, renderer, camera, sky)
   // A scored hoop breaks into a short arc of gold flecks. Misses disappear
   // normally. The effect uses the crossing event and never guides the player.
   const flecks =
@@ -301,6 +250,8 @@ export async function build(canvas, r) {
     if (terrain) {
       terrain.traverse((mesh) => {
         if (mesh.isInstancedMesh) mesh.dispose()
+        mesh.customDepthMaterial?.dispose()
+        if (mesh.geometry?.attributes.timberUV || mesh.geometry?.attributes.capDir) mesh.geometry.dispose()
         if (mesh.isMesh || mesh.isSprite) {
           mesh.material.map?.dispose()
           mesh.material.dispose()
@@ -309,7 +260,7 @@ export async function build(canvas, r) {
       scene.remove(terrain)
     }
     section = state.section
-    terrain = landscape(scene, state)
+    terrain = landscape(scene, state, water)
     clouds = []
     groves = []
     terrain.traverse((obj) => {
@@ -317,7 +268,7 @@ export async function build(canvas, r) {
       if (obj.userData.start !== undefined) groves.push(obj)
     })
     for (const m of markers ?? []) scene.remove(m)
-    markers = state.targets.map(() => marker(scene, state))
+    markers = state.targets.map(() => marker(scene, state, water))
   }
   reset(r)
   function draw(r, phase, time) {
@@ -330,18 +281,6 @@ export async function build(canvas, r) {
       camera.updateProjectionMatrix()
     }
     const portrait = camera.aspect < 0.8
-    if (seascape) {
-      const { position: pos, normal } = seascape.geometry.attributes
-      for (let i = 0; i < pos.count; i++) {
-        const a = pos.getX(i) * 1.47 + pos.getZ(i) * 0.8 + t * 1.7
-        const b = pos.getZ(i) * 2.18 - t * 1.32
-        pos.setY(i, 0.055 * sin(a) + 0.043 * cos(b))
-        // Analytic slopes keep the reflected light aligned with both waves.
-        normal.setXYZ(i, -0.055 * 1.47 * cos(a), 1, 0.043 * 2.18 * sin(b) - 0.055 * 0.8 * cos(a))
-      }
-      normal.needsUpdate = pos.needsUpdate = true
-      wake(r)
-    }
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i],
         p = r.targets[i]
@@ -391,7 +330,8 @@ export async function build(canvas, r) {
       mist.position.x = mist.userData.restX + 1.8 * sin(t * 0.19 + mist.position.z) * sway
     pilot?.pose(r.bank * 0.43, Math.min(1, r.y), t)
     sky.follow(t)
-    renderer.render(scene, camera)
+    if (water) water.draw(r, t)
+    else renderer.render(scene, camera)
   }
   return { draw, reset }
 }

@@ -16,10 +16,13 @@ import { ENTRY, EXIT, HALF_WIDTH } from '../pond/physics.js'
 // One sample on each edge. The padded pond isn't an integer number of nominal
 // cells, so use the actual sample spacing for both the solver and the normals.
 export function pondWaveGrid(tier) {
-  const resolution = [3, 4, 5][tier]
+  return waveGrid(ENTRY, EXIT, HALF_WIDTH, [3, 4, 5][tier])
+}
+
+export function waveGrid(entry, exit, halfWidth, resolution) {
   const pad = 0.4
-  const width = 2 * (HALF_WIDTH + pad)
-  const length = EXIT - ENTRY + 2 * pad
+  const width = 2 * (halfWidth + pad)
+  const length = exit - entry + 2 * pad
   const cols = Math.round(width * resolution) + 1
   const rows = Math.round(length * resolution) + 1
   const dx = (cols - 1) / width
@@ -28,7 +31,7 @@ export function pondWaveGrid(tier) {
   return {
     width,
     length,
-    entry: ENTRY - pad,
+    entry: entry - pad,
     cols,
     rows,
     dx,
