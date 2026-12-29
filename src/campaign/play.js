@@ -203,13 +203,14 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
           : '<div class="pad">' + pad + '</div>')
       root.querySelector('[data-do="pause"]').ariaLabel = say('Pause', 'Pause')
     } else if (phase === 'pause') {
-      const panel = stage.pauseLeft?.() ? 'panel onLeft' : 'panel'
+      const panel = stage.panelLeft?.() ? 'panel onLeft' : 'panel'
       root.innerHTML =
         (journey ? '<output class="cue"></output>' : '') +
-        '<section class="' + panel + '"><small>' +
+        '<section class="' + panel + '"><div class="pauseIntro"><small>' +
         name +
         '</small><h1>Pause</h1>' +
         notes +
+        '</div>' +
         button('resume', say('Fortsett', 'Resume'), 'primary') +
         '<div class="choices">' +
         button('back', say('Ny start', 'Restart')) +
@@ -262,6 +263,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
       root.innerHTML =
         menu +
         '<section class="panel recap ' +
+        (stage.panelLeft?.() ? 'onLeft ' : '') +
         (won ? 'success' : '') +
         '">' +
         landing +

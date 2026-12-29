@@ -276,7 +276,7 @@ export function create(id, _part, effects) {
     // The arrow belongs to the next gate. Keep the result of the
     // previous crossing visible separately, even during a jump cue.
     feedback: () => (r.feedback > 0 ? badge : null),
-    pauseLeft() {
+    panelLeft() {
       const next = r.gates[r.index]
       return next && drift(next, r.time) > r.x
     },

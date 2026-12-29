@@ -289,6 +289,9 @@ export function create(id, initialSection = 0, sound) {
       return result
     },
     hud: () => cue(r),
+    // The chase camera follows only part of the lateral motion. Put
+    // the menu opposite the pilot or boat when far off centre.
+    panelLeft: () => r.x > 0,
     feedback: () => (r.tick - r.last < 90 && !braking(r) && r.tick - r.impact >= 90 ? badge : null),
     progress: () => (result?.won ? 1 : Math.min(1, r.s / r.length)),
     async load(canvas) {

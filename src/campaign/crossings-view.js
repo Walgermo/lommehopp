@@ -93,6 +93,8 @@ function dock(root, x, z, w = 9) {
       part(root, pole, cream, x + side * (w * 0.5 - 0.25), 1.45, z + end, 0.29, 0.38, 0.29)
     }
 }
+// Set the runway markers beyond the whole wing in the chase view.
+const landingMarkers = (r) => (r.kite ? { z: -r.length - 11, height: 3.3 } : { z: -r.length - 3, height: 6 })
 function landscape(scene, r, water) {
   const sites = []
   const root = group(scene)
@@ -130,10 +132,8 @@ function landscape(scene, r, water) {
       // Keep the run-out and the sightline between the flags open.
       sites.push([-15, r.length + 22, 3, 0], [17, r.length + 26, 1, 0])
     }
-  }
-  if (r.land) {
-    for (const side of [-1, 1])
-      part(root, pole, navy, side * 3.8, 3, -r.length - (r.kite ? 3.5 : 3), 0.13, 6, 0.13)
+    const { z, height } = landingMarkers(r)
+    for (const side of [-1, 1]) part(root, pole, navy, side * 3.8, height * 0.5, z, 0.13, height, 0.13)
   }
   batch(root)
   if (!r.land) {
@@ -295,7 +295,9 @@ export async function build(canvas, r) {
       camera.updateProjectionMatrix()
     }
     const portrait = camera.aspect < 0.8
-    const x = r.x * (portrait ? 0.9 : 0.76)
+    // On a phone follow the outside of a bank. The lens still points
+    // back across the valley, keeping both wingtips and the next hoop in view.
+    const x = r.x * (portrait ? (kite ? 1.22 : 0.9) : 0.76)
     const boatEye = portrait ? 10.4 : 6
     const boatDistance = portrait ? 16 : 9
     for (let i = 0; i < markers.length; i++) {
@@ -372,7 +374,8 @@ export async function build(canvas, r) {
       mist.position.x = mist.userData.restX + 1.8 * sin(t * 0.19 + mist.position.z) * sway
     pilot?.pose(r.bank * 0.43, Math.min(1, r.y), t)
     if (r.land && r.length - r.s < 150) {
-      for (const side of [-1, 1]) flags.place(side * 3.8, 5.18, -r.length - (kite ? 3.5 : 3), side, t)
+      const { z, height } = landingMarkers(r)
+      for (const side of [-1, 1]) flags.place(side * 3.8, height - 0.82, z, side, t)
     }
     flags.finish()
     sky.follow(t)

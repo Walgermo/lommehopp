@@ -1184,3 +1184,32 @@ main[data-leg]:not([data-leg='']) .cue {
     right: max(12px, env(safe-area-inset-right));
   }
 }
+/* On upright phones keep the course visible between the brief and controls. */
+@media (orientation: portrait) and (max-width: 780px) and (min-height: 660px) {
+  main[data-phase='pause'][data-leg]:not([data-leg='']) .panel {
+    max-height: 38dvh;
+    padding: 11px;
+    border-top: 0;
+  }
+  main[data-leg]:not([data-leg='']) .pauseIntro {
+    position: fixed;
+    top: max(72px, calc(env(safe-area-inset-top) + 58px));
+    left: 12px;
+    right: 12px;
+    max-height: 30dvh;
+    overflow: auto;
+    padding: 10px 15px;
+    background: inherit;
+    border-radius: inherit;
+    box-shadow: inherit;
+    border-top: 5px solid var(--gold);
+  }
+  .pauseIntro h1 {
+    display: inline;
+    margin-left: 10px;
+    font-size: 24px;
+  }
+  .pauseIntro + .primary {
+    margin-top: 0;
+  }
+}
