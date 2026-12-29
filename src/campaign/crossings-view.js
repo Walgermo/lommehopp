@@ -306,16 +306,19 @@ export async function build(canvas, r) {
     const x = r.x * (portrait ? (kite ? 1.22 : 0.9) : 0.76)
     const boatEye = portrait ? 10.4 : 6
     const boatDistance = portrait ? 16 : 9
+    // Scores use the launch origin. At that instant the bow (2.69 m
+    // forward) should just touch the crate's near face (0.81 m deep).
+    const pickup = !kite && r.section ? 3.5 : 0
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i],
         p = r.targets[i]
       // Buoys stay anchored as the stern passes between them. Leave
       // missed parcels in the water after their pickup window closes.
       const passed = i === r.passed - 1
-      const astern = !kite && passed && (!r.section || r.miss) && r.s - p.s < boatDistance
+      const astern = !kite && passed && (!r.section || r.miss) && r.s - p.s - pickup < boatDistance
       m.visible = astern || (i >= r.passed && i < r.passed + 4)
       if (!m.visible) continue
-      m.position.set(centre(r, p), p.y + (kite ? 1.1 : 0.09 * sin(t * 3 + i)), -p.s)
+      m.position.set(centre(r, p), p.y + (kite ? 1.1 : 0.09 * sin(t * 3 + i)), -p.s - pickup)
       const pointer = m.userData.pointer
       if (pointer) {
         pointer.visible = !astern
@@ -325,7 +328,7 @@ export async function build(canvas, r) {
         }
         // Keep the tag on the parcel's bearing as it passes behind the
         // cabin. The ray from the camera clears the 3.84 m mast by 0.9 m.
-        const distance = (p.s - r.s) / boatDistance
+        const distance = (p.s + pickup - r.s) / boatDistance
         const clearance = 4.74 - (boatEye - 4.74) * distance
         const across = x + (m.position.x - x) / (1 + distance) - r.x
         const hidden = 1 - T.MathUtils.smoothstep(Math.abs(across), 0.98, 2.3)
@@ -351,7 +354,7 @@ export async function build(canvas, r) {
           speck.position.set(
             cx + cos(a) * distance,
             kite ? target.y + 1.1 + sin(a) * distance - 0.7 * f * f : 0.24 + f * (3.4 + cos(i) - 3.3 * f),
-            -target.s - (kite ? f * (1 + sin(i)) : sin(a) * distance),
+            -target.s - pickup - (kite ? f * (1 + sin(i)) : sin(a) * distance),
           )
           speck.rotation.z = a + f * 4
           speck.scale.set(0.065, 0.16, 0.065).multiplyScalar(1 - f)

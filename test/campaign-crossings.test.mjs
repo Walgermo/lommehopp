@@ -84,6 +84,15 @@ test('The changing wind and current leave time to release and reapply steering',
   }
 })
 
+test('The harbour cue acknowledges safe speed even when the brake is released', () => {
+  const stage = create('channel', 2)
+  for (let tick = 0; tick < 2200; tick++) {
+    stage.step({ down: tick >= 1900 && tick < 2150 })
+    if (tick === 2151) assert.match(stage.hud(), /✓ Hold ↓/)
+  }
+  assert.match(stage.hud(), /Brems ↓/)
+})
+
 test('The harbour readout distinguishes a near miss from legal speed', () => {
   // Brake a single simulation step later and the first crossing is just
   // above 2.5 m/s. Both speeds would otherwise round to the same tenth.

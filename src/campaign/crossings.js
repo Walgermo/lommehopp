@@ -239,12 +239,14 @@ function cue(r) {
       const cm = Math.ceil(r.y * 100)
       return correction + 'Hold ↓ · ' + cm + say(' cm over snøen', ' cm above snow')
     }
+    const limit = approach(r) ? 2 : harbour.limit
+    const instruction = r.v <= limit ? '✓ Hold ↓ ' : r.brake ? 'Hold ↓ ' : say('Brems ↓ ', 'Brake ↓ ')
     return (
       correction +
-      (r.brake ? 'Hold ↓ ' : say('Brems ↓ ', 'Brake ↓ ')) +
+      instruction +
       (approach(r) ? number(r.v, 1) : indicatedSpeed(r.v)) +
       ' / ' +
-      number(approach(r) ? 2 : harbour.limit, 1) +
+      number(limit, 1) +
       ' m/s'
     )
   }
