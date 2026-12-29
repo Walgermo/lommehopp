@@ -127,7 +127,8 @@ function landscape(scene, r, water) {
       sites.push([0, r.length + 8, 0, 0.5])
     } else {
       for (let i = 0; i < 19; i++) box(root, i % 2 ? red : cream, 0, 0.07, -r.length + i * 2, 7, 0.03, 0.68)
-      sites.push([-14, r.length + 22, 3, 0], [0, r.length + 17, 0, 0], [17, r.length + 26, 1, 0])
+      // Keep the run-out and the sightline between the flags open.
+      sites.push([-15, r.length + 22, 3, 0], [17, r.length + 26, 1, 0])
     }
   }
   if (r.land) {

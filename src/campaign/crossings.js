@@ -227,16 +227,21 @@ function cue(r) {
   const count = quota(r.hits, r.goal)
   const d = r.turn,
     v = r.trim
-  const arrow = (d === 1 ? '→' : d === -1 ? '←' : '•') + (v === 1 ? ' ↑' : v === -1 ? ' ↓' : '')
-  if (braking(r))
+  const steer = d === 1 ? '→' : d === -1 ? '←' : '•'
+  const arrow = steer + (v === 1 ? ' ↑' : v === -1 ? ' ↓' : '')
+  if (braking(r)) {
+    // Steering can reverse during the flare. Only down needs to stay held.
+    const correction = d ? steer + ' · ' : ''
+    if (r.kite) return correction + say('Hold ↓ til landing', 'Hold ↓ until touchdown')
     return (
-      arrow +
-      (r.kite
-        ? say(' Hold til du lander', ' Hold until touchdown')
-        : (r.brake ? ' Hold ' : say(' Brems ', ' Brake ')) +
-          (approach(r) ? number(r.v, 1) : indicatedSpeed(r.v)) +
-          ' / ' + number(approach(r) ? 2 : harbour.limit, 1) + ' m/s')
+      correction +
+      (r.brake ? 'Hold ↓ ' : say('Brems ↓ ', 'Brake ↓ ')) +
+      (approach(r) ? number(r.v, 1) : indicatedSpeed(r.v)) +
+      ' / ' +
+      number(approach(r) ? 2 : harbour.limit, 1) +
+      ' m/s'
     )
+  }
   if (r.tick - r.impact < 90) return arrow + say('  Skjær! Rett opp', '  Rock! Recover')
   if (r.passed === r.targets.length)
     return (
