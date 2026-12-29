@@ -15,7 +15,6 @@ import {
   finished,
 } from './journey.js'
 import { places, say, souvenir, title } from './text.js'
-import cabinImage from '../../docs/gameplay/hytta.jpg'
 
 document.documentElement.lang = language
 document.title = title + ' · Lommehopp'
@@ -132,7 +131,7 @@ function map() {
     const count = villageCount(s)
     const villageOpen = next(s) === 'village'
     const intro = !s.stamps.summit
-    const image = leg ? photo : id === 'cabin' ? cabinImage : '/modus/' + photo + '.webp'
+    const image = leg ? photo : id === 'cabin' ? '/fjellposten/hytta.jpg' : '/modus/' + photo + '.webp'
     const meta = leg
       ? location
       : complete(s)
