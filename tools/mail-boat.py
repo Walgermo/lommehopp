@@ -1,4 +1,5 @@
 """Export the postal launch with blender -b -t 2 -P tools/mail-boat.py."""
+# After export, run npm run assets -- models to prepare the public GLB.
 from math import sin, cos, pi
 from pathlib import Path
 import bpy

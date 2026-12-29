@@ -1,4 +1,5 @@
 """Build the Fjellposten delta wing. Run blender -b -t 2 -P tools/mail-glider.py."""
+# After export, run npm run assets -- models to prepare the public GLB.
 from pathlib import Path
 from math import pi, sin, cos
 from collections import defaultdict
