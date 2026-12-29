@@ -3910,3 +3910,29 @@ body:has(#gameMenu[open]) :is(header, #setup, #wind, #credits) { visibility: hid
   @keyframes pickerRise { from { opacity: .35; translate: 0 8px; } }
   @keyframes pickerPair { from { opacity: .5; translate: 0 6px; } }
 }
+
+/* The campaign is available even in builds without online multiplayer. */
+.modeFooter #mailTrip {
+  background:#ffe08b;
+  color:#122d48;
+  padding:0 16px;
+  border:2px solid #fff0bc;
+  border-radius:12px;
+  text-shadow:none;
+  font:800 italic 21px/1 var(--sport);
+  text-transform:uppercase;
+  box-shadow:0 3px #b0762c;
+  margin:0 auto;
+}
+#mailTrip svg { width:24px; height:24px; fill:none;stroke:currentColor;stroke-width:1.9; }
+.modeFooter #mailTrip:hover {background:#fff3c7}
+#modePicker:has(.groupOnly) #mailTrip {display:none}
+@media (max-width:650px) {
+  .modeFooter #mailTrip {padding:0 8px;font-size:17px}
+  .modeFooter #mailTrip svg {width:19px}
+  .modeFooter a:last-child span {display:none}
+  .modeFooter a:last-child {min-width:32px;justify-content:center}
+}
+@media (max-width:370px){
+  .modeFooter a:first-child {font-size:11px}
+}

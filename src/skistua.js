@@ -1,4 +1,5 @@
-import { translatePage, t as tr } from './i18n.js'
+import { hasPatch } from './campaign/journey.js'
+import { translatePage, language, t as tr } from './i18n.js'
 import { models } from './models.js'
 import { workshopModels } from './jumper.js'
 import { storage, sessionOnly } from './storage.js'
@@ -84,8 +85,12 @@ function originals(scope, dialog) {
 export function createWorkshop(dialog, output) {
   const scope = dialog.firstElementChild.attachShadow({ mode: 'open' })
   const $ = (id) => scope.getElementById(id)
+  const patchLabel = language === 'nb' ? 'Postbud · Se postkort' : 'Mail carrier · See postcard'
   const header = `<header>
     <button id="backToGame"><svg><use href="#left"/></svg>Tilbake</button>
+    <a hidden id="postPatch" class="postPatch" href="/fjellposten.html?card=1" aria-label="${patchLabel}">
+      <img width="49" height="49" src="/postbud.svg" alt="">
+    </a>
     <button id="originals" aria-haspopup="dialog">Originaler</button>
   </header>`
   scope.innerHTML =
@@ -116,6 +121,11 @@ export function createWorkshop(dialog, output) {
   $('colorName').insertAdjacentHTML('afterend', '<span id="message" role="status"></span>')
   translatePage(scope)
   originals(scope, dialog)
+  const refreshPatch = () => {
+    $('postPatch').hidden = !hasPatch()
+  }
+  refreshPatch()
+  dialog.addEventListener('toggle', refreshPatch)
   $('backToGame').focus({ preventScroll: true })
   const studio = mountStudio(scope, {
     loadModels: workshopModels,

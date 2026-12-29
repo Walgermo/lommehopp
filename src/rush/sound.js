@@ -18,7 +18,7 @@ const { abs, hypot, sin, min, max, random } = Math
 const clamp = (x) => min(1, max(0, x))
 
 // One listener for the tracked rider. No audio contexts or downloads before a gesture.
-export function createSound(muted = storage.getItem('sound') === 'off') {
+export function createSound(muted = storage.getItem('sound') === 'off', allowMusic = true) {
   let ctx, master, bus, music, track, noise, wind, ski, rival, slide, drag, startTone, courseNoise
   let paused = false
   let disposed = false
@@ -33,7 +33,7 @@ export function createSound(muted = storage.getItem('sound') === 'off') {
     lastLanding = -1,
     lastRoll = -1
   let song = ''
-  let musicEnabled = storage.getItem('music') !== 'off'
+  let musicEnabled = allowMusic && storage.getItem('music') !== 'off'
   const rideGain = 0.576 * clamp((Number(storage.getItem('ride-volume') ?? 70) || 0) / 100) ** 2
   const voices = storage.getItem('voices') !== 'off'
   const samples = {}
