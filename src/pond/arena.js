@@ -307,7 +307,7 @@ function finishArch(root, sky, light) {
   return { map, span, rise, radius, base: arch.position.y, s: FINISH }
 }
 
-function buoys(root, sky) {
+export function pondBuoy(sky) {
   const g = new T.LatheGeometry(
     BUOY_PROFILE.map((p) => new T.Vector2(...p)),
     32,
@@ -321,6 +321,11 @@ function buoys(root, sky) {
   }
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   const paint = vinyl(sky, { vertexColors: true, roughness: 0.34, wet: 0.18 })
+  return { geometry: g, material: paint }
+}
+
+function buoys(root, sky) {
+  const { geometry: g, material: paint } = pondBuoy(sky)
   // Light the reflective collar of the next pair. Base paint and wet
   // reflections remain visible on every marker, including in the mirror.
   const next = uniform(0)
@@ -339,6 +344,7 @@ function buoys(root, sky) {
   // Taller blue & white striped cones distinguish the bank alternatives
   // by shape as well as colour. Their positions use the same wake solver.
   const bankGeo = g.clone()
+  const color = new T.Color()
   const stripe = bankGeo.attributes.color
   for (let i = 0; i < stripe.count; i++) {
     const y = bankGeo.attributes.position.getY(i)
@@ -468,10 +474,20 @@ function trees(add, low) {
   return time
 }
 
-function cabins(box, pane) {
+// Reuse the cedar and lit sash-window batches along the campaign valley.
+export function pondCabins(root, sites) {
+  const { add, glass, finish } = batch(root)
+  const cube = new T.BoxGeometry()
+  const box = (...args) => add(cube, ...args)
+  const pane = (...args) => box(...args, 0, 0, 0, glass, null, false)
+  cabins(box, pane, sites.map(([x, s, tint, y]) => [x, s, cabinsByBank[tint % cabinsByBank.length][2], y]))
+  finish()
+  cube.dispose()
+}
+
+function cabins(box, pane, sites = cabinsByBank) {
   // Gables face the inrun. White verge boards, sash windows, chimney pots.
-  for (const [x, s, wall] of cabinsByBank) {
-    const y = height(s)
+  for (const [x, s, wall, y = height(s)] of sites) {
     box(wall, x, y + 1.9, s, 7, 6.1, 8)
     box(timber, x, y + 5.6, s - 1.6, 6.5, 1.3, 4.8)
     for (let i = 0; i < 14; i++) box(wall, x, y + 4.98 + i * 0.155, s - 3.94, 6.74 - i * 0.477, 0.17, 0.2)

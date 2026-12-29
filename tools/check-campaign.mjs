@@ -118,7 +118,9 @@ try {
   await p.locator('.atlas').waitFor()
   const viewport = p.viewportSize()
   await p.evaluate(() => document.fonts.ready.then(() => true))
-  for (const [width, height] of [[320, 568], [390, 844], [800, 540], [844, 390], [1024, 640]]) {
+  for (const [width, height] of [
+    [320, 568], [390, 844], [568, 320], [600, 800], [768, 660], [800, 540], [844, 390], [1024, 640],
+  ]) {
     await p.setViewportSize({ width, height })
     const start = await p.locator('.brief .primary').boundingBox()
     assert.ok(start && start.y >= 0 && start.y + start.height <= height, 'Start trip at ' + width)
@@ -151,7 +153,15 @@ try {
     await p.waitForSelector('[data-phase=ready]')
     assert.equal(new URL(p.url()).searchParams.get('stop'), id)
     assert.equal(await p.locator('[data-do=guide]').getAttribute('aria-pressed'), 'false')
-    if (id === 'summit') await click('[data-do=sound]')
+    if (id === 'summit') {
+      await p.setViewportSize({ width: 568, height: 320 })
+      const release = await p.locator('[data-do=start]').boundingBox()
+      const panel = await p.locator('.panel.ready').boundingBox()
+      assert.ok(release && panel && release.y >= panel.y && release.y + release.height <= panel.y + panel.height,
+        'Release skier fits without scrolling on a short landscape screen')
+      await p.setViewportSize(viewport)
+      await click('[data-do=sound]')
+    }
     await p.evaluate(
       (dir) => {
         window.trail = dir

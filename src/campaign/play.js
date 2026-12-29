@@ -3,7 +3,7 @@ import { storage } from '../storage.js'
 import { versions, village, villageCount, legs, sections, cleared } from './journey.js'
 import { partInfo, partIndex, buttons, routes } from './legs.js'
 import { icon } from './atlas.js'
-import { places, say, number } from './text.js'
+import { places, say, number, unlockVillageStop } from './text.js'
 
 const controls = {
   summit: [],
@@ -69,7 +69,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
           : village.includes(id) || id === 'pond'
             ? import('./village.js')
             : import('./alpine.js'))
-  const stage = mod.create(id)
+  const stage = mod.create(id, part)
   canvas.hidden = false
   canvas.ariaLabel = name
   await stage.load(canvas)
@@ -268,6 +268,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         (firstVillage ? 'Fjellvik · 1/2 · ' : '') +
         result.detail +
         '</p>' +
+        (firstVillage && next === 'rounds' ? '<p>' + unlockVillageStop + '</p>' : '') +
         (won
           ? action(onward, label + ' →', 'primary') +
             button('back', say('Spill igjen', 'Play again'), 'plain')
@@ -277,7 +278,8 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
                 button('back', say('Til start', 'Back to start'), 'plain') +
                 '<p class="hint">' +
                 hint() +
-                '</p>') +
+                '</p>' +
+                keys) +
             (misses > 1 && !book.state.guided
               ? '<p>' + say('Slå på hjelp for et enklere forsøk.', 'Try Guided for extra help.') + '</p>'
               : '') +

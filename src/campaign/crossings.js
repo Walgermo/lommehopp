@@ -1,7 +1,6 @@
 // Metres and seconds at 120 Hz. Coefficients are tuned for the miniature
 // courses, not measured wind or vessel data. Draws never change collisions.
-import { language } from '../i18n.js'
-const say = (nb, en) => (language === 'nb' ? nb : en)
+import { missLimit, number, say } from './text.js'
 const dt = 1 / 120
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 // The skiff follows longer arcs around the headlands. Unequal spacings
@@ -74,7 +73,9 @@ function course(kite, section) {
   }
 }
 const approach = (r) => r.land && (r.kite ? r.s >= 455 : r.length - r.s <= 14)
-const braking = (r) => approach(r) || r.ports.some((p) => r.s >= p - 12 && r.s < p)
+export const channelRadius = 3.25
+export const harbour = { width: 13.5, length: 12, limit: 2.5 }
+const braking = (r) => approach(r) || r.ports.some((p) => r.s >= p - harbour.length && r.s < p)
 function steer(r) {
   const t = r.targets[r.passed]
   const projected = r.x + (r.kite ? 0.62 : 0.48) * (r.vx - r.drift) + r.bank * 0.8 + r.drift * 0.65
@@ -108,6 +109,11 @@ function air(r, tilt) {
   const trim = r.section && r.targets[r.passed] ? 2.65 * tilt : 0
   r.vy += (lift + ridge + trim - sink - r.vy) * dt * 3.4
   r.y = Math.max(0, r.y + r.vy * dt)
+}
+// A speed just over the limit must not round down to an apparent pass.
+function indicatedSpeed(v) {
+  const reading = number(v, 1)
+  return v > harbour.limit && reading === number(harbour.limit, 1) ? '>' + reading : reading
 }
 function water(r) {
   // Steady thrust balances quadratic hull drag. Apply reverse thrust to
@@ -154,11 +160,11 @@ function advance(r, input) {
   r.s += r.v * dt
   for (const p of r.ports)
     if (previous < p && r.s >= p) {
-      if (r.v > 2.5)
+      if (r.v > harbour.limit)
         return fail(
           say(
-            'For fort. Hold ↓ gjennom de gule skiltene. Maks 2,5 m/s.',
-            'Too fast. Hold ↓ past the yellow signs. Limit 2.5 m/s.',
+            indicatedSpeed(r.v) + ' m/s i havna. Hold ↓ fra første gule skilt til du har passert det andre.',
+            indicatedSpeed(r.v) + ' m/s in port. Hold ↓ from the first yellow sign until you pass the second.',
           ),
         )
       r.quiet++
@@ -168,7 +174,7 @@ function advance(r, input) {
   if (t && previous < t.s && r.s >= t.s) {
     const x = r.x - (r.vx * (r.s - t.s)) / r.v - centre(r, t)
     const offset = r.kite && r.section ? Math.hypot(x, r.y - t.y) : Math.abs(x)
-    r.miss = offset > (r.kite ? 3.5 : 3.25)
+    r.miss = offset > (r.kite ? 3.5 : channelRadius)
     if (r.miss && r.kite && r.section && Math.abs(r.y - t.y) > Math.abs(x)) r.heightMisses++
     if (!r.miss) {
       r.hits++
@@ -183,6 +189,8 @@ function advance(r, input) {
         '/' +
         r.goal +
         ' · ' +
+        missLimit(r.passed - r.hits, r.targets.length - r.goal) +
+        ' ' +
         (r.heightMisses > (r.passed - r.hits) / 2
           ? say(
               'Sikt midt i ringen. Klatre med ↑ og dykk med ↓.',
@@ -204,7 +212,7 @@ function advance(r, input) {
     if (r.kite ? r.vy < -0.75 || r.y > 0.45 : r.v > 2.05)
       return fail(
         r.kite
-          ? say('Hold ↓ når du ser landingssignalet.', 'Hold ↓ on the flare cue to soften touchdown.')
+          ? say('Hold ↓ fra landingssignalet helt til du er på bakken.', 'Hold ↓ from the landing cue until touchdown.')
           : say('Hold ↓ helt til kai. Sikt på 2 m/s.', 'Hold ↓ all the way to the quay. Aim for 2 m/s.'),
       )
   }
@@ -227,8 +235,10 @@ function cue(r) {
     return (
       arrow +
       (r.kite
-        ? ' Hold · Land'
-        : say(' Brems ', ' Brake ') + r.v.toFixed(1) + ' / ' + (approach(r) ? '2.0' : '2.5') + ' m/s')
+        ? say(' Hold til du lander', ' Hold until touchdown')
+        : (r.brake ? ' Hold ' : say(' Brems ', ' Brake ')) +
+          (approach(r) ? number(r.v, 1) : indicatedSpeed(r.v)) +
+          ' / ' + number(approach(r) ? 2 : harbour.limit, 1) + ' m/s')
     )
   if (r.tick - r.impact < 90) return arrow + say('  Skjær! Rett opp', '  Rock! Recover')
   if (r.passed === r.targets.length)
@@ -253,7 +263,7 @@ function cue(r) {
         : ''
   return arrow + (r.hits >= r.goal ? ' ' : label) + count + feedback
 }
-export function create(id) {
+export function create(id, initialSection = 0) {
   const kite = id === 'kite'
   let r, view, result, sound
   function reset(section = 0) {
@@ -263,7 +273,7 @@ export function create(id) {
     result = undefined
     view?.reset(r)
   }
-  reset()
+  reset(initialSection)
   return {
     reset,
     step(input) {

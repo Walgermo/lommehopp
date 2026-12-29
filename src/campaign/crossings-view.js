@@ -1,21 +1,33 @@
 import * as T from 'three/webgpu'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createRenderHost } from '../core/render-host.js'
-import { altitude, centre } from './crossings.js'
+import { calderaReady } from '../gpu/caldera.js'
+import { pondCabins } from '../pond/arena.js'
+import { assets } from '../core/assets.js'
+import { playableWardrobe } from '../wardrobe-play.js'
+import { daylight, valley } from './valley.js'
+import { altitude, centre, channelRadius, harbour } from './crossings.js'
 
 const { sin, cos, PI } = Math
 const navy = 0x19324c,
   red = 0xdc3b27,
   cream = 0xfff2ca,
-  snow = 0xf5fbff,
   yellow = 0xffb528
 const paints = new Map()
 const cube = new T.BoxGeometry(),
-  orb = new T.IcosahedronGeometry(1, 0),
   cone = new T.ConeGeometry(1, 1, 8),
-  pole = new T.CylinderGeometry(1, 1, 1, 10)
+  pole = new T.CylinderGeometry(1, 1, 1, 16),
+  gallery = new T.TorusGeometry(1.92, 0.055, 5, 24)
 function part(root, shape, tint, x, y, z, w = 1, h = 1, d = 1) {
   if (!paints.has(tint))
-    paints.set(tint, new T.MeshStandardMaterial({ color: tint, roughness: 0.74, side: T.DoubleSide }))
+    paints.set(
+      tint,
+      new T.MeshStandardMaterial({
+        color: tint,
+        roughness: 0.74,
+        side: T.DoubleSide,
+      }),
+    )
   const obj = new T.Mesh(shape, paints.get(tint))
   root.add(obj)
   obj.position.set(x, y, z)
@@ -23,7 +35,6 @@ function part(root, shape, tint, x, y, z, w = 1, h = 1, d = 1) {
   return obj
 }
 const box = (root, ...args) => part(root, cube, ...args)
-const oval = (root, ...args) => part(root, orb, ...args)
 function group(parent, x = 0, y = 0, z = 0) {
   const obj = new T.Group()
   obj.position.set(x, y, z)
@@ -47,36 +58,30 @@ function batch(root) {
       all.setMatrixAt(i, o.matrixWorld)
       all.setColorAt(i, o.material.color)
     })
+    all.castShadow = all.receiveShadow = true
     root.add(all)
   }
 }
-function pine(root, x, y, z, h) {
-  part(root, pole, 0x534b44, x, y + h * 0.21, z, h * 0.046, h * 0.5, h * 0.046)
-  for (let i = 0; i < 3; i++) {
-    const width = h * (0.26 - 0.05 * i)
-    const base = y + h * (0.36 + 0.21 * i)
-    part(root, cone, 0x18424a, x, base, z, width, h * 0.48, width)
-    part(root, cone, 0xe0eff4, x, base + h * 0.05, z, width * 0.91, h * 0.44, width * 0.91)
-  }
-}
-function lodge(root, x, y, z, color) {
-  box(root, color, x, y + 1.7, z, 5, 3.5, 5)
-  for (const side of [-1, 1]) {
-    box(root, snow, x + side * 1.45, y + 4, z, 3.8, 0.42, 6).rotation.z = -side * 0.54
-    box(root, cream, x + side * 1.3, y + 2, z + 2.53, 1.03, 1.35, 0.1)
-    box(root, yellow, x + side * 1.3, y + 2, z + 2.6, 0.8, 1.14, 0.1)
-    box(root, navy, x + side * 1.3, y + 2, z + 2.66, 0.08, 1.17, 0.1)
-  }
-  box(root, navy, x, y + 1.1, z + 2.55, 1.15, 2.3, 0.15)
-  box(root, 0x74564e, x + 1, y + 4.7, z - 1, 0.76, 2, 0.65)
-}
 function beacon(root, x, y, z) {
+  part(root, pole, navy, x, y + 0.15, z, 1.84, 0.59, 1.84)
   part(root, pole, cream, x, y + 3, z, 1.65, 6, 1.65)
+  box(root, navy, x, y + 1.38, z + 1.62, 0.88, 1.9, 0.14)
+  box(root, red, x, y + 1.35, z + 1.7, 0.68, 1.77, 0.08)
+  box(root, navy, x, y + 5.03, z + 1.62, 0.6, 0.83, 0.11)
+  box(root, yellow, x, y + 5.03, z + 1.69, 0.39, 0.64, 0.06)
   part(root, pole, red, x, y + 3.5, z, 1.68, 1.45, 1.68)
   part(root, pole, navy, x, y + 6, z, 2.1, 0.38, 2.1)
   part(root, pole, yellow, x, y + 6.9, z, 1.19, 1.55, 1.19)
   part(root, cone, red, x, y + 8.3, z, 1.9, 1.5, 1.9)
-  for (const side of [-1, 1]) box(root, navy, x + side, y + 7, z + 0.65, 0.14, 1.6, 0.14)
+  part(root, pole, navy, x, y + 7.68, z, 1.87, 0.17, 1.87)
+  part(root, pole, navy, x, y + 9.25, z, 0.081, 1.44, 0.081)
+  part(root, gallery, navy, x, y + 6.94, z).rotation.x = PI / 2
+  for (let i = 0; i < 12; i++) {
+    const a = (i * PI) / 6
+    part(root, pole, navy, x + 1.92 * cos(a), y + 6.53, z + 1.92 * sin(a), 0.044, 0.83, 0.044)
+    if (i % 2 === 0)
+      part(root, pole, navy, x + 1.2 * cos(a), y + 6.92, z + 1.2 * sin(a), 0.085, 1.6, 0.085)
+  }
 }
 function dock(root, x, z, w = 9) {
   for (let i = 0; i < 11; i++) box(root, i % 2 ? 0xc89768 : 0xb78158, x, 0.43, z - i * 0.48, w, 0.28, 0.45)
@@ -86,172 +91,108 @@ function dock(root, x, z, w = 9) {
       part(root, pole, cream, x + side * (w * 0.5 - 0.25), 1.45, z + end, 0.29, 0.38, 0.29)
     }
 }
-function landscape(scene, r) {
+function landscape(scene, r, water) {
+  const sites = []
   const root = group(scene)
-  let seed = 741 + 17 * r.section
-  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296
-  const floor = (s) => (r.kite ? Math.max(0.01, altitude(s, r.land) - 17) : 0)
-  // Distant ridges in progressively cooler layers.
-  for (let k = 0; k < 3; k++)
-    for (let i = -3; i < 20; i++)
-      for (const side of [-1, 1]) {
-        const z = i * 42,
-          h = 25 + k * 25 + rand() * 38,
-          x = side * (63 + k * 64 + rand() * 34)
-        const tint = [0x648099, 0x7486a3, 0x8996b7][k]
-        const peak = part(root, cone, tint, x, floor(z), -z, 55, h * 2, 68)
-        peak.rotation.y = rand()
-        const cap = part(root, cone, snow, x, floor(z) + h * 0.34, -z, 36.8, h * 1.34, 45.56)
-        cap.rotation.y = peak.rotation.y
-      }
-  for (let i = 0; i < 16; i++) {
-    const x = (rand() - 0.5) * 470,
-      h = 25 + rand() * 36
-    part(root, cone, 0x466581, x, 8, -r.length - 110 - rand() * 40, 51, h * 1.7, 66)
-  }
-  for (let i = -2; i < r.length / 13 + 4; i++)
-    for (const side of [-1, 1]) {
-      const s = i * 13,
-        x = side * (31 + rand() * 15),
-        h = 4 + rand() * 15,
-        y = floor(s)
-      oval(root, 0x465f75, x, y - 2, -s, 16, h, 22)
-      oval(root, 0xd2e3f3, x, y + h * 0.38, -s, 15.9, h * 0.7, 21)
-      for (let j = 0; j < 5; j++)
-        pine(root, x + rand() * 12 - 6, y + h * 0.65, -s + rand() * 8 - 4, 3 + rand() * 7)
-      if (i % 4 === 0) {
-        const shore = side * 22
-        oval(root, 0xb8d0de, shore, y - 1, -s, 7, 3, 10)
-        lodge(root, shore, y + 1, -s, i % 3 ? red : yellow)
-        if (!r.kite) dock(root, shore - side * 3, -s + 6)
-      }
-    }
-  if (r.kite) {
-    box(root, 0xdce9ef, 0, 0.01, -r.length / 2, 105, 0.04, r.length + 140)
-    const ang = Math.atan(0.098)
-    const len = (altitude(0, r.land) - 17) / 0.098
-    box(
-      root,
-      0xc4dced,
-      0,
-      (len * 0.5 - 30) * 0.098,
-      -(len * 0.5 + 30),
-      100,
-      0.31,
-      (len + 80) / cos(ang),
-    ).rotation.x = -ang
-    for (let j = 0; j < 120; j++) {
-      const s = rand() * r.length,
-        x = (rand() > 0.5 ? 1 : -1) * (5 + rand() * 22)
-      if (r.land && s > r.length - 145) continue
-      pine(root, x, floor(s) - 1, -s, 2.5 + rand() * 5)
-    }
-    for (let i = 0; i < 16; i++) {
-      const s = rand() * r.length
-      for (let j = 0; j < 4; j++) oval(root, snow, Math.sin(i) * 107 + j * 6, 86 + rand() * 6, -s, 12, 4, 6)
-    }
-  } else {
+  const hills = valley(r, (x, y, z, tint) => {
+    sites.push([x, -z, tint, y])
+    if (!r.kite) dock(root, x - Math.sign(x) * 4, z + 6)
+  })
+  if (!r.kite) {
     for (const rock of r.rocks) {
-      const { x, s, radius } = rock
-      oval(root, 0x3f5467, x, -0.25, -s, radius * 1.24, 2.55, radius * 1.24)
-      oval(root, snow, x, 0.62, -s, radius, 1.88, radius)
+      const { x, s } = rock
       if (Math.abs(x) > 7 && s % 3 < 1) beacon(root, x, 1.8, -s)
-      else pine(root, x, 1.6, -s, 4.1)
     }
     for (const p of r.ports) {
       dock(root, 12, -p, 8)
       beacon(root, 14, 0.55, -p - 3)
       for (const side of [-1, 1])
-        for (const dist of [0, 12]) {
-          const x = side * 12
-          part(root, pole, cream, x, 1, -p + dist, 0.14, 3, 0.14)
-          box(root, yellow, x, 2.5, -p + dist, 2.8, 1.5, 0.2)
-          for (let j = -1; j <= 1; j++)
-            box(root, navy, x + j * 0.83, 2.5, -p + dist + 0.12, 0.35, 1.4, 0.03).rotation.z = -0.35
+        for (const dist of [0, harbour.length]) {
+          const x = side * harbour.width
+          part(root, pole, cream, x, 0.62, -p + dist, 0.12, 2, 0.12)
+          box(root, navy, x, 2.5, -p + dist, 3.6, 1.8, 0.2)
         }
     }
-    for (let j = 0; j < 220; j++)
-      oval(root, 0xe8ffff, (rand() - 0.5) * 37, 0.048, -rand() * r.length, 0.42 + rand(), 0.015, 0.085)
   }
   if (r.land) {
     if (!r.kite) {
-      dock(root, 0, -r.length - 2, 13)
+      dock(root, 0, -r.length - 3, 13)
       beacon(root, 9, 0.6, -r.length - 5)
-      lodge(root, 0, 0.5, -r.length - 6, red)
+      sites.push([0, r.length + 8, 0, 0.5])
     } else {
       for (let i = 0; i < 19; i++) box(root, i % 2 ? red : cream, 0, 0.07, -r.length + i * 2, 7, 0.03, 0.68)
-      for (let i = 0; i < 3; i++) lodge(root, (i - 1) * 12, 0, -r.length - 17, i === 1 ? red : yellow)
+      for (let i = 0; i < 3; i++) sites.push([(i - 1) * 12, r.length + 17, i, 0])
     }
   }
   for (const side of [-1, 1]) {
     const high = r.kite && !r.land ? altitude(r.length, false) : 0
-    const x = side * 3.8,
-      z = -r.length + (r.kite && r.land ? 16 : 0)
+    // Leave room for the nose beyond the pilot or hull centre. Only the
+    // landing and docking sections require a narrow approach.
+    const x = side * (r.land ? 3.8 : 8),
+      z = -r.length - (r.kite ? 3.5 : 3)
     part(root, pole, navy, x, 3 + high / 2, z, 0.13, 6 + high, 0.13)
     box(root, red, x + side, 5.18 + high, z, 2, 1.48, 0.1)
     box(root, cream, x + side, 5.18 + high, z + 0.07, 1.9, 0.31, 0.06)
   }
   batch(root)
+  pondCabins(root, sites)
+  water?.skerries(root, r.rocks)
+  water?.speedBoards(root, r.ports)
+  root.add(hills)
   return root
 }
-function courier(root, kite) {
+async function courier(root, kite, uniforms) {
   const body = group(root)
   if (kite) {
-    // Two folded wings, cloth panels above the timber spars.
-    for (const side of [-1, 1]) {
-      const wing = group(body)
-      wing.rotation.z = side * 0.16
-      for (let i = 0; i < 6; i++) {
-        const panel = new T.BufferGeometry()
-        const edge = (n) => [side * n * 0.52, 0, 1.22 - Math.abs(n - 3) * 0.14]
-        panel.setAttribute(
-          'position',
-          new T.Float32BufferAttribute([0, 0.03, -2, ...edge(i), ...edge(i + 1)], 3),
-        )
-        panel.computeVertexNormals()
-        part(wing, panel, [red, navy, cream, red, yellow, red][i], 0, 0, 0)
-      }
-      const spar = box(wing, navy, side * 1.56, -0.03, -0.601, 0.08, 0.08, 4.2)
-      spar.rotation.y = side * 0.84
-      box(wing, navy, side * 0.73, -0.81, 0, 0.048, 2.2, 0.05).rotation.z = -side * 0.74
-    }
-    box(body, 0xc28642, 0, 0.03, -0.45, 0.11, 0.09, 3.15)
-    oval(body, navy, 0, -1.47, 0, 0.46, 0.62, 0.39)
-    oval(body, yellow, 0, -0.85, 0, 0.42, 0.37, 0.38)
-    box(body, red, 0, -1.24, 0.05, 0.94, 0.13, 0.68)
-    box(body, cream, 0, -1.55, 0.44, 0.68, 0.41, 0.08)
+    const [glider, { createJumper }] = await Promise.all([
+      assets.model('/fjellposten/glider.glb', { priority: 'high' }),
+      import('../jumper.js'),
+    ])
+    const wing = glider.scene.clone()
+    wing.traverse((obj) => {
+      if (obj.isMesh) obj.castShadow = obj.receiveShadow = true
+    })
+    body.add(wing)
+    const pilot = createJumper(uniforms, { obstacles: [] })
+    const { model, color, outfit } = playableWardrobe()
+    pilot.setType(model, outfit)
+    pilot.setColor(color)
+    pilot.root.position.set(0, -2.17, 0)
+    pilot.pose(0, 1, 0)
+    body.add(pilot.root)
+    box(body, navy, 0, -1.43, 0.38, 0.61, 0.47, 0.2)
+    box(body, cream, 0, -1.43, 0.49, 0.52, 0.34, 0.035)
     for (const side of [-1, 1])
-      box(body, red, side * 0.14, -1.48, 0.5, 0.36, 0.052, 0.04).rotation.z = side * 0.49
-    box(body, navy, 0, -2.1, 0.05, 0.23, 0.12, 1.83)
-  } else {
-    part(body, pole, red, 0, 0.49, 0, 1.18, 0.84, 2.38)
-    part(body, pole, cream, 0, 0.83, 0, 1.26, 0.13, 2.49)
-    part(body, pole, 0xbc6845, 0, 0.925, 0, 1.19, 0.07, 2.34)
-    box(body, cream, 0, 1.39, -0.52, 1.75, 0.94, 1.62)
-    box(body, navy, 0, 2.1, -0.52, 1.58, 0.56, 1.44)
-    for (const side of [-1, 1]) {
-      box(body, cream, 0.75 * side, 2.1, -0.52, 0.1, 0.58, 1.51)
-      box(body, cream, 0.29 * side, 2.1, 0.23, 0.07, 0.58, 0.05)
-      box(body, navy, 0.81 * side, 1.23, 1.04, 0.26, 0.49, 0.85)
-    }
-    box(body, red, 0, 2.43, -0.52, 1.93, 0.18, 1.8)
-    box(body, navy, 0, 3, -0.5, 0.072, 1.28, 0.07)
-    box(body, yellow, 0.3, 3.43, -0.49, 0.57, 0.31, 0.05)
-    box(body, yellow, 0, 1.29, 1, 0.96, 0.62, 0.82)
-    box(body, red, 0, 1.605, 1, 0.12, 0.04, 0.85)
-    part(body, new T.TorusGeometry(0.33, 0.086, 8, 20), red, 0, 1.41, 0.37)
+      box(body, red, side * 0.12, -1.39, 0.513, 0.3, 0.033, 0.015).rotation.z = side * 0.59
+    return { body, pilot }
   }
-  return body
+  const boat = await assets.model('/fjellposten/mailboat.glb', {
+    priority: 'high',
+  })
+  body.add(boat.scene.clone())
+  body.traverse((obj) => {
+    if (obj.isMesh) obj.castShadow = obj.receiveShadow = true
+  })
+  return { body }
 }
-const ring = new T.TorusGeometry(3.5, 0.19, 8, 52)
-const highlight = new T.TorusGeometry(3.5, 0.21, 6, 5, 0.21)
+const ring = new T.TorusGeometry(3.5, 0.21, 12, 64)
+const highlight = mergeGeometries(
+  Array.from({ length: 8 }, (_, i) => new T.TorusGeometry(3.5, 0.229, 10, 5, 0.19).rotateZ((i * PI) / 4)),
+)
+const edge = new T.RingGeometry(3.21, 3.79, 72)
+const trim = new T.TorusGeometry(3.5, 0.047, 6, 80)
 const vortex = new T.TorusGeometry(3.15, 0.06, 6, 34, 4.2)
-const halo = new T.TorusGeometry(2.75, 0.052, 6, 40)
-function marker(parent, r) {
+const halo = new T.TorusGeometry(channelRadius, 0.052, 6, 40)
+function marker(parent, r, water) {
   const obj = group(parent)
   if (r.kite) {
-    part(obj, ring, yellow, 0, 0, 0)
-    for (let i = 0; i < 8; i++) part(obj, highlight, cream, 0, 0, 0).rotation.z = (i * PI) / 4
+    // A contrasting binding keeps the next hoop legible on snow or cloud.
+    part(obj, edge, 0x7b300e, 0, 0, -0.09)
+    const rim = part(obj, ring, 0xff9a05, 0, 0, 0)
+    rim.material.emissive.setHex(0xff7400)
+    rim.material.emissiveIntensity = 0.75
+    part(obj, trim, 0xffe17a, 0, 0, 0.193).material.emissive.setHex(0xffc548)
+    part(obj, highlight, cream, 0, 0, 0)
     if (!r.section)
       for (let i = 0; i < 3; i++) {
         const loop = part(obj, vortex, yellow, 0, i * 1.32 - 2, 0)
@@ -259,113 +200,78 @@ function marker(parent, r) {
         loop.rotation.z = i * 1.53
       }
   } else if (r.section) {
-    box(obj, 0xba5925, 0, 0.57, 0, 1.85, 1.14, 1.5)
-    box(obj, yellow, 0, 1.18, 0, 1.95, 0.15, 1.6)
+    water.parcel(obj)
     box(obj, cream, 0, 0.78, 0.78, 1.65, 0.87, 0.12)
     for (const side of [-1, 1])
       box(obj, red, side * 0.39, 0.91, 0.87, 0.95, 0.12, 0.05).rotation.z = side * 0.56
     part(obj, halo, yellow, 0, 0.23, 0).rotation.x = -PI / 2
-    part(obj, cone, yellow, 0, 2.5, 0, 0.51, 0.87, 0.5).rotation.x = PI
+    const pointer = part(obj, cone, 0xffc019, 0, 2.5, 0, 0.51, 0.87, 0.5)
+    pointer.rotation.x = PI
+    pointer.material.emissive.setHex(0x9c4400)
+    obj.userData.pointer = pointer
+    obj.userData.leader = part(obj, pole, 0xffc019, 0, 0, 0, 0.026, 1, 0.026)
   } else
     for (const side of [-1, 1]) {
-      const x = side * 3.25
-      part(obj, pole, red, x, 0.45, 0, 0.61, 1.1, 0.61)
-      part(obj, pole, snow, x, 0.72, 0, 0.63, 0.27, 0.63)
-      part(obj, pole, navy, x, 1.77, 0, 0.078, 1.94, 0.078)
-      box(obj, yellow, x - side * 0.48, 2.25, 0, 1, 0.66, 0.1)
+      const x = side * channelRadius
+      water.buoy(obj, x, side)
     }
   return obj
 }
-function skyTexture(aspect) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 512
-  canvas.height = 512
-  const c = canvas.getContext('2d')
-  const g = c.createLinearGradient(0, 0, 0, 280)
-  g.addColorStop(0, '#2673b3')
-  g.addColorStop(0.64, '#90d4e6')
-  g.addColorStop(1, '#ffedc9')
-  c.fillStyle = g
-  c.fillRect(0, 0, 512, 512)
-  c.translate(324, 92)
-  c.scale(1 / aspect, 1)
-  const sun = c.createRadialGradient(0, 0, 11, 0, 0, 108)
-  sun.addColorStop(0, '#fffef3')
-  sun.addColorStop(0.03, '#ffecbc99')
-  sun.addColorStop(1, '#ffe2a500')
-  c.fillStyle = sun
-  c.fillRect(-108, -108, 216, 216)
-  const texture = new T.CanvasTexture(canvas)
-  texture.colorSpace = T.SRGBColorSpace
-  return texture
-}
-function wakes(scene) {
-  const pool = new T.InstancedMesh(orb, new T.MeshBasicMaterial({ color: 0xc4f6f4 }), 84)
-  pool.frustumCulled = false
-  scene.add(pool)
-  const p = new T.Object3D()
-  const track = []
-  return (r) => {
-    if (!track.length || track.at(-1).tick > r.tick) track.length = 0
-    if (!track.length || r.tick - track.at(-1).tick >= 5) track.push({ x: r.x, s: r.s, tick: r.tick })
-    if (track.length > 42) track.shift()
-    pool.count = 0
-    for (const pos of track) {
-      const age = (r.tick - pos.tick) / 120
-      if (age > 2) continue
-      for (const side of [-1, 1]) {
-        p.position.set(pos.x + side * (0.75 + age * 1.7), 0.1, -pos.s + 1.56)
-        p.scale.set(0.28, 0.038, 0.42).multiplyScalar(1 - age * 0.4)
-        p.rotation.y = side * 0.38
-        p.updateMatrix()
-        pool.setMatrixAt(pool.count++, p.matrix)
-      }
-    }
-    pool.instanceMatrix.needsUpdate = true
-  }
-}
 export async function build(canvas, r) {
-  const host = await createRenderHost(canvas, { tier: 1, mobile: innerWidth < 760, antialias: true })
+  const host = await createRenderHost(canvas, {
+    tier: 1,
+    mobile: innerWidth < 760,
+    antialias: true,
+  })
   const { renderer } = host
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(56, 1, 0.14, 740)
+    camera = new T.PerspectiveCamera(56, 1, 0.14, 5800)
   host.viewport(camera)
   let aspect
-  scene.fog = new T.FogExp2(0xc1deef, 0.0068)
-  const light = new T.DirectionalLight(0xffdeb3, 2.12)
-  light.position.set(60, 89, 41)
-  scene.add(light, new T.HemisphereLight(0xe5f6ff, 0xa3b5db, 1.92))
+  const sky = daylight(renderer, scene, camera, r)
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const rider = courier(scene, r.kite)
-  let wake, seascape
-  if (!r.kite) {
-    const water = new T.PlaneGeometry(140, 520, 64, 240)
-    water.rotateX(-PI / 2)
-    const mat = new T.MeshStandardMaterial({
-      color: 0x0e7892,
-      roughness: 0.33,
-      metalness: 0.12,
-      flatShading: true,
-    })
-    seascape = new T.Mesh(water, mat)
-    seascape.position.z = -210
-    scene.add(seascape)
-    wake = wakes(scene)
+  const [{ body: rider, pilot }, channel] = await Promise.all([
+    courier(scene, r.kite, sky.uniforms),
+    r.kite ? null : import('./channel-view.js'),
+    r.kite ? calderaReady('cedar') : calderaReady('cedar', 'pebbles', 'snow', 'basalt'),
+  ])
+  const water = channel?.channelWater(scene, renderer, camera, sky)
+  // A scored hoop breaks into a short arc of gold flecks. Misses disappear
+  // normally. The effect uses the crossing event and never guides the player.
+  const flecks =
+    r.kite && !reduced.matches
+      ? new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: 0xffd246 }), 28)
+      : null
+  const speck = new T.Object3D()
+  if (flecks) {
+    flecks.frustumCulled = false
+    scene.add(flecks)
   }
-  let terrain, markers, section
+  let terrain, markers, section, clouds, groves
   function reset(state) {
     if (section === state.section) return
     if (terrain) {
-      terrain.children.forEach((mesh) => {
-        mesh.dispose()
-        mesh.material.dispose()
+      terrain.traverse((mesh) => {
+        if (mesh.isInstancedMesh) mesh.dispose()
+        mesh.customDepthMaterial?.dispose()
+        if (mesh.geometry && ![cube, cone, pole, gallery].includes(mesh.geometry)) mesh.geometry.dispose()
+        if (mesh.isMesh || mesh.isSprite) {
+          mesh.material.map?.dispose()
+          mesh.material.dispose()
+        }
       })
       scene.remove(terrain)
     }
     section = state.section
-    terrain = landscape(scene, state)
+    terrain = landscape(scene, state, water)
+    clouds = []
+    groves = []
+    terrain.traverse((obj) => {
+      if (obj.isSprite) clouds.push(obj)
+      if (obj.userData.start !== undefined) groves.push(obj)
+    })
     for (const m of markers ?? []) scene.remove(m)
-    markers = state.targets.map(() => marker(scene, state))
+    markers = state.targets.map(() => marker(scene, state, water))
   }
   reset(r)
   function draw(r, phase, time) {
@@ -376,28 +282,55 @@ export async function build(canvas, r) {
     if (aspect !== camera.aspect) {
       aspect = camera.aspect
       camera.updateProjectionMatrix()
-      scene.background?.dispose()
-      scene.background = skyTexture(aspect)
     }
     const portrait = camera.aspect < 0.8
-    if (seascape) {
-      const pos = seascape.geometry.attributes.position
-      for (let i = 0; i < pos.count; i++)
-        pos.setY(
-          i,
-          0.055 * sin(pos.getX(i) * 1.47 + pos.getZ(i) * 0.8 + t * 1.7) +
-            0.043 * cos(pos.getZ(i) * 2.18 - t * 1.32),
-        )
-      pos.needsUpdate = true
-      wake(r)
-    }
+    const x = r.x * (portrait ? 0.9 : 0.76)
+    const boatEye = portrait ? 10.4 : 6
+    const boatDistance = portrait ? 16 : 9
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i],
         p = r.targets[i]
       m.visible = i >= r.passed && i < r.passed + 4
       if (!m.visible) continue
       m.position.set(centre(r, p), p.y + (kite ? 1.1 : 0.09 * sin(t * 3 + i)), -p.s)
-      if (!kite) m.rotation.z = 0.07 * sin(t * 2 + i)
+      const pointer = m.userData.pointer
+      if (pointer) {
+        // Keep the tag on the parcel's bearing as it passes behind the
+        // cabin. The ray from the camera clears the 3.84 m mast by 0.9 m.
+        const distance = (p.s - r.s) / boatDistance
+        const clearance = 4.74 - (boatEye - 4.74) * distance
+        const across = x + (m.position.x - x) / (1 + distance) - r.x
+        const hidden = 1 - T.MathUtils.smoothstep(Math.abs(across), 0.98, 2.3)
+        const rise = hidden * Math.max(0, clearance - m.position.y - 2.5)
+        pointer.position.y = 2.5 + rise
+        // A fine stem connects the lifted tag to this crate, even when
+        // another pickup lines up behind it in the chase view.
+        const leader = m.userData.leader
+        leader.visible = rise > 0
+        leader.scale.y = rise
+        leader.position.y = 2.05 + rise * 0.5
+      } else if (!kite) m.rotation.z = 0.07 * sin(t * 2 + i)
+    }
+    if (flecks) {
+      const f = (r.tick - r.last) / 65
+      flecks.visible = r.passed > 0 && !r.miss && f >= 0 && f < 1
+      if (flecks.visible) {
+        const hoop = r.targets[r.passed - 1]
+        for (let i = 0; i < flecks.count; i++) {
+          const a = i * 2.4,
+            distance = 3.5 + f * (1 + cos(i))
+          speck.position.set(
+            hoop.x + cos(a) * distance,
+            hoop.y + 1.1 + sin(a) * distance - 0.7 * f * f,
+            -hoop.s - f * (1 + sin(i)),
+          )
+          speck.rotation.z = a + f * 4
+          speck.scale.set(0.065, 0.16, 0.065).multiplyScalar(1 - f)
+          speck.updateMatrix()
+          flecks.setMatrixAt(i, speck.matrix)
+        }
+        flecks.instanceMatrix.needsUpdate = true
+      }
     }
     rider.position.set(r.x, r.y + (kite ? 2.17 : 0.07 * cos(3 * t) * sway), -r.s)
     rider.rotation.set(
@@ -406,14 +339,20 @@ export async function build(canvas, r) {
       -r.bank * (kite ? 0.48 : 0.13),
       'YXZ',
     )
-    const x = r.x * (portrait ? 0.9 : 0.76)
     camera.position.set(
       x,
-      r.y + (kite ? (portrait ? 12.3 : 6.8) : portrait ? 10.4 : 6),
-      -r.s + (kite ? (portrait ? 22 : 12) : portrait ? 16 : 9),
+      r.y + (kite ? (portrait ? 12.3 : 6.8) : boatEye),
+      -r.s + (kite ? (portrait ? 22 : 12) : boatDistance),
     )
     camera.lookAt(portrait ? x * 0.48 : x, r.y - (kite ? 1 : 2), -r.s - (kite ? 18 : 14))
-    renderer.render(scene, camera)
+    // At 300 m the exponential fog is already opaque.
+    for (const block of groves) block.visible = block.userData.start < r.s + 300
+    for (const mist of clouds)
+      mist.position.x = mist.userData.restX + 1.8 * sin(t * 0.19 + mist.position.z) * sway
+    pilot?.pose(r.bank * 0.43, Math.min(1, r.y), t)
+    sky.follow(t)
+    if (water) water.draw(r, t)
+    else renderer.render(scene, camera)
   }
   return { draw, reset }
 }

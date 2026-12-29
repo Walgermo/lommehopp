@@ -39,7 +39,7 @@ export function edgeLoad(roll, side) {
 // Render-only contact history. The wave solver runs at 60 Hz on both backends.
 // Buoys respond to the passing ski or the travelling wave, never to wall time.
 // An optional shore follows the same ticks as the waves that feed it.
-export function createPondWake(field, shore) {
+export function createPondWake(field, shore, hullContact = null) {
   let layout
   const buoys = []
   function select(gates) {
@@ -69,7 +69,7 @@ export function createPondWake(field, shore) {
       b.arrival = Infinity
     }
   }
-  select(GATES)
+  select(hullContact ? [] : GATES)
 
   function respond(b, t, r, pose, crash) {
     if (b.arrival === Infinity) {
@@ -109,7 +109,7 @@ export function createPondWake(field, shore) {
   }
 
   function update(r) {
-    const gates = gatesFor(r.course)
+    const gates = hullContact ? layout : gatesFor(r.course)
     if (layout !== gates) select(gates)
     const tick = Math.floor(r.tick / stride) * stride
     if (tick <= lastTick) return
@@ -120,7 +120,9 @@ export function createPondWake(field, shore) {
         const pose = pondPoseAt(r, t) ?? r
         const { x, s, roll, yaw, v, danger } = pose
         const crash = r.crashAt && t >= r.crashAt
-        if (crash) {
+        if (hullContact) {
+          hullContact(field, pose, (r.tick - t) / HZ)
+        } else if (crash) {
           // Displace the surface, then let the cavity rebound. The solver
           // transports the crest outwards instead of painting a growing disk.
           const age = (t - r.crashAt) / HZ

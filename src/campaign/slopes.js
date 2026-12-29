@@ -1,6 +1,5 @@
-import { language } from '../i18n.js'
+import { missLimit, say } from './text.js'
 
-const say = (nb, en) => (language === 'nb' ? nb : en)
 // Metres and seconds. Half-speed lets the little skier's real ballistic arc
 // read on screen. The view converts these coordinates to the mountain scale.
 const dt = 1 / 240,
@@ -18,7 +17,9 @@ const routes = [
   [5, -3, -6, 4, -4, 6, 3, -4, 4, -6, -4, 5, -3, 3, 6, -5, 4, -4],
 ]
 const needs = [8, 9, 10, 10, 11, 13]
-const obstacles = ['', '', '', '..D.D..D.D.D..D', '.D.J.D.JD.J.D.JD', 'D.J.DDJ.JD.JDJ.DJJ']
+// Six logs and six branches in Snowbound. The five-miss allowance can
+// absorb a bad jump, but no longer lets a permanent tuck skip every log.
+const obstacles = ['', '', '', '..D.D..D.D.D..D', '.D.JDJ.DJD.JDJDJ', 'D.J.DDJ.JD.JDJ.DJJ']
 const drift = (gate, time) => gate.x + (gate.mail ? 0.36 * Math.sin(1.8 * time + gate.s) : 0)
 
 function course(n) {
@@ -172,7 +173,7 @@ export function create(id) {
       if (playing) sound.tone(r.hit ? 660 + 22 * r.points : 155)
       assist = ready = false
       if (r.points + r.gates.length - r.index < r.need)
-        return outcome(false, say('Første bom. ', 'First miss. ') + r.firstMiss)
+        return outcome(false, missLimit(r.index - r.points, r.gates.length - r.need) + ' ' + r.firstMiss)
     }
     if (r.s >= r.length) return outcome(r.points >= r.need)
   }

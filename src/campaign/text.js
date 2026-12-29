@@ -2,6 +2,13 @@ import { language, decimal } from '../i18n.js'
 export const say = (nb, en) => (language === 'nb' ? nb : en)
 export const number = (n, d = 0) => n.toFixed(d).replace('.', decimal)
 export const title = say('Fjellposten', 'Mountain Mail')
+export function missLimit(misses, allowed) {
+  return say(`${misses} bom (maks ${allowed}).`, `${misses} misses (limit ${allowed}).`)
+}
+export const unlockVillageStop = say(
+  'Fullfør Posten for å velge neste sted.',
+  'Finish Rounds to choose your next stop.',
+)
 export const places = {
   summit: [
     say('Første sending', 'First post'),
@@ -30,8 +37,8 @@ export const places = {
     'hoppbakke',
     say('Sats like før kanten og land på skien.', 'Push just before the lip and land upright.'),
     say(
-      'Trykk på «Sats nå!» før kanten. Start på bom 10.',
-      'Tap on “Push now!” before the lip. Start at gate 10.',
+      'Start på bom 10. Trykk Sats når du ser «Sats nå!»',
+      'Start at gate 10. When “Push now!” appears, tap Push.',
     ),
     say(
       'Trykk Sats på vei ned. Hjelpen treffer kanten.',
@@ -43,7 +50,7 @@ export const places = {
     'Granskaret',
     'fjellside',
     say('Hopp over streken ved 20 m og nå mål.', 'Clear the bar at 20 m and reach the finish.'),
-    say('Hold rett kurs og trykk Hopp når du ser signalet.', 'Stay straight and tap Jump on cue.'),
+    say('Hold rett kurs. Trykk Hopp når du ser «Hopp nå!»', 'Stay straight. When “Jump now!” appears, tap Jump.'),
     say('Trykk Hopp på vei ned for å klargjøre hoppet.', 'Tap Jump on the approach to arm your hop.'),
   ],
   park: [
