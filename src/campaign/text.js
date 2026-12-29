@@ -2,6 +2,14 @@ import { language, decimal } from '../i18n.js'
 export const say = (nb, en) => (language === 'nb' ? nb : en)
 export const number = (n, d = 0) => n.toFixed(d).replace('.', decimal)
 export const title = say('Fjellposten', 'Mountain Mail')
+// Completing the quota must not look like the score went back to zero.
+export function quota(hits, goal) {
+  const progress = Math.min(hits, goal) + '/' + goal
+  return hits > goal ? progress + ' +' + (hits - goal) : progress
+}
+export function crossingBadge(hit, miss = say('Bom', 'Miss')) {
+  return { hit, text: hit ? say('✓ Treff', '✓ Clear') : '× ' + miss }
+}
 export function missLimit(misses, allowed) {
   return say(`${misses} bom (maks ${allowed}).`, `${misses} misses (limit ${allowed}).`)
 }

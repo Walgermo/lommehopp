@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { create } from '../src/campaign/slopes.js'
+import { create, slidePast, stoneRadius } from '../src/campaign/slopes.js'
 import { drive } from './campaign-slopes-driver.mjs'
 
 function simulate(stage, section, controls) {
@@ -144,4 +144,42 @@ test('An early landing in Handle with care leaves the next jumps playable', () =
   const repeated = replay(32 * 120)
   assert.equal(repeated.won, false)
   assert.match(repeated.detail, /senere|later/)
+})
+
+test('Score stays complete and a crossing result never replaces the next instruction', () => {
+  const stage = create('ridge')
+  const steer = drive('ridge', 0)
+  const messages = new Set()
+  simulate(stage, 0, (tick, hud) => {
+    const result = stage.feedback()
+    if (result) {
+      assert.ok(result.hit)
+      assert.ok(result.text.startsWith('✓'))
+      assert.doesNotMatch(hud, /✓|Treff/)
+    }
+    messages.add(hud.split(' · ')[0])
+    return steer(tick, hud)
+  })
+  assert.deepEqual([...messages].slice(-6), ['7/8', '8/8', '8/8 +1', '8/8 +2', '8/8 +3', '8/8 +4'])
+  stage.reset()
+  assert.equal(stage.feedback(), null)
+  for (let i = 0; i < 800 && !stage.feedback(); i++) stage.step({ right: true })
+  assert.equal(stage.feedback()?.hit, false)
+  assert.match(stage.hud(), /0\/8 · [←→◎] Port/)
+})
+
+test('A glancing pass clears the snow cap without turning a miss into a point', () => {
+  const g = { x: 0, s: 4, radius: 0.235, rocks: [-0.59, 0.59] }
+  for (const side of [-1, 1]) {
+    for (const offset of [0, g.radius, g.radius + 0.01, 0.47, 0.59, 0.74]) {
+      const r = { x: offset * side, vx: side * 0.2, s: 0 }
+      for (let step = -50; step <= 50; step++) {
+        r.s = g.s + step / 120
+        slidePast(r, g)
+        const gap = Math.hypot(r.x - g.rocks[side > 0 ? 1 : 0], r.s - g.s)
+        assert.ok(gap > 1.23 * stoneRadius + 0.08)
+        assert.equal(Math.abs(r.x) <= g.radius, offset <= g.radius)
+      }
+    }
+  }
 })

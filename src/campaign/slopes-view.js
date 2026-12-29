@@ -1,6 +1,10 @@
 import * as T from 'three/webgpu'
 import { parcel as mailCrate, envelope } from './parcel.js'
+import { stoneRadius } from './slopes.js'
 import { pennants } from './pennants.js'
+import { positionView, positionWorld, smoothstep, uniform } from 'three/tsl'
+import { postalFinish } from './finish.js'
+import { keepSightline } from '../forest.js'
 import { assets } from '../core/assets.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { snowClump, clumpMaterial } from '../snow-clump.js'
@@ -133,17 +137,35 @@ function halo() {
 }
 
 function markers(scene, night, snow, trail, hearth, forest) {
-  const lantern = night ? lanternGate(scene, hearth, batch) : null
-  const box = batch(scene, new T.BoxGeometry(), 280)
-  const rock = night ? null : batch(scene, forest.rock, 16, forest.kit.granite, forest.kit.rockDepth)
-  const flags = night ? null : pennants(scene, 4)
+  // Match the full width available at the edge of the trail. The arch
+  // belongs to the course, so a retry can keep its static geometry.
+  const finish = postalFinish(scene, 13, 4.48)
+  // Thin out the nearest pieces if the camera catches a crossbar.
+  const rider = uniform(new T.Vector2())
+  const passed = smoothstep(0.2, 2.35, positionWorld.z.sub(rider.y))
+  const across = smoothstep(0.56, 1.15, positionWorld.x.sub(rider.x).abs())
+  const coverage = smoothstep(2.5, 5.4, positionView.z.negate()).mul(passed.mul(across.oneMinus()).oneMinus())
+  function gateBatch(
+    parent,
+    geometry,
+    count,
+    material = new T.MeshLambertNodeMaterial({ flatShading: true }),
+    depth = null,
+  ) {
+    keepSightline(material, coverage)
+    return batch(parent, geometry, count, material, depth)
+  }
+  const lantern = night ? lanternGate(scene, hearth, gateBatch) : null
+  const box = gateBatch(scene, new T.BoxGeometry(), 280)
+  const rock = night ? null : gateBatch(scene, forest.rock, 16, forest.kit.granite, forest.kit.rockDepth)
+  const flags = night ? null : pennants(scene, 5, coverage)
   const mail = []
   if (!night) {
     const original = envelope()
-    for (let i = 0; i < 4; i++) mail.push(original.clone())
+    for (let i = 0; i < 5; i++) mail.push(original.clone())
     scene.add(...mail)
   }
-  const lamp = batch(scene, new T.BoxGeometry(), 160, new T.MeshBasicMaterial())
+  const lamp = gateBatch(scene, new T.BoxGeometry(), 160, new T.MeshBasicNodeMaterial())
   const glow = batch(
     scene,
     new T.PlaneGeometry(),
@@ -157,18 +179,28 @@ function markers(scene, night, snow, trail, hearth, forest) {
   )
   const batches = [box, lamp, glow, ...(rock ? [rock] : []), ...(lantern?.batches ?? [])]
   return (r, drift) => {
+    rider.value.set(r.x * U, -r.s * U)
     for (const b of batches) b.clear()
     for (const letter of mail) letter.visible = false
     if (lantern) for (const light of lantern.lights) light.intensity = 0
-    for (let i = r.index; i < r.gates.length; i++) {
+    // Posts are solid scenery. Keep the last pair behind the skier
+    // until the chase camera has gone through, including on a miss.
+    for (let i = max(0, r.index - 1); i < r.gates.length; i++) {
       const g = r.gates[i]
       if (g.s - r.s > 13) break
+      const behind = (r.s - g.s) * U
+      if (behind > 14) continue
       const x = drift(g, r.time) * U,
         y = snow(g.s) * U,
         z = -g.s * U,
         w = U * g.radius
+      // The wind can carry an envelope right up to the boundary. Paint
+      // only the portion of its pickup zone the skier can actually reach.
+      const lane = trail(g.s) * U
+      const left = g.mail ? max(x - w, lane - U) : x - w
+      const right = g.mail ? min(x + w, lane + U) : x + w
       for (let d of [-1, 1]) {
-        const a = x + d * w
+        const a = d < 0 ? left : right
         if (g.mail) {
           // Keep the pickup boundary attached to the drifting envelope.
           lamp(0x1271bf, a, y + 0.08, z, 0.17, 0.13, 1.32)
@@ -176,11 +208,22 @@ function markers(scene, night, snow, trail, hearth, forest) {
         }
         if (night) {
           lantern.post(a, y, z, d, (g.s - r.s) * U)
-          glow(0xff8e28, a, y + 3.43, z + 0.34, 4.25, 4.25, 1)
+          const size = 1 - T.MathUtils.smoothstep(behind, 1, 6)
+          if (size > 0) glow(0xff8e28, a, y + 3.43, z + 0.34, 4.25 * size, 4.25 * size, 1)
           glow(0xff982d, a, y + 0.09, z, 8, 8, 1, 0, 0, -1.7)
         } else {
           if (r.n === 2) {
-            rock(0xffffff, a + d * 3.16, y, z, 2.67, 4.12, 2.45, 0.1 * d, d * g.s)
+            rock(
+              0xffffff,
+              g.rocks[d < 0 ? 0 : 1] * U,
+              y,
+              z,
+              stoneRadius * U,
+              3.78,
+              stoneRadius * U,
+              0,
+              d * g.s,
+            )
             lamp(0xffd761, a, y + 1.05, z, 0.16, 2.1, 0.16)
             continue
           }
@@ -189,9 +232,12 @@ function markers(scene, night, snow, trail, hearth, forest) {
         }
       }
       if (g.mail) {
-        const letter = mail[i - r.index]
-        letter.visible = true
-        letter.position.set(x, y + 1.68 + 0.32 * cos(r.time * 4 + g.s), z)
+        const letter = mail[i % mail.length]
+        const near = T.MathUtils.smoothstep(behind, -11, -1)
+        const fade = T.MathUtils.smoothstep(behind, 0, r.hit ? 2.4 : 5.8)
+        letter.visible = fade < 1
+        letter.position.set(x, y + 1.68 + 0.32 * cos(r.time * 4 + g.s) + near * 1.04, z)
+        letter.scale.setScalar((1 - 0.34 * near) * (1 - fade))
         letter.rotation.z = 0.11 * sin(r.time * 1.8 + g.s)
       }
       if (night) {
@@ -215,17 +261,12 @@ function markers(scene, night, snow, trail, hearth, forest) {
           }
         }
       }
-      for (let d = -4; d <= 4; d++)
-        lamp(night ? 0xffbd54 : 0x39a8d5, x + (d * w) / 5, y + 0.035, z, w * 0.116, 0.04, 0.21)
+      const step = (right - left) / 10
+      for (let d = 1; d <= 9; d++)
+        lamp(night ? 0xffbd54 : 0x39a8d5, left + d * step, y + 0.035, z, step * 0.58, 0.04, 0.21)
     }
-    if (r.length - r.s < 15) {
-      const x = trail(r.length) * U,
-        y = snow(r.length) * U,
-        z = -r.length * U
-      for (let d of [-1, 1]) box(red, x + d * 12, y + 3, z, 0.46, 6, 0.46)
-      for (let i = 0; i < 24; i++)
-        for (let j = 0; j < 2; j++) lamp((i + j) % 2 ? ice : ink, x + i - 11.5, y + 4.8 + j, z, 1, 1, 0.25)
-    }
+    finish.visible = r.length - r.s < 22
+    finish.position.set(trail(r.length) * U, snow(r.length) * U, -r.length * U)
     flags?.finish()
     for (const b of batches) b.update()
   }
@@ -241,7 +282,7 @@ export async function slopesView(canvas, night, snow, trail) {
       powerPreference: 'high-performance',
     }),
     night ? assets.model('/hytta/hearth.glb', { priority: 'high' }) : null,
-    calderaReady('snow', 'basalt', 'cedar', 'linen'),
+    calderaReady('snow', 'basalt', 'cedar', 'linen', 'steel'),
   ])
   const { renderer } = host,
     scene = new T.Scene(),

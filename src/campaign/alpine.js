@@ -80,7 +80,7 @@ export function create(id) {
     'vy',
     'snowRoll',
   ])
-  let scene, sound, playing, marker
+  let scene, sound, playing, marker, followFlags
   let late, early, windowPassed
   let run, pin, frames, post, elapsed, ticks, armed, side, clearance, result, guided, jumpCue, impact
 
@@ -88,7 +88,7 @@ export function create(id) {
     const [{ makeScene }, effects] = await Promise.all([import('../scene.js'), import('../audio.js')])
     sound = effects
     sound.pauseMusic(true)
-    scene = await makeScene(canvas, jump, mountain)
+    scene = await makeScene(canvas, jump, mountain, { clearBranches: !jump && !mountain })
     const params = new URLSearchParams(location.search)
     const tier = params.get('grafikk') || storage.getItem('graphics')
     scene.environment(
@@ -99,8 +99,8 @@ export function create(id) {
     scene.setType(model, outfit)
     scene.setColor(color)
     if (mountain) {
-      const { forkFlags } = await import('../fri-flags.js')
-      forkFlags(mountain, scene.mountGuide)
+      const { followFork } = await import('../fri-flags.js')
+      followFlags = followFork(mountain, scene.mountGuide)
     }
     if (hop) {
       const { fjellMarkers } = await import('../fjell-markers.js')
@@ -266,6 +266,7 @@ export function create(id) {
     if (phase === 'run') scene.adapt(dt)
     const rider = impact ?? (phase === 'run' && !result ? pose.sample(run, ticks) : run)
     marker?.update(run)
+    followFlags?.(rider.s)
     const frame = scene.frame(rider, phase, time)
     frame.frames = frames
     frame.post = post
@@ -287,6 +288,7 @@ export function create(id) {
     if (!enabled) return silence()
     sound.unlock(false)
     playing = true
+    return sound.workshopBus()?.context
   }
 
   reset()

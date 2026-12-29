@@ -116,8 +116,8 @@ export async function loadView(id, canvas, make) {
   music(false)
   function audio(enabled) {
     mute(!enabled)
-    if (enabled) sound.unlock()
-    else scene.pause?.()
+    if (enabled) return sound.unlock()
+    scene.pause?.()
   }
   audio(false)
   // Exercise the shaders on a separate run. Never advance a player's attempt.

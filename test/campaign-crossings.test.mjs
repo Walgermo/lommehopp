@@ -98,3 +98,25 @@ test('The harbour readout distinguishes a near miss from legal speed', () => {
   assert.doesNotMatch(crossing(2144), /m\/s/)
   assert.match(crossing(2145), /^>2,5 m\/s .*Hold ↓/)
 })
+
+test('Gate feedback is distinct from steering and clears on restart in air and water', () => {
+  for (const id of ['kite', 'channel']) {
+    const stage = create(id)
+    let last = null
+    let hits = 0
+    const controls = drive(id, 0)
+    run(stage, 0, (tick, hud) => {
+      const badge = stage.feedback()
+      if (badge?.hit && badge !== last) hits++
+      assert.doesNotMatch(hud, /✓|Bom|Bonus/)
+      last = badge
+      return controls(tick, hud)
+    })
+    assert.equal(hits, id === 'kite' ? 12 : 14)
+    stage.reset()
+    for (let tick = 0; tick < 800 && !stage.feedback(); tick++) stage.step({})
+    assert.equal(stage.feedback()?.hit, false)
+    stage.reset()
+    assert.equal(stage.feedback(), null)
+  }
+})

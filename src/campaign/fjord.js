@@ -101,6 +101,7 @@ export function create() {
     audio(enabled) {
       sound.mute(!enabled)
       sound.pause(!enabled)
+      return sound.context
     },
     silence() {
       sound.pause(true)

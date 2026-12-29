@@ -282,7 +282,7 @@ export function create(id) {
       view?.draw(stop, phase, time, dt, rate(), Math.min(1, remaining * rate()))
     },
     audio(enabled) {
-      view?.audio(enabled)
+      return view?.audio(enabled)
     },
     silence() {
       view?.audio(false)

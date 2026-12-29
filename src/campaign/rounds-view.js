@@ -7,6 +7,7 @@ import { skyPreset } from '../graphics.js'
 import { createJumper } from '../jumper.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { calderaReady } from '../gpu/caldera.js'
+import { towPose } from './tow.js'
 import { villageSnow } from './village-snow.js'
 import { parcel, envelope } from './parcel.js'
 
@@ -52,17 +53,28 @@ export async function createView(canvas, area) {
     part.castShadow = part.receiveShadow = true
     sled.add(part)
   }
-  sled.rotation.y = Math.PI
   sled.scale.setScalar(1.7)
-  sled.position.z = 3.25
-  rider.add(sled)
-  const cord = new T.MeshStandardMaterial({ color: 0x734428 })
-  for (const side of [-1, 1]) {
-    const tow = new T.Mesh(new T.CylinderGeometry(0.036, 0.036, 1.8, 6), cord)
-    tow.position.set(side * 0.43, 1.07, 0.76)
-    tow.rotation.set(-1.08, 0, side * 0.25)
-    rider.add(tow)
+  scene.add(sled)
+  const pose = towPose()
+  function surface(z) {
+    return area === 1 ? 0.21 * (1 - T.MathUtils.smoothstep(Math.abs(z - 60), 9.5, 11)) : area === 2 ? 0.04 : 0
   }
+  const cord = new T.MeshStandardMaterial({ color: 0x734428 })
+  const strand = new T.CylinderGeometry(0.036, 0.036, 1, 6)
+  const up = new T.Vector3(0, 1, 0)
+  const lines = [-1, 1].map((side) => {
+    const tow = new T.Mesh(strand, cord)
+    scene.add(tow)
+    const start = new T.Vector3(),
+      end = new T.Vector3()
+    return () => {
+      rider.localToWorld(start.set(side * 0.32, 1.4, 0.05))
+      sled.localToWorld(end.set(-side * 0.35, 0.46, 0.94))
+      tow.position.lerpVectors(start, end, 0.5)
+      tow.scale.y = end.sub(start).length()
+      tow.quaternion.setFromUnitVectors(up, end.normalize())
+    }
+  })
   const cargo = parcel()
   cargo.position.set(0, 0.53, -0.12)
   cargo.scale.set(0.53, 0.64, 0.78)
@@ -97,14 +109,18 @@ export async function createView(canvas, area) {
     draw(r, targets, goal, phase, time) {
       host.frame(phase)
       camera.updateProjectionMatrix()
-      const y =
-        area === 1 ? 0.21 * (1 - T.MathUtils.smoothstep(Math.abs(r.z - 60), 9.5, 11)) : area === 2 ? 0.04 : 0
+      const hitch = pose(r)
       sun.target.position.set(r.x, 0, r.z)
       sun.position.copy(sun.target.position).addScaledVector(direction, 70)
       const seconds = phase === 'ready' ? time : r.tick / 120
       animate(reduced.matches ? 0 : seconds)
-      rider.position.set(r.x, y, r.z)
-      rider.rotation.y = [Math.PI / 2, -Math.PI / 2, 0, Math.PI][r.dir]
+      rider.position.set(hitch.x, surface(r.z), r.z)
+      rider.rotation.y = hitch.yaw
+      const front = surface(hitch.rearZ - 1.6 * Math.cos(hitch.angle))
+      const back = surface(hitch.rearZ + 1.6 * Math.cos(hitch.angle))
+      sled.position.set(hitch.rearX, (front + back) / 2, hitch.rearZ)
+      sled.rotation.set(Math.atan2(back - front, 3.2), Math.PI + hitch.angle, 0, 'YXZ')
+      for (const line of lines) line()
       skier.pose(0, 0, seconds, 0, r.v * 0.054)
       cargo.visible = area === 1 ? r.count > 0 : r.count < 4
       for (const [i, m] of marks.entries()) {

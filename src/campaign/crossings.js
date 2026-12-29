@@ -1,6 +1,6 @@
 // Metres and seconds at 120 Hz. Coefficients are tuned for the miniature
 // courses, not measured wind or vessel data. Draws never change collisions.
-import { missLimit, number, say } from './text.js'
+import { crossingBadge, quota, missLimit, number, say } from './text.js'
 const dt = 1 / 120
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 // The skiff follows longer arcs around the headlands. Unequal spacings
@@ -224,10 +224,7 @@ function advance(r, input) {
   }
 }
 function cue(r) {
-  const count =
-    r.hits >= r.goal
-      ? 'Bonus ' + (r.hits - r.goal) + '/' + (r.targets.length - r.goal)
-      : r.hits + '/' + r.goal
+  const count = quota(r.hits, r.goal)
   const d = r.turn,
     v = r.trim
   const arrow = (d === 1 ? '→' : d === -1 ? '←' : '•') + (v === 1 ? ' ↑' : v === -1 ? ' ↓' : '')
@@ -253,19 +250,12 @@ function cue(r) {
     : r.section
       ? say(' Post ', ' Mail ')
       : say(' Porter ', ' Gates ')
-  const feedback =
-    r.tick - r.last < 90
-      ? r.miss
-        ? say(' · Bom', ' · Miss')
-        : ' ✓'
-      : r.land && !r.kite
-        ? ' · ⚓ ' + r.quiet + '/2'
-        : ''
-  return arrow + (r.hits >= r.goal ? ' ' : label) + count + feedback
+  const stops = r.land && !r.kite ? ' · ⚓ ' + r.quiet + '/2' : ''
+  return arrow + (r.hits >= r.goal ? ' ' : label) + count + stops
 }
-export function create(id, initialSection = 0) {
+export function create(id, initialSection = 0, sound) {
   const kite = id === 'kite'
-  let r, view, result, sound
+  let r, view, result, badge
   function reset(section = 0) {
     r = course(kite, section)
     r.turn = steer(r)
@@ -278,12 +268,23 @@ export function create(id, initialSection = 0) {
     reset,
     step(input) {
       if (result) return
+      const slowZone = braking(r)
+      const speed = r.v
       result = advance(r, input)
+      if (r.last === r.tick) badge = crossingBadge(!r.miss)
+      if (!result && sound) {
+        // The fourth gate doubles as the first harbour sign. The brake
+        // signal takes priority over a simultaneous routine confirmation.
+        if (!slowZone && braking(r)) sound.brake()
+        else if (r.impact === r.tick) sound.impact(speed, -Math.sign(r.vx) * 0.46)
+        else if (r.last === r.tick) sound.gate(!r.miss, r.hits, r.goal, !kite && r.section === 1, r.bank * 0.31)
+      }
       r.turn = steer(r)
       r.trim = pitch(r)
       return result
     },
     hud: () => cue(r),
+    feedback: () => (r.tick - r.last < 90 && !braking(r) && r.tick - r.impact >= 90 ? badge : null),
     progress: () => (result?.won ? 1 : Math.min(1, r.s / r.length)),
     async load(canvas) {
       const { build } = await import('./crossings-view.js')
@@ -291,63 +292,7 @@ export function create(id, initialSection = 0) {
     },
     draw(phase, time, dt) {
       view?.draw(r, phase, time, dt)
-      if (phase === 'run') sound?.update(r)
-    },
-    audio(enabled) {
-      if (enabled && !sound) sound = makeSound(kite)
-      sound?.mute(!enabled)
-    },
-    silence() {
-      sound?.mute(true)
-    },
-  }
-}
-
-// Airflow or spray, mixed from relative speed. A short percussive click
-// confirms contact when the player crosses a target.
-function makeSound(kite) {
-  if (!globalThis.AudioContext) return
-  const ctx = new AudioContext()
-  const master = ctx.createGain(),
-    filter = ctx.createBiquadFilter()
-  const source = ctx.createBufferSource(),
-    buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
-  const samples = buf.getChannelData(0)
-  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
-  source.buffer = buf
-  source.loop = true
-  filter.type = 'lowpass'
-  source.connect(filter).connect(master).connect(ctx.destination)
-  master.gain.value = 0
-  source.start()
-  let on = false,
-    last = -300
-  return {
-    mute(muted) {
-      on = !muted
-      if (on) ctx.resume().catch(() => {})
-      master.gain.setTargetAtTime(on ? 0.11 : 0, ctx.currentTime, 0.02)
-    },
-    update(r) {
-      if (!on) return
-      const t = ctx.currentTime
-      filter.frequency.setTargetAtTime(
-        (kite ? 190 : 310) + r.v * 28 + Math.abs(r.vx) * 55 + r.lift * 350,
-        t,
-        0.1,
-      )
-      if (r.last !== last && r.last > 0) {
-        const click = ctx.createOscillator(),
-          gain = ctx.createGain()
-        click.frequency.value = r.miss ? 105 : 880
-        click.frequency.exponentialRampToValueAtTime(r.miss ? 54 : 1660, t + 0.09)
-        gain.gain.value = 0.95
-        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16)
-        click.connect(gain).connect(master)
-        click.start()
-        click.stop(t + 0.18)
-      }
-      last = r.last
+      if (phase === 'run') sound?.move(r)
     },
   }
 }

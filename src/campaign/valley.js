@@ -154,6 +154,8 @@ function groves(root, trees) {
 // Outer strips sit under the snow, leaving a narrow shelf of blue ice.
 const bed = (s) => 7.4 * sin(0.043 * s) + 3.1 * sin(0.092 * s + 3)
 const radius = (s) => 1.7 + 0.38 * sin(0.16 * s) + 0.23 * cos(0.35 * s)
+const valleyFloor = (s, land) => max(0, altitude(s, land) - 20)
+const openWater = (s, land) => smoothstep(altitude(s, land), 16, 20)
 function stream(root, r) {
   const banks = [-1.4, -1, -0.82, -0.66, -0.28, 0.12, 0.55, 0.76, 1, 1.4]
   const palette = [
@@ -164,16 +166,23 @@ function stream(root, r) {
   const pos = geometry.attributes.position
   const colors = new T.Float32BufferAttribute(new Float32Array(pos.count * 3), 3)
   const tint = new T.Color()
+  const frost = new T.Color(0xc8e6f7)
   for (let j = 0; j <= end; j++) {
     const s = end - j
     const x = bed(s)
-    const width = radius(s) * smoothstep(end - s, 0, 15)
+    // Follow the same floor as the channel, including the flat on the
+    // valley approach. Freeze from both banks before burying the ice.
+    const thaw = openWater(s, r.land)
+    const surface = valleyFloor(s, r.land) - 0.21 - 1.35 * (1 - thaw) ** 3
+    const width = radius(s)
     for (let k = 0; k < banks.length; k++) {
       const i = j * banks.length + k
       const edge = banks[k]
       const n = sin(s * 2.9 + edge * 31)
-      pos.setXYZ(i, x + edge * width * (1 + 0.043 * n), altitude(s, r.land) - 20.21 + 0.055 * edge * edge, -s)
+      pos.setXYZ(i, x + edge * width * (1 + 0.043 * n), surface + 0.055 * edge * edge, -s)
       tint.set(palette[k]).multiplyScalar(1 + 0.09 * n + 0.13 * cos(s * 0.47 + edge * 1.4))
+      const ice = 1 - smoothstep(altitude(s, r.land) - 2 * abs(edge) + 0.15 * n, 18.4, 22)
+      tint.lerp(frost, ice)
       colors.setXYZ(i, tint.r, tint.g, tint.b)
     }
   }
@@ -190,9 +199,9 @@ export function valley(r, cabin) {
   // Maintain a flat landing strip and a navigable channel within the banks.
   function level(x, s) {
     const a = abs(x)
-    const bottom = r.kite ? max(0, altitude(s, r.land) - 20) : -2
+    const bottom = r.kite ? valleyFloor(s, r.land) : -2
     const gap = abs(x - bed(s)) / radius(s)
-    const thaw = r.kite ? smoothstep(altitude(s, r.land), 16, 20) : 0
+    const thaw = r.kite ? openWater(s, r.land) : 0
     const edge = smoothstep(gap, 0.63, 1.33)
     const foot = r.kite ? 15 : 14
     const d = max(0, a - foot)

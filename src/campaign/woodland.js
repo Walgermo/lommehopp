@@ -124,8 +124,8 @@ export function lanternGate(scene, hearth, batch) {
     if (part.name === 'lantern__glow') chimney = part.geometry
     else pieces.push(part.geometry)
   })
-  const metal = batch(scene, mergeGeometries(pieces), 16, new T.MeshPhongMaterial({ shininess: 46 }))
-  const light = batch(scene, chimney, 16, new T.MeshBasicMaterial())
+  const metal = batch(scene, mergeGeometries(pieces), 16, new T.MeshPhongNodeMaterial({ shininess: 46 }))
+  const light = batch(scene, chimney, 16, new T.MeshBasicNodeMaterial())
   const wood = new T.MeshPhongNodeMaterial()
   calderaFinish(wood, 'cedar', { repeat: [1.3, 0.8], contrast: 0.98 })
   const beam = batch(scene, new T.CylinderGeometry(0.49, 0.5, 1, 16), 96, wood)
@@ -140,10 +140,10 @@ export function lanternGate(scene, hearth, batch) {
     cap(0xe2edff, a, y + 2.74, z, 0.96, 0.1, 0.96)
     metal(0xad5821, a, y + 2.74, z, 2.6, 2.6, 2.6)
     light(0xffedab, a, y + 2.74, z, 2.6, 2.6, 2.6)
-    if (distance < 13) {
+    if (Math.abs(distance) < 13) {
       const lamp = lights[side < 0 ? 0 : 1]
       lamp.position.set(a, y + 3.43, z + 0.36)
-      lamp.intensity = 22 * (1 - T.MathUtils.smoothstep(distance, 6, 13))
+      lamp.intensity = 22 * (1 - T.MathUtils.smoothstep(Math.abs(distance), 6, 13))
     }
   }
   function obstacle(x, h, z, w, jump) {

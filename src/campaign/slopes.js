@@ -1,4 +1,5 @@
-import { missLimit, say } from './text.js'
+import { SECOND, METRE } from '../physics.js'
+import { crossingBadge, quota, missLimit, say } from './text.js'
 
 // Metres and seconds. Half-speed lets the little skier's real ballistic arc
 // read on screen. The view converts these coordinates to the mountain scale.
@@ -22,6 +23,24 @@ const needs = [8, 9, 10, 10, 11, 13]
 const obstacles = ['', '', '', '..D.D..D.D.D..D', '.D.JDJ.DJD.JDJDJ', 'D.J.DDJ.JD.JDJ.DJJ']
 const drift = (gate, time) => gate.x + (gate.mail ? 0.36 * Math.sin(1.8 * time + gate.s) : 0)
 
+// The pass uses the same lateral contact constraint as the skiff. Leave
+// clearance for the ski edge, shoulder lean and the irregular granite cap.
+// Even the closest contact falls outside the scoring radius.
+export const stoneRadius = 0.18
+const clearance = stoneRadius * 1.24 + 0.085
+export function slidePast(r, g) {
+  const ds = r.s - g.s
+  if (Math.abs(ds) >= clearance) return
+  const half = Math.sqrt(clearance ** 2 - ds ** 2)
+  for (const x of g.rocks) {
+    const dx = r.x - x
+    if (Math.abs(dx) >= half) continue
+    const side = Math.sign(dx) || Math.sign(g.x - x)
+    r.x = x + side * half
+    if (side * r.vx < 0) r.vx = 0
+  }
+}
+
 function course(n) {
   const length = n < 3 ? 51 : 63
   const gates = routes[n].map((offset, i) => {
@@ -29,14 +48,24 @@ function course(n) {
     // enough snow for a wide traverse to the next pair.
     const s =
       n === 2 ? 4 + 7.1 * Math.floor(i / 2) + (i % 2) * 2.05 : (length * (i + 1)) / (routes[n].length + 0.56)
+    const lane = trail(s)
+    const x = lane + offset * 0.1
+    // The first gate after a jump leaves extra space until the skis touch down.
+    const radius = n === 5 && obstacles[n][i - 1] === 'J' ? 0.33 : [0.31, 0.285, 0.235, 0.3, 0.32, 0.285][n]
+    // Put the outer stone on the bank so the piste edge never traps a skier.
+    const rocks =
+      n === 2
+        ? [-1, 1].map((side) =>
+            side * offset > 0 ? lane + side * 1.18 : x + side * (radius + clearance + 0.045),
+          )
+        : null
     return {
       s,
-      x: trail(s) + offset * 0.1,
+      x,
+      rocks,
       mail: n === 1,
       type: obstacles[n][i],
-      // In the last section you cannot carve until the skis touch down.
-      // Leave a little extra room at the first gate after a jump.
-      radius: n === 5 && obstacles[n][i - 1] === 'J' ? 0.33 : [0.31, 0.285, 0.235, 0.3, 0.32, 0.285][n],
+      radius,
     }
   })
   return {
@@ -75,12 +104,12 @@ function cue(r, g) {
   return ''
 }
 
-export function create(id) {
+export function create(id, _part, effects) {
   const night = id === 'forest'
-  let r, assist, ready, view, sound, playing, result
+  let r, assist, ready, view, sound, playing, result, badge
   async function load(canvas) {
-    const [{ slopesView }, effects] = await Promise.all([import('./slopes-view.js'), import('../audio.js')])
-    sound = effects
+    const [{ slopesView }, audio] = await Promise.all([import('./slopes-view.js'), import('../audio.js')])
+    sound = audio
     sound.pauseMusic(true)
     view = await slopesView(canvas, night, snow, trail)
   }
@@ -113,7 +142,7 @@ export function create(id) {
     if (push && !r.air && !tuck && r.duck < 0.6) {
       r.jumpedAt = r.time
       r.vy = 1.92
-      if (playing) sound.tone(430)
+      if (playing) sound.takeoffInput({ load: 1, lean: r.vx })
     }
     r.duck += ((tuck && !r.air ? 1 : 0) - r.duck) * dt * 12
     // Gravity along the rolling trail, friction, and quadratic drag.
@@ -126,6 +155,7 @@ export function create(id) {
         dt
       r.vx += (4.1 * steer - damping * r.vx) * dt
     }
+    const airborne = r.air > 0
     const altitude = snow(r.s) + r.air
     const vertical = r.air ? r.vy : r.vy - r.v * grade(r.s)
     r.s += r.v * dt
@@ -133,10 +163,30 @@ export function create(id) {
     r.time += dt
     r.air = Math.max(0, altitude + vertical * dt - (gravity * dt * dt) / 2 - snow(r.s))
     r.vy = r.air ? vertical - gravity * dt : 0
+    if (playing && airborne && !r.air) {
+      // Convert closing speed normal to the trail into the ski mix's toy units.
+      const slope = grade(r.s)
+      const speed = SECOND / METRE
+      const impact = (gravity * dt - vertical - r.v * slope) / Math.hypot(1, slope)
+      sound.land({
+        impact: impact * speed,
+        s: r.s / METRE,
+        v: r.v * speed,
+        vx: r.vx * speed,
+        vy: 0,
+        lean: r.vx,
+        hard: 0.3,
+        deep: 0.1,
+      })
+    }
     const side = r.x - trail(r.s)
     if (Math.abs(side) > 1) {
       r.x = trail(r.s) + Math.sign(side)
       if (r.vx * side > 0) r.vx = 0
+    }
+    if (r.n === 2) {
+      if (g) slidePast(r, g)
+      if (r.index) slidePast(r, r.gates[r.index - 1])
     }
     r.feedback = Math.max(0, r.feedback - dt)
     if (g && r.s >= g.s) {
@@ -170,20 +220,18 @@ export function create(id) {
       }
       r.index++
       r.feedback = 0.42
-      if (playing) sound.tone(r.hit ? 660 + 22 * r.points : 155)
+      badge = crossingBadge(r.hit, r.miss)
       assist = ready = false
       if (r.points + r.gates.length - r.index < r.need)
         return outcome(false, missLimit(r.index - r.points, r.gates.length - r.need) + ' ' + r.firstMiss)
+      if (playing) effects?.gate(r.hit, r.points, r.need, g.mail, r.vx * 0.31)
     }
     if (r.s >= r.length) return outcome(r.points >= r.need)
   }
   function hud() {
     const g = r.gates[r.index],
       aim = direction(r, g)
-    const score =
-      r.points >= r.need
-        ? 'Bonus ' + (r.points - r.need) + '/' + (r.gates.length - r.need)
-        : r.points + '/' + r.need
+    const score = quota(r.points, r.need)
     if (r.air > 0 && g?.type === 'J') return score + ' · ' + say('I lufta', 'Airborne')
     if (!g) return score + ' · ' + say('Mål', 'Finish')
     const signal = cue(r, g)
@@ -192,19 +240,15 @@ export function create(id) {
         ? say('↑ Hopp!', '↑ Jump!')
         : signal === '↓'
           ? say('↓ Hold!', '↓ Hold!')
-          : r.feedback > 0
-            ? r.hit
-              ? '✓'
-              : r.miss
-            : g.type === 'J'
-              ? say('Stokk', 'Log')
-              : g.type === 'D'
-                ? say('Gren', 'Branch')
-                : g.mail
-                  ? say('Brev', 'Mail')
-                  : r.n === 2
-                    ? say('Pass', 'Gap')
-                    : say('Port', 'Gate')
+          : g.type === 'J'
+            ? say('Stokk', 'Log')
+            : g.type === 'D'
+              ? say('Gren', 'Branch')
+              : g.mail
+                ? say('Brev', 'Mail')
+                : r.n === 2
+                  ? say('Pass', 'Gap')
+                  : say('Port', 'Gate')
     return score + ' · ' + (aim < 0 ? '←' : aim > 0 ? '→' : '◎') + ' ' + action
   }
   function draw(phase, time, dt) {
@@ -222,12 +266,20 @@ export function create(id) {
     if (!enabled) return silence()
     sound.unlock(false)
     playing = true
+    return sound.workshopBus()?.context
   }
   return {
     load,
     reset,
     step,
     hud,
+    // The arrow belongs to the next gate. Keep the result of the
+    // previous crossing visible separately, even during a jump cue.
+    feedback: () => (r.feedback > 0 ? badge : null),
+    pauseLeft() {
+      const next = r.gates[r.index]
+      return next && drift(next, r.time) > r.x
+    },
     draw,
     audio,
     silence,

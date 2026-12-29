@@ -78,6 +78,7 @@ export function makeAudio() {
     if (ctx.state !== 'running') ctx.resume().catch(() => {})
     perspective()
     soundtrack(musicOn, phase)
+    return ctx
   }
 
   function hush() {

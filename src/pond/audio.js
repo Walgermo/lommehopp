@@ -98,6 +98,7 @@ export function createAudio() {
     if (disposed || muted || document.hidden || !window.AudioContext) return
     if (!ctx) init()
     sync()
+    return ctx
   }
 
   function setMuted(value) {

@@ -1,3 +1,4 @@
+import { campaignSound } from './sound.js'
 import { fixedStep } from '../core/fixed-step.js'
 import { storage } from '../storage.js'
 import { versions, village, villageCount, legs, sections, cleared } from './journey.js'
@@ -69,7 +70,8 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
           : village.includes(id) || id === 'pond'
             ? import('./village.js')
             : import('./alpine.js'))
-  const stage = mod.create(id, part)
+  const effects = campaignSound(id)
+  const stage = mod.create(id, part, effects)
   canvas.hidden = false
   canvas.ariaLabel = name
   await stage.load(canvas)
@@ -183,6 +185,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         '</strong>' +
         button('pause', icon('pause')) +
         '</div><output class="cue"></output>' +
+        (stage.feedback ? '<output class="gateFeedback"></output>' : '') +
         (stage.balance
           ? '<div hidden class="trimRail">' +
             say('Lav', 'Low') + '<span><i></i></span>' + say('Høy', 'High') + '</div>'
@@ -200,8 +203,10 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
           : '<div class="pad">' + pad + '</div>')
       root.querySelector('[data-do="pause"]').ariaLabel = say('Pause', 'Pause')
     } else if (phase === 'pause') {
+      const panel = stage.pauseLeft?.() ? 'panel onLeft' : 'panel'
       root.innerHTML =
-        '<section class="panel"><small>' +
+        (journey ? '<output class="cue"></output>' : '') +
+        '<section class="' + panel + '"><small>' +
         name +
         '</small><h1>Pause</h1>' +
         notes +
@@ -217,6 +222,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         '</div>' +
         warning +
         '</section>'
+      if (journey) root.querySelector('.cue').textContent = stage.hud()
     } else {
       const won = result.won && !demo
       const next = book.state.active
@@ -289,8 +295,16 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
     }
     root.querySelector('.primary')?.focus({ preventScroll: true })
   }
+  function silence() {
+    stage.silence?.()
+    effects.stop()
+  }
+  function listen() {
+    const ctx = stage.audio?.(sound)
+    if (sound) effects.start(ctx)
+  }
   function reset() {
-    stage.silence()
+    silence()
     demo = false
     phase = 'ready'
     time = 0
@@ -298,25 +312,26 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
     screen()
   }
   function launch(preview = false, direction = 1) {
-    stage.silence()
+    silence()
     demo = preview
     side = direction
     stage.reset(journey ? part : demo ? 0 : pin)
     record = book.attempt(id, versions[id], demo, part)
     time = 0
     phase = 'run'
-    stage.audio(sound)
+    listen()
+    effects.paper(false)
     screen()
   }
   function pause() {
-    if (phase !== 'run') return
-    stage.silence()
+    if (phase !== 'run') return effects.stop()
+    silence()
     phase = 'pause'
     screen()
   }
   function resume() {
     phase = 'run'
-    stage.audio(sound)
+    listen()
     screen()
   }
   function adjust(dir) {
@@ -361,6 +376,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         break
       case 'sound':
         sound = !sound
+        if (!sound) silence()
         storage.setItem('sound', sound ? 'on' : 'off')
         screen()
         break
@@ -445,10 +461,12 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         if (outcome) {
           result = outcome
           phase = 'result'
-          stage.silence()
+          stage.silence?.()
           if (!demo && !result.won) misses++
           checkpoint(record(result))
           screen()
+          if (demo) effects.stop()
+          else effects.finish(result.won, journey)
           break
         }
       }
@@ -473,6 +491,15 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
           }
         }
         if (stage.canClaim && !demo) root.querySelector('[data-do=claim]').hidden = !stage.canClaim()
+        if (stage.feedback) {
+          const badge = root.querySelector('.gateFeedback')
+          const result = stage.feedback()
+          const label = result?.text ?? ''
+          if (badge.textContent !== label) {
+            badge.textContent = label
+            badge.classList.toggle('hit', !!result?.hit)
+          }
+        }
         const text = stage.hud()
         if (cue.textContent !== text) cue.textContent = text
       }
@@ -484,7 +511,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
     try {
       animate(now)
     } catch (error) {
-      stage.silence()
+      silence()
       failure(error)
     }
   }
