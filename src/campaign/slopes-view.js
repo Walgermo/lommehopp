@@ -194,7 +194,7 @@ function markers(scene, night, snow, trail) {
         if (g.type !== 'J') box(timber, x, y + 2.47, z, w * 2, 0.18, 0.23)
         if (g.type === 'J' || g.type === 'D') {
           const up = g.type === 'J'
-          const h = y + (up ? 0.33 : 1.41)
+          const h = y + (up ? 0.33 : 1.76)
           box(timber, x, h, z, w * 2, up ? 0.66 : 0.48, 0.57)
           box(ice, x, h + (up ? 0.34 : 0.27), z, w * 2, 0.1, 0.57)
           for (const side of [-1, 1]) {
@@ -294,6 +294,7 @@ export async function slopesView(canvas, night, snow, trail) {
     }),
   )
   scene.add(shadow)
+  const tuck = { shoulders: 0, gaze: 0, turn: 0, spread: 0, correct: 0 }
   const loose = batch(scene, new T.IcosahedronGeometry(1, 0), 48, new T.MeshBasicMaterial())
   function draw(r, phase, time, dt, drift) {
     host.frame(phase, { idle: phase !== 'run' })
@@ -307,10 +308,13 @@ export async function slopesView(canvas, night, snow, trail) {
     const pitch = Math.atan((snow(r.s + 0.02) - snow(r.s - 0.02)) / 0.04)
     rider.root.position.set(x, y + air, z)
     rider.root.rotation.set(pitch, -Math.atan2(lean, r.v), -lean * 0.14, 'YXZ')
-    rider.root.scale.y = 1 - 0.38 * r.duck
-    rider.pose(lean, air, time, 0, r.duck, 0, 0)
+    // Bend the knees and fold over the hips, keeping the helmet rigid.
+    tuck.shoulders = -2.72 * r.duck
+    rider.pose(lean, air, time, 0, r.duck, 0, r.duck, tuck)
     parcel.visible = r.n === 5
     if (parcel.visible) {
+      parcel.position.set(0, 0.91 - r.duck * 0.12, 0.32 - r.duck * 0.15)
+      parcel.rotation.x = -0.65 * r.duck
       const damage = r.index - r.points
       parcel.material.color.set(damage >= 4 ? 0xe73a2c : damage >= 2 ? 0xf47a28 : 0xf5af4f)
       parcel.rotation.z = 0.045 * damage * sin(9 * r.time)

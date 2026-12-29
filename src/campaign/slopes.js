@@ -17,7 +17,9 @@ const routes = [
   [5, -3, -6, 4, -4, 6, 3, -4, 4, -6, -4, 5, -3, 3, 6, -5, 4, -4],
 ]
 const needs = [8, 9, 10, 10, 11, 13]
-const obstacles = ['', '', '', '..D.D..D.D.D..D', '.D.J.D.JD.J.D.JD', 'D.J.DDJ.JD.JDJ.DJJ']
+// Six logs and six branches in Snowbound. The five-miss allowance can
+// absorb a bad jump, but no longer lets a permanent tuck skip every log.
+const obstacles = ['', '', '', '..D.D..D.D.D..D', '.D.JDJ.DJD.JDJDJ', 'D.J.DDJ.JD.JDJ.DJJ']
 const drift = (gate, time) => gate.x + (gate.mail ? 0.36 * Math.sin(1.8 * time + gate.s) : 0)
 
 function course(n) {

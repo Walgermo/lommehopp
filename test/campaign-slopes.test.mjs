@@ -79,6 +79,16 @@ test('Lanterns alone cannot clear either obstacle section', () => {
   }
 })
 
+test('Snowbound requires a jump even when every gate is lined up in a tuck', () => {
+  const controls = drive('forest', 1)
+  const run = simulate(create('forest'), 1, (tick, hud) => {
+    const { left, right } = controls(tick, hud)
+    return { left, right, down: true }
+  })
+  assert.equal(run.won, false)
+  assert.equal(run.stats.points, 10)
+})
+
 test('An early landing in Handle with care leaves the next jumps playable', () => {
   // Browser playtest replay at 120 Hz. Keep the later controls fixed, even
   // on a miss. With the old impact penalty a single mistake broke the run.

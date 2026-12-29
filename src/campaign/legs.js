@@ -3,8 +3,8 @@ import { cleared, sections } from './journey.js'
 
 const ski = t('Styr med ← →. Slipp når du er på linje.', 'Steer with ← →. Release as you line up.')
 const timber = t(
-  'Hold ↓ under greiner. Hopp over stokker med ↑ eller Hopp.',
-  'Hold ↓ under branches. Jump over logs with ↑ or Jump.',
+  'Hold ↓ under greiner. Slipp ↓ og hopp over stokker med ↑ eller Hopp.',
+  'Hold ↓ under branches. Release ↓ and jump over logs with ↑ or Jump.',
 )
 const flight = t(
   'Styr mot vinden med ← →. Klatre med ↑ og dykk med ↓.',
