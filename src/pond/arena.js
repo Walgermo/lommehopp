@@ -489,7 +489,8 @@ function cabins(box, pane, sites = cabinsByBank) {
   // Gables face the inrun. White verge boards, sash windows, chimney pots.
   for (const [x, s, wall, y = height(s)] of sites) {
     box(wall, x, y + 1.9, s, 7, 6.1, 8)
-    box(timber, x, y + 5.6, s - 1.6, 6.5, 1.3, 4.8)
+    // Keep the loft inside the pitched roof, also visible from above.
+    box(timber, x, y + 5.51, s - 1.6, 3.28, 1.16, 4.8)
     for (let i = 0; i < 14; i++) box(wall, x, y + 4.98 + i * 0.155, s - 3.94, 6.74 - i * 0.477, 0.17, 0.2)
     for (const side of sides) {
       const tilt = -side * 0.57

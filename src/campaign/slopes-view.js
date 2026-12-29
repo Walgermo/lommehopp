@@ -1,4 +1,6 @@
 import * as T from 'three/webgpu'
+import { parcel as mailCrate, envelope } from './parcel.js'
+import { pennants } from './pennants.js'
 import { assets } from '../core/assets.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { snowClump, clumpMaterial } from '../snow-clump.js'
@@ -19,8 +21,15 @@ const U = 1 / METRE,
 const { sin, cos, abs, max, min } = Math
 
 // One draw per shape, including the moving mail and signal lamps.
-function batch(scene, geometry, capacity, material = new T.MeshLambertMaterial({ flatShading: true })) {
+function batch(
+  scene,
+  geometry,
+  capacity,
+  material = new T.MeshLambertMaterial({ flatShading: true }),
+  depth = null,
+) {
   const mesh = new T.InstancedMesh(geometry, material, capacity)
+  if (depth) mesh.customDepthMaterial = depth
   mesh.count = 0
   mesh.frustumCulled = false
   mesh.castShadow = mesh.receiveShadow = !material.isMeshBasicMaterial
@@ -102,7 +111,7 @@ function landscape(scene, night, snow, trail, mobile, surface) {
       } else woods.stone(x, y - 0.3, s * U, 0.6 + rnd() * 2.6)
     }
   }
-  return woods.finish()
+  return { animate: woods.finish(), rock: woods.rock, kit: woods.kit }
 }
 
 function halo() {
@@ -123,10 +132,17 @@ function halo() {
   return new T.CanvasTexture(c)
 }
 
-function markers(scene, night, snow, trail, hearth) {
+function markers(scene, night, snow, trail, hearth, forest) {
   const lantern = night ? lanternGate(scene, hearth, batch) : null
   const box = batch(scene, new T.BoxGeometry(), 280)
-  const rock = batch(scene, new T.DodecahedronGeometry(1), 48)
+  const rock = night ? null : batch(scene, forest.rock, 16, forest.kit.granite, forest.kit.rockDepth)
+  const flags = night ? null : pennants(scene, 4)
+  const mail = []
+  if (!night) {
+    const original = envelope()
+    for (let i = 0; i < 4; i++) mail.push(original.clone())
+    scene.add(...mail)
+  }
   const lamp = batch(scene, new T.BoxGeometry(), 160, new T.MeshBasicMaterial())
   const glow = batch(
     scene,
@@ -139,9 +155,10 @@ function markers(scene, night, snow, trail, hearth) {
       depthWrite: false,
     }),
   )
-  const batches = [box, rock, lamp, glow, ...(lantern?.batches ?? [])]
+  const batches = [box, lamp, glow, ...(rock ? [rock] : []), ...(lantern?.batches ?? [])]
   return (r, drift) => {
     for (const b of batches) b.clear()
+    for (const letter of mail) letter.visible = false
     if (lantern) for (const light of lantern.lights) light.intensity = 0
     for (let i = r.index; i < r.gates.length; i++) {
       const g = r.gates[i]
@@ -163,22 +180,19 @@ function markers(scene, night, snow, trail, hearth) {
           glow(0xff982d, a, y + 0.09, z, 8, 8, 1, 0, 0, -1.7)
         } else {
           if (r.n === 2) {
-            rock(0x424f68, a + d * 2.7, y, z, 2.68, 3.82, 2.45, 0.1 * d, d)
-            rock(ice, a + d * 2.7, y + 2.64, z, 2.14, 1.52, 2.04, 0.1 * d, d)
+            rock(0xffffff, a + d * 3.16, y, z, 2.67, 4.12, 2.45, 0.1 * d, d * g.s)
             lamp(0xffd761, a, y + 1.05, z, 0.16, 2.1, 0.16)
             continue
           }
           box(ink, a, y + 1.88, z, 0.11, 3.91, 0.11)
-          box(red, a + d * 0.85, y + 3, z + 0.06, 1.87, 1.42, 0.1)
-          for (let sign of [-1, 1])
-            lamp(0xfff7dc, a + d * 0.81, y + 3 + sign * 0.19, z + 0.13, 0.69, 0.16, 0.02, d * sign * 0.56)
+          flags.place(a, y + 3, z, d, r.time)
         }
       }
       if (g.mail) {
-        const h = y + 1.68 + 0.32 * cos(r.time * 4 + g.s)
-        box(0xffffde, x, h, z, 2.8, 1.72, 0.28)
-        for (let d of [-1, 1]) box(red, x + d * 0.65, h + 0.21, z + 0.16, 1.55, 0.14, 0.05, d * 0.63)
-        box(red, x, h - 0.21, z + 0.18, 0.42, 0.42, 0.06, 0.78)
+        const letter = mail[i - r.index]
+        letter.visible = true
+        letter.position.set(x, y + 1.68 + 0.32 * cos(r.time * 4 + g.s), z)
+        letter.rotation.z = 0.11 * sin(r.time * 1.8 + g.s)
       }
       if (night) {
         if (g.type !== 'J') box(timber, x, y + 2.47, z, w * 2, 0.18, 0.23)
@@ -212,6 +226,7 @@ function markers(scene, night, snow, trail, hearth) {
       for (let i = 0; i < 24; i++)
         for (let j = 0; j < 2; j++) lamp((i + j) % 2 ? ice : ink, x + i - 11.5, y + 4.8 + j, z, 1, 1, 0.25)
     }
+    flags?.finish()
     for (const b of batches) b.update()
   }
 }
@@ -226,7 +241,7 @@ export async function slopesView(canvas, night, snow, trail) {
       powerPreference: 'high-performance',
     }),
     night ? assets.model('/hytta/hearth.glb', { priority: 'high' }) : null,
-    calderaReady('snow', 'basalt', 'cedar'),
+    calderaReady('snow', 'basalt', 'cedar', 'linen'),
   ])
   const { renderer } = host,
     scene = new T.Scene(),
@@ -263,21 +278,21 @@ export async function slopesView(canvas, night, snow, trail) {
   if (night) scene.add(headlight)
   const surface = trailSnow(uniforms)
   const forest = landscape(scene, night, snow, trail, mobile, surface)
-  const mark = markers(scene, night, snow, trail, hearth)
+  const mark = markers(scene, night, snow, trail, hearth, forest)
   const rider = createJumper(uniforms, { obstacles: [] })
   const { model, color, outfit } = playableWardrobe()
   rider.setType(model, outfit)
   rider.setColor(color)
   rider.band.visible = night
   scene.add(rider.root)
-  const parcel = new T.Mesh(
-    new T.BoxGeometry(0.89, 0.56, 0.42),
-    new T.MeshLambertMaterial({ color: 0xf5af4f }),
-  )
-  parcel.position.set(0, 0.91, 0.32)
+  const lid = new T.MeshStandardMaterial({ color: 0xf5af4f })
+  const parcel = mailCrate(lid, lid)
+  const badge = envelope()
+  badge.scale.setScalar(0.44)
+  badge.position.set(0, 0.58, 0.78)
+  parcel.add(badge)
+  parcel.scale.set(0.43, 0.41, 0.26)
   rider.root.add(parcel)
-  const ribbon = new T.Mesh(new T.BoxGeometry(0.16, 0.58, 0.44), new T.MeshLambertMaterial({ color: red }))
-  parcel.add(ribbon)
   const tuck = { shoulders: 0, gaze: 0, turn: 0, spread: 0, correct: 0 }
   const loose = batch(scene, snowClump(1), 96, clumpMaterial())
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -298,14 +313,14 @@ export async function slopesView(canvas, night, snow, trail) {
     rider.pose(lean, air, time, 0, r.duck, 0, r.duck, tuck)
     parcel.visible = r.n === 5
     if (parcel.visible) {
-      parcel.position.set(0, 0.91 - r.duck * 0.12, 0.32 - r.duck * 0.15)
+      parcel.position.set(0, 0.65 - r.duck * 0.12, 0.32 - r.duck * 0.15)
       parcel.rotation.x = -0.65 * r.duck
       const damage = r.index - r.points
-      parcel.material.color.set(damage >= 4 ? 0xe73a2c : damage >= 2 ? 0xf47a28 : 0xf5af4f)
+      lid.color.set(damage >= 4 ? 0xe73a2c : damage >= 2 ? 0xf47a28 : 0xf5af4f)
       parcel.rotation.z = 0.045 * damage * sin(9 * r.time)
     }
     surface.carve(x, -z, rider.root.rotation.y, air)
-    forest(-z, phase === 'ready' ? time : r.time * 2, r.n)
+    forest.animate(-z, phase === 'ready' ? time : r.time * 2, r.n)
     mark(r, drift)
     loose.clear()
     const miss = r.feedback && !r.hit

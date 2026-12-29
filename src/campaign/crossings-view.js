@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createRenderHost } from '../core/render-host.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { pondCabins } from '../pond/arena.js'
+import { envelope } from './parcel.js'
+import { pennants } from './pennants.js'
 import { assets } from '../core/assets.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { daylight, valley } from './valley.js'
@@ -79,8 +81,7 @@ function beacon(root, x, y, z) {
   for (let i = 0; i < 12; i++) {
     const a = (i * PI) / 6
     part(root, pole, navy, x + 1.92 * cos(a), y + 6.53, z + 1.92 * sin(a), 0.044, 0.83, 0.044)
-    if (i % 2 === 0)
-      part(root, pole, navy, x + 1.2 * cos(a), y + 6.92, z + 1.2 * sin(a), 0.085, 1.6, 0.085)
+    if (i % 2 === 0) part(root, pole, navy, x + 1.2 * cos(a), y + 6.92, z + 1.2 * sin(a), 0.085, 1.6, 0.085)
   }
 }
 function dock(root, x, z, w = 9) {
@@ -96,6 +97,9 @@ function landscape(scene, r, water) {
   const root = group(scene)
   const hills = valley(r, (x, y, z, tint) => {
     sites.push([x, -z, tint, y])
+    // Carry the downhill wall down to the slope, including the sheds
+    // standing at the waterline.
+    box(root, 0x514948, x, y - 2.48, z, 6.89, 4.1, 7.89)
     if (!r.kite) dock(root, x - Math.sign(x) * 4, z + 6)
   })
   if (!r.kite) {
@@ -117,11 +121,12 @@ function landscape(scene, r, water) {
   if (r.land) {
     if (!r.kite) {
       dock(root, 0, -r.length - 3, 13)
+      part(root, pole, 0x514948, 9, 0, -r.length - 5, 2.62, 1.32, 2.62)
       beacon(root, 9, 0.6, -r.length - 5)
       sites.push([0, r.length + 8, 0, 0.5])
     } else {
       for (let i = 0; i < 19; i++) box(root, i % 2 ? red : cream, 0, 0.07, -r.length + i * 2, 7, 0.03, 0.68)
-      for (let i = 0; i < 3; i++) sites.push([(i - 1) * 12, r.length + 17, i, 0])
+      sites.push([-14, r.length + 22, 3, 0], [0, r.length + 17, 0, 0], [17, r.length + 26, 1, 0])
     }
   }
   for (const side of [-1, 1]) {
@@ -131,8 +136,6 @@ function landscape(scene, r, water) {
     const x = side * (r.land ? 3.8 : 8),
       z = -r.length - (r.kite ? 3.5 : 3)
     part(root, pole, navy, x, 3 + high / 2, z, 0.13, 6 + high, 0.13)
-    box(root, red, x + side, 5.18 + high, z, 2, 1.48, 0.1)
-    box(root, cream, x + side, 5.18 + high, z + 0.07, 1.9, 0.31, 0.06)
   }
   batch(root)
   pondCabins(root, sites)
@@ -183,7 +186,7 @@ const edge = new T.RingGeometry(3.21, 3.79, 72)
 const trim = new T.TorusGeometry(3.5, 0.047, 6, 80)
 const vortex = new T.TorusGeometry(3.15, 0.06, 6, 34, 4.2)
 const halo = new T.TorusGeometry(channelRadius, 0.052, 6, 40)
-function marker(parent, r, water) {
+function marker(parent, r, water, mail) {
   const obj = group(parent)
   if (r.kite) {
     // A contrasting binding keeps the next hoop legible on snow or cloud.
@@ -201,9 +204,10 @@ function marker(parent, r, water) {
       }
   } else if (r.section) {
     water.parcel(obj)
-    box(obj, cream, 0, 0.78, 0.78, 1.65, 0.87, 0.12)
-    for (const side of [-1, 1])
-      box(obj, red, side * 0.39, 0.91, 0.87, 0.95, 0.12, 0.05).rotation.z = side * 0.56
+    const label = mail.clone()
+    label.scale.setScalar(0.54)
+    label.position.set(0, 0.67, 0.78)
+    obj.add(label)
     part(obj, halo, yellow, 0, 0.23, 0).rotation.x = -PI / 2
     const pointer = part(obj, cone, 0xffc019, 0, 2.5, 0, 0.51, 0.87, 0.5)
     pointer.rotation.x = PI
@@ -233,8 +237,10 @@ export async function build(canvas, r) {
   const [{ body: rider, pilot }, channel] = await Promise.all([
     courier(scene, r.kite, sky.uniforms),
     r.kite ? null : import('./channel-view.js'),
-    r.kite ? calderaReady('cedar') : calderaReady('cedar', 'pebbles', 'snow', 'basalt'),
+    calderaReady('cedar', 'snow', 'linen', ...(r.kite ? [] : ['pebbles', 'basalt'])),
   ])
+  const flags = pennants(scene, 1)
+  const mail = r.kite ? null : envelope()
   const water = channel?.channelWater(scene, renderer, camera, sky)
   // A scored hoop breaks into a short arc of gold flecks. Misses disappear
   // normally. The effect uses the crossing event and never guides the player.
@@ -271,7 +277,7 @@ export async function build(canvas, r) {
       if (obj.userData.start !== undefined) groves.push(obj)
     })
     for (const m of markers ?? []) scene.remove(m)
-    markers = state.targets.map(() => marker(scene, state, water))
+    markers = state.targets.map(() => marker(scene, state, water, mail))
   }
   reset(r)
   function draw(r, phase, time) {
@@ -350,6 +356,12 @@ export async function build(canvas, r) {
     for (const mist of clouds)
       mist.position.x = mist.userData.restX + 1.8 * sin(t * 0.19 + mist.position.z) * sway
     pilot?.pose(r.bank * 0.43, Math.min(1, r.y), t)
+    if (r.length - r.s < 150) {
+      const high = kite && !r.land ? altitude(r.length, false) : 0
+      for (const side of [-1, 1])
+        flags.place(side * (r.land ? 3.8 : 8), 5.18 + high, -r.length - (kite ? 3.5 : 3), side, t)
+    }
+    flags.finish()
     sky.follow(t)
     if (water) water.draw(r, t)
     else renderer.render(scene, camera)
