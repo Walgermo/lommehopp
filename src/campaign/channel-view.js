@@ -4,6 +4,8 @@ import { calderaFinish } from '../gpu/caldera.js'
 import { graniteKit } from '../forest.js'
 import { rockSnow } from '../rock-snow.js'
 import { pondBuoy } from '../pond/arena.js'
+import { harbour } from './crossings.js'
+import { number } from './text.js'
 import { createWater } from '../pond/water.js'
 
 // The same 60 Hz solver as Vannsklie, loaded at the shoulders and propeller
@@ -41,6 +43,45 @@ function skerries(root, rocks) {
 
 // Fixed bounds cover all three sections through retries and section changes.
 export const channelSurface = { entry: -22, exit: 424, halfWidth: 38, resolution: 1.8, hullContact }
+
+// A speed limit and brake symbol distinguish harbour signs from route arrows.
+function speedBoards(root, ports) {
+  if (!ports.length) return
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 256
+  const ink = canvas.getContext('2d')
+  ink.fillStyle = '#112944'
+  ink.fillRect(0, 0, 512, 256)
+  ink.fillStyle = '#ffca28'
+  ink.fillRect(9, 9, 494, 238)
+  ink.fillStyle = '#112944'
+  ink.fillRect(77, 44, 32, 110)
+  ink.beginPath()
+  ink.moveTo(23, 139)
+  ink.lineTo(163, 139)
+  ink.lineTo(93, 215)
+  ink.fill()
+  ink.textAlign = 'center'
+  ink.font = '900 172px system-ui'
+  ink.fillText(number(harbour.limit, 1), 327, 145)
+  ink.font = 'bold 58px system-ui'
+  ink.fillText('m/s', 327, 226)
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  const mesh = new T.InstancedMesh(
+    new T.PlaneGeometry(3.6, 1.8),
+    new T.MeshBasicMaterial({ map }),
+    ports.length * 4,
+  )
+  const pose = new T.Matrix4()
+  let index = 0
+  for (const p of ports)
+    for (const side of [-1, 1])
+      for (const dist of [0, harbour.length])
+        mesh.setMatrixAt(index++, pose.makeTranslation(side * harbour.width, 2.5, -p + dist + 0.11))
+  root.add(mesh)
+}
 
 export function channelWater(scene, renderer, camera, sky) {
   const water = createWater(scene, {
@@ -102,5 +143,5 @@ export function channelWater(scene, renderer, camera, sky) {
     water.update(run, time)
     water.drawPicture(renderer)
   }
-  return { draw, buoy, skerries, parcel: (obj) => obj.add(cargo.clone()) }
+  return { draw, buoy, skerries, speedBoards, parcel: (obj) => obj.add(cargo.clone()) }
 }

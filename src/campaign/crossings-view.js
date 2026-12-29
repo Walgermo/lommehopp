@@ -6,7 +6,7 @@ import { pondCabins } from '../pond/arena.js'
 import { assets } from '../core/assets.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { daylight, valley } from './valley.js'
-import { altitude, centre } from './crossings.js'
+import { altitude, centre, harbour } from './crossings.js'
 
 const { sin, cos, PI } = Math
 const navy = 0x19324c,
@@ -107,12 +107,10 @@ function landscape(scene, r, water) {
       dock(root, 12, -p, 8)
       beacon(root, 14, 0.55, -p - 3)
       for (const side of [-1, 1])
-        for (const dist of [0, 12]) {
-          const x = side * 12
-          part(root, pole, cream, x, 1, -p + dist, 0.14, 3, 0.14)
-          box(root, yellow, x, 2.5, -p + dist, 2.8, 1.5, 0.2)
-          for (let j = -1; j <= 1; j++)
-            box(root, navy, x + j * 0.83, 2.5, -p + dist + 0.12, 0.35, 1.4, 0.03).rotation.z = -0.35
+        for (const dist of [0, harbour.length]) {
+          const x = side * harbour.width
+          part(root, pole, cream, x, 0.62, -p + dist, 0.12, 2, 0.12)
+          box(root, navy, x, 2.5, -p + dist, 3.6, 1.8, 0.2)
         }
     }
   }
@@ -139,6 +137,7 @@ function landscape(scene, r, water) {
   batch(root)
   pondCabins(root, sites)
   water?.skerries(root, r.rocks)
+  water?.speedBoards(root, r.ports)
   root.add(hills)
   return root
 }
@@ -251,7 +250,7 @@ export async function build(canvas, r) {
       terrain.traverse((mesh) => {
         if (mesh.isInstancedMesh) mesh.dispose()
         mesh.customDepthMaterial?.dispose()
-        if (mesh.geometry?.attributes.timberUV || mesh.geometry?.attributes.capDir) mesh.geometry.dispose()
+        if (mesh.geometry && ![cube, cone, pole, gallery].includes(mesh.geometry)) mesh.geometry.dispose()
         if (mesh.isMesh || mesh.isSprite) {
           mesh.material.map?.dispose()
           mesh.material.dispose()

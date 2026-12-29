@@ -83,3 +83,18 @@ test('The changing wind and current leave time to release and reapply steering',
     }
   }
 })
+
+test('The harbour readout distinguishes a near miss from legal speed', () => {
+  // Brake a single simulation step later and the first crossing is just
+  // above 2.5 m/s. Both speeds would otherwise round to the same tenth.
+  function crossing(start) {
+    const stage = create('channel', 2)
+    for (let tick = 0; tick < 2270; tick++) {
+      const result = stage.step({ down: tick >= start })
+      if (result) return result.detail
+    }
+    return stage.hud()
+  }
+  assert.doesNotMatch(crossing(2144), /m\/s/)
+  assert.match(crossing(2145), /^>2,5 m\/s .*Hold ↓/)
+})
