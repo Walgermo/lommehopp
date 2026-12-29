@@ -128,7 +128,7 @@ function landscape(scene, r, water) {
       beacon(root, 9, 0.6, -r.length - 5)
       sites.push([0, r.length + 8, 0, 0.5])
     } else {
-      for (let i = 0; i < 19; i++) box(root, i % 2 ? red : cream, 0, 0.07, -r.length + i * 2, 7, 0.03, 0.68)
+      for (let i = 0; i < 19; i++) box(root, i % 2 ? red : cream, 0, 0.006, -r.length + i * 2, 7, 0.008, 0.68)
       // Keep the run-out and the sightline between the flags open.
       sites.push([-15, r.length + 22, 3, 0], [17, r.length + 26, 1, 0])
     }
@@ -356,10 +356,13 @@ export async function build(canvas, r) {
       }
     }
     rider.position.set(r.x, r.y + (kite ? 2.17 : 0.07 * cos(3 * t) * sway), -r.s)
+    // Set the skis flat during the last part of a controlled flare. The
+    // pitch of a descending wing would bury the ski tips before touchdown.
+    const tilt = kite && r.land && r.brake ? T.MathUtils.smoothstep(r.y, 0, 0.38) : 1
     rider.rotation.set(
-      kite ? Math.atan2(r.vy, r.v) : 0.045 * sin(3 * t) * sway,
+      kite ? tilt * Math.atan2(r.vy, r.v) : 0.045 * sin(3 * t) * sway,
       -Math.atan2(r.vx, r.v) * 0.53,
-      -r.bank * (kite ? 0.48 : 0.13),
+      -r.bank * (kite ? 0.48 * tilt : 0.13),
       'YXZ',
     )
     camera.position.set(

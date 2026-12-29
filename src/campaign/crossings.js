@@ -232,7 +232,12 @@ function cue(r) {
   if (braking(r)) {
     // Steering can reverse during the flare. Only down needs to stay held.
     const correction = d ? steer + ' · ' : ''
-    if (r.kite) return correction + say('Hold ↓ til landing', 'Hold ↓ until touchdown')
+    if (r.kite) {
+      if (!r.brake) return correction + say('Hold ↓ til landing', 'Hold ↓ until touchdown')
+      // Never report zero while the skis are still airborne.
+      const cm = Math.ceil(r.y * 100)
+      return correction + 'Hold ↓ · ' + cm + say(' cm over snøen', ' cm above snow')
+    }
     return (
       correction +
       (r.brake ? 'Hold ↓ ' : say('Brems ↓ ', 'Brake ↓ ')) +

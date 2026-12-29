@@ -120,3 +120,18 @@ test('Gate feedback is distinct from steering and clears on restart in air and w
     assert.equal(stage.feedback(), null)
   }
 })
+
+test('The flare shows actual remaining height without calling touchdown early', () => {
+  const stage = create('kite', 2)
+  const controls = drive('kite', 2)
+  const heights = []
+  const landing = run(stage, 2, (tick, hud) => {
+    const match = hud.match(/Hold ↓ · (\d+) cm over snøen/)
+    if (match) heights.push(Number(match[1]))
+    return controls(tick, hud)
+  })
+  assert.ok(landing.won)
+  assert.ok(heights[0] > 100)
+  assert.ok(heights.every((h, i) => h > 0 && (!i || h <= heights[i - 1])))
+  assert.equal(heights.at(-1), 1)
+})
