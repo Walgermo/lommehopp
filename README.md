@@ -16,6 +16,12 @@ Remember packing snow into a ramp, lining up a little Norwegian ski jumper and l
 
 **Play solo** with a keyboard or touchscreen, no account needed. **Race with 2–12 players** in [Fjordrush](https://lommehopp.com/fjordrush.html) or **chase the highest crash score with 2–4 players** in [Krasj](https://lommehopp.com/krasj.html). Online multiplayer requires a verified email. In Fjordrush split screen, a guest can join on the same keyboard or touchscreen.
 
+## Mountain Mail · Fjellposten
+
+Choose the gold envelope in the mode picker or open `/fjellposten.html` locally. Take a postcard from Granskaret to the mail ferry. Steer left for Drop or right for Powder, pick two stops in Fjellvik and cross Solvika. Along the way, carve the ridge, fly the mail kite, deliver parcels by sled, ski the lantern forest and dock a boat. Each of the five journeys has three checkpoints. The [timed route tests](docs/fjellposten-expansion.md) take about 17½ minutes of gameplay to reach the ferry. Seven stamps deliver the card. Return for all nine to unlock the mail-carrier patch in Skistua.
+
+Use the on-screen controls or arrow keys and Space. Escape pauses the run. **Show line** demonstrates a route and **Guided** helps you time your own inputs. Progress saves in your browser for the current guest or profile. The [campaign guide](docs/single-player-campaign.md) covers the stops, save rules and tests.
+
 ## Choose a run
 
 Open any preview to play. For a first challenge, try beating **6.343 seconds** in Downhill without steering.
