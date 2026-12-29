@@ -56,7 +56,8 @@ for (const id of ['ridge', 'forest']) {
         const quota = stage.hud().match(/\d+\/(\d+)/)[1]
         const failed = simulate(stage, section, () => ({ guided }))
         assert.equal(failed.won, false)
-        assert.ok(failed.detail.startsWith(failed.stats.points + '/' + quota + ' '))
+        const allowed = day ? 4 : 5
+        assert.ok(failed.detail.startsWith(`${failed.stats.points}/${quota} · ${allowed + 1} bom (maks ${allowed}). `))
       }
       const controls = drive(id, section)
       const recovery = simulate(stage, section, (tick, hud) =>

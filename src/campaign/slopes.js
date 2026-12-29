@@ -1,6 +1,5 @@
-import { language } from '../i18n.js'
+import { missLimit, say } from './text.js'
 
-const say = (nb, en) => (language === 'nb' ? nb : en)
 // Metres and seconds. Half-speed lets the little skier's real ballistic arc
 // read on screen. The view converts these coordinates to the mountain scale.
 const dt = 1 / 240,
@@ -172,7 +171,7 @@ export function create(id) {
       if (playing) sound.tone(r.hit ? 660 + 22 * r.points : 155)
       assist = ready = false
       if (r.points + r.gates.length - r.index < r.need)
-        return outcome(false, say('Første bom. ', 'First miss. ') + r.firstMiss)
+        return outcome(false, missLimit(r.index - r.points, r.gates.length - r.need) + ' ' + r.firstMiss)
     }
     if (r.s >= r.length) return outcome(r.points >= r.need)
   }

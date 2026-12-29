@@ -2,6 +2,9 @@ import { language, decimal } from '../i18n.js'
 export const say = (nb, en) => (language === 'nb' ? nb : en)
 export const number = (n, d = 0) => n.toFixed(d).replace('.', decimal)
 export const title = say('Fjellposten', 'Mountain Mail')
+export function missLimit(misses, allowed) {
+  return say(`${misses} bom (maks ${allowed}).`, `${misses} misses (limit ${allowed}).`)
+}
 export const places = {
   summit: [
     say('Første sending', 'First post'),

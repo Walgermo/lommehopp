@@ -28,6 +28,10 @@ for (const id of ['kite', 'channel'])
     test(id + ' section ' + i + ' requires input, supports retry and the real-time route', () => {
       const stage = create(id)
       assert.equal(run(stage, i, () => ({ guided: true })).won, false)
+      // Respect both harbour limits so the miss count ends the run.
+      const failed = run(stage, i, () => ({ down: id === 'channel' && i === 2 }))
+      assert.equal(failed.won, false)
+      assert.ok(failed.detail.includes(id === 'kite' ? '5 bom (maks 4)' : '6 bom (maks 5)'))
       assert.ok(run(stage, i, () => ({ demo: true })).won)
       assert.ok(run(stage, i, (t) => ({ guided: true, left: t === 10 })).won)
       const result = run(stage, i, drive(id, i))

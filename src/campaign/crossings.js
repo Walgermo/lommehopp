@@ -1,7 +1,6 @@
 // Metres and seconds at 120 Hz. Coefficients are tuned for the miniature
 // courses, not measured wind or vessel data. Draws never change collisions.
-import { language } from '../i18n.js'
-const say = (nb, en) => (language === 'nb' ? nb : en)
+import { missLimit, say } from './text.js'
 const dt = 1 / 120
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 // The skiff follows longer arcs around the headlands. Unequal spacings
@@ -183,6 +182,8 @@ function advance(r, input) {
         '/' +
         r.goal +
         ' · ' +
+        missLimit(r.passed - r.hits, r.targets.length - r.goal) +
+        ' ' +
         (r.heightMisses > (r.passed - r.hits) / 2
           ? say(
               'Sikt midt i ringen. Klatre med ↑ og dykk med ↓.',
