@@ -5,6 +5,10 @@ export const title = say('Fjellposten', 'Mountain Mail')
 export function missLimit(misses, allowed) {
   return say(`${misses} bom (maks ${allowed}).`, `${misses} misses (limit ${allowed}).`)
 }
+export const unlockVillageStop = say(
+  'Fullfør Posten for å velge neste sted.',
+  'Finish Rounds to choose your next stop.',
+)
 export const places = {
   summit: [
     say('Første sending', 'First post'),

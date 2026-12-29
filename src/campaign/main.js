@@ -14,7 +14,7 @@ import {
   cleared,
   finished,
 } from './journey.js'
-import { places, say, souvenir, title } from './text.js'
+import { places, say, souvenir, title, unlockVillageStop } from './text.js'
 
 document.documentElement.lang = language
 document.title = title + ' · Lommehopp'
@@ -76,9 +76,7 @@ function requirement(id) {
       ? say('Velg pudder til høyre i veivalget.', 'Take Powder on the right at the fork.')
       : say('Velg stup til venstre i veivalget.', 'Take Drop on the left at the fork.')
   if (village.includes(id))
-    return villageCount(book.state)
-      ? say('Fullfør postrunden først.', 'Complete the village rounds first.')
-      : say('Land dragen i dalen.', 'Land the kite in the valley.')
+    return villageCount(book.state) ? unlockVillageStop : say('Land dragen i dalen.', 'Land the kite in the valley.')
   if (id === 'rounds') return say('Få ett stempel i bygda.', 'Earn one village stamp.')
   if (id === 'kite') return say('Fullfør Luftpost eller Over steinen.', 'Clear Air mail or Over the rock.')
   if (id === 'forest') return say('Besøk to steder i bygda.', 'Clear two different village stops.')
@@ -138,8 +136,8 @@ function map() {
         ? say('Alle ni stempler', 'All nine stamps')
         : s.first
           ? say('Kortet er levert', 'Postcard delivered')
-          : villageOpen
-            ? say('Fjellvik · Velg to', 'Fjellvik · Pick two') + ' · ' + count + '/2'
+          : villageOpen && village.includes(id) && !earned
+            ? say(`Fjellvik · Velg sted ${count + 1} av 2`, `Fjellvik · Pick stop ${count + 1} of 2`)
             : intro
               ? say('Fra fjell til fjord', 'From peak to fjord')
               : (legs.includes(s.last)

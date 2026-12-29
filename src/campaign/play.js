@@ -3,7 +3,7 @@ import { storage } from '../storage.js'
 import { versions, village, villageCount, legs, sections, cleared } from './journey.js'
 import { partInfo, partIndex, buttons, routes } from './legs.js'
 import { icon } from './atlas.js'
-import { places, say, number } from './text.js'
+import { places, say, number, unlockVillageStop } from './text.js'
 
 const controls = {
   summit: [],
@@ -268,6 +268,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         (firstVillage ? 'Fjellvik · 1/2 · ' : '') +
         result.detail +
         '</p>' +
+        (firstVillage && next === 'rounds' ? '<p>' + unlockVillageStop + '</p>' : '') +
         (won
           ? action(onward, label + ' →', 'primary') +
             button('back', say('Spill igjen', 'Play again'), 'plain')
