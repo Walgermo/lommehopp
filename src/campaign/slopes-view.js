@@ -1,4 +1,8 @@
 import * as T from 'three/webgpu'
+import { assets } from '../core/assets.js'
+import { calderaReady } from '../gpu/caldera.js'
+import { snowClump, clumpMaterial } from '../snow-clump.js'
+import { trailSnow, woodland, lanternGate } from './woodland.js'
 import { createRenderHost } from '../core/render-host.js'
 import { makeSky } from '../sky.js'
 import { skyPreset } from '../graphics.js'
@@ -8,7 +12,6 @@ import { playableWardrobe } from '../wardrobe-play.js'
 import { METRE, SECOND } from '../physics.js'
 
 const U = 1 / METRE,
-  fir = 0x285464,
   timber = 0x7f4938,
   ice = 0xf0f7ff,
   red = 0xe52d22,
@@ -42,20 +45,20 @@ function batch(scene, geometry, capacity, material = new T.MeshLambertMaterial({
   return put
 }
 
-function landscape(scene, night, snow, trail) {
+function landscape(scene, night, snow, trail, mobile, surface) {
   const rnd = rng(night ? 457 : 159)
   const rows = 480,
     across = 80
   const ground = new T.PlaneGeometry(1, 1, across, rows)
   const pos = ground.attributes.position
   const colors = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
-  const tint = new T.Color()
+
   function level(a, s) {
     const bank = max(0, abs(a) - 12)
     const fold = sin(s * 1.8 + a * 0.32) + cos(s * 0.67 - a * 0.43)
     return (
       snow(s) * U +
-      min(bank, 8) * (0.31 + 0.119 * fold) -
+      min(bank, 8) * (0.42 + 0.162 * fold + 0.058 * sin(s * 6 + a * 0.7)) -
       max(0, bank - 9) * (night ? -0.13 : 0.86 + 0.21 * fold)
     )
   }
@@ -66,18 +69,17 @@ function landscape(scene, night, snow, trail) {
         k = i + j * (across + 1)
       pos.setXYZ(k, a + U * trail(s), level(a, s), -U * s)
       const edge = abs(a)
-      tint.set(edge === 12 ? 0x98bcdb : edge > 12 ? 0xd8eafc : ice)
-      tint.multiplyScalar(0.93 + rnd() * 0.074 + 0.04 * cos(a * 2.8 + s * 0.06))
-      colors.setXYZ(k, tint.r, tint.g, tint.b)
+      // The alpine shader expects ice, powder and rut, not a tint.
+      const bank = T.MathUtils.smoothstep(edge, 9, 15)
+      colors.setXYZ(k, 0.17 * (1 - bank), 0.13 + bank * (0.62 + 0.19 * rnd()), 0)
     }
   }
   ground.setAttribute('color', colors)
   ground.computeVertexNormals()
-  const piste = new T.Mesh(ground, new T.MeshLambertMaterial({ vertexColors: true }))
+  const piste = new T.Mesh(ground, surface.material)
   piste.receiveShadow = true
   scene.add(piste)
-  const rock = batch(scene, new T.DodecahedronGeometry(1), 1600)
-  const tree = batch(scene, new T.ConeGeometry(1, 1, 8), 6000)
+  const woods = woodland(scene, mobile, night)
   const stick = batch(scene, new T.BoxGeometry(), 1400)
   for (let side of [-1, 1]) {
     for (let s = -1; s < 69; s += 0.95) {
@@ -87,30 +89,20 @@ function landscape(scene, night, snow, trail) {
       stick(ink, x, y + 0.53, z, 0.12, 1.32, 0.12)
       stick(night ? 0xffb35d : red, x, y + 1.1, z, 0.18, 0.46, 0.18)
     }
-    for (let i = 0; i < (night ? 450 : 195); i++) {
+    for (let i = 0; i < (night ? (mobile ? 308 : 450) : 175); i++) {
       const s = rnd() * 73 - 3,
         // Leave room outside the edge poles for the widest snow cap
         // and the chase camera cutting across a bend behind the skier.
         a = side * (18.5 + rnd() * (night ? 17 : 7)),
         x = trail(s) * U + a,
-        y = level(a, s),
-        z = -s * U
-      const h = (night ? 5 : 3) + rnd() * (night ? 6 : 4)
+        y = level(a, s)
+      const h = (night ? 6 : 3) + rnd() * (night ? 9 : 5)
       if (rnd() < (night ? 0.83 : 0.33)) {
-        stick(timber, x, y + h * 0.23, z, 0.27, h * 0.74, 0.27)
-        for (let l = 0; l < 3; l++) {
-          const w = h * (0.25 - l * 0.045),
-            mid = y + h * (0.37 + l * 0.211)
-          tree(fir, x, mid, z, w, h * 0.48, w, 0, l)
-          tree(ice, x, mid + h * 0.044, z, w * 0.92, h * 0.454, w * 0.92, 0, l)
-        }
-      } else {
-        const w = 0.3 + rnd() * 2.6
-        rock(0x535e74, x, y, z, w, w * 0.88, w * 1.37, 0.1, s)
-        rock(ice, x, y + w * 0.47, z, w * 0.92, w * 0.58, w * 1.3, 0.1, s)
-      }
+        woods.tree(x, y - 0.48, s * U, h)
+      } else woods.stone(x, y - 0.3, s * U, 0.6 + rnd() * 2.6)
     }
   }
+  return woods.finish()
 }
 
 function halo() {
@@ -131,7 +123,8 @@ function halo() {
   return new T.CanvasTexture(c)
 }
 
-function markers(scene, night, snow, trail) {
+function markers(scene, night, snow, trail, hearth) {
+  const lantern = night ? lanternGate(scene, hearth, batch) : null
   const box = batch(scene, new T.BoxGeometry(), 280)
   const rock = batch(scene, new T.DodecahedronGeometry(1), 48)
   const lamp = batch(scene, new T.BoxGeometry(), 160, new T.MeshBasicMaterial())
@@ -146,9 +139,10 @@ function markers(scene, night, snow, trail) {
       depthWrite: false,
     }),
   )
-  const batches = [box, rock, lamp, glow]
+  const batches = [box, rock, lamp, glow, ...(lantern?.batches ?? [])]
   return (r, drift) => {
     for (const b of batches) b.clear()
+    if (lantern) for (const light of lantern.lights) light.intensity = 0
     for (let i = r.index; i < r.gates.length; i++) {
       const g = r.gates[i]
       if (g.s - r.s > 13) break
@@ -164,12 +158,8 @@ function markers(scene, night, snow, trail) {
           continue
         }
         if (night) {
-          box(timber, a, y + 1.45, z, 0.27, 3.13, 0.27)
-          box(ink, a, y + 2.7, z, 0.79, 0.18, 0.79)
-          lamp(0xffdb87, a, y + 3.19, z, 0.59, 0.9, 0.59)
-          box(ink, a, y + 3.73, z, 0.98, 0.2, 0.98)
-          box(ice, a, y + 3.89, z, 0.98, 0.13, 0.98)
-          glow(0xff8e28, a, y + 3.1, z + 0.54, 5, 5, 1)
+          lantern.post(a, y, z, d, (g.s - r.s) * U)
+          glow(0xff8e28, a, y + 3.43, z + 0.34, 4.25, 4.25, 1)
           glow(0xff982d, a, y + 0.09, z, 8, 8, 1, 0, 0, -1.7)
         } else {
           if (r.n === 2) {
@@ -195,8 +185,7 @@ function markers(scene, night, snow, trail) {
         if (g.type === 'J' || g.type === 'D') {
           const up = g.type === 'J'
           const h = y + (up ? 0.33 : 1.76)
-          box(timber, x, h, z, w * 2, up ? 0.66 : 0.48, 0.57)
-          box(ice, x, h + (up ? 0.34 : 0.27), z, w * 2, 0.1, 0.57)
+          lantern.obstacle(x, h, z, w, up)
           for (const side of [-1, 1]) {
             for (const d of [-1, 1])
               lamp(
@@ -229,12 +218,16 @@ function markers(scene, night, snow, trail) {
 
 export async function slopesView(canvas, night, snow, trail) {
   const mobile = innerWidth < 640
-  const host = await createRenderHost(canvas, {
-    tier: 1,
-    mobile,
-    antialias: true,
-    powerPreference: 'high-performance',
-  })
+  const [host, hearth] = await Promise.all([
+    createRenderHost(canvas, {
+      tier: 1,
+      mobile,
+      antialias: true,
+      powerPreference: 'high-performance',
+    }),
+    night ? assets.model('/hytta/hearth.glb', { priority: 'high' }) : null,
+    calderaReady('snow', 'basalt', 'cedar'),
+  ])
   const { renderer } = host,
     scene = new T.Scene(),
     cam = new T.PerspectiveCamera(53, 1, 0.08, 5800)
@@ -268,8 +261,9 @@ export async function slopesView(canvas, night, snow, trail) {
   scene.add(sun, sun.target, new T.HemisphereLight(preset.ambient, preset.bounce, preset.fill + 0.3))
   const headlight = new T.PointLight(0xffd89b, 24, 11)
   if (night) scene.add(headlight)
-  landscape(scene, night, snow, trail)
-  const mark = markers(scene, night, snow, trail)
+  const surface = trailSnow(uniforms)
+  const forest = landscape(scene, night, snow, trail, mobile, surface)
+  const mark = markers(scene, night, snow, trail, hearth)
   const rider = createJumper(uniforms, { obstacles: [] })
   const { model, color, outfit } = playableWardrobe()
   rider.setType(model, outfit)
@@ -284,18 +278,9 @@ export async function slopesView(canvas, night, snow, trail) {
   rider.root.add(parcel)
   const ribbon = new T.Mesh(new T.BoxGeometry(0.16, 0.58, 0.44), new T.MeshLambertMaterial({ color: red }))
   parcel.add(ribbon)
-  const shadow = new T.Mesh(
-    new T.PlaneGeometry(2.18, 4),
-    new T.MeshBasicMaterial({
-      map: halo(),
-      transparent: true,
-      depthWrite: false,
-      color: ink,
-    }),
-  )
-  scene.add(shadow)
   const tuck = { shoulders: 0, gaze: 0, turn: 0, spread: 0, correct: 0 }
-  const loose = batch(scene, new T.IcosahedronGeometry(1, 0), 48, new T.MeshBasicMaterial())
+  const loose = batch(scene, snowClump(1), 96, clumpMaterial())
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   function draw(r, phase, time, dt, drift) {
     host.frame(phase, { idle: phase !== 'run' })
     cam.fov = cam.aspect < 0.76 ? 58 : 53
@@ -309,7 +294,7 @@ export async function slopesView(canvas, night, snow, trail) {
     rider.root.position.set(x, y + air, z)
     rider.root.rotation.set(pitch, -Math.atan2(lean, r.v), -lean * 0.14, 'YXZ')
     // Bend the knees and fold over the hips, keeping the helmet rigid.
-    tuck.shoulders = -2.72 * r.duck
+    tuck.shoulders = -2.36 * r.duck
     rider.pose(lean, air, time, 0, r.duck, 0, r.duck, tuck)
     parcel.visible = r.n === 5
     if (parcel.visible) {
@@ -319,24 +304,32 @@ export async function slopesView(canvas, night, snow, trail) {
       parcel.material.color.set(damage >= 4 ? 0xe73a2c : damage >= 2 ? 0xf47a28 : 0xf5af4f)
       parcel.rotation.z = 0.045 * damage * sin(9 * r.time)
     }
-    shadow.position.set(x, y + 0.032, z)
-    shadow.rotation.x = pitch - Math.PI / 2
-    shadow.material.opacity = 0.63 / (1 + air)
+    surface.carve(x, -z, rider.root.rotation.y, air)
+    forest(-z, phase === 'ready' ? time : r.time * 2, r.n)
     mark(r, drift)
     loose.clear()
     const miss = r.feedback && !r.hit
-    for (let j = 0; j < 40 && !air && r.s > 0.04; j++) {
-      const t = (r.time * 3 + j * 0.382) % 1
-      const a = (j % 2 ? 1 : -1) * (0.35 + t * (0.7 + 0.52 * sin(j)))
-      const size = (1 - t) * (0.048 + abs(lean) * 0.086)
+    // Drift from the loaded ski along the last traverse. Scale lateral
+    // spray with the carve and drop grains back onto the local slope.
+    for (let j = 0; j < 96 && !reduced.matches && !air && r.s > 0.04; j++) {
+      const age = (r.time * 2 + j * 0.382) % 0.29
+      const side = j % 2 ? 1 : -1
+      const load = 0.35 + max(0, -side * lean)
+      const lift = (1.45 + sin(j * 24.6)) * load
+      const height = (lift - 4.905 * age) * age
+      if (height <= 0) continue
+      const size = (0.017 + 0.026 * cos(j) ** 4) * (1 - age / 0.32)
+      const tail = 0.95 + age * r.v * U * 0.37
       loose(
-        miss ? 0xff8352 : night ? 0x9ab5df : ice,
-        x + a - lean * t * 3,
-        y + 0.14 + t * 0.5 + t * (1 - t) * (1 + abs(lean) * 3),
-        z + 1 + t * 3,
+        miss ? 0xff8352 : ice,
+        x + side * (0.16 + age * (1.2 + sin(j)) * load) - (lean * tail) / r.v,
+        snow(r.s - tail / U) * U + height + 0.024,
+        z + tail,
         size,
         size,
-        size,
+        size * 1.44,
+        age * 8,
+        j,
       )
     }
     loose.update()
