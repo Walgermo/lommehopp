@@ -164,7 +164,7 @@ function stream(root, r) {
   const end = r.land ? r.length - 166 : r.length + 108
   const geometry = new T.PlaneGeometry(1, 1, banks.length - 1, end)
   const pos = geometry.attributes.position
-  const colors = new T.Float32BufferAttribute(new Float32Array(pos.count * 3), 3)
+  const colors = new T.Float32BufferAttribute(new Float32Array(pos.count * 4), 4)
   const tint = new T.Color()
   const frost = new T.Color(0xc8e6f7)
   for (let j = 0; j <= end; j++) {
@@ -181,14 +181,19 @@ function stream(root, r) {
       const n = sin(s * 2.9 + edge * 31)
       pos.setXYZ(i, x + edge * width * (1 + 0.043 * n), surface + 0.055 * edge * edge, -s)
       tint.set(palette[k]).multiplyScalar(1 + 0.09 * n + 0.13 * cos(s * 0.47 + edge * 1.4))
-      const ice = 1 - smoothstep(altitude(s, r.land) - 2 * abs(edge) + 0.15 * n, 18.4, 22)
-      tint.lerp(frost, ice)
-      colors.setXYZ(i, tint.r, tint.g, tint.b)
+      const exposure = altitude(s, r.land) - 2 * abs(edge) + 0.15 * n
+      tint.lerp(frost, 1 - smoothstep(exposure, 18.4, 22))
+      // Let the snow texture show through before the ice meets the
+      // terrain. The banks disappear first, leaving a tapered centre.
+      colors.setXYZW(i, tint.r, tint.g, tint.b, smoothstep(exposure, 19.1, 21.4))
     }
   }
   geometry.setAttribute('color', colors)
   geometry.computeVertexNormals()
-  const creek = new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.31 }))
+  const creek = new T.Mesh(
+    geometry,
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.31, transparent: true, depthWrite: false }),
+  )
   creek.receiveShadow = true
   root.add(creek)
 }
