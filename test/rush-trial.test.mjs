@@ -69,3 +69,21 @@ test('A slower second tab cannot erase the new best or replace its route', () =>
   assert.deepEqual(best.splits, first.splits)
   assert.equal(best.line.length, best.pace.length)
 })
+
+test('Rekk ferja draws the splash on the last fixed step, even after a jump', () => {
+  const trial = startTrial(createCourse(547451), player, null)
+  trial.advance(3)
+  let jumped = false
+  while (!trial.result) {
+    if (!jumped && trial.frame.riders[0].s >= 1000) {
+      trial.control({ jump: true })
+      jumped = true
+    }
+    trial.advance(1 / 60)
+  }
+  const shot = trial.picture()
+  assert.ok(jumped && shot.riders[0].finish != null)
+  assert.equal(shot.riders[0].y, 0)
+  assert.equal(Math.round(shot.riders[0].finish), trial.splits[2])
+  assert.equal(shot.time, trial.frame.time)
+})
