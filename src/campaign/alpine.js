@@ -55,7 +55,7 @@ function jumpResult(r, late) {
   if (late || (r.trigger !== null && !marks.takeoff && timingPhase(cmToEdge(r.trigger)) !== 'early'))
     return miss(say('For sent. Sats på signalet før kanten.', 'Too late. Push on the cue before the lip.'))
   if (r.trigger === null)
-    return miss(say('Du landet uten sats. Trykk på «Sats nå!»', 'No push. Tap on “Push now!”'))
+    return miss(say('Du landet uten sats. Vent på signalet før kanten.', 'No push. Watch for the cue before the lip.'))
   if (!marks.takeoff) return miss(say('For tidlig. Vent på «Sats nå!»', 'Too early. Wait for “Push now!”'))
   return win(number(r.cm / 100, 2) + say(' m fra bom ', ' m from gate ') + r.gate, { cm: r.cm, gate: r.gate })
 }
@@ -82,7 +82,7 @@ export function create(id) {
   ])
   let scene, sound, playing, marker
   let late, early, windowPassed
-  let run, pin, frames, post, elapsed, ticks, armed, side, clearance, result, guided, jumpCue
+  let run, pin, frames, post, elapsed, ticks, armed, side, clearance, result, guided, jumpCue, impact
 
   async function load(canvas) {
     const [{ makeScene }, effects] = await Promise.all([import('../scene.js'), import('../audio.js')])
@@ -117,7 +117,7 @@ export function create(id) {
     post = elapsed = ticks = side = 0
     armed = guided = jumpCue = false
     late = early = windowPassed = false
-    result = clearance = undefined
+    result = clearance = impact = undefined
     marker?.state(true)
     pose.cut()
   }
@@ -179,10 +179,13 @@ export function create(id) {
       if (!clear) {
         if (Math.abs(point.x - rock.x) > rock.radius)
           return miss(say('Hold rett kurs mot streken.', 'Stay straight to cross the bar.'))
+        // The foam prop has no collider. Score at its centre, but freeze the
+        // recap just before the ski tip reaches its uphill face.
+        impact = frames.findLast((f) => f.s <= rock.s - 2.5)
         if (late)
           return miss(say('For sent. Hopp idet signalet vises.', 'Too late. Jump as the cue appears.'))
         if (early) return miss(say('For tidlig. Vent på «Hopp nå!»', 'Too early. Wait for “Jump now!”'))
-        return miss(say('Hopp på «Hopp nå!» og hold rett kurs.', 'Tap on “Jump now!” and stay straight.'))
+        return miss(say('Du kom ikke over streken.', 'You didn’t clear the bar.'))
       }
     }
     if (playing) {
@@ -261,8 +264,9 @@ export function create(id) {
   function draw(phase, time, dt) {
     if (phase === 'result') post += dt
     if (phase === 'run') scene.adapt(dt)
+    const rider = impact ?? (phase === 'run' && !result ? pose.sample(run, ticks) : run)
     marker?.update(run)
-    const frame = scene.frame(phase === 'run' && !result ? pose.sample(run, ticks) : run, phase, time)
+    const frame = scene.frame(rider, phase, time)
     frame.frames = frames
     frame.post = post
     const snow = scene.draw(frame)

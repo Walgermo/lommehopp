@@ -277,7 +277,8 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
                 button('back', say('Til start', 'Back to start'), 'plain') +
                 '<p class="hint">' +
                 hint() +
-                '</p>') +
+                '</p>' +
+                keys) +
             (misses > 1 && !book.state.guided
               ? '<p>' + say('Slå på hjelp for et enklere forsøk.', 'Try Guided for extra help.') + '</p>'
               : '') +
