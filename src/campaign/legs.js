@@ -58,8 +58,8 @@ export const routes = {
       [
         t('Dalbunnen', 'Valley landing'),
         t(
-          'Treff 8 ringer. Sikt mellom flaggene og hold ↓ ved landing.',
-          'Hit 8 hoops. Aim between the flags and hold ↓ for landing.',
+          'Treff 8 ringer. Sikt mellom flaggene og hold ↓ helt til du er på bakken.',
+          'Hit 8 hoops. Aim between the flags and hold ↓ until you touch down.',
         ),
         flight,
       ],

@@ -205,7 +205,7 @@ function advance(r, input) {
     if (r.kite ? r.vy < -0.75 || r.y > 0.45 : r.v > 2.05)
       return fail(
         r.kite
-          ? say('Hold ↓ når du ser landingssignalet.', 'Hold ↓ on the flare cue to soften touchdown.')
+          ? say('Hold ↓ fra landingssignalet helt til du er på bakken.', 'Hold ↓ from the landing cue until touchdown.')
           : say('Hold ↓ helt til kai. Sikt på 2 m/s.', 'Hold ↓ all the way to the quay. Aim for 2 m/s.'),
       )
   }
@@ -228,7 +228,7 @@ function cue(r) {
     return (
       arrow +
       (r.kite
-        ? ' Hold · Land'
+        ? say(' Hold til du lander', ' Hold until touchdown')
         : say(' Brems ', ' Brake ') + r.v.toFixed(1) + ' / ' + (approach(r) ? '2.0' : '2.5') + ' m/s')
     )
   if (r.tick - r.impact < 90) return arrow + say('  Skjær! Rett opp', '  Rock! Recover')

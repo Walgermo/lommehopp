@@ -185,8 +185,10 @@ function landscape(scene, r) {
   }
   for (const side of [-1, 1]) {
     const high = r.kite && !r.land ? altitude(r.length, false) : 0
-    const x = side * 3.8,
-      z = -r.length + (r.kite && r.land ? 16 : 0)
+    // Leave room for the nose beyond the pilot or hull centre. Only the
+    // landing and docking sections require a narrow approach.
+    const x = side * (r.land ? 3.8 : 8),
+      z = -r.length - (r.kite ? 3.5 : 2)
     part(root, pole, navy, x, 3 + high / 2, z, 0.13, 6 + high, 0.13)
     box(root, red, x + side, 5.18 + high, z, 2, 1.48, 0.1)
     box(root, cream, x + side, 5.18 + high, z + 0.07, 1.9, 0.31, 0.06)
