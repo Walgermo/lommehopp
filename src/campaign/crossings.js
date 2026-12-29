@@ -73,6 +73,7 @@ function course(kite, section) {
   }
 }
 const approach = (r) => r.land && (r.kite ? r.s >= 455 : r.length - r.s <= 14)
+export const channelRadius = 3.25
 export const harbour = { width: 13.5, length: 12, limit: 2.5 }
 const braking = (r) => approach(r) || r.ports.some((p) => r.s >= p - harbour.length && r.s < p)
 function steer(r) {
@@ -173,7 +174,7 @@ function advance(r, input) {
   if (t && previous < t.s && r.s >= t.s) {
     const x = r.x - (r.vx * (r.s - t.s)) / r.v - centre(r, t)
     const offset = r.kite && r.section ? Math.hypot(x, r.y - t.y) : Math.abs(x)
-    r.miss = offset > (r.kite ? 3.5 : 3.25)
+    r.miss = offset > (r.kite ? 3.5 : channelRadius)
     if (r.miss && r.kite && r.section && Math.abs(r.y - t.y) > Math.abs(x)) r.heightMisses++
     if (!r.miss) {
       r.hits++

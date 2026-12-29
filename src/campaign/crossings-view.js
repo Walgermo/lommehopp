@@ -6,7 +6,7 @@ import { pondCabins } from '../pond/arena.js'
 import { assets } from '../core/assets.js'
 import { playableWardrobe } from '../wardrobe-play.js'
 import { daylight, valley } from './valley.js'
-import { altitude, centre, harbour } from './crossings.js'
+import { altitude, centre, channelRadius, harbour } from './crossings.js'
 
 const { sin, cos, PI } = Math
 const navy = 0x19324c,
@@ -182,7 +182,7 @@ const highlight = mergeGeometries(
 const edge = new T.RingGeometry(3.21, 3.79, 72)
 const trim = new T.TorusGeometry(3.5, 0.047, 6, 80)
 const vortex = new T.TorusGeometry(3.15, 0.06, 6, 34, 4.2)
-const halo = new T.TorusGeometry(2.75, 0.052, 6, 40)
+const halo = new T.TorusGeometry(channelRadius, 0.052, 6, 40)
 function marker(parent, r, water) {
   const obj = group(parent)
   if (r.kite) {
@@ -205,10 +205,14 @@ function marker(parent, r, water) {
     for (const side of [-1, 1])
       box(obj, red, side * 0.39, 0.91, 0.87, 0.95, 0.12, 0.05).rotation.z = side * 0.56
     part(obj, halo, yellow, 0, 0.23, 0).rotation.x = -PI / 2
-    part(obj, cone, yellow, 0, 2.5, 0, 0.51, 0.87, 0.5).rotation.x = PI
+    const pointer = part(obj, cone, 0xffc019, 0, 2.5, 0, 0.51, 0.87, 0.5)
+    pointer.rotation.x = PI
+    pointer.material.emissive.setHex(0x9c4400)
+    obj.userData.pointer = pointer
+    obj.userData.leader = part(obj, pole, 0xffc019, 0, 0, 0, 0.026, 1, 0.026)
   } else
     for (const side of [-1, 1]) {
-      const x = side * 3.25
+      const x = side * channelRadius
       water.buoy(obj, x, side)
     }
   return obj
@@ -280,13 +284,32 @@ export async function build(canvas, r) {
       camera.updateProjectionMatrix()
     }
     const portrait = camera.aspect < 0.8
+    const x = r.x * (portrait ? 0.9 : 0.76)
+    const boatEye = portrait ? 10.4 : 6
+    const boatDistance = portrait ? 16 : 9
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i],
         p = r.targets[i]
       m.visible = i >= r.passed && i < r.passed + 4
       if (!m.visible) continue
       m.position.set(centre(r, p), p.y + (kite ? 1.1 : 0.09 * sin(t * 3 + i)), -p.s)
-      if (!kite) m.rotation.z = 0.07 * sin(t * 2 + i)
+      const pointer = m.userData.pointer
+      if (pointer) {
+        // Keep the tag on the parcel's bearing as it passes behind the
+        // cabin. The ray from the camera clears the 3.84 m mast by 0.9 m.
+        const distance = (p.s - r.s) / boatDistance
+        const clearance = 4.74 - (boatEye - 4.74) * distance
+        const across = x + (m.position.x - x) / (1 + distance) - r.x
+        const hidden = 1 - T.MathUtils.smoothstep(Math.abs(across), 0.98, 2.3)
+        const rise = hidden * Math.max(0, clearance - m.position.y - 2.5)
+        pointer.position.y = 2.5 + rise
+        // A fine stem connects the lifted tag to this crate, even when
+        // another pickup lines up behind it in the chase view.
+        const leader = m.userData.leader
+        leader.visible = rise > 0
+        leader.scale.y = rise
+        leader.position.y = 2.05 + rise * 0.5
+      } else if (!kite) m.rotation.z = 0.07 * sin(t * 2 + i)
     }
     if (flecks) {
       const f = (r.tick - r.last) / 65
@@ -316,11 +339,10 @@ export async function build(canvas, r) {
       -r.bank * (kite ? 0.48 : 0.13),
       'YXZ',
     )
-    const x = r.x * (portrait ? 0.9 : 0.76)
     camera.position.set(
       x,
-      r.y + (kite ? (portrait ? 12.3 : 6.8) : portrait ? 10.4 : 6),
-      -r.s + (kite ? (portrait ? 22 : 12) : portrait ? 16 : 9),
+      r.y + (kite ? (portrait ? 12.3 : 6.8) : boatEye),
+      -r.s + (kite ? (portrait ? 22 : 12) : boatDistance),
     )
     camera.lookAt(portrait ? x * 0.48 : x, r.y - (kite ? 1 : 2), -r.s - (kite ? 18 : 14))
     // At 300 m the exponential fog is already opaque.
