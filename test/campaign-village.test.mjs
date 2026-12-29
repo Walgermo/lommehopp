@@ -53,6 +53,7 @@ test('Solvika needs both the gate count and a dry finish in the same crossing', 
   const pond = create('pond')
   const demo = play(pond, () => ({ demo: true }))
   assert.deepEqual(demo.stats, { gates: 5, centres: 5 })
+  assert.match(pond.hud(), /2\/2 \+3/)
   const skim = play(pond, (t) => ({ up: t < 330, down: t > 350 && (t - 350) % 165 < 8 }))
   assert.deepEqual(skim.stats, { gates: 2, centres: 1 })
   // With no trim the straight line dives after the second gate. A small

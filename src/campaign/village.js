@@ -1,6 +1,7 @@
 // Local stops use the same 120 Hz input masks, collision events and landing
 // grades as free play. No nickname, replay, daily challenge or record writes.
-import { language, trickLabel } from '../i18n.js'
+import { trickLabel } from '../i18n.js'
+import { quota, say } from './text.js'
 import * as park from '../park/physics.js'
 import { advance, freshRun } from '../krasj/run.js'
 import { crashRate } from '../krasj/cinematic.js'
@@ -12,7 +13,6 @@ import { expanded } from '../krasj/hytta/profile.js'
 import { courseRun, SWEET, gatesFor } from '../pond/physics.js'
 import { stepWithTrail } from '../pond/wake.js'
 
-const say = (nb, en) => (language === 'nb' ? nb : en)
 function controls(i) {
   return (i.up ? 1 : 0) | (i.down ? 2 : 0) | (i.left ? 4 : 0) | (i.right ? 8 : 0) | (i.action ? 16 : 0)
 }
@@ -190,7 +190,7 @@ function pond() {
       stepWithTrail(run, mask)
     },
     hud() {
-      const gates = say('Porter ', 'Gates ') + Math.min(2, run.hits) + '/2'
+      const gates = say('Porter ', 'Gates ') + quota(run.hits, 2)
       if (run.crash) return gates + ' · ' + say('Plask!', 'Splash!')
       if (run.success) return gates + ' · ' + say('På snø!', 'On snow!')
       if (run.phase === 'snow') {

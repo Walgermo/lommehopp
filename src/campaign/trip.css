@@ -1078,11 +1078,40 @@ main[data-leg]:not([data-leg='']) .cue {
     padding: 4px;
   }
 }
-.trimRail:not([hidden]) {
+.trimStatus {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  top: max(76px, calc(env(safe-area-inset-top) + 64px));
+  top: max(15px, env(safe-area-inset-top));
+  width: max-content;
+  max-width: min(48vw, 540px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+main .trimStatus > .cue {
+  position: static;
+  transform: none;
+  max-width: 100%;
+  font-size: clamp(18px, 2.1vw, 28px);
+}
+@media (max-width: 780px) {
+  .trimStatus {
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    max-width: calc(100% - 96px);
+  }
+}
+@media (orientation: landscape) and (max-height: 680px), (orientation: landscape) and (max-width: 1040px) {
+  main[data-phase='pause'] .trimStatus {
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    max-width: calc(50vw - 24px);
+  }
+}
+.trimRail:not([hidden]) {
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1174,7 +1203,7 @@ main[data-leg]:not([data-leg='']) .cue {
   }
 }
 @media (orientation: landscape) and (max-height: 380px) {
-  main[data-phase='pause'] .cue {
+  main[data-phase='pause'] > .cue {
     left: max(12px, env(safe-area-inset-left));
     max-width: calc(50vw - 24px);
     transform: none;
@@ -1186,12 +1215,12 @@ main[data-leg]:not([data-leg='']) .cue {
 }
 /* On upright phones keep the course visible between the brief and controls. */
 @media (orientation: portrait) and (max-width: 780px) and (min-height: 660px) {
-  main[data-phase='pause'][data-leg]:not([data-leg='']) .panel {
+  main[data-phase='pause']:has(.cue) .panel {
     max-height: 38dvh;
     padding: 11px;
     border-top: 0;
   }
-  main[data-leg]:not([data-leg='']) .pauseIntro {
+  main[data-phase='pause']:has(.cue) .pauseIntro {
     position: fixed;
     top: max(72px, calc(env(safe-area-inset-top) + 58px));
     left: 12px;
@@ -1203,6 +1232,9 @@ main[data-leg]:not([data-leg='']) .cue {
     border-radius: inherit;
     box-shadow: inherit;
     border-top: 5px solid var(--gold);
+  }
+  main[data-phase='pause'] .trimStatus + .panel .pauseIntro {
+    top: max(102px, calc(env(safe-area-inset-top) + 92px));
   }
   .pauseIntro h1 {
     display: inline;
