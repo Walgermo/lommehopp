@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
 import { channelSurface } from '../src/campaign/channel-view.js'
+import { pondCabins } from '../src/pond/arena.js'
 import { createWater } from '../src/pond/water.js'
 
 test('The launch leaves a bounded wake past the ski pond, with no ski gates and no foam on retry', () => {
@@ -43,4 +44,30 @@ test('The launch leaves a bounded wake past the ski pond, with no ski gates and 
     water.dispose()
   }
   assert.equal(scene.getObjectByName('pondWater'), undefined)
+})
+
+test('A shoreline turn keeps the cabin roof, panes and door on the same building', () => {
+  function parts(yaw) {
+    const root = new T.Group()
+    pondCabins(root, [[0, 32, 0, 0.5, yaw]])
+    return root.children.flatMap((mesh) =>
+      Array.from({ length: mesh.count }, (_, i) => {
+        const pose = new T.Matrix4()
+        mesh.getMatrixAt(i, pose)
+        pose.elements[14] += 32
+        return pose
+      }),
+    )
+  }
+  const base = parts()
+  assert.ok(base.length > 0)
+  for (const yaw of [-Math.PI / 2, Math.PI / 2]) {
+    const turn = new T.Matrix4().makeRotationY(yaw)
+    const rotated = parts(yaw)
+    assert.equal(rotated.length, base.length)
+    for (const [i, part] of rotated.entries()) {
+      const expected = turn.clone().multiply(base[i])
+      assert.ok(part.elements.every((v, j) => Math.abs(v - expected.elements[j]) < 0.00001))
+    }
+  }
 })

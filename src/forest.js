@@ -632,7 +632,7 @@ export function graniteKit(caps) {
   return { granite, rockDepth, map, rock }
 }
 
-export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain), lighting) {
+export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain), lighting, clearBranches = false) {
   const { height, center, width, obstacles } = terrain
   const list = [],
     far = [],
@@ -648,6 +648,7 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
         const full = s % 3 !== 0
         add(list, x, s, full ? pineTrunkWidth(r) : h, full ? pineCanopyHeight(h) : h)
       } else add(rocks, x, s, r, h, 0, height(x, s) - 0.16)
+  const pisteTrees = list.length
   if (!terrain.endless)
     for (const sign of [-1, 1]) {
       // Fewer, stouter trees: gaps between them show the set they stand on.
@@ -751,7 +752,17 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
     }
   }
   if (!terrain.endless) {
-    batch(list, fir(false, mobile, terrain.jump), leaves)
+    // Lift only the lower boughs on the piste. Keep each collision
+    // trunk, its wooden foot and the treetop at their original positions.
+    const crowns = clearBranches ? list.slice() : list
+    if (clearBranches) {
+      for (let i = 0; i < pisteTrees; i++) {
+        const [x, y, z, w, h, d, a] = list[i]
+        const lift = Math.min(2.05, h * 0.32)
+        crowns[i] = [x, y + lift, z, w * 0.86, h - lift, d * 0.86, a]
+      }
+    }
+    batch(crowns, fir(false, mobile, terrain.jump), leaves)
     batch(list, trunk, wood)
     batch(far, fir(true, mobile), leaves, false)
     batch(far, distantTrunk, wood, false)
@@ -825,7 +836,7 @@ function texture(w, h, draw, willReadFrequently = false) {
   map.anisotropy = 8
   return map
 }
-export function raceKit(scene, lighting) {
+function raceHardware(scene, lighting) {
   // Painted timing posts and equipment housings. The steel shows through
   // the finish most clearly in the specular response, keeping lane colours.
   function paint(color, repeat) {
@@ -847,6 +858,12 @@ export function raceKit(scene, lighting) {
     scene.add(m)
     return m
   }
+  return { put, white, dark, vermilion }
+}
+
+export function raceKit(scene, lighting) {
+  const hardware = raceHardware(scene, lighting)
+  const { put, white, dark, vermilion } = hardware
   const bib = texture(440, 320, (c, w, h) => {
     c.fillStyle = '#de162b'
     c.fillRect(0, 0, w, h)
@@ -879,7 +896,16 @@ export function raceKit(scene, lighting) {
       put(new T.CylinderGeometry(0.064, 0.064, 0.067, 10), white, x, y + 3.59 + offset, s)
     banners.push(flutter(scene, x - 0.035, y + 3.59, s, 2.14, 1.56, { map: bib }))
   }
-  const { beam, posts } = finishGateLayout()
+  finishArch(scene, finishGateLayout(), gate, LENGTH, hardware)
+  return (time) => {
+    for (const wave of banners) wave(time)
+  }
+}
+
+// Both the summit course and the postal trails use the same timing
+// hardware and localised, snow-capped finish banner.
+export function finishArch(scene, { beam, posts }, xCentre, distance, hardware = raceHardware(scene)) {
+  const { put, white, dark, vermilion } = hardware
   // Batch both posts, the bands and timing kit by finish. The two optical
   // axes share a world height even though the snow under each foot differs.
   const cellY = Math.max(...posts.map((post) => post.ground)) + 1.15
@@ -888,7 +914,7 @@ export function raceKit(scene, lighting) {
     equipment = [],
     indicators = []
   for (const post of posts) {
-    const x = post.x - gate
+    const x = post.x - xCentre
     const side = Math.sign(x)
     housings.push(new T.BoxGeometry(0.55, post.height, 0.7).translate(x, post.y, 0))
     for (let i = 0; i < 3; i++)
@@ -910,10 +936,10 @@ export function raceKit(scene, lighting) {
     ])
     equipment.push(new T.TubeGeometry(lead, 16, 0.026, 6))
   }
-  put(mergeGeometries(housings), vermilion, gate, 0, LENGTH)
-  put(mergeGeometries(bands), white, gate, 0, LENGTH)
-  put(mergeGeometries(equipment), dark, gate, 0, LENGTH)
-  put(mergeGeometries(indicators), new T.MeshBasicNodeMaterial({ color: 0xffc438 }), gate, 0, LENGTH)
+  put(mergeGeometries(housings), vermilion, xCentre, 0, distance)
+  put(mergeGeometries(bands), white, xCentre, 0, distance)
+  put(mergeGeometries(equipment), dark, xCentre, 0, distance)
+  put(mergeGeometries(indicators), new T.MeshBasicNodeMaterial({ color: 0xffc438 }), xCentre, 0, distance)
   const arch = texture(2048, 256, (c, w, h) => {
     c.fillStyle = '#f43424'
     c.fillRect(0, 0, w, h)
@@ -938,11 +964,8 @@ export function raceKit(scene, lighting) {
       emissiveIntensity: 0.24,
       shininess: 12,
     }),
-    gate,
+    xCentre,
     beam.y,
-    LENGTH,
+    distance,
   )
-  return (time) => {
-    for (const wave of banners) wave(time)
-  }
 }

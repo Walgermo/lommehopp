@@ -4,6 +4,7 @@ import { createRenderHost } from '../core/render-host.js'
 import { calderaReady } from '../gpu/caldera.js'
 import { pondCabins } from '../pond/arena.js'
 import { envelope } from './parcel.js'
+import { postalFinish } from './finish.js'
 import { pennants } from './pennants.js'
 import { assets } from '../core/assets.js'
 import { playableWardrobe } from '../wardrobe-play.js'
@@ -92,15 +93,23 @@ function dock(root, x, z, w = 9) {
       part(root, pole, cream, x + side * (w * 0.5 - 0.25), 1.45, z + end, 0.29, 0.38, 0.29)
     }
 }
+// Set the runway markers beyond the whole wing in the chase view.
+const landingMarkers = (r) => (r.kite ? { z: -r.length - 11, height: 3.3 } : { z: -r.length - 3, height: 6 })
 function landscape(scene, r, water) {
   const sites = []
   const root = group(scene)
   const hills = valley(r, (x, y, z, tint) => {
-    sites.push([x, -z, tint, y])
-    // Carry the downhill wall down to the slope, including the sheds
-    // standing at the waterline.
-    box(root, 0x514948, x, y - 2.48, z, 6.89, 4.1, 7.89)
-    if (!r.kite) dock(root, x - Math.sign(x) * 4, z + 6)
+    if (r.kite) {
+      sites.push([x, -z, tint, y])
+      box(root, 0x514948, x, y - 2.48, z, 6.89, 4.1, 7.89)
+      return
+    }
+    // The pond cabin door is 4.1 m from its centre and its sill is 7 cm
+    // above the floor. Seat it on the planks, facing the navigable channel.
+    const side = Math.sign(x)
+    sites.push([x, -z, tint, y, -side * PI / 2])
+    box(root, 0x514948, x, -0.32, z, 8.12, 1.12, 7.12)
+    dock(root, x - side * 5.7, z + 2.4, 3.6)
   })
   if (!r.kite) {
     for (const rock of r.rocks) {
@@ -108,8 +117,8 @@ function landscape(scene, r, water) {
       if (Math.abs(x) > 7 && s % 3 < 1) beacon(root, x, 1.8, -s)
     }
     for (const p of r.ports) {
-      dock(root, 12, -p, 8)
-      beacon(root, 14, 0.55, -p - 3)
+      dock(root, harbour.width + 1, -p, 6)
+      beacon(root, harbour.width + 1.4, 0.55, -p - 3)
       for (const side of [-1, 1])
         for (const dist of [0, harbour.length]) {
           const x = side * harbour.width
@@ -125,19 +134,22 @@ function landscape(scene, r, water) {
       beacon(root, 9, 0.6, -r.length - 5)
       sites.push([0, r.length + 8, 0, 0.5])
     } else {
-      for (let i = 0; i < 19; i++) box(root, i % 2 ? red : cream, 0, 0.07, -r.length + i * 2, 7, 0.03, 0.68)
-      sites.push([-14, r.length + 22, 3, 0], [0, r.length + 17, 0, 0], [17, r.length + 26, 1, 0])
+      for (let i = 0; i < 19; i++) box(root, i % 2 ? red : cream, 0, 0.006, -r.length + i * 2, 7, 0.008, 0.68)
+      // Keep the run-out and the sightline between the flags open.
+      sites.push([-15, r.length + 22, 3, 0], [17, r.length + 26, 1, 0])
     }
-  }
-  for (const side of [-1, 1]) {
-    const high = r.kite && !r.land ? altitude(r.length, false) : 0
-    // Leave room for the nose beyond the pilot or hull centre. Only the
-    // landing and docking sections require a narrow approach.
-    const x = side * (r.land ? 3.8 : 8),
-      z = -r.length - (r.kite ? 3.5 : 3)
-    part(root, pole, navy, x, 3 + high / 2, z, 0.13, 6 + high, 0.13)
+    const { z, height } = landingMarkers(r)
+    for (const side of [-1, 1]) part(root, pole, navy, side * 3.8, height * 0.5, z, 0.13, height, 0.13)
   }
   batch(root)
+  if (!r.land) {
+    // Free finishes allow the entire ±14 m. Keep both the hull and the
+    // full wingspan clear of the supports, even at the edge of the valley.
+    const finish = r.kite
+      ? postalFinish(root, 21.5, altitude(r.length, false) + 5.8)
+      : postalFinish(root, 18.5, 5.2)
+    finish.position.z = -r.length - (r.kite ? 3.5 : 3)
+  }
   pondCabins(root, sites)
   water?.skerries(root, r.rocks)
   water?.speedBoards(root, r.ports)
@@ -242,10 +254,9 @@ export async function build(canvas, r) {
   const flags = pennants(scene, 1)
   const mail = r.kite ? null : envelope()
   const water = channel?.channelWater(scene, renderer, camera, sky)
-  // A scored hoop breaks into a short arc of gold flecks. Misses disappear
-  // normally. The effect uses the crossing event and never guides the player.
+  // Reuse the glider’s gold flecks as the boat collects a floating parcel.
   const flecks =
-    r.kite && !reduced.matches
+    (r.kite || r.section) && !reduced.matches
       ? new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: 0xffd246 }), 28)
       : null
   const speck = new T.Object3D()
@@ -290,20 +301,34 @@ export async function build(canvas, r) {
       camera.updateProjectionMatrix()
     }
     const portrait = camera.aspect < 0.8
-    const x = r.x * (portrait ? 0.9 : 0.76)
+    // On a phone follow the outside of a bank. The lens still points
+    // back across the valley, keeping both wingtips and the next hoop in view.
+    const x = r.x * (portrait ? (kite ? 1.22 : 0.9) : 0.76)
     const boatEye = portrait ? 10.4 : 6
     const boatDistance = portrait ? 16 : 9
+    // Scores use the launch origin. At that instant the bow (2.69 m
+    // forward) should just touch the crate's near face (0.81 m deep).
+    const pickup = !kite && r.section ? 3.5 : 0
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i],
         p = r.targets[i]
-      m.visible = i >= r.passed && i < r.passed + 4
+      // Buoys stay anchored as the stern passes between them. Leave
+      // missed parcels in the water after their pickup window closes.
+      const passed = i === r.passed - 1
+      const astern = !kite && passed && (!r.section || r.miss) && r.s - p.s - pickup < boatDistance
+      m.visible = astern || (i >= r.passed && i < r.passed + 4)
       if (!m.visible) continue
-      m.position.set(centre(r, p), p.y + (kite ? 1.1 : 0.09 * sin(t * 3 + i)), -p.s)
+      m.position.set(centre(r, p), p.y + (kite ? 1.1 : 0.09 * sin(t * 3 + i)), -p.s - pickup)
       const pointer = m.userData.pointer
       if (pointer) {
+        pointer.visible = !astern
+        if (astern) {
+          m.userData.leader.visible = false
+          continue
+        }
         // Keep the tag on the parcel's bearing as it passes behind the
         // cabin. The ray from the camera clears the 3.84 m mast by 0.9 m.
-        const distance = (p.s - r.s) / boatDistance
+        const distance = (p.s + pickup - r.s) / boatDistance
         const clearance = 4.74 - (boatEye - 4.74) * distance
         const across = x + (m.position.x - x) / (1 + distance) - r.x
         const hidden = 1 - T.MathUtils.smoothstep(Math.abs(across), 0.98, 2.3)
@@ -321,14 +346,15 @@ export async function build(canvas, r) {
       const f = (r.tick - r.last) / 65
       flecks.visible = r.passed > 0 && !r.miss && f >= 0 && f < 1
       if (flecks.visible) {
-        const hoop = r.targets[r.passed - 1]
+        const target = r.targets[r.passed - 1]
+        const cx = centre(r, target)
         for (let i = 0; i < flecks.count; i++) {
           const a = i * 2.4,
-            distance = 3.5 + f * (1 + cos(i))
+            distance = (kite ? 3.5 : channelRadius) + f * (1 + cos(i))
           speck.position.set(
-            hoop.x + cos(a) * distance,
-            hoop.y + 1.1 + sin(a) * distance - 0.7 * f * f,
-            -hoop.s - f * (1 + sin(i)),
+            cx + cos(a) * distance,
+            kite ? target.y + 1.1 + sin(a) * distance - 0.7 * f * f : 0.24 + f * (3.4 + cos(i) - 3.3 * f),
+            -target.s - pickup - (kite ? f * (1 + sin(i)) : sin(a) * distance),
           )
           speck.rotation.z = a + f * 4
           speck.scale.set(0.065, 0.16, 0.065).multiplyScalar(1 - f)
@@ -339,10 +365,13 @@ export async function build(canvas, r) {
       }
     }
     rider.position.set(r.x, r.y + (kite ? 2.17 : 0.07 * cos(3 * t) * sway), -r.s)
+    // Set the skis flat during the last part of a controlled flare. The
+    // pitch of a descending wing would bury the ski tips before touchdown.
+    const tilt = kite && r.land && r.brake ? T.MathUtils.smoothstep(r.y, 0, 0.38) : 1
     rider.rotation.set(
-      kite ? Math.atan2(r.vy, r.v) : 0.045 * sin(3 * t) * sway,
+      kite ? tilt * Math.atan2(r.vy, r.v) : 0.045 * sin(3 * t) * sway,
       -Math.atan2(r.vx, r.v) * 0.53,
-      -r.bank * (kite ? 0.48 : 0.13),
+      -r.bank * (kite ? 0.48 * tilt : 0.13),
       'YXZ',
     )
     camera.position.set(
@@ -356,10 +385,9 @@ export async function build(canvas, r) {
     for (const mist of clouds)
       mist.position.x = mist.userData.restX + 1.8 * sin(t * 0.19 + mist.position.z) * sway
     pilot?.pose(r.bank * 0.43, Math.min(1, r.y), t)
-    if (r.length - r.s < 150) {
-      const high = kite && !r.land ? altitude(r.length, false) : 0
-      for (const side of [-1, 1])
-        flags.place(side * (r.land ? 3.8 : 8), 5.18 + high, -r.length - (kite ? 3.5 : 3), side, t)
+    if (r.land && r.length - r.s < 150) {
+      const { z, height } = landingMarkers(r)
+      for (const side of [-1, 1]) flags.place(side * 3.8, height - 0.82, z, side, t)
     }
     flags.finish()
     sky.follow(t)

@@ -103,7 +103,7 @@ const NO_FRAMES = Object.freeze([])
  * @property {object | null} demo Welcome-screen showcase.
  */
 const ease = (x) => ((x = clamp(x)), x * x * (3 - 2 * x))
-export async function makeScene(canvas, jump = false, mountain) {
+export async function makeScene(canvas, jump = false, mountain, { clearBranches = false } = {}) {
   const LENGTH = soloCourseLength(mountain)
   const terrain = soloTerrain(jump, mountain),
     { height, slope } = terrain
@@ -285,7 +285,7 @@ export async function makeScene(canvas, jump = false, mountain) {
         cores: navigator.hardwareConcurrency,
       }),
     }),
-    forest = scenery(scene, mobile, terrain, caps, lighting),
+    forest = scenery(scene, mobile, terrain, caps, lighting, clearBranches),
     { flags, scaleProps, keepsakes, gondola, line, crossing, shoots } = attachSoloDressing(scene, {
       sky: skyUniforms,
       lighting,

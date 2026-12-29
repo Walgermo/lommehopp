@@ -76,8 +76,8 @@ function initial(section) {
     flash: 0,
   }
 }
-export function create(_id, part = 0) {
-  let run, network, view, armed, sound, output
+export function create(_id, part = 0, sound) {
+  let run, network, view, armed
   function reset(i = 0) {
     run = initial(i)
     network = paths(i)
@@ -114,18 +114,6 @@ export function create(_id, part = 0) {
     }
     return best
   }
-  function tone(freq) {
-    if (!sound || !output) return
-    const osc = output.createOscillator(),
-      g = output.createGain()
-    const t = output.currentTime
-    osc.frequency.value = freq
-    g.gain.setValueAtTime(0.055, t)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24)
-    osc.connect(g).connect(output.destination)
-    osc.start(t)
-    osc.stop(t + 0.25)
-  }
   function step(input) {
     const r = run
     if (r.done) return
@@ -137,12 +125,12 @@ export function create(_id, part = 0) {
     const assisted = input.demo || (input.guided && armed)
     if (assisted) wanted = goal.distance < 3 + r.v ** 2 / (2 * brake) ? -1 : goal.dir
     if (goal.distance <= deliveryRadius && r.v < 2.4 && (input.action || assisted)) {
+      if (r.destinations.length > 1) sound?.deliver(collecting())
       r.destinations = r.destinations.filter((p) => p !== goal.p)
       r.count++
       r.v = 0
       r.flash = 90
       armed = false
-      tone(640 + r.count * 70)
       if (!r.destinations.length) {
         r.done = true
         const seconds = Math.round(r.tick / 120)
@@ -155,6 +143,7 @@ export function create(_id, part = 0) {
     }
     r.tick++
     if (r.flash > 0) r.flash--
+    const speed = r.v
     if (r.offset > 0 && wanted === (r.dir ^ 1)) {
       r.from = [r.from[0] + dx[r.dir], r.from[1] + dz[r.dir]]
       r.offset = blocks - r.offset
@@ -173,6 +162,7 @@ export function create(_id, part = 0) {
     const pushing = wanted >= 0 && !r.wall
     r.v =
       canMove && !r.wall ? Math.max(0, Math.min(6.7, r.v + (pushing ? (ice ? 4.2 : 6) : -brake) / 120)) : 0
+    if (speed - r.v > 0.5) sound?.skid(speed, ice)
     r.offset += r.v / 120
     if (r.offset >= blocks) {
       r.from = [r.from[0] + dx[r.dir], r.from[1] + dz[r.dir]]
@@ -218,16 +208,7 @@ export function create(_id, part = 0) {
     },
     draw(phase, time) {
       view.draw(run, targets(), nearest(), phase, time)
-    },
-    audio(enabled) {
-      sound = enabled
-      if (sound && globalThis.AudioContext) {
-        output ??= new AudioContext()
-        output.resume()
-      }
-    },
-    silence() {
-      sound = false
+      if (phase === 'run') sound?.move(run, run.section === 1 && Math.abs(run.z - blocks * 2.5) < 11)
     },
   }
 }

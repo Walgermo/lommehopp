@@ -264,38 +264,45 @@ export function populate(root, course, mobile, elevation, sky, lighting) {
       }
       const end = x + side * (r + 0.045)
       for (const a of [-1, 1]) {
-        box(white, end, eave - 1.4, s + a * r * 0.42, 0.11, 1.63, 1.26)
-        add(pane, 0xffd191, end + 0.08 * side, eave - 1.4, s + a * r * 0.42, 0.1, 1.4, 1)
-        box(white, end + 0.14 * side, eave - 1.4, s + a * r * 0.42, 0.07, 0.08, 1)
-        box(white, end + 0.14 * side, eave - 1.4, s + a * r * 0.42, 0.07, 1.4, 0.07)
-        box(white, end + 0.1 * side, eave - 2.2, s + a * r * 0.42, 0.24, 0.12, 1.43)
+        const at = s + a * r * 0.42
+        const snow = Math.max(course.height(end, at - 0.65), course.height(end, at + 0.65))
+        const height = Math.min(1.63, eave - 0.8 - snow)
+        if (height < 0.48) continue
+        const middle = eave - 0.59 - height / 2
+        box(white, end, middle, at, 0.11, height, 1.26)
+        add(pane, 0xffd191, end + 0.08 * side, middle, at, 0.1, height - 0.23, 1)
+        box(white, end + 0.14 * side, middle, at, 0.07, 0.08, 1)
+        box(white, end + 0.14 * side, middle, at, 0.07, height - 0.23, 0.08)
+        box(white, end + 0.1 * side, middle - height / 2, at, 0.24, 0.12, 1.43)
       }
       box(white, end, eave + 0.45, s, 0.12, 1.08, 1.08)
       box(slate, end + 0.045 * side, eave + 0.45, s, 0.1, 0.88, 0.88)
       const face = s + side * (r + 0.035)
       box(white, x, eave - 0.46, face, 2 * r, 0.15, 0.12)
       for (const dx of [-0.96, 0.96]) box(white, x + dx * r, eave - 2.8, face, 0.14, 4.7, 0.13)
-      for (const dx of [-0.55, 0.55]) {
-        box(white, x + dx * r, eave - 1.56, face, 1.45, 1.45, 0.13)
+      // A banked uphill wall often has room for clerestory windows only.
+      // Fit the sash above the snow and put the entrance on the open face.
+      const clearance = (px) => eave - course.height(px, face + side * 0.25)
+      const entrance = Math.min(clearance(x - 0.72), clearance(x + 0.72)) >= 3.5
+      for (const dx of entrance ? [-0.55, 0.55] : [-0.55, 0, 0.55]) {
+        const cx = x + dx * r
+        const height = Math.min(1.45, Math.min(clearance(cx - 0.72), clearance(cx + 0.72)) - 0.88)
+        if (height < 0.48) continue
+        const middle = eave - 0.7 - height / 2
+        box(white, cx, middle, face, 1.45, height, 0.16)
         for (const a of [-1, 1])
           for (const b of [-1, 1])
-            add(
-              pane,
-              0xffc87e,
-              x + dx * r + 0.31 * a,
-              eave - 1.56 + 0.31 * b,
-              face + side * 0.09,
-              0.54,
-              0.52,
-              0.09,
-            )
+            add(pane, 0xffc87e, cx + 0.31 * a, middle + height * 0.21 * b,
+              face + side * 0.09, 0.54, height * 0.36, 0.09)
       }
-      box(white, x, eave - 2.07, face, 1.46, 2.72, 0.15)
-      add(boards, slate, x, eave - 2.09, face + 0.12 * side, 1.23, 2.47, 0.15)
-      add(pane, 0xffca75, x, eave - 1.43, face + 0.21 * side, 0.75, 0.58, 0.05)
-      box(white, x, eave - 1.43, face + 0.25 * side, 0.06, 0.58, 0.05)
-      box(white, x, eave - 1.43, face + 0.25 * side, 0.75, 0.06, 0.05)
-      box(0xe8ac55, x + 0.42, eave - 2.18, face + 0.22 * side, 0.23, 0.05, 0.12)
+      if (entrance) {
+        box(white, x, eave - 2.07, face, 1.46, 2.72, 0.15)
+        add(boards, slate, x, eave - 2.09, face + 0.12 * side, 1.23, 2.47, 0.15)
+        add(pane, 0xffca75, x, eave - 1.43, face + 0.21 * side, 0.75, 0.58, 0.05)
+        box(white, x, eave - 1.43, face + 0.25 * side, 0.06, 0.58, 0.05)
+        box(white, x, eave - 1.43, face + 0.25 * side, 0.75, 0.06, 0.05)
+        box(0xe8ac55, x + 0.42, eave - 2.18, face + 0.22 * side, 0.23, 0.05, 0.12)
+      }
       for (const a of [-1, 1]) {
         box(
           white,
@@ -316,10 +323,13 @@ export function populate(root, course, mobile, elevation, sky, lighting) {
     if (type === 'cabin') cabin(o)
     if (type === 'rock') add(boulder, 0xffffff, x, y, s, r, h / 0.92, r, 0, random() * 6.28)
     if (type === 'pine' && !o.bridge) {
-      // Course pines already use collision `h` as canopy height (toy-relative).
-      const width = h * (0.74 + 0.14 * sin(x + s))
+      // Leave the shortcut clear under the string lights. The trunk and
+      // crown tip stay at their original collision coordinates.
+      const grove = course.glades.some((g) => s >= g.entry && s <= g.exit + 4 && Math.abs(x - g.x) <= 13)
+      const lift = grove ? Math.min(4, h * 0.3) : 0
+      const width = (h - lift) * (0.74 + 0.14 * sin(x + s))
       add(trunk, 0xffffff, x, y, s, pineTrunkWidth(r), h, pineTrunkWidth(r))
-      add(pine, 0xffffff, x, y, s, width, h, width, 0, random() * 6.28)
+      add(pine, 0xffffff, x, y + lift, s, width, h - lift, width, 0, random() * 6.28)
     }
     if (type === 'wood') {
       for (let i = 0; i < 4; i++) {

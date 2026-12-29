@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PerspectiveCamera, Quaternion, Vector3 } from 'three/webgpu'
+import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three/webgpu'
 import { follow } from '../src/krasj/hytta/camera.js'
 import { direct, direction } from '../src/krasj/hytta/direction.js'
+import { fireworksShow, ignition } from '../src/krasj/hytta/fireworks-show.js'
 import { freshRun, HZ, LIP, step } from '../src/krasj/hytta/physics.js'
 import { BODY_HEIGHT } from '../src/krasj/hytta/scale.js'
 
@@ -67,5 +68,40 @@ test('Hytta reveals the spreading banquet and settles back on the toy', () => {
       assert.ok(camera.position.equals(wide))
     }
     assert.ok(run.done && shot.age > 1 && distance() < 1)
+  }
+})
+
+test('Førsteklasse keeps the skier in frame as the fireworks start', () => {
+  for (const aspect of [0.46, 16 / 9, 2.5]) {
+    const camera = new PerspectiveCamera(55, aspect, 0.015, 5700)
+    const focus = new Vector3()
+    const projected = new Vector3()
+    const previous = new Quaternion()
+    const run = freshRun()
+    const shot = direction()
+    const fireworks = { weight: 0, focus: new Vector3() }
+    while (!run.done && run.tick < 10 * HZ) {
+      // Release just before the lip to hit the chandelier and ignite the crate.
+      step(run, run.tick < 431 ? 1 : 0)
+      direct(shot, run)
+      if (!run.fireworksAt) continue
+      if (run.tick === run.fireworksAt) {
+        const [x, y, s] = fireworksShow(ignition(run)).origin
+        fireworks.focus.set(x, y + 1.1, -s)
+      }
+      fireworks.weight = MathUtils.smoothstep((run.tick - run.fireworksAt) / HZ, 0.25, 1.1)
+      previous.copy(camera.quaternion)
+      follow({ camera, keepRider: true, reduced: false, fireworks }, run, 'run', focus, shot)
+      if (!fireworks.weight) continue
+      projected.set(run.x, run.y + BODY_HEIGHT / 2, -run.s).project(camera)
+      assert.ok(Math.abs(projected.x) < 0.85 && Math.abs(projected.y) < 0.85)
+      assert.ok(Math.abs(projected.z) < 1)
+      assert.ok(previous.angleTo(camera.quaternion) < 0.12, 'abrupt cut to the crate')
+      if (fireworks.weight === 1) {
+        projected.copy(fireworks.focus).project(camera)
+        assert.ok(Math.max(Math.abs(projected.x), Math.abs(projected.y), Math.abs(projected.z)) < 1)
+      }
+    }
+    assert.equal(fireworks.weight, 1)
   }
 })

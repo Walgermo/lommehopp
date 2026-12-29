@@ -177,6 +177,29 @@ function watchFireworks(camera, focus, show, portrait) {
   camera.fov = MathUtils.lerp(camera.fov, 66 + 12 * portrait, w)
 }
 
+// A campaign delivery can be claimed while the chain is still running.
+// Keep the skier in the foreground as the camera pulls back to the fireworks.
+function watchDelivery(camera, focus, show, portrait, r) {
+  if (!show?.weight) return
+  const dx = show.focus.x - r.x
+  const dz = show.focus.z + r.s
+  // A glancing blow can send the skier behind the crate or against a wall.
+  // Stay on the tracking shot until both subjects are ahead of the lens.
+  const w = show.weight * ease(-dz - Math.abs(dx), 0, 3)
+  if (!w) return
+  const length = hypot(dx, dz)
+  const back = 1.1 + 0.36 * portrait
+  barrage.set(
+    clamp(r.x - (dx / length) * back, -9.2, 9.2),
+    r.y + 0.58,
+    clamp(-r.s - (dz / length) * back, -47.9, -18.8),
+  )
+  camera.position.lerp(barrage, w)
+  barrage.set(r.x + (dx / length) * 0.4, r.y + 0.3, -r.s + (dz / length) * 0.4)
+  focus.lerp(barrage, w)
+  camera.fov = MathUtils.lerp(camera.fov, 61 + 14 * portrait, w)
+}
+
 const blow = still()
 const MATERIAL = { wood: 'wood', metal: 'metal', glass: 'glass', ceramic: 'glass', food: 'soft', fabric: 'cloth' }
 const felt = { material: 'wood', force: 0, side: 1 }
@@ -190,14 +213,15 @@ function describe(event) {
   return felt
 }
 
-export function follow({ camera, reduced, fireworks }, r, phase, focus, shot) {
+export function follow({ camera, reduced, fireworks, keepRider }, r, phase, focus, shot) {
   const portrait = 1 - ease(camera.aspect, 0.55, 1.4)
   if (r.chimneyAt) return chimneyShot(camera, r, focus, portrait, reduced)
   const end = r.finishAt ? ease((r.tick - r.finishAt) / HZ, 0.08, 0.78) : 0
   if (reduced || !shot || shot.kind === 'chase')
     chase(camera, r, focus, portrait, end, phase === 'replay' && !reduced, reduced)
   else track(camera, r, focus, portrait, end, shot)
-  watchFireworks(camera, focus, fireworks, portrait)
+  if (keepRider) watchDelivery(camera, focus, fireworks, portrait, r)
+  else watchFireworks(camera, focus, fireworks, portrait)
   // When a chair back passes the lens, clip it before it fills the frame.
   // Keep a full ski length of foreground even in the shortest finish shot.
   const margin = min(camera.position.y * 0.6, camera.position.distanceTo(focus) * 0.5)

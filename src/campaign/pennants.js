@@ -1,10 +1,11 @@
 import * as T from 'three/webgpu'
+import { keepSightline } from '../forest.js'
 import { flutter } from '../cloth.js'
 import { raceFabric } from '../gpu/race-fabric.js'
 
 // One design, mirrored about the opening. Printed chevrons follow the
 // moving fabric and always point toward the scored gap.
-export function pennants(scene, pairs) {
+export function pennants(scene, pairs, coverage = null) {
   const map = raceFabric((ctx) => {
     ctx.fillStyle = '#e21d20'
     ctx.fillRect(0, 0, 440, 320)
@@ -21,6 +22,7 @@ export function pennants(scene, pairs) {
     const root = new T.Group()
     scene.add(root)
     const wave = flutter(root, 0, 0, 0, 2.15, 1.46, { map, wind: { along: 0, cross: -1 } })
+    if (coverage) keepSightline(root.children[0].material, coverage)
     return { root, wave }
   })
   let count = 0

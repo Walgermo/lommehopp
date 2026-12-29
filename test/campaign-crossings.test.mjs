@@ -84,6 +84,15 @@ test('The changing wind and current leave time to release and reapply steering',
   }
 })
 
+test('The harbour cue acknowledges safe speed even when the brake is released', () => {
+  const stage = create('channel', 2)
+  for (let tick = 0; tick < 2200; tick++) {
+    stage.step({ down: tick >= 1900 && tick < 2150 })
+    if (tick === 2151) assert.match(stage.hud(), /✓ Hold ↓/)
+  }
+  assert.match(stage.hud(), /Brems ↓/)
+})
+
 test('The harbour readout distinguishes a near miss from legal speed', () => {
   // Brake a single simulation step later and the first crossing is just
   // above 2.5 m/s. Both speeds would otherwise round to the same tenth.
@@ -97,4 +106,41 @@ test('The harbour readout distinguishes a near miss from legal speed', () => {
   }
   assert.doesNotMatch(crossing(2144), /m\/s/)
   assert.match(crossing(2145), /^>2,5 m\/s .*Hold ↓/)
+})
+
+test('Gate feedback is distinct from steering and clears on restart in air and water', () => {
+  for (const id of ['kite', 'channel']) {
+    const stage = create(id)
+    let last = null
+    let hits = 0
+    const controls = drive(id, 0)
+    run(stage, 0, (tick, hud) => {
+      const badge = stage.feedback()
+      if (badge?.hit && badge !== last) hits++
+      assert.doesNotMatch(hud, /✓|Bom|Bonus/)
+      last = badge
+      return controls(tick, hud)
+    })
+    assert.equal(hits, id === 'kite' ? 12 : 14)
+    stage.reset()
+    for (let tick = 0; tick < 800 && !stage.feedback(); tick++) stage.step({})
+    assert.equal(stage.feedback()?.hit, false)
+    stage.reset()
+    assert.equal(stage.feedback(), null)
+  }
+})
+
+test('The flare shows actual remaining height without calling touchdown early', () => {
+  const stage = create('kite', 2)
+  const controls = drive('kite', 2)
+  const heights = []
+  const landing = run(stage, 2, (tick, hud) => {
+    const match = hud.match(/Hold ↓ · (\d+) cm over snøen/)
+    if (match) heights.push(Number(match[1]))
+    return controls(tick, hud)
+  })
+  assert.ok(landing.won)
+  assert.ok(heights[0] > 100)
+  assert.ok(heights.every((h, i) => h > 0 && (!i || h <= heights[i - 1])))
+  assert.equal(heights.at(-1), 1)
 })

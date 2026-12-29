@@ -1,3 +1,4 @@
+import { campaignSound } from './sound.js'
 import { fixedStep } from '../core/fixed-step.js'
 import { storage } from '../storage.js'
 import { versions, village, villageCount, legs, sections, cleared } from './journey.js'
@@ -69,7 +70,8 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
           : village.includes(id) || id === 'pond'
             ? import('./village.js')
             : import('./alpine.js'))
-  const stage = mod.create(id, part)
+  const effects = campaignSound(id)
+  const stage = mod.create(id, part, effects)
   canvas.hidden = false
   canvas.ariaLabel = name
   await stage.load(canvas)
@@ -134,10 +136,24 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
     clock.reset()
     last = 0
   }
+  function updateBalance() {
+    const rail = root.querySelector('.trimRail')
+    const offset = stage.balance()
+    rail.hidden = offset === null
+    // One unit is the tolerance used by the tip cue. The green
+    // band extends one unit either side of the rail's midpoint.
+    if (!rail.hidden)
+      rail.querySelector('i').style.left = 50 + Math.max(-49, Math.min(49, 12.5 * offset)) + '%'
+  }
   function screen() {
     clear()
     root.dataset.phase = phase
     root.dataset.demo = String(demo)
+    const cue = '<output class="cue"></output>'
+    const status = stage.balance
+      ? '<div class="trimStatus">' + cue + '<div hidden class="trimRail">' +
+        say('Lav', 'Low') + '<span><i></i></span>' + say('Høy', 'High') + '</div></div>'
+      : cue
     const menu = '<div class="tools">' + mapButton + soundButton() + '</div>'
     const notes = directions + '<p class="hint">' + hint() + '</p>' + keys
     const options = '<div class="choices">' + guideButton() + demoButton() + '</div>'
@@ -182,11 +198,9 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         (demo ? say('Visning', 'Preview') : journey ? course : name) +
         '</strong>' +
         button('pause', icon('pause')) +
-        '</div><output class="cue"></output>' +
-        (stage.balance
-          ? '<div hidden class="trimRail">' +
-            say('Lav', 'Low') + '<span><i></i></span>' + say('Høy', 'High') + '</div>'
-          : '') +
+        '</div>' +
+        status +
+        (stage.feedback ? '<output class="gateFeedback"></output>' : '') +
         (journey
           ? '<progress class="courseProgress" aria-label="' + course + '" max="1" value="0"></progress>'
           : '') +
@@ -200,11 +214,14 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
           : '<div class="pad">' + pad + '</div>')
       root.querySelector('[data-do="pause"]').ariaLabel = say('Pause', 'Pause')
     } else if (phase === 'pause') {
+      const panel = stage.panelLeft?.() ? 'panel onLeft' : 'panel'
       root.innerHTML =
-        '<section class="panel"><small>' +
+        (journey || stage.balance ? status : '') +
+        '<section class="' + panel + '"><div class="pauseIntro"><small>' +
         name +
         '</small><h1>Pause</h1>' +
         notes +
+        '</div>' +
         button('resume', say('Fortsett', 'Resume'), 'primary') +
         '<div class="choices">' +
         button('back', say('Ny start', 'Restart')) +
@@ -217,6 +234,8 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         '</div>' +
         warning +
         '</section>'
+      if (journey || stage.balance) root.querySelector('.cue').textContent = stage.hud()
+      if (stage.balance) updateBalance()
     } else {
       const won = result.won && !demo
       const next = book.state.active
@@ -256,6 +275,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
       root.innerHTML =
         menu +
         '<section class="panel recap ' +
+        (stage.panelLeft?.() ? 'onLeft ' : '') +
         (won ? 'success' : '') +
         '">' +
         landing +
@@ -289,8 +309,16 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
     }
     root.querySelector('.primary')?.focus({ preventScroll: true })
   }
+  function silence() {
+    stage.silence?.()
+    effects.stop()
+  }
+  function listen() {
+    const ctx = stage.audio?.(sound)
+    if (sound) effects.start(ctx)
+  }
   function reset() {
-    stage.silence()
+    silence()
     demo = false
     phase = 'ready'
     time = 0
@@ -298,25 +326,26 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
     screen()
   }
   function launch(preview = false, direction = 1) {
-    stage.silence()
+    silence()
     demo = preview
     side = direction
     stage.reset(journey ? part : demo ? 0 : pin)
     record = book.attempt(id, versions[id], demo, part)
     time = 0
     phase = 'run'
-    stage.audio(sound)
+    listen()
+    effects.paper(false)
     screen()
   }
   function pause() {
-    if (phase !== 'run') return
-    stage.silence()
+    if (phase !== 'run') return effects.stop()
+    silence()
     phase = 'pause'
     screen()
   }
   function resume() {
     phase = 'run'
-    stage.audio(sound)
+    listen()
     screen()
   }
   function adjust(dir) {
@@ -361,6 +390,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         break
       case 'sound':
         sound = !sound
+        if (!sound) silence()
         storage.setItem('sound', sound ? 'on' : 'off')
         screen()
         break
@@ -445,24 +475,18 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
         if (outcome) {
           result = outcome
           phase = 'result'
-          stage.silence()
+          stage.silence?.()
           if (!demo && !result.won) misses++
           checkpoint(record(result))
           screen()
+          if (demo) effects.stop()
+          else effects.finish(result.won, journey)
           break
         }
       }
       const cue = root.querySelector('.cue')
       if (cue) {
-        if (stage.balance) {
-          const rail = root.querySelector('.trimRail')
-          const offset = stage.balance()
-          rail.hidden = offset === null
-          // One unit is the tolerance used by the tip cue. The green
-          // band extends one unit either side of the rail's midpoint.
-          if (!rail.hidden)
-            rail.querySelector('i').style.left = 50 + Math.max(-49, Math.min(49, 12.5 * offset)) + '%'
-        }
+        if (stage.balance) updateBalance()
         if (journey) root.querySelector('.courseProgress').value = stage.progress()
         if (id === 'rounds' && !demo) {
           const action = root.querySelector('[data-pad=action]')
@@ -473,6 +497,15 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
           }
         }
         if (stage.canClaim && !demo) root.querySelector('[data-do=claim]').hidden = !stage.canClaim()
+        if (stage.feedback) {
+          const badge = root.querySelector('.gateFeedback')
+          const result = stage.feedback()
+          const label = result?.text ?? ''
+          if (badge.textContent !== label) {
+            badge.textContent = label
+            badge.classList.toggle('hit', !!result?.hit)
+          }
+        }
         const text = stage.hud()
         if (cue.textContent !== text) cue.textContent = text
       }
@@ -484,7 +517,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
     try {
       animate(now)
     } catch (error) {
-      stage.silence()
+      silence()
       failure(error)
     }
   }

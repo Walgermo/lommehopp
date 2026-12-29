@@ -224,8 +224,9 @@ function simulate(course, player, store, owner, practice, version) {
   }
   return {
     frame,
-    // Interpolated copy for drawing only; elapsed holds the sub-step remainder.
-    picture: () => motion.sample(frame, elapsed),
+    // At 60 Hz elapsed can be exactly zero. Once the trial clock stops,
+    // show the water contact instead of holding the last airborne pose.
+    picture: () => (result ? frame : motion.sample(frame, elapsed)),
     trace,
     practice,
     startMs,

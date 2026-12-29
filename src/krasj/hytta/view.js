@@ -205,7 +205,7 @@ function toy(ctx) {
   }
 }
 
-export async function makeView(canvas, programme) {
+export async function makeView(canvas, programme, { keepRider = false } = {}) {
   const budget = portable ? mobileBudget() : null
   const mobile =
     portable || isCompactView({ coarse: matchMedia('(pointer:coarse)').matches, width: innerWidth })
@@ -259,6 +259,7 @@ export async function makeView(canvas, programme) {
   }
 
   const ctx = {
+    keepRider,
     budget,
     programme,
     scene,
@@ -329,7 +330,7 @@ export async function makeView(canvas, programme) {
     dome.position.copy(camera.position)
     dome.userData.seconds.value = time
     const roof = nightSky(r, time)
-    const subject = cut >= 0 ? tv.screen : show.weight > 0.5 ? show.focus : pivot
+    const subject = cut >= 0 ? tv.screen : !keepRider && show.weight > 0.5 ? show.focus : pivot
     // The room is the target: hold it in focus until the first thing breaks.
     const route = phase === 'run' && cut < 0 && !r.events?.length ? routeAhead(r.v) : 0
     lens.draw(camera, subject, roof ? 0.001 : 0.022 - 0.019 * show.weight, (frame) => {

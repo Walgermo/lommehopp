@@ -1,9 +1,14 @@
 import * as T from 'three/webgpu'
+import { positionWorld, smoothstep, uniform } from 'three/tsl'
 import { forkEntry, forkExit, inner, outer } from './freeride.js'
 
 // Both openings and their exits share one static draw. Pennants point into
 // the scoring lane. They are soft visual markers, never extra collisions.
-export function forkFlags(mountain, mount) {
+export function forkFlags(
+  mountain,
+  mount,
+  material = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }),
+) {
   const vertices = [],
     colours = []
   const navy = new T.Color(0x153754)
@@ -30,7 +35,25 @@ export function forkFlags(mountain, mount) {
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colours, 3))
-  const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }))
+  const mesh = new T.Mesh(geometry, material)
   mount(mesh)
   return mesh
+}
+
+// Fade only the pair between the chase camera and the rider. The
+// second opening stays fully opaque in the same draw.
+export function followFork(mountain, mount) {
+  const distance = uniform(0)
+  const material = new T.MeshBasicNodeMaterial({
+    vertexColors: true,
+    side: T.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    forceSinglePass: true,
+  })
+  material.opacityNode = smoothstep(-0.65, 1.55, positionWorld.z.add(distance)).oneMinus()
+  forkFlags(mountain, mount, material)
+  return (s) => {
+    distance.value = s
+  }
 }

@@ -688,6 +688,9 @@ export function createSound(muted = storage.getItem('sound') === 'off', allowMus
     review,
     dispose,
     toggleMusic,
+    get context() {
+      return ctx
+    },
     get musicEnabled() {
       return musicEnabled
     },

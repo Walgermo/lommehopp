@@ -1,3 +1,5 @@
+import { campaignSound } from './sound.js'
+import { storage } from '../storage.js'
 import { language } from '../i18n.js'
 import { routes, partInfo, partIndex } from './legs.js'
 import { atlas, icon } from './atlas.js'
@@ -22,6 +24,13 @@ const root = document.querySelector('#trip')
 const url = new URL(location.href)
 const params = url.searchParams
 const stop = params.get('stop')
+const paper = campaignSound('map')
+function rustle(flip = false) {
+  if (storage.getItem('sound') === 'off') return
+  paper.start()
+  paper.paper(flip)
+}
+addEventListener('blur', paper.stop)
 const card = params.has('card')
 let carry = ''
 try {
@@ -181,12 +190,14 @@ function map() {
   select(chosen)
   root.querySelectorAll('[data-stop]').forEach((b) => {
     b.onclick = () => {
+      if (chosen !== b.dataset.stop) rustle()
       select(b.dataset.stop)
       brief.scrollIntoView({ block: 'nearest' })
     }
   })
   root.querySelector('.spread').addEventListener('click', (e) => {
     if (e.target.closest('[data-go="suggest"]')) {
+      rustle()
       const n = next(s)
       select(n === 'village' ? village.find((k) => !s.stamps[k]) : n === 'card' ? 'fjord' : n)
     }
@@ -265,12 +276,14 @@ root.addEventListener('click', (e) => {
     return
   }
   if (id === 'flip') {
+    rustle(true)
     flipped = !flipped
     postcard()
     root.querySelector('[data-go=flip]').focus({ preventScroll: true })
     return
   }
   if (id === 'edition') {
+    rustle(true)
     first = !first
     postcard()
     return

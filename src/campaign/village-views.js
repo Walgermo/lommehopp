@@ -56,7 +56,7 @@ async function cabin(canvas) {
     import('../krasj/hytta/television.js'),
   ])
   const tv = programmeVideo()
-  const view = await makeView(canvas, tv)
+  const view = await makeView(canvas, tv, { keepRider: true })
   const motion = motionFrames()
   return {
     // Keep the optional television insert silent in this short mission.
@@ -116,8 +116,8 @@ export async function loadView(id, canvas, make) {
   music(false)
   function audio(enabled) {
     mute(!enabled)
-    if (enabled) sound.unlock()
-    else scene.pause?.()
+    if (enabled) return sound.unlock()
+    scene.pause?.()
   }
   audio(false)
   // Exercise the shaders on a separate run. Never advance a player's attempt.

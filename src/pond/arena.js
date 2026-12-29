@@ -478,9 +478,15 @@ function trees(add, low) {
 export function pondCabins(root, sites) {
   const { add, glass, finish } = batch(root)
   const cube = new T.BoxGeometry()
-  const box = (...args) => add(cube, ...args)
-  const pane = (...args) => box(...args, 0, 0, 0, glass, null, false)
-  cabins(box, pane, sites.map(([x, s, tint, y]) => [x, s, cabinsByBank[tint % cabinsByBank.length][2], y]))
+  for (const [x, s, tint, y = height(s), yaw = 0] of sites) {
+    // Transform the gable, trim and glass together before batching by shore distance.
+    const c = Math.cos(yaw),
+      t = Math.sin(yaw)
+    const box = (color, dx, py, ds, w, h, d, rx = 0, ry = 0, rz = 0, ...material) =>
+      add(cube, color, x + dx * c - ds * t, py, s + dx * t + ds * c, w, h, d, rx, ry + yaw, rz, ...material)
+    const pane = (...args) => box(...args, 0, 0, 0, glass, null, false)
+    cabins(box, pane, [[0, 0, cabinsByBank[tint % cabinsByBank.length][2], y]])
+  }
   finish()
   cube.dispose()
 }

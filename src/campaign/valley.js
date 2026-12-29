@@ -154,6 +154,8 @@ function groves(root, trees) {
 // Outer strips sit under the snow, leaving a narrow shelf of blue ice.
 const bed = (s) => 7.4 * sin(0.043 * s) + 3.1 * sin(0.092 * s + 3)
 const radius = (s) => 1.7 + 0.38 * sin(0.16 * s) + 0.23 * cos(0.35 * s)
+const valleyFloor = (s, land) => max(0, altitude(s, land) - 20)
+const openWater = (s, land) => smoothstep(altitude(s, land), 16, 20)
 function stream(root, r) {
   const banks = [-1.4, -1, -0.82, -0.66, -0.28, 0.12, 0.55, 0.76, 1, 1.4]
   const palette = [
@@ -162,24 +164,36 @@ function stream(root, r) {
   const end = r.land ? r.length - 166 : r.length + 108
   const geometry = new T.PlaneGeometry(1, 1, banks.length - 1, end)
   const pos = geometry.attributes.position
-  const colors = new T.Float32BufferAttribute(new Float32Array(pos.count * 3), 3)
+  const colors = new T.Float32BufferAttribute(new Float32Array(pos.count * 4), 4)
   const tint = new T.Color()
+  const frost = new T.Color(0xc8e6f7)
   for (let j = 0; j <= end; j++) {
     const s = end - j
     const x = bed(s)
-    const width = radius(s) * smoothstep(end - s, 0, 15)
+    // Follow the same floor as the channel, including the flat on the
+    // valley approach. Freeze from both banks before burying the ice.
+    const thaw = openWater(s, r.land)
+    const surface = valleyFloor(s, r.land) - 0.21 - 1.35 * (1 - thaw) ** 3
+    const width = radius(s)
     for (let k = 0; k < banks.length; k++) {
       const i = j * banks.length + k
       const edge = banks[k]
       const n = sin(s * 2.9 + edge * 31)
-      pos.setXYZ(i, x + edge * width * (1 + 0.043 * n), altitude(s, r.land) - 20.21 + 0.055 * edge * edge, -s)
+      pos.setXYZ(i, x + edge * width * (1 + 0.043 * n), surface + 0.055 * edge * edge, -s)
       tint.set(palette[k]).multiplyScalar(1 + 0.09 * n + 0.13 * cos(s * 0.47 + edge * 1.4))
-      colors.setXYZ(i, tint.r, tint.g, tint.b)
+      const exposure = altitude(s, r.land) - 2 * abs(edge) + 0.15 * n
+      tint.lerp(frost, 1 - smoothstep(exposure, 18.4, 22))
+      // Let the snow texture show through before the ice meets the
+      // terrain. The banks disappear first, leaving a tapered centre.
+      colors.setXYZW(i, tint.r, tint.g, tint.b, smoothstep(exposure, 19.1, 21.4))
     }
   }
   geometry.setAttribute('color', colors)
   geometry.computeVertexNormals()
-  const creek = new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.31 }))
+  const creek = new T.Mesh(
+    geometry,
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.31, transparent: true, depthWrite: false }),
+  )
   creek.receiveShadow = true
   root.add(creek)
 }
@@ -188,11 +202,11 @@ export function valley(r, cabin) {
   const group = new T.Group()
   const random = rng(3701 + r.section)
   // Maintain a flat landing strip and a navigable channel within the banks.
-  function level(x, s) {
+  function terrain(x, s) {
     const a = abs(x)
-    const bottom = r.kite ? max(0, altitude(s, r.land) - 20) : -2
+    const bottom = r.kite ? valleyFloor(s, r.land) : -2
     const gap = abs(x - bed(s)) / radius(s)
-    const thaw = r.kite ? smoothstep(altitude(s, r.land), 16, 20) : 0
+    const thaw = r.kite ? openWater(s, r.land) : 0
     const edge = smoothstep(gap, 0.63, 1.33)
     const foot = r.kite ? 15 : 14
     const d = max(0, a - foot)
@@ -217,6 +231,39 @@ export function valley(r, cabin) {
         powder *
         (1 - thaw * (1 - smoothstep(gap, 1, 2.5)))
     )
+  }
+  // Cut a shelf only where a boathouse stands. Keep the natural shoreline
+  // elsewhere, and use the same surface for the snow mesh and tree roots.
+  const shelves = new Set()
+  const spacing = 74
+  const firstSite = (x) => (x > 0 ? 0 : 32)
+  function nearestSite(x, s) {
+    const offset = firstSite(x)
+    return Math.round((s - offset) / spacing) * spacing + offset
+  }
+  for (const side of [-1, 1]) {
+    for (let i = 0; i <= r.length / spacing; i++) {
+      const s = i * spacing + firstSite(side)
+      const y = terrain(side * (r.kite ? 16 : 22), s)
+      if (y < 0) continue
+      if (r.kite) cabin(side * 16, y - 0.52, -s, i % 3)
+      else {
+        shelves.add(s)
+        cabin(side * 23.5, 0.5, -s, i % 3)
+      }
+    }
+  }
+  function level(x, s) {
+    const height = terrain(x, s)
+    if (r.kite || height < 0 || abs(x) > 35) return height
+    const site = nearestSite(x, s)
+    let edge = shelves.has(site) ? max(abs(s - site) - 5, abs(x) - 27) : 8
+    // The lighthouse quays share the same low shelf on the right bank.
+    if (x > 0) {
+      for (const port of r.ports) edge = min(edge, max(abs(s - port - 2.4) - 4, x - 22))
+    }
+    if (edge >= 8) return height
+    return min(height, 0.18 + 0.08 * max(0, abs(x) - 21) + height * smoothstep(edge, 0, 8))
   }
   const compact = innerWidth < 760
   const across = compact ? 80 : 138,
@@ -254,7 +301,6 @@ export function valley(r, cabin) {
   group.add(land)
   const trees = []
   for (const side of [-1, 1]) {
-    const offset = side > 0 ? 0 : 32
     for (let cluster = 0; cluster < (r.kite ? 46 : 32); cluster++) {
       const bank = 21 + random() * 22
       const along = random() * (r.length + 76) - 12
@@ -262,16 +308,10 @@ export function valley(r, cabin) {
         const x = side * max(r.kite ? 14 : 19, bank + random() * 16 - 8)
         const s = along + random() * 19 - 9
         const y = level(x, s)
-        const cabinS = Math.round((s - offset) / 74) * 74 + offset
-        if (y < -0.1 || (abs(x) < 27 && abs(s - cabinS) < 6)) continue
+        const cabinS = nearestSite(x, s)
+        if (y < -0.1 || (abs(x) < (r.kite ? 27 : 30) && abs(s - cabinS) < 6)) continue
         trees.push({ x, y: y - 0.4, s, h: 3.4 + random() * 6.7, angle: random() * 6.28 })
       }
-    }
-    for (let i = 0; i <= r.length / 74; i++) {
-      const x = side * (r.kite ? 16 : 22),
-        s = i * 74 + offset
-      const y = level(x, s)
-      if (y >= 0) cabin(x, y - 0.52, -s, i % 3)
     }
   }
   for (const { x, s } of r.rocks) {
