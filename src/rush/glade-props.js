@@ -77,7 +77,7 @@ export function gladeProps(root, course, box, mobile, breakable, timber) {
         b = course.height(g.x + g.halfWidth, s)
       const height = (t) => eave
         ? eave(s) - .53 - 1.5 * t * (1 - t)
-        : a + (b - a) * t + 4.3 - 3.8 * t * (1 - t)
+        : a + (b - a) * t + 7.2 - 3.8 * t * (1 - t)
       for (let i = 0; i < 12; i++) {
         const u = i / 12,
           v = (i + 1) / 12,

@@ -43,6 +43,7 @@ import { makeSky } from '../sky.js'
 import { createPicnic } from './picnic.js'
 import { createClementines } from './clementines.js'
 import { duration, pyramid, rollFruit, settleTicks } from './spill.js'
+import { seatChalets } from './chalets.js'
 import { populate } from './world-props.js'
 import { snowBed, closeSnow, fruitTracks } from './snow-bed.js'
 import { fb, fb3, valueNoise, valueNoiseD } from '../gpu/noise.js'
@@ -447,7 +448,7 @@ function castTerrain(root, sun, pos, indices) {
 export function slopes(root, course, mobile, tier, lighting, sky, sun) {
   const strips = []
   // Extend the ridges into broad coastal shoulders beyond the playable area.
-  function elevation(x, s) {
+  const elevation = seatChalets((x, s) => {
     const side = Math.max(0, Math.abs(x) - 67)
     const sample = Math.sign(x) * (67 + Math.min(44, side))
     const bed = course.height(side ? sample : x, s)
@@ -455,7 +456,7 @@ export function slopes(root, course, mobile, tier, lighting, sky, sun) {
       side * (0.26 + 0.09 * Math.cos(0.016 * x + 0.014 * s) + 0.024 * Math.cos(0.073 * x - 0.028 * s))
     const lip = Math.max(0, Math.min(1, (course.length - s - 2) / 110))
     return bed + hill * lip
-  }
+  })
   const xs = []
   for (let i = -92; i <= 92; i++) xs.push(i + Math.sign(i) * Math.max(0, Math.abs(i) - 68) ** 2 * 0.53)
   const cols = xs.length

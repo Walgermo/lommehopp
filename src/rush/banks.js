@@ -23,6 +23,7 @@ import {
 } from 'three/tsl'
 import { billboardGeometry, billboardVertex, particleCenter, particleUV } from '../gpu/billboards.js'
 import { assets } from '../core/assets.js'
+import { chalets } from './chalets.js'
 import { rng } from '../alpine.js'
 import { valueNoise, valueNoiseD } from '../gpu/noise.js'
 
@@ -114,19 +115,17 @@ export function banks(course, { add, breakable, materials, sightline, mobile, el
     // Keep solid scenery beyond the playable ridgeline. Boathouses stand
     // on timber piers in the shallows, outside every run-out and ice floe.
     for (const [x, s, size, yaw] of [
-      [-91, 158, 8, 0.73],
-      [87, 426, 6.2, -0.68],
-      [-85, 724, 6, 0.71],
-      [-82, 1110, 4.6, 1.21],
-      [-68, 1136, 3.4, 0.93],
-      [95, 1114, 3.6, -1.36],
+      ...chalets,
+      [-82, 1110, 2.35, 1.21],
+      [-68, 1136, 1.95, 0.93],
+      [95, 1114, 2.05, -1.36],
     ]) {
       const jetty = s > course.length
       add(
         jetty ? hut : cabin,
         0xffffff,
         x,
-        jetty ? 2.4 : elevation(x, s) - size * 1.53,
+        jetty ? 2.4 : elevation(x, s) + 0.22,
         s,
         size,
         size,
