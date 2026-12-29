@@ -69,7 +69,7 @@ export async function play({ root, id, go, book, notice, action, checkpoint, fai
           : village.includes(id) || id === 'pond'
             ? import('./village.js')
             : import('./alpine.js'))
-  const stage = mod.create(id)
+  const stage = mod.create(id, part)
   canvas.hidden = false
   canvas.ariaLabel = name
   await stage.load(canvas)

@@ -254,7 +254,7 @@ function cue(r) {
         : ''
   return arrow + (r.hits >= r.goal ? ' ' : label) + count + feedback
 }
-export function create(id) {
+export function create(id, initialSection = 0) {
   const kite = id === 'kite'
   let r, view, result, sound
   function reset(section = 0) {
@@ -264,7 +264,7 @@ export function create(id) {
     result = undefined
     view?.reset(r)
   }
-  reset()
+  reset(initialSection)
   return {
     reset,
     step(input) {
