@@ -56,7 +56,7 @@ async function cabin(canvas) {
     import('../krasj/hytta/television.js'),
   ])
   const tv = programmeVideo()
-  const view = await makeView(canvas, tv)
+  const view = await makeView(canvas, tv, { keepRider: true })
   const motion = motionFrames()
   return {
     // Keep the optional television insert silent in this short mission.
