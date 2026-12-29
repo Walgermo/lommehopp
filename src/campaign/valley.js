@@ -202,7 +202,7 @@ export function valley(r, cabin) {
   const group = new T.Group()
   const random = rng(3701 + r.section)
   // Maintain a flat landing strip and a navigable channel within the banks.
-  function level(x, s) {
+  function terrain(x, s) {
     const a = abs(x)
     const bottom = r.kite ? valleyFloor(s, r.land) : -2
     const gap = abs(x - bed(s)) / radius(s)
@@ -231,6 +231,39 @@ export function valley(r, cabin) {
         powder *
         (1 - thaw * (1 - smoothstep(gap, 1, 2.5)))
     )
+  }
+  // Cut a shelf only where a boathouse stands. Keep the natural shoreline
+  // elsewhere, and use the same surface for the snow mesh and tree roots.
+  const shelves = new Set()
+  const spacing = 74
+  const firstSite = (x) => (x > 0 ? 0 : 32)
+  function nearestSite(x, s) {
+    const offset = firstSite(x)
+    return Math.round((s - offset) / spacing) * spacing + offset
+  }
+  for (const side of [-1, 1]) {
+    for (let i = 0; i <= r.length / spacing; i++) {
+      const s = i * spacing + firstSite(side)
+      const y = terrain(side * (r.kite ? 16 : 22), s)
+      if (y < 0) continue
+      if (r.kite) cabin(side * 16, y - 0.52, -s, i % 3)
+      else {
+        shelves.add(s)
+        cabin(side * 23.5, 0.5, -s, i % 3)
+      }
+    }
+  }
+  function level(x, s) {
+    const height = terrain(x, s)
+    if (r.kite || height < 0 || abs(x) > 35) return height
+    const site = nearestSite(x, s)
+    let edge = shelves.has(site) ? max(abs(s - site) - 5, abs(x) - 27) : 8
+    // The lighthouse quays share the same low shelf on the right bank.
+    if (x > 0) {
+      for (const port of r.ports) edge = min(edge, max(abs(s - port - 2.4) - 4, x - 22))
+    }
+    if (edge >= 8) return height
+    return min(height, 0.18 + 0.08 * max(0, abs(x) - 21) + height * smoothstep(edge, 0, 8))
   }
   const compact = innerWidth < 760
   const across = compact ? 80 : 138,
@@ -268,7 +301,6 @@ export function valley(r, cabin) {
   group.add(land)
   const trees = []
   for (const side of [-1, 1]) {
-    const offset = side > 0 ? 0 : 32
     for (let cluster = 0; cluster < (r.kite ? 46 : 32); cluster++) {
       const bank = 21 + random() * 22
       const along = random() * (r.length + 76) - 12
@@ -276,16 +308,10 @@ export function valley(r, cabin) {
         const x = side * max(r.kite ? 14 : 19, bank + random() * 16 - 8)
         const s = along + random() * 19 - 9
         const y = level(x, s)
-        const cabinS = Math.round((s - offset) / 74) * 74 + offset
-        if (y < -0.1 || (abs(x) < 27 && abs(s - cabinS) < 6)) continue
+        const cabinS = nearestSite(x, s)
+        if (y < -0.1 || (abs(x) < (r.kite ? 27 : 30) && abs(s - cabinS) < 6)) continue
         trees.push({ x, y: y - 0.4, s, h: 3.4 + random() * 6.7, angle: random() * 6.28 })
       }
-    }
-    for (let i = 0; i <= r.length / 74; i++) {
-      const x = side * (r.kite ? 16 : 22),
-        s = i * 74 + offset
-      const y = level(x, s)
-      if (y >= 0) cabin(x, y - 0.52, -s, i % 3)
     }
   }
   for (const { x, s } of r.rocks) {

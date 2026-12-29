@@ -74,7 +74,8 @@ function course(kite, section) {
 }
 const approach = (r) => r.land && (r.kite ? r.s >= 455 : r.length - r.s <= 14)
 export const channelRadius = 3.25
-export const harbour = { width: 13.5, length: 12, limit: 2.5 }
+// Allow the launch to travel at ±14 m without passing through the speed boards.
+export const harbour = { width: 18, length: 12, limit: 2.5 }
 const braking = (r) => approach(r) || r.ports.some((p) => r.s >= p - harbour.length && r.s < p)
 function steer(r) {
   const t = r.targets[r.passed]

@@ -99,11 +99,17 @@ function landscape(scene, r, water) {
   const sites = []
   const root = group(scene)
   const hills = valley(r, (x, y, z, tint) => {
-    sites.push([x, -z, tint, y])
-    // Carry the downhill wall down to the slope, including the sheds
-    // standing at the waterline.
-    box(root, 0x514948, x, y - 2.48, z, 6.89, 4.1, 7.89)
-    if (!r.kite) dock(root, x - Math.sign(x) * 4, z + 6)
+    if (r.kite) {
+      sites.push([x, -z, tint, y])
+      box(root, 0x514948, x, y - 2.48, z, 6.89, 4.1, 7.89)
+      return
+    }
+    // The pond cabin door is 4.1 m from its centre and its sill is 7 cm
+    // above the floor. Seat it on the planks, facing the navigable channel.
+    const side = Math.sign(x)
+    sites.push([x, -z, tint, y, -side * PI / 2])
+    box(root, 0x514948, x, -0.32, z, 8.12, 1.12, 7.12)
+    dock(root, x - side * 5.7, z + 2.4, 3.6)
   })
   if (!r.kite) {
     for (const rock of r.rocks) {
@@ -111,8 +117,8 @@ function landscape(scene, r, water) {
       if (Math.abs(x) > 7 && s % 3 < 1) beacon(root, x, 1.8, -s)
     }
     for (const p of r.ports) {
-      dock(root, 12, -p, 8)
-      beacon(root, 14, 0.55, -p - 3)
+      dock(root, harbour.width + 1, -p, 6)
+      beacon(root, harbour.width + 1.4, 0.55, -p - 3)
       for (const side of [-1, 1])
         for (const dist of [0, harbour.length]) {
           const x = side * harbour.width
