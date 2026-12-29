@@ -93,11 +93,10 @@ export async function createView(canvas, area) {
   const marks = Array.from({ length: 3 }, () => {
     const mark = new T.Group()
     const pin = mail.clone()
-    pin.scale.setScalar(1.22)
     pin.rotation.x = -0.89
     mark.add(ring.clone(), pin)
     scene.add(mark)
-    return mark
+    return { mark, pin }
   })
   const map = document.createElement('canvas')
   map.width = map.height = 244
@@ -123,11 +122,17 @@ export async function createView(canvas, area) {
       for (const line of lines) line()
       skier.pose(0, 0, seconds, 0, r.v * 0.054)
       cargo.visible = area === 1 ? r.count > 0 : r.count < 4
-      for (const [i, m] of marks.entries()) {
+      for (const [i, { mark: m, pin }] of marks.entries()) {
         m.visible = !!targets[i]
         if (m.visible) {
           m.position.set(targets[i][0] * b, 0, targets[i][1] * b)
-          m.children[1].position.y = 4.6 + (reduced.matches ? 0 : 0.3 * Math.sin(time * 3))
+          // The skier can enter from any of the four roads. Move the
+          // envelope to the far corner of the ring before braking begins.
+          const distance = Math.hypot(m.position.x - r.x, m.position.z - r.z)
+          const near = 1 - T.MathUtils.smoothstep(distance, deliveryRadius + 1, deliveryRadius + 5)
+          const bob = reduced.matches ? 0 : 0.3 * Math.sin(time * 3)
+          pin.position.set(3.5 * near, 4.6 + 0.55 * near + bob, 0)
+          pin.scale.setScalar(1.22 - 0.5 * near)
         }
       }
       const scale = camera.aspect < 0.76 ? 1.25 : 1
