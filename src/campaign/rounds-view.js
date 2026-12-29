@@ -1,144 +1,90 @@
 import * as T from 'three/webgpu'
 import { createRenderHost } from '../core/render-host.js'
 import { assets } from '../core/assets.js'
-import { blocks as b } from './rounds.js'
+import { blocks as b, bridges, deliveryRadius } from './rounds.js'
+import { makeSky } from '../sky.js'
+import { skyPreset } from '../graphics.js'
+import { createJumper } from '../jumper.js'
+import { playableWardrobe } from '../wardrobe-play.js'
+import { calderaReady } from '../gpu/caldera.js'
+import { villageSnow } from './village-snow.js'
+import { parcel, envelope } from './parcel.js'
 
-const colours = [0xb94435, 0xd38a34, 0x427783, 0x883831, 0x395678]
-const white = 0xfffdf6
-export async function createView(canvas) {
-  const [host, model] = await Promise.all([
-    createRenderHost(canvas, { mobile: innerWidth < 800, antialias: true }),
-    assets.model('/hopper.glb'),
+export async function createView(canvas, area) {
+  const mobile = innerWidth < 760
+  const [host, scenery, props] = await Promise.all([
+    createRenderHost(canvas, { mobile, tier: 1, antialias: true }),
+    assets.model('/fjordrush.glb'),
+    assets.model('/krasj.glb'),
+    calderaReady('cedar', 'snow', 'basalt'),
   ])
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(45, 1, 0.2, 175)
   host.viewport(camera)
-  const sun = new T.DirectionalLight(0xffdfad, 2.5)
-  sun.position.set(-6, 11, -5)
-  const sky = new T.HemisphereLight(0xe3eeff, 0xb7d5f0, 2.1)
-  scene.add(sun, sky)
-  scene.background = new T.Color(0xb9d8ea)
-  scene.fog = new T.FogExp2(0xc1dcf0, 0.006)
-  const cube = new T.BoxGeometry(),
-    pine = new T.ConeGeometry(0.5, 1, 8),
-    oval = new T.SphereGeometry(0.5, 10, 6)
-  const paint = new T.MeshStandardMaterial({ roughness: 0.76 })
-  const staticGroup = new T.Group()
-  scene.add(staticGroup)
-  const tmp = new T.Object3D()
-  function town(section) {
-    for (const m of staticGroup.children) m.dispose()
-    staticGroup.clear()
-    const batches = new Map()
-    function add(x, y, z, w, h, l, c, angle = 0, geometry = cube) {
-      if (!batches.has(geometry)) batches.set(geometry, [])
-      tmp.position.set(x, y, z)
-      tmp.scale.set(w, h, l)
-      tmp.rotation.z = angle
-      tmp.updateMatrix()
-      batches.get(geometry).push([tmp.matrix.clone(), new T.Color(c)])
-    }
-    const river = section === 1
-    const ice = section === 2
-    sun.intensity = ice ? 1.6 : 2.55
-    sky.color.set(ice ? 0x9ab1e1 : 0xe3eeff)
-    add(60, -1.1, 60, 350, 2, 350, 0xf1f8ff)
-    for (let i = 0; i <= 5; i++) {
-      for (const d of [-1, 1]) {
-        add(b * i + 3.2 * d, 0.04, 60, 0.25, 0.08, 126, white)
-        add(60, 0.04, b * i + 3.2 * d, 126, 0.08, 0.25, white)
-      }
-      add(b * i, 0, 60, 6.3, 0.05, 126, ice ? 0x95c6dc : 0xc7dce8)
-      add(60, -0.04, b * i, 126, 0.05, 6.3, ice ? 0x95c6dc : 0xc7dce8)
-    }
-    if (river) {
-      add(60, 0.09, 60, 360, 0.1, 16, 0x3589a7)
-      for (let i = 0; i < 125; i++)
-        add(((i * 71) % 190) - 32, 0.145, 53 + ((i * 29) % 15), 1 + (i % 4), 0.01, 0.12, 0xaee1ee)
-      for (const x of [24, 96]) {
-        for (let n = 0; n < 23; n++) add(x, 0.16, 51.2 + n * 0.8, 6, 0.19, 0.76, 0xb4835c)
-        for (const d of [-1, 1]) add(x + 3 * d, 0.52, 60, 0.4, 1, 18.6, 0x83372b)
-      }
-    }
-    let seed = 27 + section
-    function fir(x, z, h) {
-      add(x + 1.2, 0.006, z + 0.7, h * 0.84, 0.06, h * 0.59, 0x88aabd, 0, oval)
-      add(x, 0.6, z, 0.42, 1.4, 0.42, 0x5c3927)
-      for (let k = 0; k < 3; k++) {
-        add(
-          x,
-          h * (0.34 + 0.21 * k),
-          z,
-          h * (0.61 - k * 0.1),
-          h * 0.55,
-          h * (0.61 - k * 0.1),
-          0x175053,
-          0,
-          pine,
-        )
-        add(x, h * (0.42 + 0.21 * k), z, h * (0.54 - k * 0.1), h * 0.48, h * (0.54 - k * 0.1), white, 0, pine)
-      }
-    }
-    for (let i = -1; i < 6; i++)
-      for (let j = -1; j < 6; j++) {
-        if (river && j === 2) continue
-        const x = (i + 0.5) * b,
-          z = (j + 0.5) * b
-        seed = (seed * 97) % 211
-        const c = colours[seed % 5],
-          h = 3.7 + (seed % 3)
-        add(x + 2, 0.015, z + 1.5, 12, 0.08, 11, 0x9db8ca)
-        add(x, h * 0.5, z, 9, h, 9, c)
-        add(x, h, z, 6.5, 6.5, 9, c, Math.PI / 4)
-        for (const d of [-1, 1]) {
-          add(x + d * 2.55, h + 1.95, z, 7.42, 0.62, 10.4, white, (-d * Math.PI) / 4)
-          add(x + d * 2.4, 2.1, z + 4.52, 1.8, 1.85, 0.18, 0xffcc60)
-          add(x + d * 2.4, 2.1, z + 4.65, 0.13, 1.85, 0.1, white)
-          add(x + d * 2.4, 2.1, z + 4.65, 1.9, 0.14, 0.12, white)
-          add(x + d * 4.49, 2, z, 0.22, 1.7, 2.8, 0xffd978)
-          add(x + d * 4.46, h / 2, z + 4.5, 0.21, h, 0.23, white)
-          fir(x + d * 6.35, z - 4 + d, 4 + (seed % 4))
-          add(x + d * 5, 0.06, z + 7, 5, 1, 1.8, white, 0, oval)
-        }
-        add(x, 1.4, z + 4.6, 1.65, 2.8, 0.2, 0x34435a)
-        add(x + 2, h + 2.7, z - 1, 1.1, 4, 1, 0x994332)
-        add(x + 2, h + 4.7, z - 1, 1.4, 0.36, 1.3, white)
-        if (seed % 2) fir(x + 6, z + 5, 5)
-      }
-    for (const [geo, items] of batches) {
-      const mesh = new T.InstancedMesh(geo, paint, items.length)
-      items.forEach(([m, c], i) => {
-        mesh.setMatrixAt(i, m)
-        mesh.setColorAt(i, c)
-      })
-      staticGroup.add(mesh)
-    }
-  }
+  const preset = skyPreset(['sol', 'morgen', 'blaatime'][area])
+  const direction = new T.Vector3(-0.59, 0.83, -0.52)
+  const { uniforms } = makeSky(host.renderer, { preset, direction })
+  uniforms.toySky.capture()
+  const sun = new T.DirectionalLight(preset.light, area === 2 ? 1.85 : preset.power * 0.76)
+  host.renderer.shadowMap.enabled = true
+  sun.castShadow = true
+  sun.shadow.mapSize.setScalar(mobile ? 1024 : 2048)
+  Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 170 })
+  sun.shadow.camera.updateProjectionMatrix()
+  sun.shadow.normalBias = 0.028
+  sun.shadow.bias = -0.00025
+  scene.add(sun, sun.target, new T.HemisphereLight(preset.ambient, preset.bounce, preset.fill + 0.32))
+  scene.fog = new T.FogExp2(preset.haze, 0.004)
+  const animate = villageSnow(scene, area, scenery.scene, mobile)
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const rider = new T.Group()
   scene.add(rider)
-  const skier = model.scene.clone()
-  skier.scale.setScalar(2.05)
-  rider.add(skier)
-  function prop(parent, x, y, z, w, h, l, color, geo = cube) {
-    const m = new T.Mesh(geo, new T.MeshStandardMaterial({ color }))
-    m.position.set(x, y, z)
-    m.scale.set(w, h, l)
-    parent.add(m)
-    return m
+  const skier = createJumper(uniforms, { obstacles: [] })
+  const { model, color, outfit } = playableWardrobe()
+  skier.setType(model, outfit)
+  skier.setColor(color)
+  skier.root.scale.setScalar(1.8)
+  rider.add(skier.root)
+  const sled = new T.Group()
+  const wood = new T.MeshStandardMaterial({ vertexColors: true })
+  for (const name of ['sled_planks', 'sled_runners']) {
+    const part = new T.Mesh(props.scene.getObjectByName(name).geometry, wood)
+    part.castShadow = part.receiveShadow = true
+    sled.add(part)
   }
-  prop(rider, 0.35, -0.05, 0.9, 2, 0.11, 5, 0x7193ae, oval)
-  prop(rider, 0, 0.25, 2.1, 1.4, 0.3, 2.1, 0x883929)
-  for (const x of [-0.54, 0.54]) prop(rider, x, 0.08, 2.1, 0.15, 0.24, 2.45, 0x324359)
-  const cargo = prop(rider, 0, 0.86, 2.24, 1.42, 1.08, 1.38, 0xea432c)
-  prop(cargo, 0, 0, 0, 0.17, 1.05, 1.05, 0xffd345)
-  prop(cargo, 0, 0, 0, 1.05, 1.05, 0.15, 0xffd345)
+  sled.rotation.y = Math.PI
+  sled.scale.setScalar(1.7)
+  sled.position.z = 3.25
+  rider.add(sled)
+  const cord = new T.MeshStandardMaterial({ color: 0x734428 })
+  for (const side of [-1, 1]) {
+    const tow = new T.Mesh(new T.CylinderGeometry(0.036, 0.036, 1.8, 6), cord)
+    tow.position.set(side * 0.43, 1.07, 0.76)
+    tow.rotation.set(-1.08, 0, side * 0.25)
+    rider.add(tow)
+  }
+  const cargo = parcel()
+  cargo.position.set(0, 0.53, -0.12)
+  cargo.scale.set(0.53, 0.64, 0.78)
+  sled.add(cargo)
+  const mail = envelope()
+  mail.rotation.x = -Math.PI / 2
+  mail.position.y = 1.32
+  mail.scale.setScalar(0.46)
+  cargo.add(mail)
+  const ring = new T.Mesh(
+    new T.RingGeometry(deliveryRadius - 0.14, deliveryRadius + 0.14, 64),
+    new T.MeshStandardMaterial({ color: 0xf04319, emissive: 0x982408 }),
+  )
+  ring.rotation.x = -Math.PI / 2
+  ring.position.y = 0.065
   const marks = Array.from({ length: 3 }, () => {
     const mark = new T.Group()
+    const pin = mail.clone()
+    pin.scale.setScalar(1.22)
+    pin.rotation.x = -0.89
+    mark.add(ring.clone(), pin)
     scene.add(mark)
-    prop(mark, 0, 0.16, 0, 1, 1, 1, 0xe84124, new T.TorusGeometry(4.5, 0.22, 8, 48)).rotation.x = Math.PI / 2
-    const pin = prop(mark, 0, 4, 0, 3, 2, 0.45, 0xffcd36)
-    pin.rotation.x = -0.8
-    for (const d of [-1, 1]) prop(pin, d * 0.225, 0, 0.54, 0.55, 0.08, 0.1, 0x993419).rotation.z = d * 0.66
     return mark
   })
   const map = document.createElement('canvas')
@@ -147,31 +93,29 @@ export async function createView(canvas) {
   map.setAttribute('aria-hidden', 'true')
   document.body.append(map)
   const ctx = map.getContext('2d')
-  let area = -1
   return {
-    reset(r) {
-      if (area !== r.section) {
-        area = r.section
-        town(area)
-      }
-    },
     draw(r, targets, goal, phase, time) {
       host.frame(phase)
       camera.updateProjectionMatrix()
-      const y = area === 1 && Math.abs(r.z - 60) < 9 ? 0.36 : 0.13
+      const y =
+        area === 1 ? 0.21 * (1 - T.MathUtils.smoothstep(Math.abs(r.z - 60), 9.5, 11)) : area === 2 ? 0.04 : 0
+      sun.target.position.set(r.x, 0, r.z)
+      sun.position.copy(sun.target.position).addScaledVector(direction, 70)
+      const seconds = phase === 'ready' ? time : r.tick / 120
+      animate(reduced.matches ? 0 : seconds)
       rider.position.set(r.x, y, r.z)
       rider.rotation.y = [Math.PI / 2, -Math.PI / 2, 0, Math.PI][r.dir]
-      skier.rotation.x = -r.v * 0.038
+      skier.pose(0, 0, seconds, 0, r.v * 0.054)
       cargo.visible = area === 1 ? r.count > 0 : r.count < 4
       for (const [i, m] of marks.entries()) {
         m.visible = !!targets[i]
         if (m.visible) {
           m.position.set(targets[i][0] * b, 0, targets[i][1] * b)
-          m.children[1].position.y = 4.6 + 0.3 * Math.sin(time * 3)
+          m.children[1].position.y = 4.6 + (reduced.matches ? 0 : 0.3 * Math.sin(time * 3))
         }
       }
       const scale = camera.aspect < 0.76 ? 1.25 : 1
-      camera.position.set(r.x, 38 * scale, r.z + 22 * scale)
+      camera.position.set(r.x, 35 * scale, r.z + 26 * scale)
       camera.lookAt(r.x, 0, r.z)
       host.renderer.render(scene, camera)
       map.hidden = phase !== 'run'
@@ -179,7 +123,7 @@ export async function createView(canvas) {
       ctx.fillStyle = '#113450'
       ctx.fillRect(0, 0, 244, 244)
       ctx.lineWidth = 5
-      ctx.strokeStyle = '#96c1d4'
+      ctx.strokeStyle = area === 2 ? '#77d5ff' : '#96c1d4'
       ctx.beginPath()
       for (let i = 22; i <= 222; i += 40) {
         ctx.moveTo(i, 22)
@@ -190,9 +134,9 @@ export async function createView(canvas) {
       ctx.stroke()
       if (area === 1) {
         ctx.fillStyle = '#167eb1'
-        ctx.fillRect(0, 113, 244, 18)
+        ctx.fillRect(0, 109, 244, 26)
         ctx.fillStyle = '#e7c3a0'
-        for (const x of [62, 182]) ctx.fillRect(x - 4, 110, 8, 24)
+        for (const col of bridges) ctx.fillRect(22 + 40 * col - 4, 106, 8, 32)
       }
       for (const p of targets) {
         ctx.fillStyle = p === goal.p ? '#ffda61' : '#ffeac4'

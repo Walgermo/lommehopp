@@ -1,6 +1,5 @@
 import * as T from 'three/webgpu'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { calderaFinish } from '../gpu/caldera.js'
+import { parcel } from './parcel.js'
 import { graniteKit } from '../forest.js'
 import { rockSnow } from '../rock-snow.js'
 import { pondBuoy } from '../pond/arena.js'
@@ -117,25 +116,7 @@ export function channelWater(scene, renderer, camera, sky) {
     pennant.scale.x = -side
     root.add(float, pole, pennant)
   }
-  // Reuse the same lacquer and cedar grain on the drifting mail crates.
-  const cargo = new T.Group()
-  const cedar = new T.MeshStandardNodeMaterial({ color: 0xbb612c })
-  calderaFinish(cedar, 'cedar', { repeat: [1, 0.64] })
-  const plank = new RoundedBoxGeometry(1.87, 0.39, 1.51, 1, 0.038)
-  const strap = new RoundedBoxGeometry(0.117, 1.36, 1.59, 1, 0.047)
-  for (let i = 0; i < 3; i++) {
-    const board = new T.Mesh(plank, cedar)
-    board.position.y = 0.15 + i * 0.39
-    cargo.add(board)
-  }
-  const lid = new T.Mesh(new RoundedBoxGeometry(1.97, 0.18, 1.61, 1, 0.051), gold)
-  lid.position.y = 1.19
-  cargo.add(lid)
-  for (const side of [-1, 1]) {
-    const band = new T.Mesh(strap, alloy)
-    band.position.set(side * 0.84, 0.61, 0)
-    cargo.add(band)
-  }
+  const cargo = parcel(gold, alloy)
   const run = { entryAt: 1, phase: 'water' }
   function draw(r, time) {
     const { x, s, vx, v, bank, tick } = r

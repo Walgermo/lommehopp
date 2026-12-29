@@ -111,7 +111,7 @@ export function woodland(scene, mobile, night) {
       if (storm.visible) flakes?.update(t)
     }
   }
-  return { tree, stone, finish }
+  return { tree, stone, finish, rock, kit }
 }
 
 // Hytta's hurricane lamp has a separate glass chimney and metal basket.

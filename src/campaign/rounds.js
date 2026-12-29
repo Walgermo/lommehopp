@@ -2,6 +2,8 @@ import { say } from './text.js'
 
 // The sled runs along packed tracks. Distances in metres, speed in m/s.
 export const blocks = 24
+export const deliveryRadius = 5
+export const bridges = [1, 4]
 const streets = [
   [
     [0, 5],
@@ -31,7 +33,7 @@ const dx = [-1, 1, 0, 0],
   dz = [0, 0, -1, 1]
 export function road(section, x, z, d) {
   if (x + dx[d] < 0 || x + dx[d] > 5 || z + dz[d] < 0 || z + dz[d] > 5) return false
-  return section !== 1 || !dz[d] || Math.min(z, z + dz[d]) !== 2 || x === 1 || x === 4
+  return section !== 1 || !dz[d] || Math.min(z, z + dz[d]) !== 2 || bridges.includes(x)
 }
 // Shortest streets for the sign. Players can take any legal road.
 function paths(section) {
@@ -74,13 +76,12 @@ function initial(section) {
     flash: 0,
   }
 }
-export function create() {
+export function create(_id, part = 0) {
   let run, network, view, armed, sound, output
   function reset(i = 0) {
     run = initial(i)
     network = paths(i)
     armed = false
-    view?.reset(run)
   }
   const collecting = () => run.section === 1 && run.count < 3
   function targets() {
@@ -135,7 +136,7 @@ export function create() {
     if (input.guided && wanted === goal.dir && wanted >= 0) armed = true
     const assisted = input.demo || (input.guided && armed)
     if (assisted) wanted = goal.distance < 3 + r.v ** 2 / (2 * brake) ? -1 : goal.dir
-    if (goal.distance <= 5 && r.v < 2.4 && (input.action || assisted)) {
+    if (goal.distance <= deliveryRadius && r.v < 2.4 && (input.action || assisted)) {
       r.destinations = r.destinations.filter((p) => p !== goal.p)
       r.count++
       r.v = 0
@@ -189,9 +190,11 @@ export function create() {
           : say('Torget · ', 'Square · ')
         : run.count + '/4 · '
     if (run.done) return say('Post levert', 'Post delivered')
-    if (goal.distance <= 5 && run.v < 2.4)
+    if (goal.distance <= deliveryRadius && run.v < 2.4)
       return count + (collecting() ? say('Hent nå!', 'Pick up!') : say('Lever nå!', 'Hand over!'))
-    if (goal.distance <= (run.section === 2 ? Math.max(5, 3 + run.v ** 2 / 11.2) : 5))
+    if (
+      goal.distance <= (run.section === 2 ? Math.max(deliveryRadius, 3 + run.v ** 2 / 11.2) : deliveryRadius)
+    )
       return count + say('Slipp · Brems', 'Release · Brake')
     return (
       count +
@@ -202,7 +205,7 @@ export function create() {
       (collecting() ? say('Hent', 'Collect') : say('Lever', 'Deliver'))
     )
   }
-  reset()
+  reset(part)
   return {
     reset,
     step,
@@ -211,7 +214,7 @@ export function create() {
     actionLabel: () => (collecting() ? say('Hent', 'Pick up') : say('Lever', 'Hand over')),
     async load(canvas) {
       const { createView } = await import('./rounds-view.js')
-      view = await createView(canvas)
+      view = await createView(canvas, run.section)
     },
     draw(phase, time) {
       view.draw(run, targets(), nearest(), phase, time)

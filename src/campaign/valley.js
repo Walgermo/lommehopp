@@ -1,5 +1,6 @@
 // Air and sea share the same mountains, daylight and spruce needles as the ski runs.
 import * as T from 'three/webgpu'
+import { calderaFinish } from '../gpu/caldera.js'
 import { makeSky } from '../sky.js'
 import { skyPreset } from '../graphics.js'
 import { horizon, rng } from '../alpine.js'
@@ -236,6 +237,7 @@ export function valley(r, cabin) {
       const y = level(x, s)
       const idx = j * (across + 1) + i
       pos.setXYZ(idx, x, y, -s)
+      ground.attributes.uv.setXY(idx, x / 9, s / 9)
       const slope = Math.hypot(level(x + 1, s) - y, level(x, s + 1) - y)
       const gully = sin(x * 0.34 + s * 0.12) + cos(s * 0.33 - x * 0.04)
       tint.set(0xe3efff).lerp(stone, smoothstep(slope + gully * 0.15, 0.66, 1.29))
@@ -245,7 +247,9 @@ export function valley(r, cabin) {
   }
   ground.setAttribute('color', colors)
   ground.computeVertexNormals()
-  const land = new T.Mesh(ground, new T.MeshLambertMaterial({ vertexColors: true }))
+  const surface = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.92 })
+  calderaFinish(surface, 'snow', { strength: 0.38, contrast: 0.48 })
+  const land = new T.Mesh(ground, surface)
   land.receiveShadow = true
   group.add(land)
   const trees = []
@@ -272,6 +276,12 @@ export function valley(r, cabin) {
   }
   for (const { x, s } of r.rocks) {
     if (!(abs(x) > 7 && s % 3 < 1)) trees.push({ x, s, y: 1.75, h: 4.6, angle: s })
+  }
+  if (r.kite && r.land) {
+    for (const x of [-21, -8, 7, 11, 24]) {
+      const s = r.length + 10 + random() * 9
+      trees.push({ x, s, y: level(x, s) - 0.36, h: 4 + random() * 6, angle: s })
+    }
   }
   groves(group, trees)
   if (r.kite) {
