@@ -124,7 +124,7 @@ function bake(density) {
 // A single filtered lookup for broad furniture shade, lamps, television
 // spill and candlelight. Bake a sparse footprint per source once. When a
 // support breaks or the replay rewinds, change only its contribution.
-function roomField(density) {
+export function roomField(density, backend) {
   const width = 20 * density
   const height = 32 * density
   const pixels = new Uint8Array(width * height * 4)
@@ -141,6 +141,10 @@ function roomField(density) {
     const extentX = abs(c) * (w + 2 * rx) + abs(s) * (d + 2 * rs)
     const extentZ = abs(s) * (w + 2 * rx) + abs(c) * (d + 2 * rs)
     const samples = []
+    let left = width,
+      right = -1,
+      top = height,
+      bottom = -1
     for (let j = max(0, round((z - extentZ) * density)); j < min(height, (z + extentZ) * density); j++) {
       for (let i = max(0, round((x - extentX) * density)); i < min(width, (x + extentX) * density); i++) {
         const dx = (i + 0.5) / density - x,
@@ -148,10 +152,16 @@ function roomField(density) {
         const u = max(0, abs(c * dx + s * dz) - w) / rx
         const v = max(0, abs(c * dz - s * dx) - d) / rs
         const value = round(strength * max(0, bell(u, v) - 0.018))
-        if (value) samples.push((j * width + i) * 4 + channel, value)
+        if (!value) continue
+        samples.push((j * width + i) * 4 + channel, value)
+        left = min(left, i)
+        right = max(right, i)
+        top = min(top, j)
+        bottom = max(bottom, j)
       }
     }
-    sources.push({ id: o.id, lit: false, samples: new Uint32Array(samples) })
+    if (samples.length)
+      sources.push({ id: o.id, lit: false, samples: new Uint32Array(samples), left, right, top, bottom })
   }
   for (const o of OBJECTS) {
     if (o.y === 0 && max(o.w, o.d) > 0.4) {
@@ -165,11 +175,17 @@ function roomField(density) {
     if (o.kind === 'jullys') stamp(o, 3, 0.62, 0.62, 251)
   }
   function update(broken) {
-    let changed = false
+    let left = width,
+      right = -1,
+      top = height,
+      bottom = -1
     for (const source of sources) {
       const lit = !broken[source.id]
       if (lit === source.lit) continue
-      changed = true
+      left = min(left, source.left)
+      right = max(right, source.right)
+      top = min(top, source.top)
+      bottom = max(bottom, source.bottom)
       source.lit = lit
       const samples = source.samples
       for (let i = 0; i < samples.length; i += 2) {
@@ -178,7 +194,28 @@ function roomField(density) {
         pixels[index] = min(255, sums[index])
       }
     }
-    if (changed) map.needsUpdate = true
+    if (right < left) return
+    // r188 uploads DataTextures whole. Only touch an initialized RGBA8
+    // texture here. Three owns creation, recovery and the WebGL fallback.
+    const target = backend?.isWebGPUBackend && backend.get(map)
+    if (
+      !target ||
+      target.version !== map.version ||
+      target.texture?.width !== width ||
+      target.texture.height !== height ||
+      target.texture.format !== 'rgba8unorm'
+    ) {
+      map.needsUpdate = true
+      return
+    }
+    const start = (top * width + left) * 4
+    const end = (bottom * width + right + 1) * 4
+    backend.device.queue.writeTexture(
+      { texture: target.texture, origin: [left, top] },
+      pixels.subarray(start, end),
+      { bytesPerRow: width * 4 },
+      [right - left + 1, bottom - top + 1],
+    )
   }
   return { map, update }
 }
@@ -186,7 +223,7 @@ function roomField(density) {
 export function indirect(ctx) {
   const { scene, tier, mobile } = ctx
   const atlas = bake(mobile || !tier ? 10 : 16)
-  const room = roomField(mobile || !tier ? 6 : 10)
+  const room = roomField(mobile || !tier ? 6 : 10, ctx.renderer.backend)
   ctx.updateRoomLight = room.update
   const p = positionWorld
   const s = p.z.negate().sub(18)

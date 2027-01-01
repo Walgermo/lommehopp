@@ -39,8 +39,18 @@ test('An off-camera break stays eligible when its fragments enter the shot or th
   camera.position.set(0, 1, -22)
   camera.updateMatrixWorld()
   const calls = []
+  const renderer = {
+    compute(kernels, dispatch) {
+      assert.deepEqual(dispatch, [1, 1, 1])
+      calls.push(kernels.map((kernel) => kernel.workgroupSize[0] * dispatch[0]))
+      for (const { geometry } of scene.children) {
+        assert.deepEqual([...geometry.indirect.array], [geometry.index.count, 0, 0, 0, 0])
+        assert.equal(geometry.indirect.version, calls.length)
+      }
+    },
+  }
   const update = fracture(
-    { scene, camera, renderer: { compute: (_, count) => calls.push(count) }, rider: new T.Object3D() },
+    { scene, camera, renderer, rider: new T.Object3D() },
     () => new T.NodeMaterial(),
     [{ x: 0, z: 1, a: 0, p: 0, h: 1, r: 0, q: 0 }],
     { wood: [new T.Color()] },
@@ -50,9 +60,9 @@ test('An off-camera break stays eligible when its fragments enter the shot or th
   update({ events, tick: 1 })
   assert.deepEqual(calls, [])
   update({ events, tick: 25 })
-  assert.deepEqual(calls, [64, 192])
+  assert.deepEqual(calls, [[64, 192]])
   update({ events, tick: 1 })
   assert.ok(scene.children.every((mesh) => !mesh.visible))
   update({ events, tick: 25 })
-  assert.deepEqual(calls, [64, 192, 64, 192])
+  assert.deepEqual(calls, [[64, 192], [64, 192]])
 })

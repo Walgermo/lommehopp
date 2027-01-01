@@ -30,8 +30,8 @@ export function obstacleRise(type, r, h, d) {
  * @param {{ height: (x: number, s: number) => number, obstacles?: any[] }} terrain
  * @param {{ minX: number, maxX: number, minS: number, maxS: number, texel?: number }} bounds
  */
-export function buildSceneChart(terrain, bounds) {
-  const steps = sceneChartSteps(terrain, bounds)
+export function buildSceneChart(terrain, bounds, previous = undefined) {
+  const steps = sceneChartSteps(terrain, bounds, previous)
   for (;;) {
     const { done, value } = steps.next()
     if (done) return value
@@ -39,26 +39,46 @@ export function buildSceneChart(terrain, bounds) {
 }
 
 /** `buildSceneChart` as a generator that yields every few rows (see `lightChartJob`). */
-export function* sceneChartSteps(terrain, { minX, maxX, minS, maxS, texel = 0.25 }) {
+export function* sceneChartSteps(terrain, { minX, maxX, minS, maxS, texel = 0.25 }, previous) {
   const width = max(2, Math.ceil((maxX - minX) / texel) + 1)
   const depth = max(2, Math.ceil((maxS - minS) / texel) + 1)
   const ground = new Float32Array(width * depth)
   const top = new Float32Array(width * depth)
+  // Terrain height is fixed for the lifetime of the course. Reuse the
+  // overlap of successive snapped grids, but always re-stamp obstacles.
+  const dx = (minX - previous?.minX) / texel,
+    ds = (minS - previous?.minS) / texel
+  const reuse =
+    previous?.texel === texel &&
+    Number.isInteger(dx) &&
+    Number.isInteger(ds) &&
+    Math.abs(dx) < width &&
+    previous.width === width
   for (let j = 0; j < depth; j++) {
-    for (let i = 0; i < width; i++) ground[j * width + i] = terrain.height(minX + i * texel, minS + j * texel)
+    let i = 0
+    if (reuse && j + ds >= 0 && j + ds < previous.depth) {
+      const start = max(0, -dx),
+        end = min(width, width - dx),
+        at = (j + ds) * width + dx
+      for (; i < start; i++) ground[j * width + i] = terrain.height(minX + i * texel, minS + j * texel)
+      ground.set(previous.ground.subarray(at + start, at + end), j * width + start)
+      i = end
+    }
+    for (; i < width; i++) ground[j * width + i] = terrain.height(minX + i * texel, minS + j * texel)
     if (j % 8 === 7) yield
   }
   top.set(ground)
   // Where rays start: the snow, or a rock's own surface. A rock is something
   // to stand on, so its hits belong to its top; a pine is something to stand
   // under.
-  const stand = Float32Array.from(ground)
+  const stand = ground.slice()
   for (const [x, s, type, r, h] of terrain.obstacles ?? []) {
     const reach = type === 'pine' ? pineCanopy(r, h) : r
     const i0 = max(0, floor((x - reach - minX) / texel)),
       i1 = min(width - 1, Math.ceil((x + reach - minX) / texel))
     const j0 = max(0, floor((s - reach - minS) / texel)),
       j1 = min(depth - 1, Math.ceil((s + reach - minS) / texel))
+    if (i0 > i1 || j0 > j1) continue
     const base = terrain.height(x, s)
     for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++) {

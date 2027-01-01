@@ -1,3 +1,4 @@
+import { detailEnabled } from './gpu/detail-policy.js'
 import { column, extraColumns } from './strip.js'
 import { terrainStream } from './terrain-stream.js'
 import * as meadow from './physics.js'
@@ -224,6 +225,56 @@ function granite(values) {
   return tile
 }
 
+// The coast wraps more than 180 degrees around the camera. Order its
+// existing triangles by azimuth after the reflection and normals are baked.
+// Keep a single draw and include every sector between the visible extremes.
+export function coastWindow(geometry, columns, bands) {
+  const index = geometry.index.array
+  const position = geometry.attributes.position
+  const sectors = Array.from({ length: 40 }, () => ({
+    boxes: Array.from({ length: 8 }, () => new T.Box3()),
+    count: 0,
+    start: 0,
+  }))
+  const sectorFor = (vertex) => sectors[floor(((vertex % columns) * sectors.length) / (columns - 1))]
+  const point = new T.Vector3()
+  // grid() emits two triangles per cell with its top-left index first.
+  for (let i = 0; i < index.length; i += 6) {
+    const sector = sectorFor(index[i])
+    const box = sector.boxes[floor((floor(index[i] / columns) * sector.boxes.length) / bands)]
+    for (let j = 0; j < 6; j++) box.expandByPoint(point.fromBufferAttribute(position, index[i + j]))
+    sector.count += 6
+  }
+  let offset = 0
+  for (const sector of sectors) {
+    sector.start = offset
+    offset += sector.count
+    sector.count = 0
+    sector.boxes = sector.boxes.filter((box) => !box.isEmpty())
+    for (const box of sector.boxes) box.expandByScalar(0.01)
+  }
+  const sorted = index.slice()
+  for (let i = 0; i < index.length; i += 6) {
+    const sector = sectorFor(index[i])
+    for (let j = 0; j < 6; j++) sorted[sector.start + sector.count++] = index[i + j]
+  }
+  index.set(sorted)
+  const frustum = new T.Frustum()
+  const clip = new T.Matrix4()
+  const intersects = (box) => frustum.intersectsBox(box)
+  return (camera, world) => {
+    clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(world)
+    frustum.setFromProjectionMatrix(clip, camera.coordinateSystem, camera.reversedDepth)
+    let start = index.length, end = 0
+    for (const sector of sectors) {
+      if (!sector.boxes.some(intersects)) continue
+      start = min(start, sector.start)
+      end = sector.start + sector.count
+    }
+    geometry.setDrawRange(start, max(0, end - start))
+  }
+}
+
 export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = false) {
   const dome = new T.Group()
   scene.add(dome)
@@ -275,6 +326,7 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     dome.add(ridge)
     const mirrored = new T.DataTexture(new Uint8Array((samples + 1) * rows * 4), samples + 1, rows)
     bakeReflection(geo, mirrored, sea)
+    dome.userData.coastGrid = { columns: samples + 1, bands }
     mirrored.magFilter = T.LinearFilter
     mirrored.minFilter = T.LinearMipmapLinearFilter
     mirrored.generateMipmaps = true
@@ -330,6 +382,26 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
       indices[index++] = vertex - 1
     }
   }
+  // Preserve the high-resolution skyline, seams and original shading normals.
+  // Below the first eleven bands the ridges recede into atmospheric haze.
+  const interior = !mobile && detailEnabled('ridges')
+  const triangles = interior ? new IndexArray(6 * samples * (11 + (bands - 11) / 2)) : null
+  if (triangles) {
+    const step = samples + 1
+    let k = 0
+    for (let row = 0; row < bands; row += row < 11 ? 1 : 2) {
+      const offset = step * (row < 11 ? 1 : 2)
+      for (let i = 0; i < samples; i++) {
+        const a = row * step + i
+        triangles[k++] = a
+        triangles[k++] = a + 1
+        triangles[k++] = a + offset + 1
+        triangles[k++] = a
+        triangles[k++] = a + offset + 1
+        triangles[k++] = a + offset
+      }
+    }
+  }
   for (let layer = 0; layer < 3; layer++) {
     const dist = [3440, 1940, 1020][layer]
     const positions = new Float32Array(3 * count)
@@ -366,6 +438,7 @@ export function horizon(scene, mobile, skyUniforms, alpine = false, panorama = f
     geo.setAttribute('position', new T.BufferAttribute(positions, 3))
     geo.setIndex(new T.BufferAttribute(layer === 0 ? indices : indices.slice(), 1))
     geo.computeVertexNormals()
+    if (triangles) geo.setIndex(new T.BufferAttribute(triangles, 1))
     const layerU = uniform(layer)
     const summit = new T.Mesh(geo, makeSummitMaterial(skyUniforms, seconds, layerU))
     summit.name = `summitAtmosphereMesh${layer}`

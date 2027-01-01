@@ -1,3 +1,5 @@
+import { detailEnabled } from './gpu/detail-policy.js'
+import { coverSites } from './ground-cover.js'
 import { looseObjects, pebbleFlight, scatter } from './loose.js'
 import * as T from 'three/webgpu'
 import { rng } from './alpine.js'
@@ -6,7 +8,8 @@ const v = (...xyz) => new T.Vector3(...xyz)
 
 // Batched detail in 16-unit strips. Only the nearest strips are submitted.
 // Loose objects share each strip but only their vertices move on contact.
-export function undergrowth(scene, terrain, trees) {
+export function undergrowth(scene, terrain, trees, rocks = []) {
+  const cover = detailEnabled('placement') && coverSites(terrain, trees, rocks)
   const rnd = rng(7433),
     { height, slope, center } = terrain
   const groups = new Map()
@@ -17,6 +20,7 @@ export function undergrowth(scene, terrain, trees) {
       to = geo.positions.length / 3
     const base = height(x, s) + lift
     const point = v()
+    const q = new T.Quaternion(), angles = new T.Euler()
     let normals
     loose.register({
       x,
@@ -30,7 +34,7 @@ export function undergrowth(scene, terrain, trees) {
         const { position: pos, normal } = tile.attributes
         normals ??= normal.array.slice(from * 3, to * 3)
         const y = height(x + dx, s + ds) + lift + rise
-        const q = new T.Quaternion().setFromEuler(new T.Euler(spin, spin * 0.78, 0))
+        q.setFromEuler(angles.set(spin, spin * 0.78, 0))
         for (let i = from; i < to; i++) {
           point.fromArray(tile.positions, i * 3)
           if (t) {
@@ -41,7 +45,16 @@ export function undergrowth(scene, terrain, trees) {
           point.fromArray(normals, (i - from) * 3).applyQuaternion(q)
           normal.setXYZ(i, point.x, point.y, point.z)
         }
-        pos.needsUpdate = normal.needsUpdate = true
+        // A strip can contain thousands of static needles. Keep a single
+        // pending span per stream, including resets while the strip is hidden.
+        for (const attr of [pos, normal]) {
+          const pending = attr.updateRanges[0]
+          const start = pending ? Math.min(first, pending.start) : first
+          const end = pending ? Math.max(to * 3, pending.start + pending.count) : to * 3
+          attr.clearUpdateRanges()
+          attr.addUpdateRange(start, end - start)
+          attr.needsUpdate = true
+        }
       },
     })
   }
@@ -218,10 +231,11 @@ export function undergrowth(scene, terrain, trees) {
       cone(x, s)
       movable(x, s, first, 0.34, 0.145)
     }
+    const site = cover && cover(x, s)
     for (let k = 0; k < 8; k++) {
       const a = rnd() * 6.28
-      const X = x + (rnd() - 0.5) * 1.3,
-        S = s + (rnd() - 0.5) * 1.4
+      const X = (site ? site[0] : x) + (rnd() - 0.5) * (site ? 0.79 : 1.3),
+        S = (site ? site[1] : s) + (rnd() - 0.5) * (site ? 0.95 : 1.4)
       const p = v(X, height(X, S) - 0.016, -S)
       if (i % 3) {
         // Shed needles lying flat on the crust.

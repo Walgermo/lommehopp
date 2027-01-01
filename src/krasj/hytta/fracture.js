@@ -6,6 +6,7 @@ import {
   Break,
   Continue,
   Return,
+  atomicAdd,
   attribute,
   dot,
   instanceIndex,
@@ -15,11 +16,13 @@ import {
   min,
   normalLocal,
   positionLocal,
+  storage,
   uint,
   uniform,
   vec3,
   vec4,
 } from 'three/tsl'
+import { uploadPrefix } from '../../gpu/particle-batch.js'
 import { fragmentGeometry } from '../../gpu/fragment-geometry.js'
 import { BODY_HEIGHT, SKI_HALF_WIDTH } from './scale.js'
 import { OBJECTS } from './layout.js'
@@ -65,6 +68,11 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
   function pool(large) {
     const width = large ? 64 : 192
     const geometry = new T.InstancedBufferGeometry().copy(fragmentGeometry(large))
+    // drawIndexedIndirect reads [indexCount, instanceCount, firstIndex,
+    // baseVertex, firstInstance]. Only accepted opaque chips claim a slot.
+    const args = new T.IndirectStorageBufferAttribute(new Uint32Array([geometry.index.count, 0, 0, 0, 0]), 1)
+    geometry.setIndirect(args)
+    const command = storage(args, 'uint', 5).toAtomic()
     const mat = material(false)
     const mesh = new T.Mesh(geometry, mat)
     mesh.name = large ? 'Hytta shards' : 'Hytta crumbs and grit'
@@ -87,7 +95,6 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
       const slot = instanceIndex.div(uint(width))
       const local = instanceIndex.mod(uint(width))
       const offset = large ? local.mul(uint(4)).add(uint(3)) : local.add(local.div(uint(3)))
-      const [axisX, axisY, axisZ, colour] = outputs.map((buffer) => buffer.element(instanceIndex))
       const page = slot.toVar()
       Loop(
         {
@@ -180,6 +187,8 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
             c = roll.cos(),
             d = roll.sin()
           const dims = shape.xyz.mul(size).mul(vec3(b.z.mul(6).add(0.81), 1, speed.x.mul(0.11).add(0.62)))
+          const output = atomicAdd(command.element(1), uint(1)).toVar()
+          const [axisX, axisY, axisZ, colour] = outputs.map((buffer) => buffer.element(output))
           axisX.assign(vec4(vec3(a, 0, l.negate()).mul(dims.x), center.x))
           axisY.assign(vec4(vec3(l.mul(d), c, a.mul(d)).mul(dims.y), center.y.add(dims.y.mul(0.55))))
           axisZ.assign(vec4(vec3(l.mul(c), d.negate(), a.mul(c)).mul(dims.z), center.z))
@@ -187,18 +196,23 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
           Return()
         },
       )
-      axisX.assign(vec4(0))
-      axisY.assign(vec4(0))
-      axisZ.assign(vec4(0))
-    })().computeKernel([64])
-    return (n) => {
-      mesh.visible = n > 0
-      geometry.instanceCount = Math.min(n, pages) * width
-      if (n) renderer.compute(kernel, geometry.instanceCount)
+    })().computeKernel([width])
+    return {
+      kernel,
+      prepare(active) {
+        mesh.visible = active > 0
+        geometry.instanceCount = active * width
+        // Reset before dispatch, including replay seeks. Never read back.
+        if (active) args.needsUpdate = true
+      },
     }
   }
   const coarse = pool(true),
     fine = pool(false)
+  // Both kernels consume the same pages. One workgroup per page lets
+  // Three submit both widths in one compute pass with no CPU fence.
+  const kernels = [coarse.kernel, fine.kernel]
+  const dispatch = [0, 1, 1]
   return (run) => {
     let n = 0,
       rows = 0
@@ -259,9 +273,12 @@ export function fracture({ scene, camera, renderer, rider }, material, samples, 
     if (n) {
       ray.value.subVectors(rider.position, camera.position)
       count.value = n
-      impacts.value.needsUpdate = list.value.needsUpdate = true
+      uploadPrefix(impacts.value, rows * fields)
+      uploadPrefix(list.value, n)
     }
-    coarse(n)
-    fine(n)
+    dispatch[0] = Math.min(n, pages)
+    coarse.prepare(dispatch[0])
+    fine.prepare(dispatch[0])
+    if (n) renderer.compute(kernels, dispatch)
   }
 }

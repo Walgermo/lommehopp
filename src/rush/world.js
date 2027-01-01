@@ -445,7 +445,7 @@ function castTerrain(root, sun, pos, indices) {
   root.add(cliff)
 }
 
-export function slopes(root, course, mobile, tier, lighting, sky, sun) {
+export function slopes(root, course, mobile, tier, lighting, sky, sun, backend) {
   const strips = []
   // Extend the ridges into broad coastal shoulders beyond the playable area.
   const elevation = seatChalets((x, s) => {
@@ -512,7 +512,7 @@ export function slopes(root, course, mobile, tier, lighting, sky, sun) {
   // Switching between distant skiers must not clear tracks or rebuild the grid.
   const beds = []
   function addBed() {
-    const bed = snowBed(course)
+    const bed = snowBed(course, backend)
     bed.material = snow(bed, tier, course, sky)
     lighting?.apply(bed.material, 0.86, diffuseColor.rgb)
     lighting?.gallery.apply(bed.material)
@@ -618,7 +618,7 @@ export function createWorld(scene, course, renderer, tier, reduced) {
   backdrop.position.set(0, 394, -1000)
   backdrop.children.find((mesh) => mesh.material?.mirrored || mesh.material?.uniforms?.mirrored).visible = false
   const lighting = { ...mountainLight(root, course, mobile, tier, reduced), gallery: gallerySky(course) }
-  const terrain = slopes(root, course, mobile, tier, lighting, uniforms.toySky, sun)
+  const terrain = slopes(root, course, mobile, tier, lighting, uniforms.toySky, sun, renderer.backend)
   const props = populate(root, course, mobile, terrain.elevation, uniforms.toySky, lighting)
   const picnic = new T.Group()
   root.add(picnic)

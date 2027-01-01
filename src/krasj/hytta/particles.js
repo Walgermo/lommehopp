@@ -1,4 +1,4 @@
-import { batch, buffer } from '../../gpu/particle-batch.js'
+import { batch, buffer, uploadPrefix } from '../../gpu/particle-batch.js'
 import { mobileFracture } from './mobile-fracture.js'
 import { spills } from './spills.js'
 import { fracture } from './fracture.js'
@@ -228,28 +228,41 @@ function chipMaterial(glass) {
   return mat
 }
 
-function solidBatch(scene, n, shape, name, glass = false) {
+function solidBatch(scene, n, shape, name, frustum, glass = false) {
   const mat = chipMaterial(glass)
   const pigment = buffer(n)
   shape.setAttribute('pigment', pigment)
   const mesh = new T.InstancedMesh(shape, mat, n)
   mesh.name = name
-  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   mesh.frustumCulled = mesh.visible = false
   scene.add(mesh)
   const tmp = new T.Object3D()
+  // Bound around the local origin even for the asymmetric splinters.
+  shape.computeBoundingSphere()
+  const radius = shape.boundingSphere.radius + shape.boundingSphere.center.length()
+  const sphere = new T.Sphere()
+  let occupied = 0
   return {
     material: mat,
     reset() {
-      mesh.count = 0
+      occupied = mesh.count = 0
     },
     flush() {
       mesh.visible = mesh.count > 0
-      if (mesh.visible) mesh.instanceMatrix.needsUpdate = pigment.needsUpdate = true
+      if (mesh.visible) {
+        uploadPrefix(mesh.instanceMatrix, mesh.count)
+        uploadPrefix(pigment, mesh.count)
+      }
     },
     draw(x, y, s, w, h, d, roll, yaw, color, gloss) {
-      if (mesh.count >= n || w < 0.002) return
-      tmp.position.set(x, y, -s)
+      // Preserve the original pool limit and spawn order. Offscreen
+      // particles still consume a slot but need no transform or upload.
+      if (occupied >= n || w < 0.002) return
+      occupied++
+      sphere.center.set(x, y, -s)
+      sphere.radius = radius * max(abs(w), abs(h), abs(d)) + 0.001
+      if (!frustum.intersectsSphere(sphere)) return
+      tmp.position.copy(sphere.center)
       tmp.rotation.set(roll, yaw, yaw * 0.69)
       tmp.scale.set(w, h, d)
       tmp.updateMatrix()
@@ -262,9 +275,12 @@ function solidBatch(scene, n, shape, name, glass = false) {
 export function particles({ scene, camera, renderer, mobile, tier, reduced, silhouette, rider, budget }) {
   const density = reduced ? 0.24 : tier === 0 ? 0.42 : mobile || tier === 1 ? 0.66 : metal ? 2 : 1
   const cap = (n) => Math.ceil(n * density)
-  const chips = solidBatch(scene, cap(480), splinter(), 'Hytta splinters')
-  const glass = solidBatch(scene, cap(100), splinter(), 'Hytta glass', true)
-  const crumbs = solidBatch(scene, cap(320), new T.IcosahedronGeometry(0.5), 'Hytta crumbs')
+  const frustum = new T.Frustum(),
+    clip = new T.Matrix4(),
+    bounds = new T.Sphere()
+  const chips = solidBatch(scene, cap(480), splinter(), 'Hytta splinters', frustum)
+  const glass = solidBatch(scene, cap(100), splinter(), 'Hytta glass', frustum, true)
+  const crumbs = solidBatch(scene, cap(320), new T.IcosahedronGeometry(0.5), 'Hytta crumbs', frustum)
   // Dented, browned skin with soft normals instead of identical facets.
   const tuber = new T.IcosahedronGeometry(0.5, 1)
   const skin = tuber.getAttribute('position')
@@ -275,7 +291,7 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
     const d = 1 + 0.1 * sin(7 * x + 3 * y) * cos(10 * z) + 0.047 * sin(16 * y + 5 * z)
     skin.setXYZ(i, x * d, y * d, z * d)
   }
-  const morsels = solidBatch(scene, cap(110), tuber, 'Hytta potatoes')
+  const morsels = solidBatch(scene, cap(110), tuber, 'Hytta potatoes', frustum)
   const spray = sprayBatch(scene, cap(384))
   const random = samples(metal ? 16384 : 512)
   const lens = camera.position
@@ -284,9 +300,6 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
   const cloud =
     budget && !reduced ? mobileFracture({ scene, silhouette, buffer, batch, random, tints, budget }) : null
   if (cloud) batches.push(cloud)
-  const frustum = new T.Frustum(),
-    clip = new T.Matrix4(),
-    bounds = new T.Sphere()
   const ribbons = reduced ? null : ribbonBatch(scene, cap(18))
   if (ribbons) {
     if (silhouette) ribbons.material.depthNode = silhouette.depthNode
@@ -702,18 +715,17 @@ export function particles({ scene, camera, renderer, mobile, tier, reduced, silh
       for (const b of batches) b.flush()
       return
     }
+    frustum.setFromProjectionMatrix(
+      clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      camera.coordinateSystem,
+      camera.reversedDepth,
+    )
     for (const o of targets) beckon(run, o)
     if (!reduced) steam(run)
     if (!reduced && run.s < LIP) chimney(time)
     tracks(run)
     spindrift(run)
     let remaining = budget?.current.bursts ?? Infinity
-    if (budget)
-      frustum.setFromProjectionMatrix(
-        clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-        camera.coordinateSystem,
-        camera.reversedDepth,
-      )
     for (let i = run.events.length - 1; i >= 0; i--) {
       const e = run.events[i]
       const age = (run.tick - e.tick) / HZ

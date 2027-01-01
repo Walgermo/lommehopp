@@ -1,3 +1,7 @@
+import { uploadPrefix } from '../../gpu/particle-batch.js'
+import { fitContact } from '../../gpu/contact-patch.js'
+import { detailEnabled } from '../../gpu/detail-policy.js'
+import { partWear, ageFinish } from '../../gpu/part-wear.js'
 import { expanded, metal, portable } from './profile.js'
 import * as T from 'three/webgpu'
 import {
@@ -14,6 +18,7 @@ import {
   positionLocal,
   normalMap,
   smoothstep,
+  storage,
   texture,
   textureLoad,
   uv,
@@ -138,6 +143,15 @@ function readKit(scene, models) {
         const browning = roast ? 0.31 + 0.69 * max(0, gNormal.getY(i)) : crust
         // Negative emission holds the edible surface's pore strength.
         surface.setXYZW(i, roughness, lit ? 0 : metalness, grain, lit ? 1 : -browning)
+      }
+    }
+    if (detailEnabled('wear') && (grain > 0 || kind === 'knife' || kind === 'fork')) {
+      const wear = partWear(g)
+      for (let i = 0; i < wear.length; i++) {
+        if (surface.getW(i) !== 0 || surface.getZ(i) < 0 || (surface.getY(i) !== Math.fround(metalness) && grain > 0))
+          continue
+        ageFinish(paint, i, wear[i], grain > 0 ? 'wood' : 'steel', 0)
+        surface.setX(i, Math.max(0.12, surface.getX(i) - 0.12 * wear[i]))
       }
     }
     g.setAttribute('color', paint)
@@ -335,17 +349,21 @@ function paint(matrices, silhouette, { wood, linen, brass, glaze, rind }) {
   const material = new T.MeshStandardNodeMaterial()
   material.positionNode = Fn(() => {
     const row = attribute('firstPart', 'float').add(attribute('partIndex', 'float')).toInt()
-    // Tile the transform palette. A single tall column for all 597
-    // objects can exceed the maximum texture height on mobile GPUs.
-    const base = ivec2(row.mod(32).mul(4), row.div(32))
-    const right = textureLoad(matrices, base).toVar()
-    const up = textureLoad(matrices, base.add(ivec2(1, 0))).toVar()
-    const transform = mat4(
-      right,
-      up,
-      textureLoad(matrices, base.add(ivec2(2, 0))),
-      textureLoad(matrices, base.add(ivec2(3, 0))),
-    ).toVar()
+    let transform
+    if (matrices.isStorageBufferAttribute) {
+      transform = storage(matrices, 'mat4', matrices.count).toReadOnly().element(row).toVar()
+    } else {
+      // WebGL uses a tiled palette to stay below mobile texture height limits.
+      const base = ivec2(row.mod(32).mul(4), row.div(32))
+      transform = mat4(
+        textureLoad(matrices, base),
+        textureLoad(matrices, base.add(ivec2(1, 0))),
+        textureLoad(matrices, base.add(ivec2(2, 0))),
+        textureLoad(matrices, base.add(ivec2(3, 0))),
+      ).toVar()
+    }
+    const right = transform.element(0)
+    const up = transform.element(1)
     // Reuse the spare affine row to bend a loose panel and all its
     // stitched overlays together. Keep the normal tangent to the fold.
     const point = positionLocal.toVar()
@@ -482,7 +500,12 @@ function reflect(value, low, high) {
 function submit(batch, first, distance) {
   const distant = batch.far && distance > batch.detail
   const g = distant ? batch.far.geometry : batch.geometry
-  g.attributes.firstPart.setX(g.instanceCount++, first)
+  const slots = g.attributes.firstPart
+  const index = g.instanceCount++
+  if (slots.getX(index) !== first) {
+    slots.setX(index, first)
+    g.userData.changedSlots = true
+  }
   if (distant) batch.farClosest = min(batch.farClosest, distance)
   else batch.closest = min(batch.closest, distance)
 }
@@ -580,16 +603,28 @@ export async function props(ctx) {
         )
       }
     }
+    if (o.support >= 0 && detailEnabled('contacts')) {
+      for (let i = contacts.length - 1; i >= 0; i--)
+        if (!fitContact(contacts[i], OBJECTS[o.support])) contacts.splice(i, 1)
+    }
     return { o, batch, first, pieces, bounds, upright, contacts }
   })
   const rows = Math.ceil(count / 32)
-  const transforms = new Float32Array(rows * 128 * 4)
-  const matrices = new T.DataTexture(transforms, 128, rows, T.RGBAFormat, T.FloatType)
+  // Keep intact transforms resident. Append only visible broken groups in
+  // placement order, so a replay seek never depends on last frame's slots.
+  const buffered = ctx.renderer.backend.isWebGPUBackend
+  const transforms = new Float32Array(buffered ? count * 2 * 16 : rows * 128 * 4)
+  const matrices = buffered
+    ? new T.StorageBufferAttribute(transforms, 16)
+    : new T.DataTexture(transforms, 128, rows, T.RGBAFormat, T.FloatType)
   const material = paint(matrices, silhouette, maps)
   for (const b of batches.values()) {
     const { geometry, o } = b
     const first = new T.InstancedBufferAttribute(new Float32Array(b.capacity), 1)
-    geometry.setAttribute('firstPart', first.setUsage(T.DynamicDrawUsage))
+    // Three's common renderer uploads DynamicDrawUsage on every pass,
+    // even when the version is unchanged. submit() tracks actual slot
+    // changes so use the default versioned upload for near and far.
+    geometry.setAttribute('firstPart', first)
     b.mesh = new T.Mesh(geometry, material)
     b.mesh.name = 'hytta-' + o.kind
     b.mesh.frustumCulled = false
@@ -629,14 +664,13 @@ export async function props(ctx) {
   })
   const strength = new T.InstancedBufferAttribute(new Float32Array(placed.length + count), 1)
   const patch = new T.PlaneGeometry().rotateX(-PI / 2)
-  patch.setAttribute('contactStrength', strength.setUsage(T.DynamicDrawUsage))
+  patch.setAttribute('contactStrength', strength)
   shade.opacityNode = smoothstep(0.09, 0.5, length(uv().sub(0.5)))
     .oneMinus()
     .mul(attribute('contactStrength', 'float'))
   const shadows = new T.InstancedMesh(patch, shade, strength.count)
   shadows.name = 'hytta-contact'
   shadows.frustumCulled = false
-  shadows.instanceMatrix.setUsage(T.DynamicDrawUsage)
   scene.add(shadows)
 
   const hits = new Array(OBJECTS.length)
@@ -675,13 +709,14 @@ export async function props(ctx) {
     matrix.makeRotationFromQuaternion(upright)
     pieces.forEach(({ start }, i) => matrix.setPosition(start).toArray(transforms, (first + i) * 16))
   }
-  const intact = transforms.slice()
+  const intact = buffered ? null : transforms.slice()
   let previousTick = 0
   let previousRun
   matrices.needsUpdate = true
 
   return (run, time, phase) => {
-    if (previousRun !== run || run.tick < previousTick) {
+    let moving = 0
+    if (intact && (previousRun !== run || run.tick < previousTick)) {
       transforms.set(intact)
       matrices.needsUpdate = true
     }
@@ -735,12 +770,13 @@ export async function props(ctx) {
         submit(batch, first, range - bounds.radius)
         continue
       }
+      const slot = buffered ? count + moving : first
       const elapsed = (run.tick - hit.tick) / HZ
       let distance = Infinity
       for (let i = 0; i < pieces.length; i++) {
         const p = pieces[i]
         const { start, half } = p
-        const at = (first + i) * 16
+        const at = (slot + i) * 16
         const age = p.settings ? plankAge(run.tick, o, hit, p.settings, hits) : elapsed
         if (p.liquid) {
           // pour() in particles.js takes over the drink and gravy on
@@ -814,15 +850,28 @@ export async function props(ctx) {
         }
         if (!frustum.intersectsSphere(fragmentBounds)) continue
         distance = min(distance, eyeDistance)
-        const gap = y - ry - floor
+        let gap = y - ry - floor
+        const support = o.support >= 0 && !hits[o.support] && detailEnabled('contacts') && OBJECTS[o.support]
+        let onTop = false
+        if (support && y - ry >= o.y - 0.01 && y - ry - o.y < 1.2) {
+          const height = max(0, y - ry - o.y)
+          const spread = height * 0.72 + 0.046
+          matrix.makeScale(rx * 3.2 + spread, 1, rz * 3.2 + spread).setPosition(x, o.y + 0.006, -s)
+          onTop = fitContact(matrix, support)
+          if (onTop) gap = height
+        }
         if (gap < 1.2) {
           const spread = gap * 0.72 + 0.046
           strength.setX(shadows.count, (factor * 0.54 * (1 - gap / 1.2)) / (1 + gap * 5))
-          matrix.makeScale(rx * 3.2 + spread, 1, rz * 3.2 + spread).setPosition(x, floor + 0.018, -s)
+          if (!onTop)
+            matrix.makeScale(rx * 3.2 + spread, 1, rz * 3.2 + spread).setPosition(x, floor + 0.018, -s)
           shadows.setMatrixAt(shadows.count++, matrix)
         }
       }
-      if (distance < Infinity) submit(batch, first, distance)
+      if (distance < Infinity) {
+        submit(batch, slot, distance)
+        moving += pieces.length
+      }
     }
     for (const { geometry, mesh, closest, near, large, far, farClosest, detail, shell } of batches.values()) {
       if (far) {
@@ -830,7 +879,10 @@ export async function props(ctx) {
         // need a second submission into the depth map.
         far.castShadow = !low && large && farClosest < 19
         far.visible = far.geometry.instanceCount > 0
-        if (far.visible) far.geometry.attributes.firstPart.needsUpdate = true
+        if (far.visible && far.geometry.userData.changedSlots) {
+          far.geometry.attributes.firstPart.needsUpdate = true
+          far.geometry.userData.changedSlots = false
+        }
       }
       mesh.visible = geometry.instanceCount > 0
       if (shell) {
@@ -839,20 +891,19 @@ export async function props(ctx) {
       }
       if (!mesh.visible) continue
       mesh.castShadow = !low && (large ? closest < 22 : tier === 2 && closest < 9)
-      geometry.attributes.firstPart.needsUpdate = true
+      if (geometry.userData.changedSlots) {
+        geometry.attributes.firstPart.needsUpdate = true
+        geometry.userData.changedSlots = false
+      }
       if (closest > detail) geometry.setDrawRange(near, geometry.index.count - near)
       else geometry.setDrawRange(0, near)
     }
-    if (run.events.length > 0) matrices.needsUpdate = true
+    if (buffered) uploadPrefix(matrices, moving, count)
+    else if (hits.some(Boolean)) matrices.needsUpdate = true
     shadows.visible = shadows.count > 0
-    // Every visible shadow is rewritten from slot zero, including after
-    // a camera cut. Drop any pending ranges left by skipped renders.
     if (shadows.visible) {
-      for (const attr of [strength, shadows.instanceMatrix]) {
-        attr.clearUpdateRanges()
-        attr.addUpdateRange(0, shadows.count * attr.itemSize)
-        attr.needsUpdate = true
-      }
+      uploadPrefix(strength, shadows.count)
+      uploadPrefix(shadows.instanceMatrix, shadows.count)
     }
   }
 }

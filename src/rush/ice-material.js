@@ -1,3 +1,6 @@
+import { detailEnabled } from '../gpu/detail-policy.js'
+import { useLightingModel } from '../gpu/surface-lighting.js'
+import { BRDF_Lambert, diffuseColor, normalView } from 'three/tsl'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -45,6 +48,19 @@ export function makeIceMaterial(reflectBank) {
   const toRim = varying(float(), 'iceRim')
   const rimAttr = attribute('rim', 'float')
 
+  if (detailEnabled('transmission'))
+    useLightingModel(mat, function shelfLight() {
+      return new (class extends T.PhongLightingModel {
+        direct({ lightDirection, lightColor, reflectedLight }) {
+          const nl = normalView.dot(lightDirection)
+          const clear = exp(toRim.abs().mul(-2.2)).mul(0.24)
+          const light = nl.saturate().mul(clear.oneMinus()).add(nl.negate().saturate().mul(clear))
+          reflectedLight.directDiffuse.addAssign(
+            lightColor.mul(light).mul(BRDF_Lambert({ diffuseColor: diffuseColor.rgb })),
+          )
+        }
+      })(false)
+    })
   mat.positionNode = Fn(() => {
     shelf.assign(positionLocal)
     toRim.assign(rimAttr)
@@ -160,7 +176,7 @@ export function makeIceMaterial(reflectBank) {
       .mul(pow(abs(sin(fleck.mul(211).add(dot(V, vec3(17, 29, 11))))), 14))
       .mul(sunlit)
     const glints = glaze.add(vec3(1, 0.97, 0.9).mul(spark).mul(0.28)).mul(0.28)
-    const edge = rim.mul(0.28)
+    const edge = rim.mul(detailEnabled('transmission') ? 0.15 : 0.28)
     return glints.add(reflectBank ? reflection.rgb.add(edge.mul(reflection.a.oneMinus())) : edge)
   })()
 

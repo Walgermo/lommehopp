@@ -1,3 +1,4 @@
+import { reliefUV } from '../../gpu/parallax.js'
 import * as T from 'three/webgpu'
 import { attribute, materialColor, mix, normalMap, texture, uv, vec2, vec3 } from 'three/tsl'
 import { calderaMap } from '../../gpu/caldera.js'
@@ -5,7 +6,7 @@ import { roomProbe } from '../../gpu/room-probe.js'
 
 // Install after the one-time capture so no shader can read back its
 // own render target. All the table batches share one physical material.
-export function bindCabinProbe(scene, origin, glass) {
+export function bindCabinProbe(scene, origin, glass, locals) {
   const hall = new T.Box3(new T.Vector3(-10, -0.06, -50), new T.Vector3(10, 8.7, -18))
   const probe = roomProbe(scene.environment, origin, hall)
   scene.userData.roomProbe = probe
@@ -13,6 +14,13 @@ export function bindCabinProbe(scene, origin, glass) {
   for (const mesh of scene.children) {
     const material = mesh.material
     if (!material?.isMeshStandardNodeMaterial || seen.has(material)) continue
+    const zone = locals?.get(mesh.name)
+    if (zone) {
+      material.envNode = roomProbe(zone.map, zone.origin, hall, scene.environment).environment(1.38)
+      material.needsUpdate = true
+      seen.add(material)
+      continue
+    }
     if (!mesh.geometry.hasAttribute('firstPart') && mesh.name !== 'Hytta · floor') continue
     seen.add(material)
     // Scene environment intensity is 0.3. A clear bowl needs almost
@@ -40,17 +48,18 @@ export function oilFinish(oak, floor) {
   const detail = calderaMap('walnut')
   for (const wood of [oak, floor]) {
     const boards = wood === floor
-    const grain = texture(detail, uv().mul(boards ? vec2(7.6, 6.4) : vec2(5.9, 8.7)))
-    const relief = texture(wood.normalMap)
+    const st = wood.userData.relief ? reliefUV(wood.roughnessMap, 0.00165, 5.6) : uv()
+    const grain = texture(detail, st.mul(boards ? vec2(7.6, 6.4) : vec2(5.9, 8.7)))
+    const relief = texture(wood.normalMap, st)
     const micro = grain.rg.sub(0.5).mul(boards ? 0.89 : 0.72)
     wood.normalNode = normalMap(vec3(relief.xy.add(micro), relief.z), vec2(wood.normalScale.x))
-    wood.colorNode = materialColor.rgb.mul(
+    wood.colorNode = texture(wood.map, st).rgb.mul(
       grain.a
         .sub(0.5)
         .mul(boards ? 0.58 : 0.79)
         .add(1),
     )
-    wood.roughnessNode = texture(wood.roughnessMap)
+    wood.roughnessNode = texture(wood.roughnessMap, st)
       .g.mul(wood.roughness)
       .add(grain.b.sub(0.355).mul(0.9))
       .clamp(0.28, 0.91)

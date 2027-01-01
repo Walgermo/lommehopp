@@ -29,10 +29,10 @@ export function surfaceUV(geometry, weights, upright = false) {
 // Keep the village's existing Lambert and Phong batches, including the
 // original vertex paint. Values in (0, 1] add wood, -1 selects tile,
 // 2 marks canvas and 0 protects lettering, glass, metal trim and snow.
-export function joinery(material, relief, runner = null) {
+export function joinery(material, relief, runner = null, tile = 'walnut') {
   if (material.map) material.map.channel = 1
   const weight = attribute('surfaceWeight', 'float')
-  let detail = texture(calderaMap('walnut'), uv())
+  let detail = texture(calderaMap(tile), uv())
   if (runner) {
     const woven = max(runner, weight.sub(1).saturate())
     detail = mix(detail, texture(calderaMap('cast'), uv()), weight.negate().saturate())

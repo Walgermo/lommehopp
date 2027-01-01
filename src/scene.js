@@ -48,7 +48,7 @@ import {
 import { applySolarPenumbra, balanceSunSky } from './gpu/architectural-light.js'
 import { skiContact } from './ski-contact.js'
 import { alpineLight } from './alpine-light.js'
-import { horizon, piste } from './alpine.js'
+import { coastWindow, horizon, piste } from './alpine.js'
 import { pisteWindow } from './terrain-stream.js'
 import { scenery } from './forest.js'
 import { boardingX, dropFrame, dropTail } from './drop.js'
@@ -297,6 +297,11 @@ export async function makeScene(canvas, jump = false, mountain, { clearBranches 
       mobile,
       terrain,
     })
+  if (alpine) {
+    const { coast, coastGrid } = dome.userData
+    const select = coastWindow(coast.geometry, coastGrid.columns, coastGrid.bands)
+    coast.onBeforeRender = (_, __, view) => select(view, coast.matrixWorld)
+  }
   const crystals = edgeCamera(scene, terrain)
   const drift = powderClouds(scene, terrain, skyUniforms)
   const jumper = createJumper(skyUniforms, terrain)

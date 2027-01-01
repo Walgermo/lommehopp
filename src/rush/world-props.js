@@ -28,6 +28,7 @@ import {
   referenceAttribute,
   select,
 } from 'three/tsl'
+import { detailEnabled } from '../gpu/detail-policy.js'
 import { rng } from '../alpine.js'
 import { edgeWear } from '../edge-wear.js'
 import { forestKit, keepSightline } from '../forest.js'
@@ -100,6 +101,11 @@ function timberMaterial() {
       .add(float(0.22).mul(rough))
     wood = wood.mul(float(1).sub(float(0.33).mul(smoothstep(0.416, 0.488, seam))))
     const col = materialColor.mul(mix(float(0.92), wood, detail)).toVar()
+    if (detailEnabled('weather')) {
+      // Salt-whitened grain above the waterline, soaked board ends below.
+      const dry = smoothstep(-0.9, 0.5, timber.y.add(grain.mul(0.35)))
+      col.assign(mix(col, col.mul(0.77).add(vec3(0.18, 0.146, 0.105).mul(dry)), detail.mul(dock.oneMinus())))
+    }
     const rime = smoothstep(
       0.28,
       0.5,
@@ -328,6 +334,13 @@ export function populate(root, course, mobile, elevation, sky, lighting) {
       const grove = course.glades.some((g) => s >= g.entry && s <= g.exit + 4 && Math.abs(x - g.x) <= 13)
       const lift = grove ? Math.min(4, h * 0.3) : 0
       const width = (h - lift) * (0.74 + 0.14 * sin(x + s))
+      if (!grove && detailEnabled('placement') && Math.abs(x) > course.width * 0.77 && sin(s * 7 + x) > 0.3) {
+        for (const sign of [-1, 1]) {
+          const X = x + Math.sign(x) * (r + 0.3 + sign * 0.09),
+            S = s + sign * 0.21
+          box(0x76563b, X, course.height(X, S) + 0.028, S, 0.34, 0.075, 0.064, 0.05, s + sign * 0.49)
+        }
+      }
       add(trunk, 0xffffff, x, y, s, pineTrunkWidth(r), h, pineTrunkWidth(r))
       add(pine, 0xffffff, x, y + lift, s, width, h - lift, width, 0, random() * 6.28)
     }

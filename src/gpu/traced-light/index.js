@@ -14,7 +14,8 @@
 import { realNow } from '../real-clock.js'
 import { addRenderContext } from '../render-context.js'
 import { chartWindow, sameWindow, windowSize } from './scene-chart.js'
-import { lightChartJob, toChartDir } from './trace.js'
+import { lightBaker } from './bake-queue.js'
+import { toChartDir } from './trace.js'
 import { blankLightChart, keptLightContext, lightChartTexture } from './nodes.js'
 
 /** Reflectance of the snow that bounces sunlight (fresh to settled snow: 0.8 to 0.9). */
@@ -40,7 +41,7 @@ export function makeTracedLight(
   { sun, settings, snow, shadowFar = 30, now = () => performance.now(), workNow = realNow },
 ) {
   const { texel, rays, stride, width, length } = settings
-  const options = { rays, stride }
+  const baker = lightBaker(terrain, { rays, stride }, workNow)
   const chart = lightChartTexture(blankLightChart(windowSize(settings), texel))
   chart.weight.value = 0
   chart.shadowFar.value.set(shadowFar * 0.8, shadowFar)
@@ -53,10 +54,12 @@ export function makeTracedLight(
     fade = 0,
     clock = now(),
     spent = 0
-  const stats = { bakes: 0, bakeMs: 0, lastBakeMs: 0, pending: false }
+  let requested, requestedDir
+  const stats = { worker: baker.stats, bakes: 0, bakeMs: 0, lastBakeMs: 0, pending: false }
 
   function start(bounds, dir) {
-    job = lightChartJob(terrain, bounds, dir, options, workNow)
+    job?.cancel?.()
+    job = baker.begin(bounds, dir)
     jobKey = { bounds, dir }
     spent = 0
     stats.pending = true
@@ -94,7 +97,23 @@ export function makeTracedLight(
       const stale = (key) => !key || !sameWindow(key.bounds, bounds) || turned(key)
       // A light under the horizon lights nothing: fade out and trace nothing.
       const up = dir[1] > 0.01
-      if (up && stale(shown) && (!job || stale(jobKey))) start(bounds, dir)
+      // A 32-unit snap can arrive faster than a bake during a fast run.
+      // Finish overlapping forward work. Cancel immediately on a cut,
+      // a turn of the sun or when the rider leaves the valid coverage.
+      requested = up ? bounds : null
+      requestedDir = dir
+      const covered =
+        job &&
+        !turned(jobKey) &&
+        Math.abs(focus.x - jobKey.bounds.cx) < width * 0.36 &&
+        -focus.z >= jobKey.bounds.cs - 16 &&
+        -focus.z < jobKey.bounds.maxS - 64
+      if (job && !covered && !stale(shown)) {
+        job.cancel?.()
+        job = jobKey = null
+        stats.pending = false
+      }
+      if (up && stale(shown) && (!job || (stale(jobKey) && !covered))) start(bounds, dir)
       if (job) {
         const t = workNow()
         // Before the first chart there is nothing to protect on screen yet
@@ -116,10 +135,11 @@ export function makeTracedLight(
      * depend on how many frames came before it.
      */
     settle() {
+      if (requested && (jobKey ?? shown) && !sameWindow((jobKey ?? shown).bounds, requested))
+        start(requested, requestedDir)
       if (job) {
         const t = workNow()
-        let light = null
-        while (!(light = job.step(1000)));
+        const light = job.settle ? job.settle() : job.step(Infinity)
         spent += workNow() - t
         land(light)
       }
@@ -131,6 +151,7 @@ export function makeTracedLight(
       chart.shadowFar.value.set(far * 0.8, far)
     },
     dispose() {
+      baker.dispose()
       remove?.()
       remove = job = null
       snow?.dispose()

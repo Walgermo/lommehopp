@@ -1,3 +1,4 @@
+import { detailEnabled } from '../../gpu/detail-policy.js'
 import * as T from 'three/webgpu'
 import { assets } from '../../core/assets.js'
 import { kitchenWall } from './kitchenwall.js'
@@ -21,17 +22,23 @@ const pi = Math.PI
 
 // Albedo is sRGB. The matching OpenGL tangent normals and roughness are
 // linear data. All dimensions below are real metres, including UV repeats.
-async function materials(compact) {
+async function materials(compact, pom) {
   async function surface(name, amount, roughness) {
     const load = async (suffix) => {
       const t = await assets.texture('/hytta/textures/' + name + '_' + suffix + '.webp', { priority: 'high' })
+      if (suffix === 'relief') t.name = suffix
       if (suffix === 'diff') t.colorSpace = T.SRGBColorSpace
       t.wrapS = t.wrapT = T.RepeatWrapping
       t.anisotropy = compact ? 2 : 4
       return t
     }
-    const [map, normalMap, roughnessMap] = await Promise.all([load('diff'), load('nor_gl'), load('rough')])
-    return new T.MeshStandardNodeMaterial({
+    const relief = pom && (name === 'floor' || name === 'stone')
+    const [map, normalMap, roughnessMap] = await Promise.all([
+      load('diff'),
+      load('nor_gl'),
+      relief ? load('relief').catch(() => load('rough')) : load('rough'),
+    ])
+    const material = new T.MeshStandardNodeMaterial({
       vertexColors: true,
       map,
       normalMap,
@@ -39,6 +46,8 @@ async function materials(compact) {
       roughnessMap,
       roughness,
     })
+    material.userData.relief = relief && roughnessMap.name === 'relief'
+    return material
   }
   const [oak, floor, slate, wool] = await Promise.all([
     surface('wood', 0.87, 0.88),
@@ -254,11 +263,13 @@ function sillTop(width, feet) {
   return box.setAttribute('contact', new T.BufferAttribute(contact, 1))
 }
 
-export async function interior({ scene, mobile, tier }) {
+export async function interior({ scene, mobile, tier, renderer }) {
   const compact = mobile || tier === 0
   const random = rng(2907)
   const [stock, installFireplace, installKitchen, kit, advent] = await Promise.all([
-    materials(compact),
+    // The WebGL build held 60 Hz but repeatedly lost uncapped headroom.
+    // Keep the full path available there via ?grafikk=ultra&realism=pom.
+    materials(compact, !compact && tier === 2 && detailEnabled('pom', !!renderer?.backend?.isWebGPUBackend)),
     fireplace(),
     kitchenWall(),
     assets.model('/hytta/fittings.glb', { priority: 'high' }),

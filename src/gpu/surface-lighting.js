@@ -1,3 +1,4 @@
+import { detailEnabled } from './detail-policy.js'
 /**
  * Lighting models for the two natural surfaces that dominate the frame:
  * snow and conifer foliage. Both replace three's Lambert model
@@ -17,7 +18,16 @@
  *   back-lit bough glows at its rim where the light reaches it.
  */
 import * as T from 'three/webgpu'
-import { BRDF_Lambert, cameraWorldMatrix, diffuseColor, nodeObject, normalView, vec4 } from 'three/tsl'
+import {
+  BRDF_Lambert,
+  cameraWorldMatrix,
+  diffuseColor,
+  nodeObject,
+  normalView,
+  vec4,
+  vertexColor,
+  smoothstep,
+} from 'three/tsl'
 
 /** Normalised wrap diffuse factor (replaces the clamped N·L). */
 export function wrapDiffuse(dotNL, wrap) {
@@ -79,7 +89,11 @@ export class FoliageLightingModel extends T.PhongLightingModel {
   direct({ lightDirection, lightColor, reflectedLight }) {
     const dotNL = normalView.dot(lightDirection)
     // Reflection on the lit side, transmission out of the far side.
-    const through = dotNL.negate().clamp(0, 1).mul(this.transmission)
+    // Dense snow is much less transmissive than the sparse tips.
+    const optical = detailEnabled('transmission')
+      ? smoothstep(0.05, 0.73, diffuseColor.b).mul(-0.84).add(1)
+      : 1
+    const through = dotNL.negate().clamp(0, 1).mul(this.transmission).mul(optical)
     const irradiance = dotNL.clamp(0, 1).add(through).mul(lightColor)
     reflectedLight.directDiffuse.addAssign(irradiance.mul(BRDF_Lambert({ diffuseColor: diffuseColor.rgb })))
   }
@@ -94,4 +108,17 @@ export function useLightingModel(material, make) {
     return key.call(this) + '|' + name
   }
   return material
+}
+
+// Use the shadowed incident radiance. The double fold at the seam is
+// encoded in the existing per-vertex shading, including flutter.
+export class FabricLightingModel extends T.PhysicalLightingModel {
+  direct(input, builder) {
+    super.direct(input, builder)
+    const { lightDirection, lightColor, reflectedLight } = input
+    const thin = smoothstep(0.68, 0.84, vertexColor().r)
+    const back = normalView.dot(lightDirection).negate().saturate()
+    const transmitted = lightColor.mul(back).mul(thin.mul(0.25).add(0.065))
+    reflectedLight.directDiffuse.addAssign(transmitted.mul(BRDF_Lambert({ diffuseColor: diffuseColor.rgb })))
+  }
 }

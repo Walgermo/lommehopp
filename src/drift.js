@@ -20,6 +20,7 @@ import { clumpMaterial, snowClump } from './snow-clump.js'
 import { simulateSlide } from './sluff.js'
 import { clamp as clampNum } from './physics.js'
 import { billboardGeometry, billboardVertex, particleCenter } from './gpu/billboards.js'
+import { buffer, uploadPrefix } from './gpu/particle-batch.js'
 const { sin: msin, abs, max: mmax } = Math
 function hash(i) {
   const v = msin(i * 13.178) * 41732.4
@@ -27,8 +28,8 @@ function hash(i) {
 }
 export function powderClouds(scene, terrain, sky) {
   const capacity = 450
-  const pos = new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(T.DynamicDrawUsage)
-  const shape = new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(T.DynamicDrawUsage)
+  const pos = buffer(capacity, 3)
+  const shape = buffer(capacity, 3)
   const geo = billboardGeometry({ particleCenter: pos, shape })
   const night = sky.night
   const weather = sky.weather
@@ -152,7 +153,8 @@ export function powderClouds(scene, terrain, sky) {
     } else sim = null
     pixels.value = height
     geo.instanceCount = n
-    shape.needsUpdate = pos.needsUpdate = n > 0
+    uploadPrefix(shape, n)
+    uploadPrefix(pos, n)
     return mixField
   }
 }

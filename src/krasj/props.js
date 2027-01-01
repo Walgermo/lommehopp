@@ -1,12 +1,15 @@
+import { contactPatch } from '../gpu/contact-patch.js'
 import * as T from 'three/webgpu'
 import { attribute, length, smoothstep, uv } from 'three/tsl'
 import { keepSightline } from '../forest.js'
 import { assets } from '../core/assets.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { glazing } from './glazing.js'
+import { detailEnabled } from '../gpu/detail-policy.js'
+import { partWear, ageFinish } from '../gpu/part-wear.js'
 import { joinery, surfaceUV } from './joinery.js'
 import { OBJECTS, crossSlope, slope } from './layout.js'
-import { HZ, groundHeight } from './physics.js'
+import { HZ, groundHeight, groundSlope } from './physics.js'
 import { OWN_FOCUS, transparentFocus } from '../gpu/transparent-focus.js'
 
 const { abs, atan, atan2, cos, sin, min, max, exp, PI } = Math
@@ -37,8 +40,19 @@ function fitGrain(kind, g) {
   const weights = new Float32Array(color.count)
   if (/^(barrel|chair|crate|log|rack|sign|sled|support|table|tower)$/.test(kind) && !g.name.startsWith('cup')) {
     const pigment = new T.Color()
+    const wear = detailEnabled('wear') && partWear(g)
     for (let i = 0; i < color.count; i++) {
-      if (timber.has(pigment.fromBufferAttribute(color, i).getHex())) weights[i] = 1
+      const hex = pigment.fromBufferAttribute(color, i).getHex()
+      const wood = timber.has(hex)
+      const enamel = hex === 0xf7392b && kind === 'crate'
+      const steel = hex === 0x91abc6 && kind === 'barrel'
+      if (wood) weights[i] = 1
+      if (enamel && detailEnabled('decals')) weights[i] = 0.52
+      if (wear && (wood || steel || enamel)) {
+        const exposed = Math.max(0, g.attributes.normal.getY(i))
+        ageFinish(color, i, wear[i], wood ? 'wood' : steel ? 'steel' : 'enamel', exposed)
+        if (wood) weights[i] -= Math.max(0, wear[i]) * 0.19
+      }
     }
   }
   surfaceUV(g, weights, g.name === 'cask' || kind === 'sled' || kind === 'support' || g.name === 'post')
@@ -58,8 +72,9 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
   // Keep flying surfaces off the skier's silhouette, including in close
   // replay angles. The fragments still cast their full moving shadows.
   const debris = material.clone()
-  joinery(material, tier > 0)
-  joinery(debris, tier > 0)
+  const tile = detailEnabled('decals') ? 'scuffed' : 'walnut'
+  joinery(material, tier > 0, null, tile)
+  joinery(debris, tier > 0, null, tile)
   if (silhouette) debris.depthNode = silhouette.depthNode
   // Screen-door coverage keeps the opaque depth pass and the full shadow.
   // The direct tier lacks the lens resolve that integrates this pattern.
@@ -171,8 +186,14 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
     const bank = upright ? 0 : tilt
     quaternion.setFromEuler(euler.set(pitch, 0, bank))
     const transform = new T.Matrix4().compose(position.set(o.x, o.base - 0.034, -o.s), quaternion, unit.setScalar(1))
-    quaternion.setFromEuler(euler.set(grade, 0, tilt))
-    const shadow = new T.Matrix4().compose(position.set(o.x, o.base + 0.036, -o.s), quaternion, unit.set(o.w * 1.55, 1, o.d * 1.55))
+    const shadow = new T.Matrix4()
+    if (detailEnabled('contacts')) {
+      contactPatch(shadow, o.x, o.base, -o.s, -crossSlope(o.s, o.x), 1, groundSlope(o.s, o.x),
+        o.w * 1.55, o.d * 1.55, 0.036)
+    } else {
+      quaternion.setFromEuler(euler.set(grade, 0, tilt))
+      shadow.compose(position.set(o.x, o.base + 0.036, -o.s), quaternion, unit.set(o.w * 1.55, 1, o.d * 1.55))
+    }
     const { body, glass, pieces } = models.get(model(o))
     const fragments = pieces.map(({ mesh, origin, half, part }, index) => {
       const seed = o.id * 71.2 + index * 59.3
@@ -318,9 +339,28 @@ export function assembleProps(scene, { mobile, tier, reduced, light, silhouette,
             const fade = 1 - ease(max(0, gap) / 0.6)
             const spanX = abs(m[0]) * half.x + abs(m[4]) * half.y + abs(m[8]) * half.z
             const spanZ = abs(m[2]) * half.x + abs(m[6]) * half.y + abs(m[10]) * half.z
-            const grade = atan(slope(s, x))
-            quaternion.setFromEuler(euler.set(grade, 0, atan(crossSlope(s, x) * cos(grade))))
-            imprint.compose(position.set(x, ground + 0.036, -s), quaternion, unit.set(3 * spanX * fade, 1, 3 * spanZ * fade))
+            if (detailEnabled('contacts')) {
+              contactPatch(
+                imprint,
+                x,
+                ground,
+                -s,
+                -crossSlope(s, x),
+                1,
+                groundSlope(s, x),
+                3 * spanX * fade,
+                3 * spanZ * fade,
+                0.036,
+              )
+            } else {
+              const grade = atan(slope(s, x))
+              quaternion.setFromEuler(euler.set(grade, 0, atan(crossSlope(s, x) * cos(grade))))
+              imprint.compose(
+                position.set(x, ground + 0.036, -s),
+                quaternion,
+                unit.set(3 * spanX * fade, 1, 3 * spanZ * fade),
+              )
+            }
             shadows.setMatrixAt(shadows.count++, imprint)
           }
         }

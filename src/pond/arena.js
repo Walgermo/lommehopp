@@ -1,3 +1,4 @@
+import { detailEnabled } from '../gpu/detail-policy.js'
 import * as T from 'three/webgpu'
 import {
   Fn,
@@ -390,7 +391,41 @@ function buoys(root, sky) {
 
 // Preserve frustum culling along the course, with one draw per primitive
 // and section instead of thousands of individual meshes.
+// Reuse the same vertices, normals, instance attributes and material for the
+// whole section. Skip alternate longitudes and two latitude rings only when
+// even its nearest spectator is small. One selection for all cameras/passes.
+export function spectatorDetail(geometry, seats) {
+  const near = geometry.index.count
+  const indices = Array.from(geometry.index.array)
+  const rings = [0, 1, 3, 4, 5, 7, 8]
+  for (let j = 1; j < rings.length; j++) {
+    for (let i = 0; i < 12; i += 2) {
+      const a = rings[j - 1] * 13 + i
+      const b = rings[j] * 13 + i
+      if (j > 1) indices.push(a + 2, a, b + 2)
+      if (j < rings.length - 1) indices.push(a, b, b + 2)
+    }
+  }
+  geometry.setIndex(indices)
+  geometry.setDrawRange(0, near)
+  let first = Infinity,
+    last = -Infinity
+  for (let i = 0; i < seats.length; i += 4) {
+    first = min(first, seats[i])
+    last = max(last, seats[i])
+  }
+  let distant = false
+  return (s, focalPixels) => {
+    const distance = max(first - s, s - last, 0)
+    const next = distance > 0 && focalPixels * 0.38 < distance * (distant ? 9 : 7)
+    if (next === distant) return
+    distant = next
+    geometry.setDrawRange(next ? near : 0, next ? indices.length - near : near)
+  }
+}
+
 function batch(root) {
+  const levels = []
   const groups = new Map(),
     part = new T.Object3D()
   const paint = new T.MeshPhongNodeMaterial({ shininess: 24, specular: 0x1b1b1b })
@@ -441,8 +476,13 @@ function batch(root) {
       // Each spectator section needs its own instance attributes, but
       // sleeves, mittens and the rest of each fan still share one draw.
       const mesh = new T.InstancedMesh(seats || wood ? g.clone() : g, material, items.length)
-      if (seats) mesh.geometry.setAttribute('fanSeat', new T.InstancedBufferAttribute(new Float32Array(seats), 4))
-      if (wood) mesh.geometry.setAttribute('timberUV', new T.InstancedBufferAttribute(new Float32Array(wood), 4))
+      if (seats && g.parameters.widthSegments === 12 && detailEnabled('crowd')) {
+        levels.push(spectatorDetail(mesh.geometry, seats))
+      }
+      if (seats)
+        mesh.geometry.setAttribute('fanSeat', new T.InstancedBufferAttribute(new Float32Array(seats), 4))
+      if (wood)
+        mesh.geometry.setAttribute('timberUV', new T.InstancedBufferAttribute(new Float32Array(wood), 4))
       items.forEach(([matrix, color], i) => {
         mesh.setMatrixAt(i, matrix)
         if (color != null) mesh.setColorAt(i, rgb.set(color))
@@ -453,7 +493,7 @@ function batch(root) {
     }
     groups.clear()
   }
-  return { add, paint, glass, finish }
+  return { add, paint, glass, finish, levels }
 }
 
 function trees(add, low) {
@@ -859,7 +899,7 @@ export function createArena(scene, options) {
   const root = new T.Group()
   const low = mobile || tier === 0
   scene.add(root)
-  const { add, paint, glass, finish } = batch(root)
+  const { add, paint, glass, finish, levels } = batch(root)
   const cube = new T.BoxGeometry()
   const box = (...args) => add(cube, ...args)
   const pane = (...args) => box(...args, 0, 0, 0, glass, null, false)
@@ -873,7 +913,11 @@ export function createArena(scene, options) {
   const cheer = crowd(add, box, low, light)
   const flags = festival(root, add, box, low, light)
   finish()
-  function update(r, t) {
+  function update(r, t, camera, height) {
+    if (camera) {
+      const focal = height * camera.projectionMatrix.elements[5] * 0.5
+      for (const select of levels) select(-camera.position.z, focal)
+    }
     if (reduced?.matches) t = 0
     // Hold new reflected effects on their first frame until actual contact.
     const contactTime = r.entryAt && !reduced?.matches ? (r.tick - r.entryAt) * DT : 0

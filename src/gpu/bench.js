@@ -112,6 +112,7 @@ export function benchAttach(next) {
 function heaviest(frames, n = 12) {
   const label = (o) => {
     for (let p = o; p; p = p.parent) if (p.name) return p === o ? p.name : p.name + ' > ' + (o.name || o.type)
+    if (o.geometry?.attributes.fanSeat) return 'pondCrowd'
     return o.type
   }
   return [...audit]
@@ -172,8 +173,36 @@ function install() {
   const mode = modeName(location.pathname)
   // benchIdle=1 measures the idle start screen (no script input).
   const script = params.get('benchIdle') === '1' ? [] : (SCRIPTS[mode] ?? [])
-  const state = (window.__LOMMEHOPP_BENCH__ = { mode, phase: 'loading', frame: -1, done: false })
+  const state = (window.__LOMMEHOPP_BENCH__ = {
+    mode,
+    phase: 'loading',
+    frame: -1,
+    done: false,
+    runScene: undefined,
+  })
   const rows = []
+  // A held debug scene can run multiple times without another page load.
+  // Only the benchmark runner uses this path. Ordinary bench links retain the overlay.
+  const named = params.get('benchScene')
+  let complete
+  if (named && params.get('debug') === '1') {
+    state.runScene = async () => {
+      if (complete || pending) throw Error('Benchmark already running')
+      window.__GAME__.setPaused(true)
+      await window.__GAME__.setScene(named)
+      const initial = window.__GAME__.state
+      audit.clear()
+      rows.length = gpuMs = gpuFrames = 0
+      state.phase = 'loading'
+      state.done = false
+      window.__BENCH_GO__ = true
+      window.__GAME__.setPaused(false)
+      const result = await new Promise((resolve) => {
+        complete = resolve
+      })
+      return { initial, result, end: window.__GAME__.state }
+    }
+  }
   let index = -1,
     pending = 0,
     gpuMs = 0,
@@ -211,6 +240,7 @@ function install() {
     // Lap every frame (warm-up too) so each recorded lap spans one frame.
     const gpuLap = gpuStampAvailable(renderer) ? lapGpuTimer(renderer) : null
     if (index >= WARMUP) {
+      const game = complete && window.__GAME__.state
       rows.push([
         frameCpu,
         real - lastReal,
@@ -218,6 +248,10 @@ function install() {
         counters.triangles,
         compiles - lastCompiles,
         counters.shadowMaps,
+        renderer?.info.render.frameCalls,
+        renderer?.domElement.width,
+        renderer?.domElement.height,
+        game && (game.playMode ?? game.phase),
       ])
       if (gpuLap) {
         pending++
@@ -237,6 +271,8 @@ function install() {
     if (rows.length >= FRAMES) finish()
   }
   async function finish() {
+    auditing = false
+    if (complete) window.__GAME__.setPaused(true)
     state.phase = 'finishing'
     index = -Infinity
     for (let i = 0; pending && i < 100; i++) await new Promise((resolve) => setTimeout(resolve, 20))
@@ -255,6 +291,19 @@ function install() {
       warmup: WARMUP,
       virtualDtMs: Math.round(DT * 100) / 100,
       cpuMs: stats(column(0)),
+      renderCalls: stats(column(6)),
+      ...(complete && {
+        buffers: [...new Set(rows.map((r) => r[7] + 'x' + r[8]))],
+        phases: [...new Set(column(9))],
+        undrawn: rows.filter((r) => !r[2]).length,
+        over60Hz: rows.filter((r) => r[1] > 1000 / 60 + 0.1).length,
+        slowestPercentMs: stats(
+          column(1)
+            .sort((a, b) => b - a)
+            .slice(0, Math.ceil(rows.length / 100)),
+        )?.mean,
+        textureBytes: renderer.info.memory.texturesSize,
+      }),
       intervalMs: stats(column(1)),
       gpuMs: gpuFrames ? { mean: Math.round((gpuMs / gpuFrames) * 100) / 100, frames: gpuFrames } : null,
       drawCalls: stats(column(2)),
@@ -279,7 +328,10 @@ function install() {
       userAgent: navigator.userAgent,
     }
     Object.assign(state, { phase: 'done', done: true, result })
-    show(result)
+    if (complete) {
+      complete(result)
+      complete = null
+    } else show(result)
   }
   // benchStep=1: frame N+1 only runs once a tool raises __BENCH_ALLOW__
   // past N (deterministic screenshots of consecutive frames).

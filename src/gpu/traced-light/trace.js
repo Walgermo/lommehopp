@@ -201,6 +201,16 @@ export function* lightChartSteps(
     skyRow(j)
     yield
   }
+  return yield* packLight(chart, sun, coarse, stride, data)
+}
+
+// Shared by the reference tracer and the worker. Match the same filtering,
+// quantisation and bounce curve even when WebAssembly is unavailable.
+export function* packLight(chart, sun, coarse, stride, data) {
+  const { width, depth, minX, minS, texel } = chart
+  const ground = chart.stand ?? chart.ground
+  const cw = Math.ceil((width - 1) / stride) + 1
+  const cd = Math.ceil((depth - 1) / stride) + 1
   const smooth = coarse.map((layer) => tent(tent(layer, cw, cd), cw, cd))
   const grid = { width: cw, depth: cd, minX, minS, texel: texel * stride }
   let top = -Infinity

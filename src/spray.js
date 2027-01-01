@@ -51,8 +51,7 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
   // LOM-16: temporal analytic bounce (shader-skills dual-HG + snowlight patches).
   const light = makeDynamicGi(lamp, terrain)
   const capacity = mobile ? 1900 : 3900
-  const stream = (size) =>
-    new T.InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(T.DynamicDrawUsage)
+  const stream = (size) => new T.InstancedBufferAttribute(new Float32Array(capacity * size), size)
   const pos = stream(3),
     vel = stream(3),
     data = stream(4),
@@ -436,13 +435,6 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         emit(x, y, z, vx, vy, vz, t, 0.35 + rand() * 0.48, d, seed, normal)
       }
     }
-    flushImpact()
-  }
-  function flushImpact() {
-    for (const attr of [pos, vel, data, plane]) {
-      attr.clearUpdateRanges()
-      attr.needsUpdate = true
-    }
   }
   function bounce(p, volume, t) {
     const speed = p.v.length()
@@ -474,7 +466,6 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
         norm,
       )
     }
-    flushImpact()
   }
   // Wrap a sparse, world-anchored field of windblown crystals around the eye.
   const windClock = uniform(0),
@@ -594,14 +585,12 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     if (r.tick < last || extra * HZ + 1 < postStep || (r.tick === 0 && last > 0)) {
       geo.instanceCount = 0
       last = next = postStep = 0
+      written = 0
       crumbs.reset()
       caps.reset()
       data.array.fill(0)
-      data.needsUpdate = true
     }
     cloud.visible = r.tick > 0
-    const begin = next
-    written = 0
     for (let i = max(last, r.tick - 210); i < r.tick; i++) {
       const f = frames[i]
       const crash = f.status === 'crash',
@@ -630,12 +619,21 @@ export function powderFX(scene, terrain, mobile, night, lamp, weather, quality, 
     }
     postStep = Math.floor(extra * HZ)
     last = r.tick
+  }
+  function drawCrumbs() {
+    // Tumbles can emit more spray after update(). Flush once after all
+    // contacts. A rewind resets instanceCount, hiding the old ring tail.
     if (written)
       for (const attr of [pos, vel, data, plane]) {
-        if (begin + written <= capacity) attr.addUpdateRange(begin * attr.itemSize, written * attr.itemSize)
-        else attr.clearUpdateRanges()
+        const size = attr.itemSize
+        const count = min(written, capacity)
+        const head = min(count, next)
+        if (head) attr.addUpdateRange((next - head) * size, head * size)
+        if (count > head) attr.addUpdateRange((capacity - count + head) * size, (count - head) * size)
         attr.needsUpdate = true
       }
+    written = 0
+    crumbs.draw(clock.value)
   }
-  return { update, bounce, rockBurst, aim, drawCrumbs: () => crumbs.draw(clock.value) }
+  return { update, bounce, rockBurst, aim, drawCrumbs }
 }

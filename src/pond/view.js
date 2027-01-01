@@ -212,7 +212,7 @@ export async function makeView(canvas) {
     rider.root.rotation.set(pitch, -yaw, -roll, 'YXZ')
     pondFilm(rider.film, r, HZ)
     rider.snowContact(r, r.tick / HZ, null, 0, !r.entryAt || !!r.exitAt)
-    arena.update(r, time)
+    arena.update(r, time, camera, renderer.domElement.height)
     spray.update(r, time)
     // Frame order (Swash-inspired): sim → opaque → water/spray → blit.
     water.update(r, time, composedY)

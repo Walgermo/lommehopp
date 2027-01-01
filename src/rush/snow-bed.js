@@ -110,13 +110,12 @@ export function fruitTracks(course) {
 
 // Circular strip spanning 128 ski units. Each unit is 15 texels across
 // and 8 downhill. RG store cut and heave, in millimetres. Recycle rows as
-// the spectator moves. Three r187 WebGPURenderer uploads the full texture
-// on both backends. Keep the two occupied channels only (4 MiB per bed).
+// the spectator moves. Each camera owns its own 4 MiB bed.
 const W = 2048,
   H = 1024,
   SX = 15,
   SS = 8
-export function snowBed(course) {
+export function snowBed(course, backend) {
   const bytes = new Uint8Array(W * H * 2)
   const map = new T.DataTexture(bytes, W, H, T.RGFormat)
   map.wrapT = T.RepeatWrapping
@@ -124,12 +123,50 @@ export function snowBed(course) {
   map.needsUpdate = true
   // Crossing an empty row during flight or on ice should not trigger an upload.
   const used = new Uint8Array(H)
+  // Bound the number of queue writes even with many skiers. Separate bands
+  // keep a wrap at row zero or a recycled row from spanning the whole bed.
+  const first = new Uint16Array(4).fill(H)
+  const endRow = new Uint16Array(4)
   let dirty = false
+  function mark(row) {
+    const band = row >>> 8
+    first[band] = min(first[band], row)
+    endRow[band] = max(endRow[band], row + 1)
+    dirty = true
+  }
+  function flush() {
+    const target = backend?.isWebGPUBackend && backend.get(map)
+    const texture = target?.texture
+    // Three still owns initialization, recovery, full clears and WebGL.
+    if (
+      target?.version !== map.version ||
+      texture?.width !== W ||
+      texture.height !== H ||
+      texture.format !== 'rg8unorm'
+    ) {
+      map.needsUpdate = true
+    } else {
+      const stride = W * 2
+      for (let i = 0; i < first.length; i++) {
+        const start = first[i]
+        if (start >= endRow[i]) continue
+        backend.device.queue.writeTexture(
+          { texture, origin: [0, start] },
+          bytes.subarray(start * stride, endRow[i] * stride),
+          { bytesPerRow: stride },
+          [W, endRow[i] - start],
+        )
+      }
+    }
+    first.fill(H)
+    endRow.fill(0)
+    dirty = false
+  }
   function raise(row, channel, value) {
     if (value <= bytes[channel]) return
     bytes[channel] = value
     used[row] = 1
-    dirty = true
+    mark(row)
   }
   function stamp(a, b) {
     const dx = b.x - a.x,
@@ -180,7 +217,7 @@ export function snowBed(course) {
       if (used.includes(1)) {
         bytes.fill(0)
         used.fill(0)
-        dirty = true
+        map.needsUpdate = true
       }
       history.clear()
     } else {
@@ -189,7 +226,7 @@ export function snowBed(course) {
         if (!used[j]) continue
         used[j] = 0
         bytes.fill(0, j * W * 2, (j + 1) * W * 2)
-        dirty = true
+        mark(j)
       }
     }
     const previous = Math.floor(center / SS)
@@ -227,8 +264,7 @@ export function snowBed(course) {
       }
       history.set(r.id, samples)
     }
-    if (dirty) map.needsUpdate = true
-    dirty = false
+    if (dirty) flush()
   }
   return { map, focus, update, sx: SX, ss: SS, origin: new T.Vector2(10000, 10000) }
 }
@@ -262,7 +298,8 @@ export function closeSnow(root, material, geo, cols, firstRow, mobile, origin) {
   patch.frustumCulled = false
   root.add(patch)
   const names = ['position', 'normal', 'color']
-  for (const key of names) grid.attributes[key].setUsage(T.DynamicDrawUsage)
+  // Version these streams only when the patch crosses a grid boundary.
+  // DynamicDrawUsage would resubmit all three arrays on every frame.
   const courseEnd = firstRow + geo.attributes.position.count / cols - 1
   function update(x, s) {
     const start = Math.min(courseEnd - 14, Math.round(s / 3) * 3 - 9)

@@ -78,6 +78,47 @@ test('spray ring rewinds and flurry quality changes only the live instance count
   assert.equal(snow.visible, false)
 })
 
+test('late snow contacts update only new ring slots across a wrap and idle frames', () => {
+  const scene = new T.Scene()
+  const spray = powderFX(
+    scene,
+    { slope: () => [0, 0], height: () => 0 },
+    true,
+    uniform(0),
+    new T.SpotLight(),
+    uniform(new T.Vector3(1, 0, 1)),
+    uniform(1),
+    { reset() {} },
+  )
+  const { attributes } = scene.children.find((o) => o.geometry.attributes.birth).geometry
+  const contact = {
+    pos: new T.Vector3(),
+    v: new T.Vector3(1, 0, 0),
+    n: new T.Vector3(0, 1, 0),
+    radius: 0.1,
+    impact: 1,
+  }
+  const streams = ['birth', 'particleCenter', 'launch', 'plane'].map((key) => attributes[key])
+  const copies = streams.map((attr) => attr.array.slice())
+  for (let i = 0; i < 38; i++) {
+    spray.bounce(contact, 1, i / 120)
+    spray.drawCrumbs()
+    for (const [index, attr] of streams.entries()) {
+      let length = 0
+      for (const { start, count } of attr.updateRanges) {
+        length += count
+        copies[index].set(attr.array.subarray(start, start + count), start)
+      }
+      assert.equal(length, 55 * attr.itemSize)
+      assert.deepEqual(copies[index], attr.array)
+      attr.clearUpdateRanges()
+    }
+  }
+  const versions = streams.map((attr) => attr.version)
+  spray.drawCrumbs()
+  assert.deepEqual(streams.map((attr) => attr.version), versions)
+})
+
 test('loose powder lifts off the edge deterministically without adding particles', () => {
   for (const mobile of [true, false]) {
     const scene = new T.Scene()

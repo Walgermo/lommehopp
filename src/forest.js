@@ -3,6 +3,7 @@ import { finishBeam, reinforceCorners } from './finish-beam.js'
 import { rockSnow } from './rock-snow.js'
 import { PATCH } from './wild.js'
 import { flutter, windDirection, GUST_RATE, GUST_SPACING } from './cloth.js'
+import { detailEnabled } from './gpu/detail-policy.js'
 import { undergrowth } from './undergrowth.js'
 import * as meadow from './physics.js'
 import * as T from 'three/webgpu'
@@ -389,12 +390,17 @@ function fir(far, mobile = false, jump = false) {
         const k = col / columns,
           t = j / n
         const dx = k * radius * spread * (0.43 + 0.72 * t) + curve * t * t
-        const r = radius * t
+        // Short, staggered side shoots around a longer central leader.
+        const tine =
+          !far && !mobile && detailEnabled('silhouette') && j === n
+            ? 0.08 * (1 - 2 * Math.abs(k)) + 0.052 * sin(i * 17 + col * 9)
+            : 0
+        const r = radius * (t + tine)
         const drape = radius * (0.21 + 0.074 * sin(i * 6.8))
         const cushion = 0.095 * radius * (1 - k * k) * sin(t * 3.14)
         // Loaded boughs hang lower, with the last shoots growing back
         // toward the sky. The central ridge catches light under a low sun.
-        const curl = radius * (0.088 + 0.035 * sin(i)) * t * t * t
+        const curl = radius * (0.088 + 0.035 * sin(i) + tine * 0.69) * t * t * t
         const y =
           base +
           cushion +
@@ -792,15 +798,22 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
       if (caps.flush()) map.needsUpdate = true
       const X = Math.round(x / 21) * 21,
         S = Math.round(s / 21) * 21,
-        key = X + '/' + S
+        key = X + '/' + S + '/' + tier
       if (last === key) return
       last = key
+      const talus = []
       for (const group of groups) group.count = 0
       for (let i = Math.floor((X - 175) / PATCH); i <= Math.floor((X + 175) / PATCH); i++)
         for (let j = Math.floor((S - 54) / PATCH); j <= Math.floor((S + 205) / PATCH); j++) {
           for (const [u, v, type, r, h] of terrain.chunk(i, j).obstacles) {
             const d = Math.hypot(u - X, v - S)
             if (v < S - 38 || d > 165) continue
+            if (tier > 0 && detailEnabled('placement') && type === 'rock' && d < 45 && talus.length < 16) {
+              const a = u * 2.4 + v
+              const x = u + Math.cos(a) * (r + 0.22),
+                s = v + Math.sin(a) * (r + 0.22)
+              if (!(terrain.ice?.(x, s) > 0.1)) talus.push([x, s, 0.16 + 0.08 * Math.sin(a)])
+            }
             tmp.position.set(u, height(u, v) - (type === 'rock' ? 0.16 : 0), -v)
             tmp.rotation.y = u * 0.73 + v * 0.31
             if (type === 'rock') tmp.scale.set(r, h, r)
@@ -811,10 +824,20 @@ export function scenery(scene, mobile, terrain = meadow, caps = rockSnow(terrain
               if (mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++, tmp.matrix)
           }
         }
+      // Fill spare slots only after every collidable boulder.
+      const [poolMesh] = crags
+      for (const [x, s, r] of talus) {
+        if (poolMesh.count >= poolMesh.instanceMatrix.count) break
+        tmp.position.set(x, height(x, s) - r * 0.14, -s)
+        tmp.scale.set(r, r * 0.77, r * 0.84)
+        tmp.rotation.y = x + s
+        tmp.updateMatrix()
+        poolMesh.setMatrixAt(poolMesh.count++, tmp.matrix)
+      }
       for (const group of groups) group.instanceMatrix.needsUpdate = true
     }
   }
-  const detail = undergrowth(scene, terrain, list)
+  const detail = undergrowth(scene, terrain, list, rocks)
   return (s, cut = 0, seconds = 0, tier = 1, x, rider, clock) => {
     detail(s, tier, rider, clock)
     time.value = seconds

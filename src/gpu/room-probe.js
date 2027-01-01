@@ -1,5 +1,7 @@
 import {
   Fn,
+  cubeTexture,
+  float,
   getParallaxCorrectNormal,
   mix,
   normalWorld,
@@ -12,7 +14,7 @@ import {
 // Project a single prefiltered capture onto the walls of a room. The
 // capture can be off centre, e.g. just above a dining table. Keep the
 // original lookup direction for fragments thrown out of the room.
-export function roomProbe(texture, origin, bounds) {
+export function roomProbe(texture, origin, bounds, diffuse = texture) {
   const size = bounds.getSize(origin.clone())
   const centre = bounds.getCenter(origin.clone())
   const offset = vec3(centre.clone().sub(origin))
@@ -30,10 +32,15 @@ export function roomProbe(texture, origin, bounds) {
     return Fn(({ context }) => {
       const ray = context.getUV()
       const level = context.getTextureLevel()
-      if (ray === normalWorld) return pmremTexture(texture, ray, level)
+      if (ray === normalWorld) return pmremTexture(diffuse, ray, level)
       const gloss = smoothstep(0.2, 0.68, level).oneMinus()
       const direction = mix(ray, project(ray), gloss.mul(inside))
-      return pmremTexture(texture, direction, level).mul(gloss.mul(gain - 1).add(1))
+      // The offline cube contains six explicitly prefiltered levels.
+      const specular =
+        diffuse === texture
+          ? pmremTexture(texture, direction, level)
+          : cubeTexture(texture, direction).level(level.mul(float(2).sub(level)).mul(5)).rgb
+      return specular.mul(gloss.mul(gain - 1).add(1))
     })()
   }
 

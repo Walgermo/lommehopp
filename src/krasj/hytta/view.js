@@ -2,6 +2,8 @@ import { mix, positionGeometry, smoothstep, uniform, vec2, vec3, vec4 } from 'th
 import { calderaReady } from '../../gpu/caldera.js'
 import { fb3 } from '../../gpu/noise.js'
 import { ROOF_CUT, ERUPT, chimneyPosition } from './chimney.js'
+import { detailEnabled } from '../../gpu/detail-policy.js'
+import { localProbes } from './local-probes.js'
 import { bindCabinProbe } from './cabin-surface.js'
 import { chimneyFX } from './chimney-fx.js'
 import { nordlys } from './nordlys.js'
@@ -248,15 +250,16 @@ export async function makeView(canvas, programme, { keepRider = false } = {}) {
     layer.material.fragmentNode = vec4(output.rgb.mul(vec3(...TWILIGHT)), output.a)
     layer.material.needsUpdate = true
   }
-  if (portable) {
-    // Shade the sky last among opaque draws. Most of it is behind the
-    // timber walls in the expensive part of the run.
+  function skyBehindCabin() {
+    // Let the room and mountains reject hidden sky samples before the
+    // expensive atmosphere shader. The dome still leaves depth untouched.
     dome.userData.skyDome.renderOrder = 100
     dome.userData.skyDome.material.depthTest = true
     for (const ridge of dome.children) {
       if (ridge !== dome.userData.skyDome) ridge.renderOrder = 90
     }
   }
+  if (portable) skyBehindCabin()
 
   const ctx = {
     keepRider,
@@ -274,10 +277,11 @@ export async function makeView(canvas, programme, { keepRider = false } = {}) {
   const kit = props(ctx)
   const animate = toy(ctx)
   const light = lighting(ctx)
-  const [architecture, furniture, glass] = await Promise.all([
+  const [architecture, furniture, glass, locals] = await Promise.all([
     interior(ctx),
     kit,
     windows(ctx),
+    metal && detailEnabled('probes') ? localProbes() : undefined,
     // Load the facade stencils and the cabin surfaces in parallel with
     // geometry, before creating the exterior atlas and reflection probe.
     calderaReady('basalt', 'walnut', 'steel', 'celadon'),
@@ -314,8 +318,10 @@ export async function makeView(canvas, programme, { keepRider = false } = {}) {
   })
   scene.environment = env.texture
   scene.environmentIntensity = 0.2
-  if (metal) bindCabinProbe(scene, probeOrigin, glass)
+  if (metal) bindCabinProbe(scene, probeOrigin, glass, locals)
   pmrem.dispose()
+  // Preserve the original probe capture order and its short far plane.
+  if (!portable) skyBehindCabin()
   const nightSky = nordlys(dome, ctx.reduced, tier)
   const lens = compactLens(renderer, tier, dome, 'hytta', 1.55 * TOY_SCALE)
   host.viewport(camera, { metal, budget })

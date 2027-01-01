@@ -1,3 +1,4 @@
+import { detailEnabled } from './gpu/detail-policy.js'
 import * as T from 'three/webgpu'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -25,7 +26,13 @@ export function finishBeam({ width, height, depth }) {
     const a = across * Math.PI
     const crest = Math.max(0, Math.cos(a))
     const z = (depth * 0.32 + crest * mound * 1.55) * Math.sin(a)
-    p.setXYZ(i, x, height / 2 - 0.055 + 1.3 * crest * mound, z)
+    // A fractured, overhanging cornice on the leeward shoulder. The two
+    // buried rows and the sign's UVs remain anchored to the frame.
+    const lip =
+      detailEnabled('silhouette') && across > 0
+        ? mound * crest * (0.48 + 0.21 * Math.cos(8 * x) + 0.23 * Math.sin(13 * x))
+        : 0
+    p.setXYZ(i, x, height / 2 - 0.055 + 1.3 * crest * mound - lip * across, z + lip)
     drift.attributes.uv.setXY(i, 96 / 2048, 0.875)
   }
   drift.computeVertexNormals()
