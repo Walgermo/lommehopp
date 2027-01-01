@@ -303,3 +303,39 @@ test('main game: units and slow-motion rate reproduce (dt * rate) / SECOND stepp
   assert.ok(differing <= 2, String(differing))
   assert.equal(neu.at(-1), old.at(-1))
 })
+
+test('a full GPU queue delays the next frame without losing elapsed time or restarting a stopped loop', async () => {
+  const { frameQueue } = await import('../src/gpu/frame-queue.js')
+  const fences = []
+  const queue = {
+    onSubmittedWorkDone() {
+      const fence = Promise.withResolvers()
+      fences.push(fence)
+      return fence.promise
+    },
+  }
+  const drawn = []
+  const { host, shell } = await booted({
+    name: 'test',
+    render: (_, dt, now) => drawn.push([now, dt]),
+    afterRender: frameQueue(queue, 2),
+  })
+  host.tick(10)
+  host.tick(20)
+  host.tick(30)
+  assert.equal(drawn.length, 2)
+  fences[0].resolve()
+  await new Promise(setImmediate)
+  host.tick(40)
+  assert.deepEqual(drawn[2], [40, 0.02])
+  shell.stop()
+  shell.start()
+  fences[1].reject(new Error('lost device'))
+  await new Promise(setImmediate)
+  host.tick(50)
+  assert.equal(drawn.length, 4)
+  fences[2].reject(new Error('lost device'))
+  await new Promise(setImmediate)
+  host.tick(60)
+  assert.equal(drawn.length, 5)
+})

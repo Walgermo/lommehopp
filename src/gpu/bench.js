@@ -179,6 +179,7 @@ function install() {
     frame: -1,
     done: false,
     runScene: undefined,
+    waitForFrame: undefined,
   })
   const rows = []
   // A held debug scene can run multiple times without another page load.
@@ -337,8 +338,20 @@ function install() {
   // past N (deterministic screenshots of consecutive frames).
   const stepping = params.get('benchStep') === '1'
   if (stepping) window.__BENCH_ALLOW__ = 0
+  // Hold the virtual clock and auxiliary callbacks (including Three's own
+  // rAF) until the game can request its next frame. The next real interval
+  // still includes the entire wait, even if the browser fired many rAFs.
+  let waiting = false
+  state.waitForFrame = (promise) => {
+    waiting = true
+    const resume = () => {
+      waiting = false
+    }
+    promise.then(resume, resume)
+  }
   const schedule = (callback) =>
     realRaf((real) => {
+      if (waiting && real !== frameStamp) return schedule(callback)
       if (stepping && index >= 0 && index >= window.__BENCH_ALLOW__ && real !== frameStamp)
         return schedule(callback)
       if (real !== frameStamp) {

@@ -1,5 +1,40 @@
 # Lommehopp frame pacing
 
+## Hytta Metal impact and GPU queue depth
+
+The comparison starts from `b063ba2`. A Chrome trace showed the renderer thread waiting inside Dawn's command buffer (`WaitForAvailableEntries` / `WaitForGetOffset`). The long JavaScript frames included time blocked on the GPU process. Separate runs recorded a peak of 78 outstanding frame completion callbacks. No pipelines compiled during measured play.
+
+Two changes address different parts of that problem.
+
+* The skier visibility shader wrote fragment depth across the room, including furniture that could never cross the skier. This limited early depth rejection during expensive PBR shading. With the same three-frame queue limit, an isolation run with the override disabled on props took about 5.2 ms per frame versus 9.9 ms with the override everywhere. Disabling it outright would let debris hide the skier. The new code bounds the two projected capsules instead. Heavy batches share the full vertex and index buffers between two instance lists. Only potential obstructions use custom depth. The two materials share the room probe, indirect light, surface textures and shading nodes. Both lists retain the original combined shadow range.
+* Only Hytta Metal limits outstanding game frames. At five it waits asynchronously for the oldest queue completion before requesting another frame. There is no timer or FPS target. Other modes retain the original scheduling path. During a wait the benchmark holds its virtual clock so auxiliary animation callbacks cannot count as rendered frames. The real interval includes the entire wait.
+
+### Uncapped impact replay
+
+Headless Chrome 159 on Apple M5 Pro with browser frame limiting and GPU vsync disabled. Both production builds ran the same seeded impact scene with sun, Metal, WebGPU, 1280 × 720 viewport and drawing buffer, DPR 1. Two browser sessions reversed creation order and alternated playback order, with eight runs per build per session. Each run had 30 warmup and 240 measured frames at a fixed 16.67 ms simulation step. FPS uses total measured frames divided by total elapsed time. Percentiles are medians of per-run percentiles. Max includes every trial.
+
+| Build | FPS | Mean ms | p50 ms | p95 ms | p99 ms | CPU p95 ms | Over 16.77 ms | Max ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before | 122.7 | 8.15 | 7.05 | 15.25 | 27.05 | 14.15 | 136 of 3,840 | 33.1 |
+| After | 186.3 | 5.37 | 5.00 | 7.65 | 20.25 | 4.10 | 55 of 3,840 | 30.2 |
+
+All runs ended at tick 567 with 272 breaks, 598 targets and 51,480 points. The game drew every measured frame. Median reported draws went from 153 to 157. Median reported triangles stayed at 3,272,355, with identical shadow update counts and texture allocation. Three's counters exclude indirect chip draws. Both local probes and both parallax relief maps loaded in every run.
+
+Three additional screenshot pairs after 40, 110 and 240 measured frames had mean absolute RGB channel differences of 0.56, 0.64 and 0.88 on a 0–255 scale. Small local differences remain. A separate real-time run with the benchmark disabled verified that the game advanced, held its tick while paused, and resumed.
+
+### Independent completion check
+
+Four extra runs per build sampled the first canvas texture acquisition per frame using a real clock and requested a GPU completion callback there. Timing from the first acquisition through final GPU queue completion, including warmup, covered 270 frames per run. Throughput rose from 113.2 to 179.3 FPS (8.83 to 5.58 ms per frame). Mean work remaining at the end of the replay fell from 370.7 to 16.7 ms. The peak outstanding callback count fell from 78 to 5. Short windows can give the old build an apparent head start because it can submit most of the scene before the GPU finishes it.
+
+These checks measure different boundaries. Canvas acquisition gaps in the instrumented runs still reached 38.0 ms versus 36.6 ms before. The earlier 157.2 ms interval did not recur in either build in the final paired runs. The trace and timings support relief of queue pressure, with no guarantee against isolated browser or GPU stalls.
+
+Reproduce with the two production build directories, then reverse their order and use a second output directory.
+
+```sh
+BUILDS=dist-before,dist-after MODES=metal BACKENDS=webgpu VIEWPORT=1280x720 \
+  FRAMES=240 RUNS=8 BENCH_OUT=artifacts/metal-a node tools/bench-scenes.mjs
+```
+
 ## Follow-up on Frikjøring and Hytta
 
 The baseline for this round is the game **after** the earlier work below. Values are paired before → after, uncapped at 1280 × 720, DPR 1, Chrome 159 on the M5 Pro. The runner alternated builds and repeated each comparison with reversed page creation order. The same 30-frame warmup, active scenes, presets, effects, fixed simulation step and aggregation rules apply. These are measured animation-frame intervals, including scheduling and queue waits.

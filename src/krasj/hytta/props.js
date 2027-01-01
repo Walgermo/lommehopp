@@ -497,8 +497,11 @@ function reflect(value, low, high) {
   return value
 }
 
-function submit(batch, first, distance) {
-  const distant = batch.far && distance > batch.detail
+function submit(batch, first, distance, protect) {
+  // Metal keeps full geometry for both lists. Only instances that could
+  // cross the skier need the more expensive fragment-depth shader.
+  const distant = batch.far && (metal ? !protect : distance > batch.detail)
+  if (!distant) batch.protect ||= protect
   const g = distant ? batch.far.geometry : batch.geometry
   const slots = g.attributes.firstPart
   const index = g.instanceCount++
@@ -618,6 +621,7 @@ export async function props(ctx) {
     ? new T.StorageBufferAttribute(transforms, 16)
     : new T.DataTexture(transforms, 128, rows, T.RGBAFormat, T.FloatType)
   const material = paint(matrices, silhouette, maps)
+  let hardware
   for (const b of batches.values()) {
     const { geometry, o } = b
     const first = new T.InstancedBufferAttribute(new Float32Array(b.capacity), 1)
@@ -644,11 +648,11 @@ export async function props(ctx) {
       b.shell.name = 'hytta-crystal'
       b.shell.frustumCulled = false
       scene.add(b.shell)
-    } else if (!metal && b.capacity > 1 && b.near * b.capacity > 60000) {
+    } else if (b.capacity > 1 && b.near * b.capacity > 60000) {
       const far = new T.InstancedBufferGeometry()
       far.index = geometry.index
       far.attributes = { ...geometry.attributes, firstPart: first.clone() }
-      far.setDrawRange(b.near, geometry.index.count - b.near)
+      if (!metal) far.setDrawRange(b.near, geometry.index.count - b.near)
       b.far = new T.Mesh(far, material)
       b.far.name = b.mesh.name + '-far'
       b.far.frustumCulled = false
@@ -715,6 +719,12 @@ export async function props(ctx) {
   matrices.needsUpdate = true
 
   return (run, time, phase) => {
+    // Clone only after bindCabinProbe has installed the room reflection.
+    // The two variants share every shading node except fragment depth.
+    if (metal && !hardware && phase !== 'probe') {
+      hardware = material.clone()
+      hardware.depthNode = null
+    }
     let moving = 0
     if (intact && (previousRun !== run || run.tick < previousTick)) {
       transforms.set(intact)
@@ -731,6 +741,7 @@ export async function props(ctx) {
     for (const hit of run.events) if (hit.tick <= run.tick) hits[hit.id] = hit
     for (const b of batches.values()) {
       if (portable) b.detail = b.fullDetail * ctx.budget.current.detail
+      b.protect = false
       b.geometry.instanceCount = 0
       if (b.far) b.far.geometry.instanceCount = 0
       b.closest = b.farClosest = Infinity
@@ -749,7 +760,9 @@ export async function props(ctx) {
       shadows.visible = false
       return
     }
+    const forceDepth = !hardware || phase === 'probe'
     for (const { o, batch, first, pieces, upright, bounds, contacts } of placed) {
+      let protect = forceDepth
       const hit = hits[o.id]
       const outside = o.s < 18
       const floor = outside ? o.y : 0
@@ -767,7 +780,7 @@ export async function props(ctx) {
             shadows.setMatrixAt(shadows.count++, contacts[i])
           }
         }
-        submit(batch, first, range - bounds.radius)
+        submit(batch, first, range - bounds.radius, protect || silhouette.intersects(bounds))
         continue
       }
       const slot = buffered ? count + moving : first
@@ -785,6 +798,7 @@ export async function props(ctx) {
           continue
         }
         if (p.chain) {
+          protect = true
           // The hook stays in the rafter as the unloaded chain swings.
           const swing = 0.27 * energy * sin(age * sqrt(13 / half.y)) * exp(-0.8 * age)
           swingAxis.set(hit.v, 0, hit.vx).normalize()
@@ -848,6 +862,8 @@ export async function props(ctx) {
           transforms[at + 3] = 0.037 * ease(age / 0.12) * ease(max(0, flight - age) / 0.21)
           transforms[at + 7] = age * 16 + p.scatter
         }
+        // The shader bends the fabric beyond the rigid fragment bounds.
+        protect ||= p.runner || silhouette.intersects(fragmentBounds)
         if (!frustum.intersectsSphere(fragmentBounds)) continue
         distance = min(distance, eyeDistance)
         let gap = y - ry - floor
@@ -869,15 +885,20 @@ export async function props(ctx) {
         }
       }
       if (distance < Infinity) {
-        submit(batch, slot, distance)
+        submit(batch, slot, distance, protect)
         moving += pieces.length
       }
     }
-    for (const { geometry, mesh, closest, near, large, far, farClosest, detail, shell } of batches.values()) {
+    for (const batch of batches.values()) {
+      const { geometry, mesh, closest, near, large, far, farClosest, detail, shell, protect } = batch
+      // Preserve shadow coverage across both lists when partitioning by depth.
+      const range = metal ? min(closest, farClosest) : closest
+      const cast = !low && (large ? range < 22 : tier === 2 && range < 9)
       if (far) {
+        if (hardware) far.material = hardware
         // Only objects near the moving directional shadow coverage
         // need a second submission into the depth map.
-        far.castShadow = !low && large && farClosest < 19
+        far.castShadow = metal ? cast : !low && large && farClosest < 19
         far.visible = far.geometry.instanceCount > 0
         if (far.visible && far.geometry.userData.changedSlots) {
           far.geometry.attributes.firstPart.needsUpdate = true
@@ -890,7 +911,8 @@ export async function props(ctx) {
         shell.geometry.instanceCount = geometry.instanceCount
       }
       if (!mesh.visible) continue
-      mesh.castShadow = !low && (large ? closest < 22 : tier === 2 && closest < 9)
+      mesh.material = protect ? material : hardware
+      mesh.castShadow = cast
       if (geometry.userData.changedSlots) {
         geometry.attributes.firstPart.needsUpdate = true
         geometry.userData.changedSlots = false

@@ -54,6 +54,7 @@ export const ABORT = 'abort'
  *   audio, finish). `false` ends the frame without drawing.
  * @property {(alpha: number, dt: number, now: number) => void} render Draw, `alpha`
  *   the interpolation fraction between the last two ticks.
+ * @property {() => Promise<void> | undefined} [afterRender] Wait for queue space before requesting another frame.
  * @property {() => void} [resize] Window resized.
  * @property {(reason: 'hidden' | 'blur' | 'lost') => void} [pause]
  * @property {(reason: 'visible') => void} [resume]
@@ -140,6 +141,7 @@ export function createShell(mode, options = {}) {
   let carry = 0,
     drawn = -Infinity,
     request = 0,
+    generation = 0,
     listening = false
 
   /** @type {Shell} */
@@ -173,6 +175,7 @@ export function createShell(mode, options = {}) {
       request = raf(loop)
     },
     stop() {
+      generation++
       shell.running = false
       win.cancelAnimationFrame?.(request)
     },
@@ -233,8 +236,20 @@ export function createShell(mode, options = {}) {
 
   function loop(now) {
     if (!shell.running) return
-    request = raf(loop)
-    run(now)
+    if (!mode.afterRender) {
+      request = raf(loop)
+      run(now)
+      return
+    }
+    const id = generation
+    const wait = run(now)
+    function resume() {
+      if (shell.running && id === generation) request = raf(loop)
+    }
+    if (wait) {
+      win.__LOMMEHOPP_BENCH__?.waitForFrame?.(wait)
+      wait.then(resume, resume)
+    } else resume()
   }
 
   function run(now) {
@@ -274,6 +289,7 @@ export function createShell(mode, options = {}) {
     }
     if (mode.late?.(delta, now) === false) return
     mode.render(clock.alpha, delta, now)
+    return mode.afterRender?.()
   }
 
   return shell

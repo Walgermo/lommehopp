@@ -1,3 +1,4 @@
+import { frameQueue } from '../../gpu/frame-queue.js'
 import { TV, STATIC_AT, RESUME_AT, directTVHit, signoffPhase } from './signoff.js'
 import { ERUPT, APEX } from './chimney.js'
 import { metal, mac, portable, profileUrl } from './profile.js'
@@ -405,6 +406,7 @@ async function boot() {
   // makeView() has moved to another renderer profile: nothing to run here.
   if (!view) throw leaving
   shell.host = view.host
+  if (metal) shell.mode.afterRender = frameQueue(view.renderer.backend.device.queue)
   await view.prewarm(warmDraws())
   if (mac && !portable && canvas.dataset.rendererBackend === 'webgpu') {
     const link = document.getElementById('metal')
